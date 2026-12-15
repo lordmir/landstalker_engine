@@ -19,16 +19,19 @@
 #include "TextBox.h"
 #include "FpsBox.h"
 #include "HudDemo.h"
-#include "AssetLoader.h"
+#include "AssetSource.h"
 #include "DialogueBox.h"
 #include "RomProvider.h"
+#include "DefaultAssets.h"
+#include "GameText.h"
 
-const std::string CHARSET = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz*.,?!/<>:-'\"%#&()=_+[]@";
 std::shared_ptr<Graphics> graphics;
+std::unique_ptr<DefaultAssets> default_assets;
 std::vector<std::shared_ptr<IDrawable>> drawables;
 std::shared_ptr<TextBox> fps;
 std::shared_ptr<Hud> hud;
 std::shared_ptr<DialogueBox> dialogue;
+std::shared_ptr<const AssetSource> game_assets;
 std::unique_ptr<RomProvider> rom_provider;
 
 // Demo dialogue, using string and character ids from the US ROM
@@ -36,8 +39,27 @@ constexpr uint16_t CHR_FRIDAY = 1001;     // Special character
 constexpr uint16_t CHR_SHOP_OWNER = 5;    // "Owner"
 constexpr uint16_t ITEM_EKEEKE = 0;
 
-static void QueueDemoScript(DialogueBox& box)
+static void QueueDemoScript(DialogueBox& box, const AssetSource& assets)
 {
+    if (!assets.IsEnglish())
+    {
+        // The string ids are the US release's, so show text written for the engine instead: English,
+        // printed with this release's glyphs where it has them, around names from its text
+        using Control = TextChar::Control;
+        GameText text{TextChar::Ctrl(Control::INSERT_SPEAKER_NAME)};
+        for (const auto& part : {TextFromUtf8("This is the engine's own text, in English, with the " + assets.GetDescription() +
+            " loaded. Its name for item 0 is "), GameText{TextChar::Ctrl(Control::INSERT_ITEM_NAME)}, TextFromUtf8(".")})
+        {
+            text.insert(text.end(), part.begin(), part.end());
+        }
+        text.push_back(TextChar::Ctrl(Control::CONTINUE_PROMPT));
+        box.SwitchSpeaker(CHR_FRIDAY);
+        box.SetTextItem(1, ITEM_EKEEKE);
+        box.DisplayText(std::move(text));
+        box.CloseTextbox();
+        box.Sleep(60);
+        return;
+    }
     box.SwitchSpeaker(CHR_FRIDAY);
     box.DisplayText(1530);   // Fills the box, then waits at the blinking arrow
     box.DisplayText(1531);   // Carries on below, scrolling the box up
@@ -51,35 +73,59 @@ static void QueueDemoScript(DialogueBox& box)
     box.Sleep(60);
 }
 
-// Set everything up from the ROM at rom_path; throws if it can't be used
-static void Init(const std::filesystem::path& rom_path)
+// Set everything up from the ROM or assets archive at path; throws if it can't be used
+static void Init(const std::filesystem::path& path)
 {
-    auto assets = std::make_shared<const AssetLoader>(rom_path);
-    SDL_Log("Loading assets from: %s", assets->GetRomDescription().c_str());
+    auto assets = OpenAssetSource(path);
+    SDL_Log("Loading assets from: %s", assets->GetDescription().c_str());
+
+    // The engine's fonts, with the release's glyphs in place of their own for each character it has
+    auto main_font = std::make_shared<TextFont>(default_assets->main_font);
+    auto menu_glyphs = default_assets->menu_font;
+    assets->GetTextEncoding().MergeMainFont(*main_font, assets->GetTileImages("MainFont"));
+    assets->GetTextEncoding().MergeMenuFont(menu_glyphs, assets->GetTileImages("MenuFont"));
 
     auto menu_font = std::make_shared<Font>(
-        std::make_shared<Texture>(graphics, assets->GetTilesetPixels("MenuFont"), 8, 8, 1),
-        CHARSET, std::unordered_map<char, Font::CONTROL_CHAR>{{'\n', Font::CONTROL_CHAR::NEWLINE}});
-    auto ui_tiles = std::make_shared<Texture>(graphics, assets->GetTilesetPixels("StatusBarGfx"), 8, 8, 4);
+        std::make_shared<Texture>(graphics, menu_glyphs.PackTiles(), menu_glyphs.GetGlyphWidth(), menu_glyphs.GetGlyphHeight(), 1),
+        menu_glyphs.GetCharacters(), std::unordered_map<char32_t, Font::CONTROL_CHAR>{{U'\n', Font::CONTROL_CHAR::NEWLINE}});
+    const auto ui_images = assets->GetTileImages("StatusBarGfx");
+    if (ui_images.width != 8 || ui_images.height != 8 || ui_images.bpp != 4)
+    {
+        throw std::runtime_error("StatusBarGfx is not 8x8 4bpp tiles");
+    }
+    auto ui_tiles = std::make_shared<Texture>(graphics, ui_images.Pack(), 8, 8, 4);
     auto ui_pal = std::make_shared<Palette>(assets->GetPalette("StatusBarPal"), 10, true);
     ui_pal->SetSdlColour(15, {0, 0, 0, 0}); // Make index 15 fully transparent
     ui_tiles->SetColours(ui_pal->GetSdlColours());
     menu_font->SetColours(ui_pal->GetSdlColours());
 
-    auto new_fps = std::make_shared<FpsBox>(ui_tiles, ui_pal, menu_font, 0, 0);
-    auto new_hud = std::make_shared<HudDemo>(ui_tiles, ui_pal, 0, 0, graphics->GetWidth() - new_fps->GetExternalWidthPixels() - 32, 8);
-    new_fps->SetX(new_hud->GetExternalWidthPixels());
+    // As tall as the menu font: 8px, or 16px with room for accents in the French and German fonts
+    auto new_fps = std::make_shared<FpsBox>(ui_tiles, ui_pal, menu_font, 0, 0, 128, menu_font->GetCharHeight() * 2);
+    const int hud_width = static_cast<int>(graphics->GetWidth()) - static_cast<int>(new_fps->GetExternalWidthPixels()) - 32;
+    auto new_hud = std::make_shared<HudDemo>(ui_tiles, ui_pal, 0, 0, static_cast<unsigned int>(std::max(hud_width, 0)), 8);
+    // The FPS counter goes right of the HUD, or below it at the right if the window is too narrow
+    // for both (the HUD widens itself to fit its contents)
+    if (new_hud->GetExternalWidthPixels() + new_fps->GetExternalWidthPixels() <= graphics->GetWidth())
+    {
+        new_fps->SetX(new_hud->GetExternalWidthPixels());
+    }
+    else
+    {
+        new_fps->SetX(graphics->GetWidth() - new_fps->GetExternalWidthPixels());
+        new_fps->SetY(new_hud->GetExternalHeightPixels());
+    }
 
     // The textbox sits at the bottom of the screen, as in the game
-    auto new_dialogue = std::make_shared<DialogueBox>(graphics, assets, ui_tiles, ui_pal);
+    auto new_dialogue = std::make_shared<DialogueBox>(graphics, assets, main_font, ui_tiles, ui_pal);
     new_dialogue->SetPosition((graphics->GetWidth() - new_dialogue->GetWidthPixels()) / 2,
         graphics->GetHeight() - new_dialogue->GetHeightPixels());
-    QueueDemoScript(*new_dialogue);
+    QueueDemoScript(*new_dialogue, *assets);
 
     // Only replace the (empty) state once everything has loaded
     fps = new_fps;
     hud = new_hud;
     dialogue = new_dialogue;
+    game_assets = assets;
     drawables = {dialogue, hud, fps};
 }
 
@@ -96,6 +142,8 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
     {
         /* Create the window */
         graphics = std::make_shared<Graphics>(1024, 768, PROJECT_NAME);
+        // The engine's own fonts and charset, used wherever a ROM's lack a character
+        default_assets = std::make_unique<DefaultAssets>(LoadDefaultAssets(GetAssetsPath()));
     }
     catch (const std::exception& e)
     {
@@ -188,7 +236,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     });
     if (dialogue->IsIdle())
     {
-        QueueDemoScript(*dialogue);
+        QueueDemoScript(*dialogue, *game_assets);
     }
     graphics->Render(drawables);
 

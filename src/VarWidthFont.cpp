@@ -22,18 +22,18 @@ static inline unsigned int trailing_zeroes(uint64_t n) {
     return bits;
 }
 
-VarWidthFont::VarWidthFont(std::shared_ptr<Texture> tileset, std::string charset,
-    std::unordered_map<char, CONTROL_CHAR> control_chars,
+VarWidthFont::VarWidthFont(std::shared_ptr<Texture> tileset, std::u32string charset,
+    std::unordered_map<char32_t, CONTROL_CHAR> control_chars,
     unsigned int space_width, unsigned int char_spacing, unsigned int line_spacing)
     : Font(tileset, charset, control_chars)
     , char_spacing(char_spacing), line_spacing(line_spacing)
 {
     widths.assign(tileset->GetTileCount(), space_width);
 
-    for(const auto c : charset)
+    for(const char32_t c : charset)
     {
         int tile_index = CharToTile(c);
-        if (c == ' ' || tile_index == -1)
+        if (c == U' ' || tile_index == -1)
         {
             continue;
         }
@@ -61,7 +61,7 @@ VarWidthFont::VarWidthFont(std::shared_ptr<Texture> tileset, std::string charset
     }
 }
 
-std::pair<unsigned int, unsigned int> VarWidthFont::GetExtent(char c, float x_scale, float y_scale) const
+std::pair<unsigned int, unsigned int> VarWidthFont::GetExtent(char32_t c, float x_scale, float y_scale) const
 {
     int tile_index = CharToTile(c);
     if (tile_index != -1)

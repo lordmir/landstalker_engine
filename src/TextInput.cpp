@@ -1,4 +1,5 @@
 #include "TextInput.h"
+#include "GameText.h"
 
 TextInput::TextInput(std::shared_ptr<Font> font, unsigned int x, unsigned int y, const std::string& label, float x_scale, float y_scale)
 : TextLabel(font, x, y, "", x_scale, y_scale),
@@ -38,13 +39,18 @@ void TextInput::OnKeyDown(SDL_Scancode scancode, SDL_Keymod mod)
     {
         if(!input_text.empty())
         {
+            // Remove the last character: its UTF-8 continuation bytes, then its lead byte
+            while(input_text.size() > 1 && (static_cast<unsigned char>(input_text.back()) & 0xC0) == 0x80)
+            {
+                input_text.pop_back();
+            }
             input_text.pop_back();
             UpdateLabel();
         }
     }
     else if (keycode == SDLK_RETURN || keycode == SDLK_KP_ENTER)
     {
-        if(font->IsValid('\n'))
+        if(font->IsValid(U'\n'))
         {
             input_text += '\n';
             UpdateLabel();
@@ -55,10 +61,9 @@ void TextInput::OnKeyDown(SDL_Scancode scancode, SDL_Keymod mod)
         input_text += SDL_GetClipboardText();
         UpdateLabel();
     }
-    else if (keycode < 256 && font->IsValid(static_cast<char>(keycode)))
+    else if (keycode < 0x110000 && font->IsValid(static_cast<char32_t>(keycode)))
     {
-        char c = static_cast<char>(keycode);
-        input_text += c;
+        input_text += Utf32ToUtf8(std::u32string(1, static_cast<char32_t>(keycode)));
         UpdateLabel();
     }
 }

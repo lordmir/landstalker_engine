@@ -1,0 +1,5 @@
+tile_width: 8
+tile_height: 8
+bpp: 1
+tiles: 96
+tiles_per_row: 16

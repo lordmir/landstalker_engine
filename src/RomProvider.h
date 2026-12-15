@@ -6,7 +6,8 @@
 #include <mutex>
 #include <string>
 
-// Finds the Landstalker ROM to run: the one bundled with the build if there is one, else the
+// Finds the Landstalker ROM - or assets archive made from one (see OpenAssetSource), which is
+// handled the same way throughout - to run: the one bundled with the build if there is one, else the
 // copy cached from an earlier run, else one the user picks - with the native file dialog, or in
 // the browser with a file chooser on the page. A picked ROM is cached once it has loaded
 // successfully (in the user's data directory, or the browser's IndexedDB storage), so it is only

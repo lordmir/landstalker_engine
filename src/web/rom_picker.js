@@ -1,4 +1,4 @@
-// Browser side of RomProvider: asks for a ROM with a file chooser over the page, and keeps it in
+// Browser side of RomProvider: asks for a ROM (or assets archive) with a file chooser over the page, and keeps it in
 // an IDBFS-backed folder so it survives reloads. Nothing is sent anywhere: the file is read and
 // stored locally, in this browser's IndexedDB storage.
 //
@@ -64,7 +64,7 @@ Module.romPicker = (function () {
 
       var prompt = document.createElement("p");
       prompt.style.marginTop = "0";
-      prompt.textContent = "To play, choose your Landstalker ROM file (US version).";
+      prompt.textContent = "To play, choose your Landstalker ROM (any release), or an assets archive (.zip) made from one.";
 
       var note = document.createElement("p");
       note.style.cssText = "font-size:0.85em;opacity:0.8";
@@ -75,10 +75,10 @@ Module.romPicker = (function () {
       errorText.className = "rom-picker-error";
       errorText.style.color = "#ff9090";
 
-      var choose = makeButton("Choose ROM file…", true);
+      var choose = makeButton("Choose file…", true);
       var input = document.createElement("input");
       input.type = "file";
-      input.accept = ".bin,.md,.gen";
+      input.accept = ".bin,.md,.gen,.zip";
       input.style.display = "none";
       input.addEventListener("change", function () {
         var file = input.files[0];
@@ -130,7 +130,7 @@ Module.romPicker = (function () {
       changeButton = document.createElement("input");
       changeButton.type = "button";
       changeButton.value = "Change ROM";
-      changeButton.title = "Choose a different Landstalker ROM";
+      changeButton.title = "Choose a different Landstalker ROM or assets archive";
       changeButton.addEventListener("click", change);
       var controls = document.getElementById("controls");
       if (controls) {
@@ -171,7 +171,7 @@ Module.romPicker = (function () {
         remove(pickedPath);
         sync(false, function (err) {
           if (!err) {
-            console.log("Saved the ROM in this browser's storage");
+            console.log("Saved the file in this browser's storage");
           }
         });
       }

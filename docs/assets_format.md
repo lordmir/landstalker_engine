@@ -1,8 +1,10 @@
 # Assets archive format
 
-**Status: draft.** The `extract_assets` tool (`tools/extract_assets/`) writes this format, for the assets listed under [First version](#first-version) and all of `sound/`. The engine can't load it yet.
+**Status: draft.** The `extract_assets` tool (`tools/extract_assets/`) writes this format, for the assets listed under [First version](#first-version) and all of `sound/`. The engine loads it in place of a ROM (`ArchiveAssets`), reading the assets it uses so far.
 
 The engine can load its assets from an **assets archive** as well as from a Landstalker ROM. An assets archive is a ZIP file. A ROM can be converted into one, using liblandstalker.
+
+The engine's own `assets/` folder uses the same layout, for the few assets it ships with: the English fonts (`graphics/fonts/MainFont.*`, `MenuFont.*`) and charset (`strings/charset.yaml`), which text falls back on for any character a ROM's fonts lack.
 
 Inside the archive, everything a person might want to edit is a text file (YAML, CSV or plain text). Where a standard tool can edit the binary data, it is stored as a binary file: indexed PNG for graphics, raw bytes for PCM sample banks.
 
@@ -195,10 +197,6 @@ These use the YAML formats in liblandstalker's `landstalker/audio/` (moved there
 | `music/music<XX>.yaml` | One music track (`EmitMusicTrackYaml`). `XX` is the first music slot that plays it, in hex, as in the disassembly's `code/audio/music/music<XX>.asm` (`MusicData::GetMusicTrackFileName`) |
 | `sfx/sfx<NN>.yaml` | One sound effect (`EmitSfxEntryYaml`). `NN` is the first SFX slot that plays it, counting from `01` for slot 41h, as in the disassembly's `code/audio/sfx/` (`MusicData::GetSfxFileName`) |
 | `bank_mapping.yaml` | Which track or sound effect each music and SFX slot plays (`EmitBankMappingYaml`). It refers to each track or effect by its file name without the extension, e.g. `0x16: music16`. |
-
-## Open questions
-
-- **Reading from memory:** `ReadIndexedPNG` and the other loaders take file paths. Loading from inside a ZIP needs variants that take a memory buffer, or the archive extracted to a temporary folder first.
 
 ## First version
 

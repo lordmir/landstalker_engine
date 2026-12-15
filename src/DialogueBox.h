@@ -2,7 +2,9 @@
 #define _DIALOGUE_BOX_H_
 
 #include "Drawable.h"
-#include "AssetLoader.h"
+#include "AssetSource.h"
+#include "GameText.h"
+#include "TextFont.h"
 #include "Graphics.h"
 #include "Palette.h"
 #include "Texture.h"
@@ -23,14 +25,19 @@
 // control codes for speaker/item names, numbers, prompts and pauses. The box itself is drawn from
 // the ROM's TextBoxTilemap.
 //
+// Text is GameText - characters rather than a ROM's character codes - and glyphs are looked up by
+// character in the merged main font (TextFont), so the box prints the engine's own text and any
+// release's strings alike. The printer itself follows the US release: the other releases' differences
+// (e.g. where the speaker's name goes) aren't ported yet.
+//
 // The original prints synchronously, waiting for vblank between steps. Here every step that waits
 // is queued as a frame operation and run from OnTick (60Hz), so the timing matches frame for frame.
 // Script-level actions (cf. ProcessScriptWord) are queued too and run in order once the box is idle.
 class DialogueBox : public Drawable
 {
 public:
-    DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<const AssetLoader> assets,
-        std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette,
+    DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<const AssetSource> assets,
+        std::shared_ptr<const TextFont> font, std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette,
         float x = 0.0f, float y = 0.0f, float scale = 2.0f);
     ~DialogueBox() override;
 
@@ -39,6 +46,7 @@ public:
     void SetTextItem(unsigned int slot, uint16_t value); // Actions 0-3: names/items popped by the string
     void SetNumber(uint32_t value);                   // Action 4: value printed by the number code
     void DisplayText(uint16_t string_id);             // Print a main string, opening the box if needed
+    void DisplayText(GameText text);                  // Print text written for the engine, likewise
     void CloseTextbox();                              // Script word bit 14
     void Sleep(unsigned int frames);
 
@@ -56,11 +64,11 @@ public:
     void Draw(SDL_Renderer* renderer) override;
 
 private:
-    // A character fetched from the string: a glyph code, or a control handler code
+    // A character fetched from the string: a printable character, or a control handler code
     struct Char
     {
         bool control = false;
-        uint16_t value = 0;
+        char32_t value = 0;
     };
 
     // Work that has to happen on a particular frame
@@ -69,8 +77,8 @@ private:
         enum class Type { WAIT, PAUSE_OR_INPUT, WAIT_FOR_INPUT, CONTINUE_PROMPT,
                           DRAW_GLYPH, SCROLL_STEP, CLEAR, SHOW, HIDE, TALK_BLIP };
         Type type;
-        int count = 0;   // WAIT/PAUSE_OR_INPUT: frames left; prompts: wait phase
-        uint16_t glyph = 0;
+        int count = 0;   // WAIT/PAUSE_OR_INPUT: frames left; prompts: wait phase; DRAW_GLYPH: rows
+        const TextFont::Glyph* glyph = nullptr;
         int x = 0;
         int y = 0;
         uint8_t colour = 0;
@@ -81,14 +89,14 @@ private:
     void ReloadTextbox();
 
     // String printer (stringprint.asm)
-    void StartString(uint16_t string_id);
+    void StartString(GameText text);
     void PrintStep();
     bool GetNextChar(Char& c);
     void ProcessCharWithWrap(const Char& c);
     void ProcessChar(const Char& c);
     void HandleControl(uint16_t code);
-    void TalkTick(uint16_t glyph);
-    void DrawGlyph(uint16_t glyph);
+    void TalkTick(const TextFont::Glyph& glyph);
+    void DrawGlyph(const TextFont::Glyph& glyph);
     void NewLine();
     void InsertNewline();
     uint16_t PopItem();
@@ -103,17 +111,16 @@ private:
     void UpdateContinueArrow();
     static bool ReadABCButtons();
 
-    void BuildGlyphWidths();
+    static int MeasureAdvance(const TextFont::Glyph& glyph);
     void UpdateBufferTexture(SDL_Renderer* renderer);
 
     std::shared_ptr<Graphics> graphics;
-    std::shared_ptr<const AssetLoader> assets;
+    std::shared_ptr<const AssetSource> assets;
+    std::shared_ptr<const TextFont> font;
     std::shared_ptr<Texture> ui_tiles;
     std::shared_ptr<Palette> palette;
     std::unique_ptr<Texture> arrow;
     TilemapData tilemap;
-    std::vector<uint8_t> font;
-    std::vector<uint8_t> glyph_advance;
     float x;
     float y;
     float scale;
@@ -141,9 +148,9 @@ private:
     uint32_t numeric_value = 0;           // g_PrintNumericDwordValue
     bool printing = false;
     bool first_char = false;
-    std::vector<uint16_t> string;
+    GameText string;
     std::size_t string_pos = 0;
-    std::deque<uint16_t> inserted;        // g_InsertedString
+    std::deque<TextChar> inserted;        // g_InsertedString
 
     std::deque<FrameOp> frame_ops;
     std::deque<std::function<void()>> script;

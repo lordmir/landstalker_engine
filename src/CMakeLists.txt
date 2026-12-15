@@ -7,7 +7,16 @@ target_include_directories(${CMAKE_PROJECT_NAME}
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Utils.cpp
-    AssetLoader.cpp
+    AssetSource.cpp
+    AssetFiles.cpp
+    ArchiveAssets.cpp
+    RomAssets.cpp
+    PngReader.cpp
+    TileImages.cpp
+    DefaultAssets.cpp
+    GameText.cpp
+    TextEncoding.cpp
+    TextFont.cpp
     RomValidation.cpp
     DialogueBox.cpp
     RomProvider.cpp

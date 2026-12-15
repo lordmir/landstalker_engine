@@ -42,15 +42,34 @@ Hud::Hud(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, un
       current_health(0),
       max_health(0)
 {
+    // The base class laid the box out before this class's PrepareTilemap could run
+    PrepareTilemap();
+}
+
+unsigned int Hud::GetMinimumInternalWidthTiles() const
+{
+    return GetGoldWidth() + GOLD_RIGHT_PADDING +
+        GetEkeEkeWidth() + EKEEKE_RIGHT_PADDING +
+        GetHealthDigitsWidth() + HEALTH_DIGITS_RIGHT_PADDING +
+        GetTotalHeartWidth() + HEARTS_RIGHT_PADDING +
+        MIN_SWORD_CHARGE_LENGTH + SWORD_CHARGE_RIGHT_PADDING;
 }
 
 void Hud::PrepareTilemap()
 {
-    assert(GetInternalWidthTiles() >= GetGoldWidth() + GOLD_RIGHT_PADDING +
-        GetEkeEkeWidth() + EKEEKE_RIGHT_PADDING +
-        GetHealthDigitsWidth() + HEALTH_DIGITS_RIGHT_PADDING +
-        GetTotalHeartWidth() + HEARTS_RIGHT_PADDING +
-        SWORD_CHARGE_LEFT_PADDING + MIN_SWORD_CHARGE_LENGTH + SWORD_CHARGE_RIGHT_PADDING); // Ensure HUD is wide enough to fit all elements
+    // Too narrow for everything (e.g. given what's left of a small window): widen to fit, rather than
+    // laying the elements out over each other. Setting the size prepares the tilemap again.
+    if (GetInternalWidthTiles() < GetMinimumInternalWidthTiles())
+    {
+        SetInternalWidthTiles(GetMinimumInternalWidthTiles());
+        return;
+    }
+    // The glyphs' bottom halves are drawn over the bottom border, so the HUD is always one row tall
+    if (GetInternalHeightTiles() != HEIGHT_TILES)
+    {
+        SetInternalHeightTiles(HEIGHT_TILES);
+        return;
+    }
 
     // Call base class to setup basic tilemap
     UIBox::PrepareTilemap();
@@ -60,7 +79,7 @@ void Hud::PrepareTilemap()
     col = RenderEkeEke(col - EKEEKE_RIGHT_PADDING);
     col = RenderHealthDigits(col - HEALTH_DIGITS_RIGHT_PADDING);
     col = RenderHealthHearts(col - HEARTS_RIGHT_PADDING);
-    col = RenderSwordCharge(SWORD_CHARGE_LEFT_PADDING, col - SWORD_CHARGE_RIGHT_PADDING - SWORD_CHARGE_LEFT_PADDING);
+    col = RenderSwordCharge(BORDER_WIDTH, col - SWORD_CHARGE_RIGHT_PADDING - BORDER_WIDTH);
 }
 
 unsigned int Hud::GetGoldWidth() const
@@ -108,13 +127,15 @@ unsigned int Hud::RenderSwordCharge(unsigned int col, unsigned int length)
     Tile(col + 1, 1) = static_cast<unsigned int>(Tiles::SWORD_HILT_MIDDLE);
     Tile(col + 1, 2) = static_cast<unsigned int>(Tiles::SWORD_HILT_BOTTOM);
 
-    const int body_segments = length - 3;
+    const int body_segments = std::max(static_cast<int>(length) - 3, 0);
     const int max_pixels = body_segments * 8 + 2; // 8 pixels per segment + 2 for tip
-    const int charge_pixels = std::clamp(static_cast<int>(this->magic_sword_charge * max_pixels + 0.5), 0, max_pixels);
+    // Rounded down, as the game shows the meter's high byte: the tip only shows fully charged once
+    // the charge is full (the epsilon keeps exact fractions, e.g. 0.5 of 50 px, from losing a pixel)
+    const int charge_pixels = std::clamp(static_cast<int>(this->magic_sword_charge * max_pixels + 1e-9), 0, max_pixels);
     const int full_segments = (charge_pixels - 1) / 8;
     const int partial_segment = (charge_pixels - 1) % 8;
 
-    for(unsigned int i = 0; i < body_segments; ++i)
+    for(int i = 0; i < body_segments; ++i)
     {
         unsigned int tile_index = static_cast<unsigned int>(Tiles::SWORD_CHARGE_BODY_0);
         if(charge_pixels > 0)
@@ -130,12 +151,17 @@ unsigned int Hud::RenderSwordCharge(unsigned int col, unsigned int length)
         }
         Tile(col + i + 2, 1) = tile_index;
     }
-    Tile(col + length - 1, 1) = static_cast<unsigned int>(Tiles::SWORD_CHARGE_TIP_0);
-    if(full_segments >= body_segments)
+    // The tip's two pixels fill last: TIP_1 one short of full, TIP_2 (fully charged) at full
+    Tiles tip = Tiles::SWORD_CHARGE_TIP_0;
+    if(charge_pixels == max_pixels)
     {
-        Tile(col + length - 1, 1) = (partial_segment == 0) ? static_cast<unsigned int>(Tiles::SWORD_CHARGE_TIP_1) :
-                                                     static_cast<unsigned int>(Tiles::SWORD_CHARGE_TIP_2);
+        tip = Tiles::SWORD_CHARGE_TIP_2;
     }
+    else if(charge_pixels == max_pixels - 1)
+    {
+        tip = Tiles::SWORD_CHARGE_TIP_1;
+    }
+    Tile(col + length - 1, 1) = static_cast<unsigned int>(tip);
     return col + length;
 }
 
@@ -143,7 +169,7 @@ unsigned int Hud::RenderHealthDigits(unsigned int col)
 {
     const unsigned int health_digits = std::to_string(HEALTH_CAP).length();
     const unsigned int start_col = col - health_digits * 2 - 1; // current health digits + slash + max health digits
-    std::string health_str = std::format("{0:{2}}/{1:^{2}}", std::min(current_health, HEALTH_CAP), std::min(max_health, HEALTH_CAP), health_digits);
+    std::string health_str = std::format("{0:>{2}}/{1:>{2}}", std::min(current_health, HEALTH_CAP), std::min(max_health, HEALTH_CAP), health_digits);
     unsigned int cur_col = start_col;
     for (char c : health_str)
     {
@@ -176,13 +202,14 @@ unsigned int Hud::RenderHealthHearts(unsigned int col)
 
 unsigned int Hud::RenderHealthSmallHearts(unsigned int col)
 {
-    const unsigned int num_small_hearts = GetHealthSmallHeartsCount(max_health % HEARTS_CAP);
-    const unsigned int filled_small_hearts = GetHealthSmallHeartsFilled(current_health % HEARTS_CAP);
+    const unsigned int num_small_hearts = GetHealthSmallHeartsCount(std::min(max_health, HEARTS_CAP));
+    const unsigned int filled_small_hearts = GetHealthSmallHeartsFilled(std::min(current_health, HEARTS_CAP));
     const unsigned int small_hearts_width = GetHealthSmallHeartsWidth();
 
     for(unsigned int i = 0; i < small_hearts_width; ++i)
     {
-        unsigned int cur_col = col - i - 1;
+        // Left to right: heart 1 next to the medium hearts, as in the game
+        unsigned int cur_col = col - small_hearts_width + i;
         bool top_heart_filled = i < filled_small_hearts;
         bool bottom_heart_filled = (i + small_hearts_width) < filled_small_hearts;
         if(i >= num_small_hearts)
@@ -205,8 +232,8 @@ unsigned int Hud::RenderHealthSmallHearts(unsigned int col)
 
 unsigned int Hud::RenderHealthMediumHearts(unsigned int col)
 {
-    const unsigned int num_medium_hearts = GetHealthMediumHeartsCount(max_health % HEARTS_CAP);
-    const unsigned int filled_medium_hearts = GetHealthMediumHeartsFilled(current_health % HEARTS_CAP);
+    const unsigned int num_medium_hearts = GetHealthMediumHeartsCount(std::min(max_health, HEARTS_CAP));
+    const unsigned int filled_medium_hearts = GetHealthMediumHeartsFilled(std::min(current_health, HEARTS_CAP));
     const unsigned int medium_hearts_width = GetHealthMediumHeartsWidth();
 
     if(num_medium_hearts > 0)
@@ -220,10 +247,6 @@ unsigned int Hud::RenderHealthMediumHearts(unsigned int col)
         ++cur_col;
         for(unsigned int i = num_medium_hearts; i > 1; --i)
         {
-            if(filled_medium_hearts == 1 && num_medium_hearts == 2)
-            {
-                cur_col = cur_col;
-            }
             bool right_heart_filled = filled_medium_hearts >= i - 1;
             if(heart_filled)
             {
@@ -243,8 +266,8 @@ unsigned int Hud::RenderHealthMediumHearts(unsigned int col)
             heart_filled = right_heart_filled;
             ++cur_col;
         }
-        tl = {static_cast<int>(heart_filled ? Tiles::LARGE_HEART_FULL_TOP_RIGHT : Tiles::LARGE_HEART_EMPTY_TOP_RIGHT), false, false};
-        tr = {static_cast<int>(heart_filled ? Tiles::LARGE_HEART_FULL_BOTTOM_RIGHT : Tiles::LARGE_HEART_EMPTY_BOTTOM_RIGHT), false, false};
+        tl = {static_cast<int>(heart_filled ? Tiles::MEDIUM_HEART_RIGHT_EDGE_TOP_FULL : Tiles::MEDIUM_HEART_RIGHT_EDGE_TOP_EMPTY), false, false};
+        tr = {static_cast<int>(heart_filled ? Tiles::MEDIUM_HEART_RIGHT_EDGE_BOTTOM_FULL : Tiles::MEDIUM_HEART_RIGHT_EDGE_BOTTOM_EMPTY), false, false};
         Tile(cur_col, 1) = tl;
         Tile(cur_col, 2) = tr;
         ++cur_col;
@@ -255,18 +278,21 @@ unsigned int Hud::RenderHealthMediumHearts(unsigned int col)
 
 unsigned int Hud::RenderHealthLargeHearts(unsigned int col)
 {
-    const unsigned int num_large_hearts = GetHealthLargeHeartsCount(max_health % HEARTS_CAP);
-    const unsigned int filled_large_hearts = GetHealthLargeHeartsFilled(current_health % HEARTS_CAP);    
+    const unsigned int num_large_hearts = GetHealthLargeHeartsCount(std::min(max_health, HEARTS_CAP));
+    const unsigned int filled_large_hearts = GetHealthLargeHeartsFilled(std::min(current_health, HEARTS_CAP));
     const unsigned int large_hearts_width = GetHealthLargeHeartsWidth();
 
     unsigned int cur_col = col - 2;
     for(unsigned int i = 0; i < num_large_hearts; ++i)
     {
         bool heart_filled = i < filled_large_hearts;
-        Tile(cur_col, 1) = static_cast<int>(heart_filled ? Tiles::LARGE_HEART_FULL_TOP_LEFT : Tiles::LARGE_HEART_EMPTY_TOP_LEFT);
-        Tile(cur_col + 1, 1) = static_cast<int>(heart_filled ? Tiles::LARGE_HEART_FULL_TOP_RIGHT : Tiles::LARGE_HEART_EMPTY_TOP_RIGHT);
-        Tile(cur_col, 2) = static_cast<int>(heart_filled ? Tiles::LARGE_HEART_FULL_BOTTOM_LEFT : Tiles::LARGE_HEART_EMPTY_BOTTOM_LEFT);
-        Tile(cur_col + 1, 2) = static_cast<int>(heart_filled ? Tiles::LARGE_HEART_FULL_BOTTOM_RIGHT : Tiles::LARGE_HEART_EMPTY_BOTTOM_RIGHT);
+        // The right half is the left half mirrored (UpdateBigHeartHUD)
+        const auto top = static_cast<int>(heart_filled ? Tiles::LARGE_HEART_FULL_TOP_LEFT : Tiles::LARGE_HEART_EMPTY_TOP_LEFT);
+        const auto bottom = static_cast<int>(heart_filled ? Tiles::LARGE_HEART_FULL_BOTTOM_LEFT : Tiles::LARGE_HEART_EMPTY_BOTTOM_LEFT);
+        Tile(cur_col, 1) = {top, false, false};
+        Tile(cur_col + 1, 1) = {top, false, true};
+        Tile(cur_col, 2) = {bottom, false, false};
+        Tile(cur_col + 1, 2) = {bottom, false, true};
         cur_col -= 2;
     }
     return col - large_hearts_width;

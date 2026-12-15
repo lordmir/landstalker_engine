@@ -23,11 +23,11 @@ public:
             if(GetCurrentHealth() >= GetMaxHealth())
             {
                 SetCurrentHealth(0);
-                SetMaxHealth((GetMaxHealth() + 1) % HEARTS_CAP);
+                SetMaxHealth((GetMaxHealth() + 1) % (HEARTS_CAP + 1));
             }
             else
             {
-                SetCurrentHealth((GetCurrentHealth() + 1) % HEARTS_CAP);
+                SetCurrentHealth((GetCurrentHealth() + 1) % (HEARTS_CAP + 1));
             }
         }
         factor += 0.01f * (direction ? 1.0f : -1.0f);

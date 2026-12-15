@@ -51,6 +51,23 @@ if(EMSCRIPTEN)
 endif()
 add_compile_definitions(PROJECT_NAME="${CMAKE_PROJECT_NAME}")
 
+# The engine's own assets (assets/): the English fonts and charset, the defaults for any text a ROM's
+# fonts don't cover. Embedded in the web build at /assets; copied next to the executable otherwise.
+set(ENGINE_ASSETS_DIR "${CMAKE_SOURCE_DIR}/assets")
+file(GLOB_RECURSE ENGINE_ASSET_FILES CONFIGURE_DEPENDS "${ENGINE_ASSETS_DIR}/*")
+if(EMSCRIPTEN)
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "SHELL:--embed-file ${ENGINE_ASSETS_DIR}@/assets")
+    set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS ${ENGINE_ASSET_FILES})
+else()
+    # Copied after linking, replacing the old copy so removed files go too. Editing an asset relinks
+    # (LINK_DEPENDS, honoured by the Makefile and Ninja generators), so the copy is never stale.
+    set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS ${ENGINE_ASSET_FILES})
+    add_custom_command(
+        TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E remove_directory $<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/assets
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${ENGINE_ASSETS_DIR}" $<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/assets)
+endif()
+
 # All game assets are extracted at runtime from a Landstalker ROM. Without one bundled at ROM_PATH,
 # the user is asked to pick their own, which is then cached (see RomProvider). For development, a
 # ROM can be bundled: LANDSTALKER_ROM if set, otherwise the US ROM from a landstalker_disasm
@@ -108,6 +125,9 @@ if (WIN32)
 endif ()
 
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SDL3::SDL3 yaml-cpp::yaml-cpp pugixml::static landstalker)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE miniz)
+# miniz otherwise #defines zlib's names, which would clash with zlib itself
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 
 install(
     TARGETS ${CMAKE_PROJECT_NAME}
@@ -117,5 +137,7 @@ install(
     ARCHIVE DESTINATION lib
     RUNTIME DESTINATION bin
 )
+
+install(DIRECTORY "${ENGINE_ASSETS_DIR}/" DESTINATION bin/assets)
 
 install(FILES $<TARGET_RUNTIME_DLLS:${CMAKE_PROJECT_NAME}> TYPE BIN)

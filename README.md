@@ -44,7 +44,8 @@ cmake --install build --prefix ./install --config Release
 ```
 (Change `Release` to `Debug` for a debug build)
 - The built executable should be located in the `install/bin` directory.
-- All game assets are extracted at runtime from a Landstalker ROM, which you must supply yourself (US version). On first run you are asked to choose it: with a file dialog on desktop, or a file chooser on the page in the browser. It is then kept so you are only asked once: in your user data directory on desktop (e.g. `~/.local/share/landstalker_engine/dds520/` on Linux), or in the browser's local storage on the web, without being uploaded anywhere. To use a different ROM later, press **Ctrl+O**, or use the **Change ROM** button on the web page; the current ROM is only replaced once the new one has loaded.
+- The game's assets are extracted at runtime from a Landstalker ROM, which you must supply yourself, or read from an [assets archive](#extracting-assets) made from one. Any release works: US, UK, French, German, Japanese or the US beta (the demo dialogue uses US string numbers, so other releases show a short English message with names from the ROM instead). On first run you are asked to choose a ROM or archive (the engine tells them apart by their contents): with a file dialog on desktop, or a file chooser on the page in the browser. It is then kept so you are only asked once: in your user data directory on desktop (e.g. `~/.local/share/landstalker_engine/dds520/` on Linux), or in the browser's local storage on the web, without being uploaded anywhere. To use a different ROM later, press **Ctrl+O**, or use the **Change ROM** button on the web page; the current ROM is only replaced once the new one has loaded.
+- The engine has a few assets of its own, in `assets/` (in the [assets archive](docs/assets_format.md) layout): the English main and menu fonts and the English charset, extracted from the US ROM with `extract_assets`. Text is printed with these by default. When a ROM is loaded, its glyph replaces the default for each character its charset has, and the rest keep the English glyph, so English text written for the engine still prints with, say, the Japanese ROM loaded. The build copies `assets/` next to the executable (embedded at `/assets` for WebAssembly builds).
 - For development, a ROM can be bundled with the build instead (embedded, for WebAssembly builds). By default, `landstalker_us.bin` from a [Landstalker Disassembly](https://github.com/lordmir/landstalker_disasm) checkout alongside this one is bundled if present. To bundle a different ROM, add `-DLANDSTALKER_ROM=/path/to/landstalker.bin` to the first `cmake` command; to bundle none, add `-DLANDSTALKER_BUNDLE_ROM=OFF`.
 
 ## Extracting assets
@@ -54,7 +55,9 @@ The `extract_assets` tool, built alongside the engine (but not for the web), con
 extract_assets landstalker_us.bin assets.zip
 extract_assets ../landstalker_disasm/landstalker_us.asm assets.zip
 ```
-It reads every release: the US, UK, French, German and Japanese ROMs and the US beta, and the disassembly's entry point for each (including the `_expanded` ones). Expanded ROMs can't be read: use their `.asm` file instead, which gives the same assets. Add `--force` to overwrite an existing archive. The engine can't load these archives yet.
+It reads every release: the US, UK, French, German and Japanese ROMs and the US beta, and the disassembly's entry point for each (including the `_expanded` ones). Expanded ROMs can't be read: use their `.asm` file instead, which gives the same assets. Add `--force` to overwrite an existing archive.
+
+The engine loads an archive just like a ROM: choose it when asked, or with **Ctrl+O** / **Change ROM**. Edit the files inside it (strings, fonts, palettes...) and the engine shows your changes. An archive holds the game's own data, so, like the ROM, don't commit or publish it.
 
 ## Credits
 

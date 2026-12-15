@@ -8,15 +8,8 @@
 
 namespace
 {
-    // English character codes (code/include/constants/charset/charset_en.inc)
-    constexpr uint16_t CHR_SPACE = 0x00;
-    constexpr uint16_t CHR_ELLIPSIS_DOT = 0x40;
-    constexpr uint16_t CHR_BEGIN_TALK = 0x47;        // ':' - arms talk mode wherever it is printed
-    constexpr uint16_t CHR_STR_BEGIN = 0x55;         // End of string
-    constexpr uint16_t CHR_SELECTION_POINT = 0x56;   // First control code
-    constexpr uint16_t CHR_HYPHENATION_POINT = 0x69; // Word-wrap hints, found in inserted names
-    constexpr uint16_t CHR_BREAKING_SPACE = 0x6A;
-    constexpr uint16_t CHR_BREAK_POINT = 0x6B;
+    using Control = TextChar::Control;
+    constexpr char32_t CHR_SPACE = U' ';
 
     // Control handlers (HandleControlChars slots)
     constexpr uint16_t CTRL_ABORT = 0x00;
@@ -36,9 +29,9 @@ namespace
     constexpr uint16_t CTRL_NO_OP_ARROW = 0x15;
     constexpr uint16_t CTRL_TEXT_COLOUR_FIRST = 0x16; // $16-$18 fall through to $19
     constexpr uint16_t CTRL_TEXT_COLOUR = 0x19;
-    constexpr uint16_t CTRL_INVALID = 0xFFFF;
+    constexpr char32_t CTRL_INVALID = 0xFFFF;
 
-    // ControlChars: handler for each code from CHR_SELECTION_POINT on
+    // ControlChars: handler for each control code from SELECTION_POINT on
     constexpr std::array<uint16_t, 19> CONTROL_CHARS =
     {
         CTRL_NO_OP_ARROW, CTRL_NEWLINE_UNLESS_HOME, CTRL_NEWLINE, CTRL_PAUSE_1S, CTRL_NUMBER,
@@ -61,11 +54,11 @@ namespace
     constexpr uint8_t BACKGROUND_COLOUR = 0x0A;
     constexpr uint8_t DEFAULT_TEXT_COLOUR = 0x0B;
 
-    // MainFont: 15 rows of 16 bits per glyph, of which the leftmost 12 pixels are drawn
-    constexpr int GLYPH_BYTES = 30;
-    constexpr int GLYPH_ROWS = 15;
+    // MainFont: 16x15 glyphs, of which the leftmost 12 pixels are drawn
+    constexpr int GLYPH_WIDTH = 16;
+    constexpr int GLYPH_HEIGHT = 15;
     constexpr int GLYPH_COLUMNS = 12;
-    constexpr int SPACE_ADVANCE = 8;
+    constexpr int OVERLAY_ROWS = 4;    // An accent's rows (_dgOverlay)
 
     // Continue prompt: 16x16 sprite at VDP ($1A0, $148) = screen (288, 200), box at screen line 160
     constexpr int ARROW_SIZE = 16;
@@ -76,30 +69,14 @@ namespace
     constexpr int FRAMES_1S = 60;
     constexpr int FRAMES_1_5S = 90;
     constexpr int FRAMES_2S = 120;
-
-    // Rearrange a 2x2-tile VDP sprite (tiles in column order) into a linear 16px-wide 4bpp image
-    std::vector<uint8_t> SpriteToLinear(const std::vector<uint8_t>& vdp)
-    {
-        constexpr int TILE_BYTES = 32, TILE_ROW_BYTES = 4, ROW_BYTES = ARROW_SIZE / 2;
-        std::vector<uint8_t> out(ARROW_SIZE * ROW_BYTES);
-        for (int tile = 0; tile < 4 && (tile + 1) * TILE_BYTES <= static_cast<int>(vdp.size()); ++tile)
-        {
-            const int tile_x = tile / 2;
-            const int tile_y = tile % 2;
-            for (int row = 0; row < 8; ++row)
-            {
-                std::memcpy(&out[(tile_y * 8 + row) * ROW_BYTES + tile_x * TILE_ROW_BYTES],
-                    &vdp[tile * TILE_BYTES + row * TILE_ROW_BYTES], TILE_ROW_BYTES);
-            }
-        }
-        return out;
-    }
 }
 
-DialogueBox::DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<const AssetLoader> assets,
-    std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, float x, float y, float scale)
+DialogueBox::DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<const AssetSource> assets,
+    std::shared_ptr<const TextFont> font, std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette,
+    float x, float y, float scale)
     : graphics(graphics)
     , assets(assets)
+    , font(font)
     , ui_tiles(ui_tiles)
     , palette(palette)
     , x(x)
@@ -107,14 +84,19 @@ DialogueBox::DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<con
     , scale(scale)
     , text_colour(DEFAULT_TEXT_COLOUR)
 {
-    if (!assets->IsEnglish())
+    if (font->GetGlyphWidth() != GLYPH_WIDTH || font->GetGlyphHeight() != GLYPH_HEIGHT)
     {
-        throw std::runtime_error("The dialogue engine only supports English (US/UK) ROMs so far");
+        throw std::runtime_error("The dialogue needs a 16x15 font");
     }
     tilemap = assets->GetTextboxTilemap("TextBoxTilemap");
-    font = assets->GetTilesetPixels("MainFont");
-    BuildGlyphWidths();
-    arrow = std::make_unique<Texture>(graphics, SpriteToLinear(assets->GetTilesetPixels("DownArrowGfx")), ARROW_SIZE, ARROW_SIZE, 4);
+    // One 16x16 image (four 8x8 hardware tiles)
+    TileImages arrow_image = assets->GetTileImages("DownArrowGfx");
+    if (arrow_image.width != ARROW_SIZE || arrow_image.height != ARROW_SIZE || arrow_image.bpp != 4 || arrow_image.tiles.empty())
+    {
+        throw std::runtime_error("DownArrowGfx is not a 16x16 4bpp image");
+    }
+    arrow_image.tiles.resize(1);
+    arrow = std::make_unique<Texture>(graphics, arrow_image.Pack(), ARROW_SIZE, ARROW_SIZE, 4);
     arrow->SetColours(palette->GetSdlColours());
     buffer.assign(BUFFER_WIDTH * BUFFER_HEIGHT, BACKGROUND_COLOUR);
 }
@@ -159,7 +141,16 @@ void DialogueBox::DisplayText(uint16_t string_id)
     script.push_back([this, string_id]
     {
         LoadTextboxGraphics();
-        StartString(string_id);
+        StartString(assets->GetMainString(string_id));
+    });
+}
+
+void DialogueBox::DisplayText(GameText text)
+{
+    script.push_back([this, text = std::move(text)]
+    {
+        LoadTextboxGraphics();
+        StartString(text);
     });
 }
 
@@ -215,10 +206,10 @@ void DialogueBox::ReloadTextbox()
 // ---------------------------------------------------------------------------
 // String printer (stringprint.asm), typewriter mode
 
-void DialogueBox::StartString(uint16_t string_id)
+void DialogueBox::StartString(GameText text)
 {
     // InitStringVars: line home back to $01, talk mode off, items popped from the first slot again
-    string = assets->GetMainString(string_id);
+    string = std::move(text);
     string_pos = 0;
     inserted.clear();
     talk_mode = false;
@@ -255,34 +246,37 @@ bool DialogueBox::GetNextChar(Char& c)
     // Inserted names/numbers are drained first; their word-wrap hints are dropped
     while (!inserted.empty())
     {
-        uint16_t word = inserted.front();
+        const TextChar word = inserted.front();
         inserted.pop_front();
-        if (word == CHR_HYPHENATION_POINT || word == CHR_BREAK_POINT)
+        if (word.control)
         {
+            // A breaking space is a plain space; other codes would be printed as whatever glyph has
+            // their number, which no name relies on
+            if (word.Is(Control::BREAKING_SPACE))
+            {
+                c = {false, CHR_SPACE};
+                return true;
+            }
             continue;
         }
-        if (word == CHR_BREAKING_SPACE)
-        {
-            word = CHR_SPACE;
-        }
-        c = {false, word};
+        c = {false, word.value};
         return true;
     }
     if (string_pos >= string.size())
     {
         return false;
     }
-    const uint16_t code = string[string_pos++];
-    if (code == CHR_STR_BEGIN)
+    const TextChar next = string[string_pos++];
+    if (!next.control)
+    {
+        c = {false, next.value};
+        return true;
+    }
+    if (next.Is(Control::STRING_BEGIN))
     {
         return false;
     }
-    if (code < CHR_STR_BEGIN)
-    {
-        c = {false, code};
-        return true;
-    }
-    const std::size_t index = code - CHR_SELECTION_POINT;
+    const std::size_t index = next.value - static_cast<char32_t>(Control::SELECTION_POINT);
     c = {true, index < CONTROL_CHARS.size() ? CONTROL_CHARS[index] : CTRL_INVALID};
     return true;
 }
@@ -306,14 +300,31 @@ void DialogueBox::ProcessChar(const Char& c)
         HandleControl(c.value);
         return;
     }
-    if (c.value == CHR_BEGIN_TALK)
+    const TextFont::Glyph* glyph = font->Find(c.value);
+    if (!glyph)
+    {
+        return; // Neither the ROM's font nor the engine's has this character
+    }
+    if (!glyph->printed_as.empty())
+    {
+        // e.g. the German ss, printed as two capital S
+        for (const char32_t replacement : glyph->printed_as)
+        {
+            if (replacement != c.value)
+            {
+                ProcessChar({false, replacement});
+            }
+        }
+        return;
+    }
+    if (glyph->begins_talk)
     {
         // Lines now start at $11, and the speaker's voice blips start
         talk_mode = true;
         talk_blip_counter = 1;
     }
-    TalkTick(c.value);
-    DrawGlyph(c.value);
+    TalkTick(*glyph);
+    DrawGlyph(*glyph);
     PushWait(1); // The glyph buffer is copied to VRAM after every character, waiting for vblank
 }
 
@@ -352,8 +363,8 @@ void DialogueBox::HandleControl(uint16_t code)
         InsertNewline();
         const auto name = assets->GetCharacterName(PopItem());
         inserted.assign(name.begin(), name.end());
-        inserted.push_back(CHR_BEGIN_TALK);
-        inserted.push_back(CHR_SPACE);
+        inserted.push_back(TextChar::Char(font->GetTalkMarker()));
+        inserted.push_back(TextChar::Char(CHR_SPACE));
         break;
     }
     case CTRL_PAUSE_1S_OR_INPUT:
@@ -369,11 +380,11 @@ void DialogueBox::HandleControl(uint16_t code)
         PushWait(FRAMES_1S);
         break;
     case CTRL_NUMBER:
-        // Decimal without leading zeroes; digit glyphs "0"-"9" are codes 1-10
+        // Decimal without leading zeroes
         inserted.clear();
         for (const char digit : std::to_string(numeric_value))
         {
-            inserted.push_back(static_cast<uint16_t>(digit - '0' + 1));
+            inserted.push_back(TextChar::Char(static_cast<char32_t>(digit)));
         }
         break;
     case CTRL_NEWLINE_AND_PROMPT:
@@ -393,9 +404,9 @@ void DialogueBox::HandleControl(uint16_t code)
 }
 
 // Voice blips in talk mode: two characters on, two off, not counting spaces or ellipsis dots
-void DialogueBox::TalkTick(uint16_t glyph)
+void DialogueBox::TalkTick(const TextFont::Glyph& glyph)
 {
-    if (talk_blip_counter == 0 || glyph == CHR_SPACE || glyph == CHR_ELLIPSIS_DOT)
+    if (talk_blip_counter == 0 || glyph.silent)
     {
         return;
     }
@@ -408,20 +419,22 @@ void DialogueBox::TalkTick(uint16_t glyph)
     }
 }
 
-void DialogueBox::DrawGlyph(uint16_t glyph)
+// _drawGlyph: draw at the cursor and advance it - by the glyph's measured width, or a fixed amount
+// (the space, which draws nothing). An accent's top rows are drawn where the next character goes,
+// leaving the cursor where it was (_dgOverlay takes back exactly what PrintChar added).
+void DialogueBox::DrawGlyph(const TextFont::Glyph& glyph)
 {
-    if (glyph == CHR_SPACE)
-    {
-        cursor_x += SPACE_ADVANCE;
-        return;
-    }
     FrameOp op{FrameOp::Type::DRAW_GLYPH};
-    op.glyph = glyph;
+    op.glyph = &glyph;
+    op.count = glyph.overlay ? OVERLAY_ROWS : GLYPH_HEIGHT;
     op.x = cursor_x;
     op.y = cursor_y;
     op.colour = text_colour;
     frame_ops.push_back(op);
-    cursor_x += glyph < glyph_advance.size() ? glyph_advance[glyph] : 0;
+    if (!glyph.overlay)
+    {
+        cursor_x += glyph.advance.value_or(MeasureAdvance(glyph));
+    }
 }
 
 // Back to the line home on the next line, scrolling the box up a line if it was the last
@@ -577,19 +590,18 @@ void DialogueBox::PushWait(int frames)
 // Draw a glyph's set pixels in the given colour; the background shows through the rest
 void DialogueBox::RenderGlyph(const FrameOp& op)
 {
-    if ((op.glyph + 1) * GLYPH_BYTES > static_cast<int>(font.size()))
+    if (!op.glyph)
     {
         return;
     }
-    const uint8_t* rows = font.data() + op.glyph * GLYPH_BYTES;
-    for (int row = 0; row < GLYPH_ROWS; ++row)
+    const uint8_t* pixels = op.glyph->pixels.data();
+    for (int row = 0; row < op.count && row < GLYPH_HEIGHT; ++row)
     {
-        const uint16_t bits = static_cast<uint16_t>((rows[row * 2] << 8) | rows[row * 2 + 1]);
         const int py = op.y + row;
         for (int col = 0; col < GLYPH_COLUMNS; ++col)
         {
             const int px = op.x + col;
-            if ((bits & (0x8000 >> col)) && px >= 0 && px < BUFFER_WIDTH && py >= 0 && py < BUFFER_HEIGHT)
+            if (pixels[row * GLYPH_WIDTH + col] && px >= 0 && px < BUFFER_WIDTH && py >= 0 && py < BUFFER_HEIGHT)
             {
                 buffer[py * BUFFER_WIDTH + px] = op.colour;
             }
@@ -634,32 +646,25 @@ bool DialogueBox::ReadABCButtons()
     return false;
 }
 
-// Advance of each glyph (PrintChar/_measureRowWidth): for each row, the rightmost set pixel's
-// column + 2 (1 for an empty row); the widest row + 1. A space advances 8.
-void DialogueBox::BuildGlyphWidths()
+// Advance of a glyph (PrintChar/_measureRowWidth): for each row, the rightmost set pixel's column + 2
+// (1 for an empty row); the widest row + 1
+int DialogueBox::MeasureAdvance(const TextFont::Glyph& glyph)
 {
-    const std::size_t glyph_count = font.size() / GLYPH_BYTES;
-    glyph_advance.assign(glyph_count, SPACE_ADVANCE);
-    for (std::size_t glyph = 1; glyph < glyph_count; ++glyph)
+    int widest = 0;
+    for (int row = 0; row < GLYPH_HEIGHT; ++row)
     {
-        int widest = 0;
-        for (int row = 0; row < GLYPH_ROWS; ++row)
+        int row_width = 1;
+        for (int col = GLYPH_COLUMNS - 1; col >= 0; --col)
         {
-            const uint8_t* bytes = font.data() + glyph * GLYPH_BYTES + row * 2;
-            const uint16_t bits = static_cast<uint16_t>((bytes[0] << 8) | bytes[1]);
-            int row_width = 1;
-            for (int col = GLYPH_COLUMNS - 1; col >= 0; --col)
+            if (glyph.pixels[row * GLYPH_WIDTH + col])
             {
-                if (bits & (0x8000 >> col))
-                {
-                    row_width = col + 2;
-                    break;
-                }
+                row_width = col + 2;
+                break;
             }
-            widest = std::max(widest, row_width);
         }
-        glyph_advance[glyph] = static_cast<uint8_t>(widest + 1);
+        widest = std::max(widest, row_width);
     }
+    return widest + 1;
 }
 
 // ---------------------------------------------------------------------------
