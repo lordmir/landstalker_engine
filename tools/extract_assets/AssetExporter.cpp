@@ -1,5 +1,6 @@
 #include "AssetExporter.h"
 #include "IndexedPng.h"
+#include "RomValidation.h"
 
 #include <landstalker/2d_maps/Tilemap2DRLE.h>
 #include <landstalker/audio/AudioTablesYaml.h>
@@ -61,6 +62,56 @@ namespace
     }
 
     // The charset language the string tables use, as in the disassembly's metadata/charset_<lang>.yaml
+    // A build option from the ";; BUILDOPTS = ..." comment at the top of a disassembly entry point
+    // (e.g. landstalker_us.asm), which records the options its ROM is assembled with, e.g.
+    // "REGION=0;NTSC=1;EXPANDED=0;REGION_CHECK=1;..."
+    std::optional<int> ReadBuildOption(const std::filesystem::path& asm_path, const std::string& option)
+    {
+        std::ifstream file(asm_path);
+        std::string line;
+        for (int i = 0; i < 50 && std::getline(file, line); ++i)
+        {
+            if (line.rfind(";; BUILDOPTS", 0) != 0)
+            {
+                continue;
+            }
+            for (std::size_t pos = line.find(option + '='); pos != std::string::npos; pos = line.find(option + '=', pos + 1))
+            {
+                // A whole option name, not the end of a longer one (REGION in REGION_CHECK is fine: '=' follows)
+                const char before = pos == 0 ? ' ' : line[pos - 1];
+                if (before != ' ' && before != ';')
+                {
+                    continue;
+                }
+                try
+                {
+                    return std::stoi(line.substr(pos + option.size() + 1));
+                }
+                catch (const std::exception&)
+                {
+                    return std::nullopt;
+                }
+            }
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    // The disassembly's REGION build option (code/include/macros.inc; 5 is the US beta)
+    std::optional<RomOffsets::Region> RegionFromBuildOption(int value)
+    {
+        switch (value)
+        {
+        case 0: return RomOffsets::Region::US;
+        case 1: return RomOffsets::Region::JP;
+        case 2: return RomOffsets::Region::UK;
+        case 3: return RomOffsets::Region::FR;
+        case 4: return RomOffsets::Region::DE;
+        case 5: return RomOffsets::Region::US_BETA;
+        default: return std::nullopt;
+        }
+    }
+
     std::string LanguageOf(RomOffsets::Region region)
     {
         switch (region)
@@ -116,8 +167,11 @@ namespace
     constexpr std::size_t TILES_PER_ROW = 16;
 }
 
-AssetExporter::AssetExporter(const std::filesystem::path& input)
+AssetExporter::AssetExporter(const std::filesystem::path& input_path)
 {
+    // liblandstalker finds a disassembly's other files relative to the .asm file's folder, and
+    // fails ("Read failed") when given a bare file name, whose folder is empty
+    const std::filesystem::path input = std::filesystem::absolute(input_path);
     std::string ext = input.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (ext == ".asm")
@@ -130,15 +184,24 @@ AssetExporter::AssetExporter(const std::filesystem::path& input)
     }
     else
     {
+        try
+        {
+            ValidateLandstalkerRom(input);
+        }
+        catch (const RomValidationError& e)
+        {
+            if (e.reason == RomValidationError::Reason::EXPANDED)
+            {
+                // Expanded builds only come from the disassembly, which can be read instead
+                throw std::runtime_error(input.string() + ": this ROM is larger than a standard Landstalker ROM, so it "
+                    "looks like an expanded build of the disassembly, which can't be read. Use the disassembly's "
+                    ".asm file instead (e.g. landstalker_us_expanded.asm), which gives the same assets.");
+            }
+            throw std::runtime_error(input.string() + ": " + e.what());
+        }
         Rom rom(input.string());
-        // liblandstalker parses any file of the right size, and can crash on one that isn't
-        // Landstalker, so insist on the build date of a release it knows first
         const auto date = rom.read_array<char>(RomOffsets::BUILD_DATE_BEGIN, RomOffsets::BUILD_DATE_LENGTH);
         build_date = std::string(date.begin(), date.end());
-        if (!RomOffsets::GetRegionFromReleaseDate(*build_date))
-        {
-            throw std::runtime_error(input.string() + " is not a Landstalker ROM, or not a release this tool recognises.");
-        }
         game_data = std::make_shared<GameData>(rom);
         from_rom = true;
     }
@@ -146,10 +209,32 @@ AssetExporter::AssetExporter(const std::filesystem::path& input)
     {
         throw std::runtime_error("Unable to load the game data from " + input.string());
     }
-    const auto region = RomOffsets::GetRegionName(game_data->GetStringData()->GetRegion()).value_or("Unknown");
+    // The region decides the language and whether there's a region-lockout screen (whose strings
+    // are the system strings): the Japanese release and the US beta have none. For a ROM,
+    // liblandstalker knows the region from its build date. For the disassembly it guesses it from
+    // the character set, which can't tell the beta from the US release, and it finds the lockout
+    // strings in the source shared by every region, so trust the entry point's build options.
+    region = game_data->GetStringData()->GetRegion();
+    if (!from_rom)
+    {
+        if (const auto value = ReadBuildOption(input, "REGION"))
+        {
+            region = RegionFromBuildOption(*value).value_or(region);
+        }
+    }
+    has_region_check = region != RomOffsets::Region::JP && region != RomOffsets::Region::US_BETA;
+    if (!from_rom)
+    {
+        if (const auto value = ReadBuildOption(input, "REGION_CHECK"))
+        {
+            has_region_check = *value != 0;
+        }
+    }
+
+    const auto region_name = RomOffsets::GetRegionName(region).value_or("Unknown");
     description = from_rom
-        ? region + " Release ROM (Build Date: " + *build_date + ")"
-        : region + " disassembly (" + input.filename().string() + ")";
+        ? region_name + " Release ROM (Build Date: " + *build_date + ")"
+        : region_name + " disassembly (" + input.filename().string() + ")";
 }
 
 AssetExporter::~AssetExporter() = default;
@@ -164,7 +249,6 @@ void AssetExporter::Export(const FileSink& sink) const
 
 void AssetExporter::ExportManifest(const FileSink& sink) const
 {
-    const auto region = game_data->GetStringData()->GetRegion();
     YAML::Emitter out;
     out << YAML::BeginMap;
     out << YAML::Key << "format" << YAML::Value << "landstalker-assets";
@@ -197,10 +281,12 @@ void AssetExporter::ExportStrings(const FileSink& sink) const
         { StringData::Type::MENU, "menu" },
         { StringData::Type::SYSTEM, "system" },
     };
+    // The system strings are the region-lockout screen's: none in a game without it (see the constructor)
     for (const auto& [type, name] : TABLES)
     {
         std::string text;
-        for (std::size_t i = 0; i < sd->GetStringCount(type); ++i)
+        const std::size_t count = (type == StringData::Type::SYSTEM && !has_region_check) ? 0 : sd->GetStringCount(type);
+        for (std::size_t i = 0; i < count; ++i)
         {
             const std::string line = wstr_to_utf8(sd->GetString(type, i));
             // A blank line or a line break would shift every later string's id

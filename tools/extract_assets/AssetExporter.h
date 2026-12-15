@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include <landstalker/main/RomOffsets.h>
+
 namespace Landstalker
 {
 class GameData;
@@ -46,6 +48,8 @@ private:
     std::shared_ptr<Landstalker::GameData> game_data;
     bool from_rom = false;
     std::optional<std::string> build_date; // ROMs only
+    Landstalker::RomOffsets::Region region = Landstalker::RomOffsets::Region::US;
+    bool has_region_check = true; // Whether the game has the region-lockout screen (and its system strings)
     std::string description;
 };
 

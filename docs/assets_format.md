@@ -64,13 +64,15 @@ The engine reads this file first. It rejects an archive it doesn't understand wi
 ```yaml
 format: landstalker-assets
 version: 1
-language: en                # The strings/ language, matching a charset in the disassembly's metadata/
+language: en                # The strings/ language, matching a charset in the disassembly's metadata/: en, jp, fr or de
 source:                     # Informational: what the archive was generated from
   type: rom                 # rom or disassembly
-  region: USA
+  region: USA               # USA, UK, French, German, Japanese or USA Beta
   build_date: "93/07/13 20:03"   # ROMs only
 generator: extract_assets   # Tool that wrote the archive
 ```
+
+Every release has the same set of files; their contents differ. A build of the disassembly gives the same archive as the matching ROM, apart from `source`. For the disassembly, the region comes from the entry point's `;; BUILDOPTS` comment (`REGION`, and `REGION_CHECK` for whether there are system strings), since liblandstalker can't tell the beta from the US release, or the UK release from the US one, by their files alone.
 
 ## strings/
 
@@ -78,7 +80,7 @@ String files use the Landstalker Editor's string import/export format (`StringEd
 
 - **Layout:** one string per line, in table order. The line number (counting from 1) minus one is the string's id.
 - **Encoding:** text uses liblandstalker's text form for that language's charset. Control codes and characters without a printable form are written as `{XX}`, where `XX` is two hex digits.
-- **Blank lines:** a blank line is not allowed. The editor's importer skips blank lines, which would renumber every string after one. No table in the US or EUR ROMs contains an empty string.
+- **Blank lines:** a blank line is not allowed. The editor's importer skips blank lines, which would renumber every string after one. No table in any release contains an empty string.
 - **Intro and end credits:** `intro.txt` and `end_credits.txt` start with a header row. Each line after it holds one string's positioning fields and its text, as written by `IntroString::Serialise` / `EndCreditString::Serialise`.
 
 | File | Contents |
@@ -86,7 +88,7 @@ String files use the Landstalker Editor's string import/export format (`StringEd
 | `charset.yaml` | Character code → text mappings, in the disassembly's `metadata/charset_*.yaml` format (`StringData::SaveCharsets`) |
 | `main.txt` | Main script strings |
 | `character_names.txt`, `special_character_names.txt`, `default_name.txt` | Speaker names |
-| `item_names.txt`, `menu.txt`, `system.txt` | Item names, menu strings, system messages |
+| `item_names.txt`, `menu.txt`, `system.txt` | Item names, menu strings, system messages. `system.txt` holds the region-lockout screen's text, and is empty for the Japanese release and the US beta, which have no lockout screen |
 | `intro.txt`, `end_credits.txt` | Intro and end credits text, with positions |
 | `talk_sfx.yaml` | Talk sound for each special character (`StringData::ExportSpecialCharTalkSfxYaml`) |
 

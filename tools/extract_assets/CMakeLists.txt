@@ -6,7 +6,10 @@ add_executable(extract_assets
     AssetExporter.cpp
     IndexedPng.cpp
     ZipWriter.cpp
+    # Shared with the engine
+    ${CMAKE_SOURCE_DIR}/src/RomValidation.cpp
 )
+target_include_directories(extract_assets PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # miniz otherwise #defines zlib's names, which would clash with zlib itself
 target_compile_definitions(extract_assets PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 if(LANDSTALKER_BUILD_SHARED)

@@ -54,7 +54,7 @@ The `extract_assets` tool, built alongside the engine (but not for the web), con
 extract_assets landstalker_us.bin assets.zip
 extract_assets ../landstalker_disasm/landstalker_us.asm assets.zip
 ```
-Add `--force` to overwrite an existing archive. The engine can't load these archives yet.
+It reads every release: the US, UK, French, German and Japanese ROMs and the US beta, and the disassembly's entry point for each (including the `_expanded` ones). Expanded ROMs can't be read: use their `.asm` file instead, which gives the same assets. Add `--force` to overwrite an existing archive. The engine can't load these archives yet.
 
 ## Credits
 

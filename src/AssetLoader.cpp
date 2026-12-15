@@ -1,4 +1,5 @@
 #include "AssetLoader.h"
+#include "RomValidation.h"
 #include "Utils.h"
 
 #include <cwchar>
@@ -16,22 +17,8 @@ static constexpr uint16_t MENU_STRING_BASE = 0x40;
 
 AssetLoader::AssetLoader(const std::filesystem::path& rom_path)
 {
-    using Landstalker::RomOffsets;
-    std::error_code ec;
-    const auto size = std::filesystem::file_size(rom_path, ec);
-    if (!ec && size < RomOffsets::EXPECTED_SIZE)
-    {
-        throw std::runtime_error("This file is too small to be a Landstalker ROM (" + std::to_string(size) +
-            " bytes, expected " + std::to_string(RomOffsets::EXPECTED_SIZE) + ").");
-    }
+    ValidateLandstalkerRom(rom_path);
     rom = std::make_unique<Landstalker::Rom>(rom_path.string());
-    // liblandstalker parses any file of the right size and can crash on one that isn't Landstalker,
-    // so insist on the build date of a known release (or a build of the disassembly) first
-    const auto build_date = rom->read_array<char>(RomOffsets::BUILD_DATE_BEGIN, RomOffsets::BUILD_DATE_LENGTH);
-    if (!RomOffsets::GetRegionFromReleaseDate(std::string(build_date.begin(), build_date.end())))
-    {
-        throw std::runtime_error("This is not a Landstalker ROM, or not a release this engine recognises.");
-    }
     graphics_data = std::make_unique<Landstalker::GraphicsData>(*rom);
     string_data = std::make_unique<Landstalker::StringData>(*rom);
 }

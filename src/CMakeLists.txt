@@ -8,6 +8,7 @@ target_include_directories(${CMAKE_PROJECT_NAME}
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Utils.cpp
     AssetLoader.cpp
+    RomValidation.cpp
     DialogueBox.cpp
     RomProvider.cpp
     Graphics.cpp
