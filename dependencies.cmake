@@ -134,11 +134,30 @@ function(InstallBoost)
     FetchContent_MakeAvailable(boost)
 endfunction()
 
+function(InstallMiniz)
+    message("Fetching miniz sources...")
+    FetchContent_Declare(
+        miniz
+        GIT_REPOSITORY https://github.com/richgel999/miniz.git
+        GIT_TAG "77d0dce8627735138c51770d1799a1ef48f2117d" # "3.1.2"
+        GIT_SHALLOW TRUE
+        EXCLUDE_FROM_ALL
+    )
+    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(BUILD_FUZZERS OFF CACHE BOOL "" FORCE)
+    set(INSTALL_PROJECT OFF CACHE BOOL "" FORCE)
+    message("Configuring miniz...")
+    FetchContent_MakeAvailable(miniz)
+endfunction()
+
 function(InstallDependencies)
     # Emscripten has it's own version of libpng
     if(NOT(EMSCRIPTEN))
         InstallZlib()
         InstallLibpng()
+        # ZIP files, for assets archives (only the extract_assets tool uses it so far)
+        InstallMiniz()
     endif()
     InstallPugixml()
     InstallYamlcpp()

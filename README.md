@@ -3,7 +3,13 @@
 This project aims to be a re-implementation of the DDS520 Engine used by Landstalker, ported to modern systems.
 
 ## Live browser demo
-The web browser demo is [here](https://lordmir.github.io/landstalker_engine/). This reflects the current state of the repository.
+The web browser demo is [here](https://lordmir.github.io/landstalker_engine/). This reflects the current state of the `master` branch.
+
+Every branch and pull request has its own demo too, updated whenever it changes:
+- a branch: `https://lordmir.github.io/landstalker_engine/branch/<branch name>/`, e.g. [add_dialogue](https://lordmir.github.io/landstalker_engine/branch/add_dialogue/);
+- a pull request: `https://lordmir.github.io/landstalker_engine/pr/<number>/`, linked from a comment on the pull request.
+
+They are removed when the branch is deleted or the pull request closed. The demo asks for your Landstalker ROM, which stays in your browser.
 
 ## Rationale
 
@@ -40,6 +46,15 @@ cmake --install build --prefix ./install --config Release
 - The built executable should be located in the `install/bin` directory.
 - All game assets are extracted at runtime from a Landstalker ROM, which you must supply yourself (US version). On first run you are asked to choose it: with a file dialog on desktop, or a file chooser on the page in the browser. It is then kept so you are only asked once: in your user data directory on desktop (e.g. `~/.local/share/landstalker_engine/dds520/` on Linux), or in the browser's local storage on the web, without being uploaded anywhere. To use a different ROM later, press **Ctrl+O**, or use the **Change ROM** button on the web page; the current ROM is only replaced once the new one has loaded.
 - For development, a ROM can be bundled with the build instead (embedded, for WebAssembly builds). By default, `landstalker_us.bin` from a [Landstalker Disassembly](https://github.com/lordmir/landstalker_disasm) checkout alongside this one is bundled if present. To bundle a different ROM, add `-DLANDSTALKER_ROM=/path/to/landstalker.bin` to the first `cmake` command; to bundle none, add `-DLANDSTALKER_BUNDLE_ROM=OFF`.
+
+## Extracting assets
+
+The `extract_assets` tool, built alongside the engine (but not for the web), converts a ROM or the disassembly into an assets archive: a ZIP file of editable files (YAML, CSV, text, indexed PNG). The format is described in [docs/assets_format.md](docs/assets_format.md).
+```
+extract_assets landstalker_us.bin assets.zip
+extract_assets ../landstalker_disasm/landstalker_us.asm assets.zip
+```
+Add `--force` to overwrite an existing archive. The engine can't load these archives yet.
 
 ## Credits
 

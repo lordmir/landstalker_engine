@@ -94,6 +94,11 @@ endif()
 
 add_subdirectory("src")
 
+# Command-line tool to convert a ROM or the disassembly into an assets archive (not for the web)
+if(NOT EMSCRIPTEN)
+    add_subdirectory(tools/extract_assets)
+endif()
+
 if (WIN32)
     add_custom_command (
         TARGET "${CMAKE_PROJECT_NAME}" POST_BUILD
