@@ -50,11 +50,13 @@ private:
     unsigned int RenderEkeEke(unsigned int col);
     unsigned int RenderGold(unsigned int col);
 
+    // Gaps between the elements, as in the game: one blank column between the numbers, none between
+    // the sword gauge and the hearts (the gauge takes up any space left over)
     static constexpr unsigned int GOLD_RIGHT_PADDING = 0;
-    static constexpr unsigned int EKEEKE_RIGHT_PADDING = 3;
-    static constexpr unsigned int HEALTH_DIGITS_RIGHT_PADDING = 2;
+    static constexpr unsigned int EKEEKE_RIGHT_PADDING = 1;
+    static constexpr unsigned int HEALTH_DIGITS_RIGHT_PADDING = 1;
     static constexpr unsigned int HEARTS_RIGHT_PADDING = 0;
-    static constexpr unsigned int SWORD_CHARGE_RIGHT_PADDING = 3;
+    static constexpr unsigned int SWORD_CHARGE_RIGHT_PADDING = 0;
     static constexpr unsigned int MIN_SWORD_CHARGE_LENGTH = 4;
     // Tile(x, y) counts the border: the first internal column is x = 1
     static constexpr unsigned int BORDER_WIDTH = 1;
