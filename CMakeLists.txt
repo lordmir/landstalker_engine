@@ -42,20 +42,55 @@ set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES LINKER_LANGUAGE CXX)
 
 add_subdirectory(modules/liblandstalker EXCLUDE_FROM_ALL)
 
-# Copy assets from source to build
 if(EMSCRIPTEN)
-    set(ASSETS_PATH "/assets")
     set(CMAKE_EXECUTABLE_SUFFIX ".html")
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --embed-file ../${ASSETS_PATH}")
-else()
-    set(ASSETS_PATH "./assets")
-    add_custom_command(
-        TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_SOURCE_DIR}/${ASSETS_PATH}
-        $<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/${ASSETS_PATH})
+    # ROM file picker, with the chosen ROM cached in IndexedDB (src/web/rom_picker.js)
+    set(ROM_PICKER_JS "${CMAKE_SOURCE_DIR}/src/web/rom_picker.js")
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -lidbfs.js -sFORCE_FILESYSTEM=1 "SHELL:--pre-js ${ROM_PICKER_JS}")
+    set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${ROM_PICKER_JS}")
 endif()
-add_compile_definitions(ASSETS_PATH="${ASSETS_PATH}" PROJECT_NAME="${CMAKE_PROJECT_NAME}")
+add_compile_definitions(PROJECT_NAME="${CMAKE_PROJECT_NAME}")
+
+# All game assets are extracted at runtime from a Landstalker ROM. Without one bundled at ROM_PATH,
+# the user is asked to pick their own, which is then cached (see RomProvider). For development, a
+# ROM can be bundled: LANDSTALKER_ROM if set, otherwise the US ROM from a landstalker_disasm
+# checkout alongside this one, if present. It is never copied into the source tree or installed.
+set(LANDSTALKER_ROM "" CACHE FILEPATH "Path to a Landstalker ROM to bundle with the build (optional)")
+option(LANDSTALKER_BUNDLE_ROM "Bundle a ROM with the build, if one is found" ON)
+set(BUNDLED_ROM "${LANDSTALKER_ROM}")
+if(NOT LANDSTALKER_BUNDLE_ROM)
+    set(BUNDLED_ROM "")
+elseif(NOT BUNDLED_ROM)
+    cmake_path(SET _sibling_rom NORMALIZE "${CMAKE_SOURCE_DIR}/../landstalker_disasm/landstalker_us.bin")
+    if(EXISTS "${_sibling_rom}")
+        set(BUNDLED_ROM "${_sibling_rom}")
+    endif()
+endif()
+if(EMSCRIPTEN)
+    set(ROM_PATH "/rom/landstalker.bin")
+else()
+    set(ROM_PATH "./rom/landstalker.bin")
+endif()
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE ROM_PATH="${ROM_PATH}")
+
+if(BUNDLED_ROM)
+    if(NOT EXISTS "${BUNDLED_ROM}")
+        message(FATAL_ERROR "LANDSTALKER_ROM is set to \"${BUNDLED_ROM}\", but that file does not exist")
+    endif()
+    message(STATUS "Bundling ROM: ${BUNDLED_ROM}")
+    if(EMSCRIPTEN)
+        target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "SHELL:--embed-file ${BUNDLED_ROM}@${ROM_PATH}")
+        set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${BUNDLED_ROM}")
+    else()
+        add_custom_command(
+            TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${BUNDLED_ROM}"
+            $<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/${ROM_PATH})
+    endif()
+else()
+    message(STATUS "No ROM bundled: the user will be asked for one")
+endif()
 
 add_subdirectory("src")
 
@@ -76,9 +111,6 @@ install(
     LIBRARY DESTINATION lib
     ARCHIVE DESTINATION lib
     RUNTIME DESTINATION bin
-)
-install(
-    DIRECTORY "${CMAKE_SOURCE_DIR}/${ASSETS_PATH}" DESTINATION bin
 )
 
 install(FILES $<TARGET_RUNTIME_DLLS:${CMAKE_PROJECT_NAME}> TYPE BIN)

@@ -22,6 +22,11 @@ static const std::vector<SDL_Color> DEFAULT_PALETTE = {
 };
 
 Texture::Texture(std::shared_ptr<Graphics> graphics, const std::filesystem::path& path, unsigned int tile_w, unsigned int tile_h, unsigned int bitdepth)
+    : Texture(graphics, read_bytes(path), tile_w, tile_h, bitdepth)
+{
+}
+
+Texture::Texture(std::shared_ptr<Graphics> graphics, std::vector<uint8_t> pixels, unsigned int tile_w, unsigned int tile_h, unsigned int bitdepth)
 	: tile_width(tile_w)
 	, tile_height(tile_h)
 	, bitdepth(bitdepth)
@@ -34,7 +39,7 @@ Texture::Texture(std::shared_ptr<Graphics> graphics, const std::filesystem::path
 	, tex(nullptr)
 	, surf(nullptr)
 {
-    bytes = std::make_unique<std::vector<uint8_t>>(read_bytes(path));
+    bytes = std::make_unique<std::vector<uint8_t>>(std::move(pixels));
 
     total_h = bytes->size() / stride;
     tile_count = total_h / tile_h;

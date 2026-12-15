@@ -38,6 +38,8 @@ cmake --install build --prefix ./install --config Release
 ```
 (Change `Release` to `Debug` for a debug build)
 - The built executable should be located in the `install/bin` directory.
+- All game assets are extracted at runtime from a Landstalker ROM, which you must supply yourself (US version). On first run you are asked to choose it: with a file dialog on desktop, or a file chooser on the page in the browser. It is then kept so you are only asked once: in your user data directory on desktop (e.g. `~/.local/share/landstalker_engine/dds520/` on Linux), or in the browser's local storage on the web, without being uploaded anywhere. To use a different ROM later, press **Ctrl+O**, or use the **Change ROM** button on the web page; the current ROM is only replaced once the new one has loaded.
+- For development, a ROM can be bundled with the build instead (embedded, for WebAssembly builds). By default, `landstalker_us.bin` from a [Landstalker Disassembly](https://github.com/lordmir/landstalker_disasm) checkout alongside this one is bundled if present. To bundle a different ROM, add `-DLANDSTALKER_ROM=/path/to/landstalker.bin` to the first `cmake` command; to bundle none, add `-DLANDSTALKER_BUNDLE_ROM=OFF`.
 
 ## Credits
 

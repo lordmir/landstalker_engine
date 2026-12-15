@@ -46,19 +46,8 @@ const std::array<SDL_Color, 16> Palette::DEFAULT_COLOURS =
 
 
 Palette::Palette(const std::filesystem::path& path, unsigned int begin, bool use_default_colours)
+    : Palette(unpack_vec<uint16_t>(read_bytes(path)), begin, use_default_colours)
 {
-    auto palette = unpack_vec<uint16_t>(read_bytes(path));
-    colours.resize(palette.size() + begin);
-    if(use_default_colours)
-    {
-        colours.assign(DEFAULT_COLOURS.begin(), DEFAULT_COLOURS.end());
-    }
-    std::transform(palette.cbegin(), palette.cend(), colours.begin() + begin, GenesisToSdlColour);
-    if(!colours.empty() && use_default_colours)
-    {
-        colours[0].a = 0x00;
-    }
-    init_colours = colours;
 }
 
 Palette::Palette(const std::vector<SDL_Color>& src, unsigned int begin, bool use_default_colours)

@@ -1,0 +1,153 @@
+#ifndef _DIALOGUE_BOX_H_
+#define _DIALOGUE_BOX_H_
+
+#include "Drawable.h"
+#include "AssetLoader.h"
+#include "Graphics.h"
+#include "Palette.h"
+#include "Texture.h"
+
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <vector>
+
+// The in-game dialogue textbox: a port of the original text engine (code/text/stringprint.asm,
+// glyphrender.asm, textbox.asm and the textbox side of the script interpreter).
+//
+// As in the original, text is drawn glyph by glyph into a 288x48 pixel buffer (36 8px columns,
+// three 16px lines) in typewriter fashion, one character per frame, with proportional spacing
+// measured from the font, per-character wrapping, an animated scroll when the box is full, and the
+// control codes for speaker/item names, numbers, prompts and pauses. The box itself is drawn from
+// the ROM's TextBoxTilemap.
+//
+// The original prints synchronously, waiting for vblank between steps. Here every step that waits
+// is queued as a frame operation and run from OnTick (60Hz), so the timing matches frame for frame.
+// Script-level actions (cf. ProcessScriptWord) are queued too and run in order once the box is idle.
+class DialogueBox : public Drawable
+{
+public:
+    DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<const AssetLoader> assets,
+        std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette,
+        float x = 0.0f, float y = 0.0f, float scale = 2.0f);
+    ~DialogueBox() override;
+
+    // Script actions, run in the order queued
+    void SwitchSpeaker(uint16_t character);           // Action 6: new speaker, box cleared
+    void SetTextItem(unsigned int slot, uint16_t value); // Actions 0-3: names/items popped by the string
+    void SetNumber(uint32_t value);                   // Action 4: value printed by the number code
+    void DisplayText(uint16_t string_id);             // Print a main string, opening the box if needed
+    void CloseTextbox();                              // Script word bit 14
+    void Sleep(unsigned int frames);
+
+    // No script actions queued and nothing being printed
+    bool IsIdle() const;
+
+    // Called with the speaker's sound effect id for each voice blip (there is no audio output yet)
+    void SetTalkBlipHandler(std::function<void(uint8_t)> handler) { talk_blip_handler = std::move(handler); }
+
+    float GetWidthPixels() const;
+    float GetHeightPixels() const;
+    void SetPosition(float x, float y) { this->x = x; this->y = y; }
+
+    void OnTick(unsigned int total_ticks) override;
+    void Draw(SDL_Renderer* renderer) override;
+
+private:
+    // A character fetched from the string: a glyph code, or a control handler code
+    struct Char
+    {
+        bool control = false;
+        uint16_t value = 0;
+    };
+
+    // Work that has to happen on a particular frame
+    struct FrameOp
+    {
+        enum class Type { WAIT, PAUSE_OR_INPUT, WAIT_FOR_INPUT, CONTINUE_PROMPT,
+                          DRAW_GLYPH, SCROLL_STEP, CLEAR, SHOW, HIDE, TALK_BLIP };
+        Type type;
+        int count = 0;   // WAIT/PAUSE_OR_INPUT: frames left; prompts: wait phase
+        uint16_t glyph = 0;
+        int x = 0;
+        int y = 0;
+        uint8_t colour = 0;
+    };
+
+    // Script layer (scriptfuncs_interpreter.asm)
+    void LoadTextboxGraphics();
+    void ReloadTextbox();
+
+    // String printer (stringprint.asm)
+    void StartString(uint16_t string_id);
+    void PrintStep();
+    bool GetNextChar(Char& c);
+    void ProcessCharWithWrap(const Char& c);
+    void ProcessChar(const Char& c);
+    void HandleControl(uint16_t code);
+    void TalkTick(uint16_t glyph);
+    void DrawGlyph(uint16_t glyph);
+    void NewLine();
+    void InsertNewline();
+    uint16_t PopItem();
+    int GetLineHome() const { return talk_mode ? 0x11 : 0x01; }
+
+    // Frame operations
+    bool RunFrameOp(FrameOp& op, bool abc_held, bool& done);
+    void PushWait(int frames);
+    void RenderGlyph(const FrameOp& op);
+    void ScrollStep();
+    void ClearBuffer();
+    void UpdateContinueArrow();
+    static bool ReadABCButtons();
+
+    void BuildGlyphWidths();
+    void UpdateBufferTexture(SDL_Renderer* renderer);
+
+    std::shared_ptr<Graphics> graphics;
+    std::shared_ptr<const AssetLoader> assets;
+    std::shared_ptr<Texture> ui_tiles;
+    std::shared_ptr<Palette> palette;
+    std::unique_ptr<Texture> arrow;
+    TilemapData tilemap;
+    std::vector<uint8_t> font;
+    std::vector<uint8_t> glyph_advance;
+    float x;
+    float y;
+    float scale;
+
+    // Glyph buffer (g_ScreenBuffer), one palette index per pixel
+    std::vector<uint8_t> buffer;
+    bool buffer_dirty = true;
+    SDL_Texture* buffer_texture = nullptr;
+
+    // Textbox state
+    bool box_up = false;    // g_TextboxState bit 0
+    bool box_visible = false;
+    bool arrow_visible = false;
+    uint8_t arrow_blink = 0;
+
+    // Printer state
+    int cursor_x = 1;       // g_TextCursorX
+    int cursor_y = 1;       // g_TextCursorY
+    uint8_t text_colour;    // g_TextColour
+    bool talk_mode = false; // g_TextFlags bit 5 (line home $11)
+    uint8_t talk_blip_counter = 0;
+    uint8_t talk_sound_effect = 0;
+    std::array<uint16_t, 4> text_items{}; // g_CurrentTextItem, g_TextItemSlot1-3
+    unsigned int text_item_ptr = 0;
+    uint32_t numeric_value = 0;           // g_PrintNumericDwordValue
+    bool printing = false;
+    bool first_char = false;
+    std::vector<uint16_t> string;
+    std::size_t string_pos = 0;
+    std::deque<uint16_t> inserted;        // g_InsertedString
+
+    std::deque<FrameOp> frame_ops;
+    std::deque<std::function<void()>> script;
+    std::function<void(uint8_t)> talk_blip_handler;
+};
+
+#endif // _DIALOGUE_BOX_H_

@@ -19,6 +19,7 @@ public:
     };
 
     Texture(std::shared_ptr<Graphics> graphics, const std::filesystem::path& path, unsigned int tile_w, unsigned int tile_h, unsigned int bitdepth);
+    Texture(std::shared_ptr<Graphics> graphics, std::vector<uint8_t> pixels, unsigned int tile_w, unsigned int tile_h, unsigned int bitdepth);
     Texture(const Texture& rhs);
     virtual ~Texture();
 
