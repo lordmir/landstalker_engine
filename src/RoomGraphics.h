@@ -22,6 +22,9 @@ struct RoomInfo
     std::string primary_blockset;   // The tileset's base blockset (liblandstalker's "pri_blockset")
     std::string secondary_blockset; // Appended to it ("sec_blockset")
     std::string palette;
+    // The lowest floor level in the room (liblandstalker's room_z_begin): the game doesn't apply
+    // gravity to the player there (ProcessGravity, gravity.asm)
+    int min_level = 0;
 };
 
 // A block is 2x2 tiles, as 16-bit tile words in the order top-left, top-right, bottom-left,

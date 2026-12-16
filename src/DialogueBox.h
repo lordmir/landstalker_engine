@@ -9,6 +9,8 @@
 #include "Palette.h"
 #include "Texture.h"
 
+#include <SDL3/SDL_scancode.h>
+
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -52,6 +54,10 @@ public:
 
     // No script actions queued and nothing being printed
     bool IsIdle() const;
+
+    // The keys that work as the game's A, B and C buttons: going on past prompts and pauses. Z, X,
+    // C, Return and Space unless set.
+    void SetAdvanceKeys(std::vector<SDL_Scancode> keys) { advance_keys = std::move(keys); }
 
     // Called with the speaker's sound effect id for each voice blip (there is no audio output yet)
     void SetTalkBlipHandler(std::function<void(uint8_t)> handler) { talk_blip_handler = std::move(handler); }
@@ -109,7 +115,7 @@ private:
     void ScrollStep();
     void ClearBuffer();
     void UpdateContinueArrow();
-    static bool ReadABCButtons();
+    bool ReadABCButtons() const;
 
     static int MeasureAdvance(const TextFont::Glyph& glyph);
     void UpdateBufferTexture(SDL_Renderer* renderer);
@@ -155,6 +161,7 @@ private:
     std::deque<FrameOp> frame_ops;
     std::deque<std::function<void()>> script;
     std::function<void(uint8_t)> talk_blip_handler;
+    std::vector<SDL_Scancode> advance_keys{SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE};
 };
 
 #endif // _DIALOGUE_BOX_H_

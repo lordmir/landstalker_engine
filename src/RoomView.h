@@ -10,14 +10,15 @@
 
 #include <array>
 #include <memory>
+#include <vector>
 
 class Graphics;
 
-// Draws a room's map layers, with a sprite (the player) among them, filling the window, with a
-// camera the arrow keys scroll. As on the Mega Drive, each layer is split by its tiles' priority
-// bit and the sprite goes between the low and high tiles, or over everything if its own priority
-// is high (see TilePriority). Each part is drawn flat once, when it is set, into an 8-bit texture
-// coloured by its palette, so a frame is a handful of draws.
+// Draws a room's map layers, with a sprite (the player) among them, filling the window, seen
+// through a camera the game moves (see CentreOn). As on the Mega Drive, each layer is split by
+// its tiles' priority bit and the sprite goes between the low and high tiles, or over everything
+// if its own priority is high (see TilePriority). Each part is drawn flat once, when it is set,
+// into an 8-bit texture coloured by its palette, so a frame is a handful of draws.
 class RoomView : public Drawable
 {
 public:
@@ -26,26 +27,29 @@ public:
     RoomView(const RoomView&) = delete;
     RoomView& operator=(const RoomView&) = delete;
 
-    // Replace the room shown, removing any sprite, and centre the camera on it. Throws if its
+    // Replace the room shown, hiding the sprite, and centre the camera on it. Throws if its
     // textures can't be made, leaving the old room showing.
     void SetRoom(const RoomGraphics& room);
-    // Show no room
+    // Show no room, and hide the sprite
     void Clear();
 
-    // Show a sprite in the room: frame of sheet, mirrored if hflip, with its anchor at anchor (in
-    // the room's layer image pixels, see GetEntityAnchor), coloured by palette (Genesis colours;
-    // colour 0 is transparent). Throws if its texture can't be made, leaving the old one showing.
-    void SetSprite(const SpriteSheet& sheet, std::size_t frame, bool hflip, const std::array<uint16_t, 16>& palette,
-        PixelPosition anchor, bool high_priority);
-    void ClearSprite();
+    // Give the sprite its graphics: every frame of sheet, coloured by palette (Genesis colours;
+    // colour 0 is transparent). Each frame is made into a texture now, so changing frame costs
+    // nothing. Hides the sprite. Throws if a texture can't be made, leaving the old graphics.
+    void SetSpriteGraphics(const SpriteSheet& sheet, const std::array<uint16_t, 16>& palette);
+    // Show the sprite: frame of its sheet (an index into SpriteSheet::frames), mirrored if hflip,
+    // with its anchor at anchor (in the room's layer image pixels, see GetEntityAnchor). Cheap, so
+    // it can be done every frame. Throws std::out_of_range for a frame the sheet hasn't got.
+    void ShowSprite(std::size_t frame, PixelPosition anchor, bool hflip, bool high_priority);
+    void HideSprite();
 
-    // Move the camera so this point of the room is in the middle of the view
+    // Move the camera so this point of the room is in the middle of the view. As in the game, the
+    // camera isn't kept over the room: what's beyond its edges shows as the backdrop.
     void CentreOn(int x, int y);
 
     void SetLayerVisible(RoomLayer layer, bool visible);
     bool IsLayerVisible(RoomLayer layer) const;
 
-    void OnTick(unsigned int total_ticks) override;
     void Draw(SDL_Renderer* renderer) override;
 
 private:
@@ -62,25 +66,31 @@ private:
         LAYER_PART_COUNT,
     };
 
-    struct Sprite
+    // The sprite's graphics: a texture for each frame of its sheet, all the same size
+    struct SpriteFrames
     {
-        SDL_Texture* texture = nullptr;
-        int x = 0; // Top-left of its frame, in layer image pixels
-        int y = 0;
+        std::vector<SDL_Texture*> textures;
         int width = 0;
         int height = 0;
+        int origin_x = 0; // The anchor's place in a frame, unmirrored
+        int origin_y = 0;
+    };
+    // Where the sprite is shown, if it is
+    struct Sprite
+    {
+        bool shown = false;
+        std::size_t frame = 0;
+        int x = 0; // Top-left of its frame, in layer image pixels
+        int y = 0;
         bool hflip = false;
         bool high_priority = true;
     };
-
-    // Game pixels the arrow keys scroll the camera by each tick (1/60s)
-    static constexpr float SCROLL_SPEED = 4.0f;
 
     static Colours ToColours(const std::array<uint16_t, 16>& palette);
     SDL_Texture* CreateImageTexture(const RoomLayerImage& image, SDL_Palette* image_palette, const Colours& image_colours);
     SDL_Texture* CreateRgbaTexture(const RoomLayerImage& image, const Colours& image_colours) const;
     void DestroyTextures();
-    void ClampCamera();
+    static void DestroySpriteFrames(SpriteFrames& frames);
     float GetViewWidth() const;
     float GetViewHeight() const;
     void DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const;
@@ -94,6 +104,7 @@ private:
     bool use_indexed = true;
     std::array<SDL_Texture*, LAYER_PART_COUNT> layer_parts{};
     std::array<bool, 2> layer_visible{true, true}; // Indexed by RoomLayer
+    SpriteFrames sprite_frames;
     Sprite sprite;
     int width = 0;
     int height = 0;

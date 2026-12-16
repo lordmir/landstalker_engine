@@ -28,10 +28,24 @@ double Timer::GetDelta()
 void Timer::ProcessTicks(std::function<void(unsigned int)> tick_handler)
 {
     Initialise();
-    uint64_t current_timer = SDL_GetPerformanceCounter();
-    double tick_delta = (current_timer - last_tick) / static_cast<double>(SDL_GetPerformanceFrequency());
-    unsigned int ticks_to_process = static_cast<unsigned int>(tick_delta / TARGET_TICK_DELTA) - total_ticks;
-    for (unsigned int i = 0; i < ticks_to_process; ++i)
+    const uint64_t current_timer = SDL_GetPerformanceCounter();
+    const uint64_t frequency = SDL_GetPerformanceFrequency();
+    const double tick_delta = (current_timer - last_tick) / static_cast<double>(frequency);
+    const auto ticks_due = static_cast<uint64_t>(tick_delta / TARGET_TICK_DELTA);
+    if (ticks_due <= total_ticks)
+    {
+        return;
+    }
+    uint64_t ticks_to_process = ticks_due - total_ticks;
+    if (ticks_to_process > MAX_TICKS_PER_FRAME)
+    {
+        // Drop the backlog by moving the start of the clock on past it (rounding down, so no more
+        // than the ticks dropped are lost)
+        const uint64_t dropped = ticks_to_process - MAX_TICKS_PER_FRAME;
+        last_tick += static_cast<uint64_t>(dropped * TARGET_TICK_DELTA * frequency);
+        ticks_to_process = MAX_TICKS_PER_FRAME;
+    }
+    for (uint64_t i = 0; i < ticks_to_process; ++i)
     {
         tick_handler(total_ticks);
         ++total_ticks;

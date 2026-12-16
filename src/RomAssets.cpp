@@ -207,6 +207,7 @@ RoomGraphics RomAssets::GetRoom(uint16_t index) const
     out.info.primary_blockset = blocksets.front()->GetName();
     out.info.secondary_blockset = blocksets.back()->GetName();
     out.info.palette = palettes[room->room_palette]->GetName();
+    out.info.min_level = room->room_z_begin;
 
     out.tileset = ToTileImages(*tileset->GetData());
     for (const auto& entry : blocksets)

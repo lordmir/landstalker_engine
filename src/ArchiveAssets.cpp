@@ -687,6 +687,12 @@ RoomGraphics ArchiveAssets::GetRoom(uint16_t index) const
     out.info.primary_blockset = get_name("pri_blockset");
     out.info.secondary_blockset = get_name("sec_blockset");
     out.info.palette = get_name("room_palette");
+    // As liblandstalker reads it (RoomToYaml): a level, 0-15. Archives always have it, but it's
+    // only needed for gravity, so a room without it still shows
+    if (room["room_z_begin"])
+    {
+        out.info.min_level = RequireInt(room, "room_z_begin", 0, 0x0F, path + " in " + files->GetName());
+    }
 
     const std::string tileset_base = "graphics/tilesets/" + out.info.tileset;
     out.tileset = ReadTileImages(*files, tileset_base);

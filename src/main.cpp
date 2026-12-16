@@ -27,6 +27,7 @@
 #include "DefaultAssets.h"
 #include "GameText.h"
 #include "EntityPlacement.h"
+#include "Player.h"
 #include "RoomView.h"
 
 std::shared_ptr<Graphics> graphics;
@@ -45,7 +46,15 @@ struct PlayerGraphics
     SpriteSheet sheet;
     std::array<uint16_t, 16> palette{};
 };
-std::optional<PlayerGraphics> player;
+// The player walking about the room shown, whose graphics the room view has
+struct PlayerState
+{
+    PlayerGraphics graphics;
+    Player walker;
+    // Whether a frame the sheet lacks has been logged: only the first is
+    bool frame_substituted = false;
+};
+std::optional<PlayerState> player;
 constexpr uint8_t PLAYER_SPRITE = 0; // Nigel
 
 // The room shown first: Verla Mine, B1F
@@ -91,9 +100,6 @@ static void QueueDemoScript(DialogueBox& box, const AssetSource& assets)
     box.Sleep(60);
 }
 
-// Show a room, named in the window title. A room that can't be shown is logged, named as such in
-// the title, and leaves the view empty: one bad room in a ROM hack or an edited archive shouldn't
-// stop the rest from being viewed.
 // The player's sprite and palette, or nothing (logged) if the source hasn't got them: rooms still show
 static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets)
 {
@@ -106,9 +112,10 @@ static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets)
             SDL_Log("No player to show: the assets have no %s", sheet ? "player palette" : "sprites");
             return std::nullopt;
         }
-        if (sheet->animations.empty() || sheet->animations.front().empty())
+        // Something to stand: any frame the game would show missing has a stand-in (see ChooseSheetFrame)
+        if (!ChooseSheetFrame(*sheet, SpritePose{}))
         {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No player to show: the player's sprite has no animations");
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No player to show: the player's sprite has no frame to stand in");
             return std::nullopt;
         }
         return PlayerGraphics{std::move(*sheet), *palette};
@@ -120,35 +127,64 @@ static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets)
     }
 }
 
-// Stand the player somewhere sensible in the room (see FindPlayerStart), and centre the view on them
-static void PlacePlayer(RoomView& view, const PlayerGraphics& player_graphics, const RoomGraphics& room)
+// Draw the player where they are now, in the frame the game would show, and keep the camera on
+// them: as in the game, it follows their feet exactly, with no lag. (The game keeps them 8 pixels
+// above the middle of its 224 lines, at (160, 104); here they're in the middle of the window, which
+// has the HUD over its top and the dialogue over its bottom.) Cheap: the view has every frame.
+static void ShowPlayer(RoomView& view, PlayerState& state)
 {
-    const EntityPosition position = FindPlayerStart(room);
-    // Standing still: the first frame of the idle animation for the way the player faces. The
-    // game has one for facing away from the camera (animation 0) and one for facing it (1), and
-    // mirrors them for the other two directions (playeranim.asm).
-    const bool towards_camera = position.facing == Facing::SOUTH_EAST || position.facing == Facing::SOUTH_WEST;
-    const bool mirrored = position.facing == Facing::SOUTH_EAST || position.facing == Facing::NORTH_WEST;
-    const auto& animations = player_graphics.sheet.animations;
-    const auto& animation = animations[towards_camera && animations.size() > 1 && !animations[1].empty() ? 1 : 0];
-    const PixelPosition anchor = GetEntityAnchor(room.map, position);
-    const bool high_priority = IsSpriteHighPriority(room.map, position);
-    view.SetSprite(player_graphics.sheet, animation.front(), mirrored, player_graphics.palette, anchor, high_priority);
-    // On the player's middle rather than their feet: about one level up
-    view.CentreOn(anchor.x, anchor.y - 16);
-    SDL_Log("Player at (%d, %d), z %d, %s priority", position.x, position.y, position.z, high_priority ? "high" : "low");
+    if (!state.walker.IsInRoom())
+    {
+        return;
+    }
+    const SpritePose& pose = state.walker.GetPose();
+    // LoadPlayer checked there's always a frame to show
+    const SheetFrame frame = *ChooseSheetFrame(state.graphics.sheet, pose);
+    if (!frame.exact && !state.frame_substituted)
+    {
+        state.frame_substituted = true;
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The player's sprite has no frame %zu in animation %zu: showing sheet frame "
+            "%zu instead (and so on for any others missing)", pose.frame, pose.animation, frame.index);
+    }
+    const PixelPosition anchor = state.walker.GetAnchor();
+    view.ShowSprite(frame.index, anchor, pose.hflip, state.walker.IsHighPriority());
+    view.CentreOn(anchor.x, anchor.y);
 }
 
-static void ShowRoom(RoomView& view, const AssetSource& assets, const std::optional<PlayerGraphics>& player_graphics, uint16_t index)
+// The joypad, on the keyboard: the arrow keys, Z, X and C for A, B and C, and Return for Start
+static Joypad ReadJoypad()
+{
+    auto& keyboard = Keyboard::GetInstance();
+    Joypad pad;
+    pad.up = keyboard.IsKeyPressed(SDL_SCANCODE_UP);
+    pad.down = keyboard.IsKeyPressed(SDL_SCANCODE_DOWN);
+    pad.left = keyboard.IsKeyPressed(SDL_SCANCODE_LEFT);
+    pad.right = keyboard.IsKeyPressed(SDL_SCANCODE_RIGHT);
+    pad.a = keyboard.IsKeyPressed(SDL_SCANCODE_Z);
+    pad.b = keyboard.IsKeyPressed(SDL_SCANCODE_X);
+    pad.c = keyboard.IsKeyPressed(SDL_SCANCODE_C);
+    pad.start = keyboard.IsKeyPressed(SDL_SCANCODE_RETURN);
+    return pad;
+}
+
+// Show a room, named in the window title, with the player standing in it. A room that can't be
+// shown is logged, named as such in the title, and leaves the view empty: one bad room in a ROM
+// hack or an edited archive shouldn't stop the rest from being viewed.
+static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<PlayerState>& player_state, uint16_t index)
 {
     std::string title;
     try
     {
         const RoomGraphics room = assets.GetRoom(index);
         view.SetRoom(room);
-        if (player_graphics)
+        if (player_state)
         {
-            PlacePlayer(view, *player_graphics, room);
+            // Stand the player somewhere sensible in the room (see FindPlayerStart)
+            player_state->walker.Enter(room);
+            ShowPlayer(view, *player_state);
+            const EntityPosition& position = player_state->walker.GetPosition();
+            SDL_Log("Player at (%d, %d), z %d, %s priority", position.x, position.y, position.z,
+                player_state->walker.IsHighPriority() ? "high" : "low");
         }
         // e.g. "Verla Mine/B1F/240 Revolving Spiked Ball Room (Map327)"
         title = std::string(PROJECT_NAME) + " - " + room.info.display_name + " (" +
@@ -158,6 +194,10 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, const std::optio
     catch (const std::exception& e)
     {
         view.Clear();
+        if (player_state)
+        {
+            player_state->walker.Leave();
+        }
         title = std::string(PROJECT_NAME) + " - room " + std::to_string(index) + " can't be shown";
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to show room %u: %s", index, e.what());
     }
@@ -198,7 +238,9 @@ static void Init(const std::filesystem::path& path)
     }
     auto ui_tiles = std::make_shared<Texture>(graphics, ui_images.Pack(), 8, 8, 4);
     auto ui_pal = std::make_shared<Palette>(assets->GetPalette("StatusBarPal"), 10, true);
-    ui_pal->SetSdlColour(15, {0, 0, 0, 0}); // Make index 15 fully transparent
+    // As in the game, colour 15 is opaque black, for the outlines (only colour 0 is transparent):
+    // InitPalettes, screeninit.asm
+    ui_pal->SetSdlColour(15, Palette::GenesisToSdlColour(0x0000));
     ui_tiles->SetColours(ui_pal->GetSdlColours());
     menu_font->SetColours(ui_pal->GetSdlColours());
 
@@ -227,12 +269,23 @@ static void Init(const std::filesystem::path& path)
     // The room fills the window, under everything else. An assets archive made before rooms were
     // added has none: the rest still works.
     std::shared_ptr<RoomView> new_room_view;
-    std::optional<PlayerGraphics> new_player;
+    std::optional<PlayerState> new_player;
     uint16_t new_room = 0;
     if (assets->GetRoomCount() > 0)
     {
         new_room_view = std::make_shared<RoomView>(graphics);
-        new_player = LoadPlayer(*assets);
+        if (auto player_graphics = LoadPlayer(*assets))
+        {
+            try
+            {
+                new_room_view->SetSpriteGraphics(player_graphics->sheet, player_graphics->palette);
+                new_player = PlayerState{std::move(*player_graphics), Player(), false};
+            }
+            catch (const std::exception& e)
+            {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No player to show: %s", e.what());
+            }
+        }
         new_room = static_cast<uint16_t>(std::min<std::size_t>(DEMO_ROOM, assets->GetRoomCount() - 1));
         ShowRoom(*new_room_view, *assets, new_player, new_room);
     }
@@ -247,6 +300,13 @@ static void Init(const std::filesystem::path& path)
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No rooms to show: %s", assets->GetRoomsError().c_str());
         }
         SDL_SetWindowTitle(graphics->GetWindow(), PROJECT_NAME);
+    }
+    if (new_player)
+    {
+        // The game's text waits for A, B or C, but here the player has those, and the demo
+        // dialogue never ends: X would jump and advance the text together. So it goes on with
+        // Return and Space alone.
+        new_dialogue->SetAdvanceKeys({SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE});
     }
 
     // Only replace the (empty) state once everything has loaded
@@ -348,7 +408,8 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
         if (event->type == SDL_EVENT_KEY_DOWN && room_view && !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)))
         {
             // Room viewer: Page Up/Down step through the rooms, 1 and 2 show or hide the
-            // background and foreground layers (the arrow keys scroll: see RoomView)
+            // background and foreground layers (the arrow keys walk the player: see
+            // SDL_AppIterate)
             switch (event->key.scancode)
             {
             case SDL_SCANCODE_PAGEUP:
@@ -395,8 +456,19 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     std::for_each(drawables.begin(), drawables.end(), [delta](auto& d){ d->OnUpdate(delta); });
     Timer::ProcessTicks([](unsigned int tick_count)
     {
+        // The game reads the joypad and moves the player once a frame, at 60 frames a second. (It
+        // doesn't while text is showing, but the demo dialogue never ends: the player would
+        // never move.)
+        if (player && room_view)
+        {
+            player->walker.OnTick(ReadJoypad());
+        }
         std::for_each(drawables.begin(), drawables.end(), [tick_count](auto& d){ d->OnTick(tick_count); });
     });
+    if (player && room_view)
+    {
+        ShowPlayer(*room_view, *player);
+    }
     if (dialogue->IsIdle())
     {
         QueueDemoScript(*dialogue, *game_assets);

@@ -206,3 +206,24 @@ Module.romPicker = (function () {
     }
   }, true);
 })();
+
+// SDL takes every key pressed anywhere on the page, and stops the browser acting on some, the
+// arrow keys among them: so typing in one of the page's own text fields would walk the player, and
+// the arrow keys wouldn't move the cursor. SDL listens on the window, so stop key presses in a
+// field at the document, on their way up. Only fields that use the keys: after clicking a button
+// or a checkbox (which keep the focus), the keys should still play. Key releases still reach SDL,
+// so a key held down in the game and let go in a field doesn't stay down.
+(function () {
+  var NOT_TYPED_IN = /^(button|checkbox|radio|submit|reset|image|file|color|hidden)$/i;
+  document.addEventListener("keydown", function (event) {
+    var target = event.target;
+    if (!target) {
+      return;
+    }
+    var typed_in = target.isContentEditable || target.tagName === "TEXTAREA" || target.tagName === "SELECT" ||
+      (target.tagName === "INPUT" && !NOT_TYPED_IN.test(target.type));
+    if (typed_in) {
+      event.stopPropagation();
+    }
+  });
+})();

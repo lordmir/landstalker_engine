@@ -633,10 +633,10 @@ void DialogueBox::UpdateContinueArrow()
 }
 
 // The original's A, B and C buttons
-bool DialogueBox::ReadABCButtons()
+bool DialogueBox::ReadABCButtons() const
 {
     auto& keyboard = Keyboard::GetInstance();
-    for (auto key : {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE})
+    for (auto key : advance_keys)
     {
         if (keyboard.IsKeyPressed(key))
         {

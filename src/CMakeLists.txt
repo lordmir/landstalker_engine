@@ -16,6 +16,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     RoomLayers.cpp
     RoomView.cpp
     EntityPlacement.cpp
+    Player.cpp
+    PlayerAnimation.cpp
     DefaultAssets.cpp
     GameText.cpp
     TextEncoding.cpp
