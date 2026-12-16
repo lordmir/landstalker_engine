@@ -53,6 +53,8 @@ private:
     std::shared_ptr<Graphics> graphics;
     SDL_Texture* tex = nullptr;
     SDL_Surface* surf = nullptr;
+    // The colours tex was last drawn with, so setting the same ones again costs nothing
+    std::vector<SDL_Color> applied_colours;
 };
 
 #endif // _TEXTURE_H_

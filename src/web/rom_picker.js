@@ -191,3 +191,18 @@ Module.romPicker = (function () {
     }
   };
 })();
+
+// While the engine has text input on, SDL lets the browser act on most keys, so Page Up, Page Down,
+// Home and End would scroll the page as well as reaching the game. Stop the browser acting on them
+// (the engine still gets them), except while typing in one of the page's own controls. They type
+// no text, so text input loses nothing.
+(function () {
+  var NAVIGATION_KEYS = { PageUp: true, PageDown: true, Home: true, End: true };
+  window.addEventListener("keydown", function (event) {
+    var target = event.target;
+    var editing = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+    if (NAVIGATION_KEYS[event.key] && !editing) {
+      event.preventDefault();
+    }
+  }, true);
+})();

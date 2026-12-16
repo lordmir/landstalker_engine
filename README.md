@@ -31,6 +31,19 @@ After developing the [Landstalker Editor](https://github.com/lordmir/landstalker
 ## Current status
 
 - 2025/10/25 - Very basic proof-of-concept build using SDL3, demonstrating text output.
+- Room maps: the background and foreground layers of any room, from a ROM or an assets archive, behind the HUD and dialogue.
+- The player: Nigel standing in each room (where the game starts play, or at a doorway), layered among the map's tiles as the Mega Drive does it. He doesn't move yet.
+
+### Controls
+
+| Key | Action |
+|---|---|
+| Arrow keys | Scroll the room |
+| Page Up / Page Down | Previous / next room (the window title names the room) |
+| 1 / 2 | Show or hide the room's background / foreground layer |
+| Z, X, C, Return, Space | Advance the dialogue |
+| Ctrl+O | Choose a different ROM or assets archive |
+| Escape | Quit |
 
 ## Build instructions
 

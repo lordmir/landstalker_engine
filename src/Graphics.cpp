@@ -12,6 +12,13 @@ Graphics::Graphics(unsigned int width, unsigned int height, const std::string& t
         throw std::runtime_error(SDL_GetError());
     }
 
+    // Draw once per display refresh: without this, a native build draws as fast as it can (thousands
+    // of frames a second), for no benefit. The game logic runs on its own timer either way.
+    if (!SDL_SetRenderVSync(renderer, 1))
+    {
+        SDL_Log("Couldn't turn on vsync: %s", SDL_GetError());
+    }
+
     const SDL_Rect textarea = {0, 0, 800, 600};
     SDL_SetTextInputArea(window, &textarea, 0);
     SDL_StartTextInput(window);

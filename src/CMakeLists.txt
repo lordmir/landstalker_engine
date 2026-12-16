@@ -13,6 +13,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     RomAssets.cpp
     PngReader.cpp
     TileImages.cpp
+    RoomLayers.cpp
+    RoomView.cpp
+    EntityPlacement.cpp
     DefaultAssets.cpp
     GameText.cpp
     TextEncoding.cpp

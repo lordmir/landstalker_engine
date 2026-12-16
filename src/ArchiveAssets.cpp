@@ -1,26 +1,38 @@
 #include "ArchiveAssets.h"
 #include "AssetFiles.h"
+#include "PngReader.h"
 
 #include <landstalker/2d_maps/Tilemap2DRLE.h>
+#include <landstalker/blockset/BlocksetCmp.h>
 #include <landstalker/palettes/Palette.h>
 #include <landstalker/text/Charset.h>
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
+#include <limits>
+#include <optional>
+#include <set>
 #include <stdexcept>
+#include <string_view>
 
 namespace
 {
-    YAML::Node ParseYaml(const AssetFiles& files, const std::string& path)
+    YAML::Node ParseYamlText(const std::string& text, const AssetFiles& files, const std::string& path)
     {
         try
         {
-            return YAML::Load(files.ReadText(path));
+            return YAML::Load(text);
         }
         catch (const YAML::Exception& e)
         {
             throw std::runtime_error(path + " in " + files.GetName() + " is not valid YAML: " + e.what());
         }
+    }
+
+    YAML::Node ParseYaml(const AssetFiles& files, const std::string& path)
+    {
+        return ParseYamlText(files.ReadText(path), files, path);
     }
 
     std::string GetString(const YAML::Node& node, const char* key)
@@ -56,6 +68,182 @@ namespace
             pos = end + 1;
         }
         return lines;
+    }
+
+    // Names from the archive's YAML files become paths within it: keep them to a single file name
+    bool IsAssetName(const std::string& name)
+    {
+        if (name.empty() || name.front() == '.')
+        {
+            return false;
+        }
+        for (const char c : name)
+        {
+            const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            if (!alnum && c != '_' && c != '-' && c != '.')
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    std::string_view Trim(std::string_view text)
+    {
+        const auto first = text.find_first_not_of(" \t");
+        if (first == std::string_view::npos)
+        {
+            return {};
+        }
+        return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+    }
+
+    std::optional<uint16_t> ParseDigits(std::string_view digits, int base)
+    {
+        if (digits.empty())
+        {
+            return std::nullopt;
+        }
+        uint32_t value = 0;
+        for (const char c : digits)
+        {
+            int digit = -1;
+            if (c >= '0' && c <= '9')
+            {
+                digit = c - '0';
+            }
+            else if (base == 16 && c >= 'a' && c <= 'f')
+            {
+                digit = c - 'a' + 10;
+            }
+            else if (base == 16 && c >= 'A' && c <= 'F')
+            {
+                digit = c - 'A' + 10;
+            }
+            if (digit < 0 || digit >= base)
+            {
+                return std::nullopt;
+            }
+            value = value * base + digit;
+            if (value > std::numeric_limits<uint16_t>::max())
+            {
+                return std::nullopt;
+            }
+        }
+        return static_cast<uint16_t>(value);
+    }
+
+    bool HasHexPrefix(std::string_view text)
+    {
+        return text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+    }
+
+    // A 16-bit number in a room map CSV, always hexadecimal (Tilemap3D::FromCsv reads them with
+    // stoul(..., 16), so it also takes a 0x prefix)
+    std::optional<uint16_t> ParseHex(std::string_view text)
+    {
+        return ParseDigits(HasHexPrefix(text) ? text.substr(2) : text, 16);
+    }
+
+    struct CsvRow
+    {
+        std::size_t line = 0; // In the file, counting from 1, for error messages
+        std::vector<uint16_t> cells;
+    };
+
+    // A room map CSV file's rows of hex numbers, skipping blank lines (as Tilemap3D::FromCsv does,
+    // so a final newline doesn't read as an empty row)
+    std::vector<CsvRow> ReadHexCsv(const AssetFiles& files, const std::string& path)
+    {
+        std::vector<CsvRow> rows;
+        const auto lines = SplitLines(files.ReadText(path));
+        for (std::size_t i = 0; i < lines.size(); ++i)
+        {
+            if (Trim(lines[i]).empty())
+            {
+                continue;
+            }
+            auto& csv_row = rows.emplace_back();
+            csv_row.line = i + 1;
+            auto& row = csv_row.cells;
+            std::string_view rest = lines[i];
+            while (true)
+            {
+                const auto comma = rest.find(',');
+                const std::string_view cell = Trim(rest.substr(0, comma));
+                const auto value = ParseHex(cell);
+                if (!value)
+                {
+                    throw std::runtime_error(path + " in " + files.GetName() + ", line " + std::to_string(i + 1) + ": \"" +
+                        std::string(cell) + "\" is not a 16-bit hexadecimal number");
+                }
+                row.push_back(*value);
+                if (comma == std::string_view::npos)
+                {
+                    break;
+                }
+                rest.remove_prefix(comma + 1);
+            }
+        }
+        return rows;
+    }
+
+    // A colour as "#RRGGBB", converted to the Mega Drive's colour steps
+    uint16_t ReadColour(const AssetFiles& files, const std::string& path, const YAML::Node& node)
+    {
+        const std::string text = node.IsScalar() ? node.Scalar() : std::string{};
+        if (text.size() != 7 || text[0] != '#' || text.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+        {
+            throw std::runtime_error(path + " in " + files.GetName() + " has a colour that isn't \"#RRGGBB\": \"" + text + "\"");
+        }
+        Landstalker::Palette::Colour colour;
+        colour.FromRGB(static_cast<uint32_t>(std::stoul(text.substr(1), nullptr, 16)));
+        return colour.GetGenesis();
+    }
+
+    // A whole number from minimum to maximum (decimal, or hexadecimal with 0x), or nullopt
+    std::optional<int> GetInt(const YAML::Node& node, int minimum, int maximum)
+    {
+        if (!node || !node.IsScalar())
+        {
+            return std::nullopt;
+        }
+        try
+        {
+            const long long value = node.as<long long>();
+            if (value < minimum || value > maximum)
+            {
+                return std::nullopt;
+            }
+            return static_cast<int>(value);
+        }
+        catch (const YAML::Exception&)
+        {
+            return std::nullopt;
+        }
+    }
+
+    // node[key] as GetInt reads it, throwing "<where>: <key> must be a number from minimum to maximum" if it isn't one
+    int RequireInt(const YAML::Node& node, const std::string& key, int minimum, int maximum, const std::string& where)
+    {
+        const auto value = node.IsMap() ? GetInt(node[key], minimum, maximum) : std::nullopt;
+        if (!value)
+        {
+            throw std::runtime_error(where + ": " + key + " must be a number from " + std::to_string(minimum) +
+                " to " + std::to_string(maximum));
+        }
+        return *value;
+    }
+
+    // node[key], which must be a map, throwing "<where>: <key> must be a map" if it isn't
+    YAML::Node RequireMap(const YAML::Node& node, const std::string& key, const std::string& where)
+    {
+        YAML::Node value = node.IsMap() ? node[key] : YAML::Node();
+        if (!value || !value.IsMap()) // (A missing key's node throws if asked its type)
+        {
+            throw std::runtime_error(where + ": " + key + " must be a map");
+        }
+        return value;
     }
 }
 
@@ -121,6 +309,27 @@ ArchiveAssets::ArchiveAssets(std::unique_ptr<AssetFiles> archive_files)
     strings.item_names = ReadStrings("strings/item_names.txt");
     strings.menu = ReadStrings("strings/menu.txt");
     strings.talk_sfx = ReadTalkSfx();
+    // Rooms and sprites came later than the rest of the archive's contents: one without them just
+    // has none. One whose list can't be read loads without them, too: the text and HUD still work.
+    try
+    {
+        // Rooms are looked up by a 16-bit index
+        room_names = ReadNames("rooms/rooms.yaml", "room", std::numeric_limits<uint16_t>::max() + std::size_t{1}).value_or(
+            std::vector<std::string>{});
+    }
+    catch (const std::exception& e)
+    {
+        rooms_error = e.what();
+    }
+    try
+    {
+        // And sprites by an 8-bit id
+        sprite_names = ReadNames("graphics/sprites/sprites.yaml", "sprite", std::numeric_limits<uint8_t>::max() + std::size_t{1});
+    }
+    catch (const std::exception& e)
+    {
+        sprites_error = e.what();
+    }
 }
 
 ArchiveAssets::~ArchiveAssets() = default;
@@ -200,14 +409,7 @@ std::vector<uint16_t> ArchiveAssets::GetPalette(const std::string& name) const
     std::vector<uint16_t> out;
     for (const auto& node : colours)
     {
-        const std::string text = node.IsScalar() ? node.Scalar() : std::string{};
-        if (text.size() != 7 || text[0] != '#' || text.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
-        {
-            throw std::runtime_error(path + " in " + files->GetName() + " has a colour that isn't \"#RRGGBB\": \"" + text + "\"");
-        }
-        Landstalker::Palette::Colour colour;
-        colour.FromRGB(static_cast<uint32_t>(std::stoul(text.substr(1), nullptr, 16)));
-        out.push_back(colour.GetGenesis());
+        out.push_back(ReadColour(*files, path, node));
     }
     return out;
 }
@@ -224,4 +426,479 @@ TilemapData ArchiveAssets::GetTextboxTilemap(const std::string& name) const
     {
         throw std::runtime_error(path + " in " + files->GetName() + " is not a valid tilemap: " + e.what());
     }
+}
+
+std::optional<std::vector<std::string>> ArchiveAssets::ReadNames(const std::string& path, const char* kind, std::size_t max_count) const
+{
+    // { rooms: [Room000, Room001, ...] }, the names in index order (kind "room" -> key "rooms")
+    const auto bytes = files->Read(path);
+    if (!bytes)
+    {
+        return std::nullopt;
+    }
+    const std::string key = std::string(kind) + "s";
+    const YAML::Node yaml = ParseYamlText(std::string(bytes->begin(), bytes->end()), *files, path);
+    const YAML::Node list = yaml.IsMap() ? yaml[key] : YAML::Node();
+    if (!list || !list.IsSequence())
+    {
+        throw std::runtime_error(path + " in " + files->GetName() + " has no " + key + " list");
+    }
+    if (list.size() > max_count)
+    {
+        throw std::runtime_error(path + " in " + files->GetName() + " lists too many " + key);
+    }
+    std::vector<std::string> names;
+    std::set<std::string> seen;
+    for (const auto& node : list)
+    {
+        const std::string name = node.IsScalar() ? node.Scalar() : std::string{};
+        if (!IsAssetName(name))
+        {
+            throw std::runtime_error(path + " in " + files->GetName() + " has a " + kind + " name that can't be a file name: \"" + name + "\"");
+        }
+        if (!seen.insert(name).second)
+        {
+            throw std::runtime_error(path + " in " + files->GetName() + " lists " + name + " twice");
+        }
+        names.push_back(name);
+    }
+    return names;
+}
+
+std::vector<RoomBlock> ArchiveAssets::ReadBlockset(const std::string& name) const
+{
+    // The Landstalker Editor's blockset export format (BlocksetCmp::ToCsv): one row per block, its
+    // four tiles top-left, top-right, bottom-left, bottom-right
+    const std::string path = "graphics/blocksets/" + name + ".csv";
+    std::string csv = files->ReadText(path);
+    if (csv.rfind("\xEF\xBB\xBF", 0) == 0)
+    {
+        csv.erase(0, 3); // A UTF-8 byte order mark, as an editor may add
+    }
+    Landstalker::Blockset blockset;
+    try
+    {
+        blockset = Landstalker::BlocksetCmp::FromCsv(csv);
+    }
+    catch (const std::exception& e)
+    {
+        throw std::runtime_error(path + " in " + files->GetName() + ": " + e.what());
+    }
+    std::vector<RoomBlock> blocks;
+    blocks.reserve(blockset.size());
+    for (const auto& block : blockset)
+    {
+        auto& tiles = blocks.emplace_back().tiles;
+        for (std::size_t t = 0; t < tiles.size(); ++t)
+        {
+            tiles[t] = block.GetTile(t).GetTileValue();
+        }
+    }
+    return blocks;
+}
+
+void ArchiveAssets::ReadPaletteSlots(const std::string& name, int first_slot, int last_slot, const char* kind,
+    std::array<uint16_t, 16>& palette) const
+{
+    // A palette file's colours go to the slots it lists, which must be first_slot to last_slot (in
+    // any order), or to those slots in order if it lists none
+    const std::string path = "graphics/palettes/" + name + ".yaml";
+    const YAML::Node yaml = ParseYaml(*files, path);
+    const YAML::Node colours = yaml.IsMap() ? yaml["colours"] : YAML::Node();
+    if (!colours || !colours.IsSequence())
+    {
+        throw std::runtime_error(path + " in " + files->GetName() + " has no colours");
+    }
+    std::vector<int> slots;
+    const YAML::Node slot_list = yaml["slots"];
+    if (!slot_list)
+    {
+        for (int slot = first_slot; slot <= last_slot; ++slot)
+        {
+            slots.push_back(slot);
+        }
+    }
+    else
+    {
+        try
+        {
+            slots = slot_list.as<std::vector<int>>();
+        }
+        catch (const YAML::Exception&)
+        {
+            throw std::runtime_error(path + " in " + files->GetName() + " has slots that aren't a list of numbers");
+        }
+    }
+    std::set<int> distinct(slots.begin(), slots.end());
+    if (slots.size() != static_cast<std::size_t>(last_slot - first_slot + 1) || distinct.size() != slots.size() ||
+        *distinct.begin() != first_slot || *distinct.rbegin() != last_slot)
+    {
+        throw std::runtime_error(path + " in " + files->GetName() + " is not " + kind + ": its slots must be " +
+            std::to_string(first_slot) + " to " + std::to_string(last_slot));
+    }
+    if (colours.size() != slots.size())
+    {
+        throw std::runtime_error(path + " in " + files->GetName() + " has " + std::to_string(colours.size()) +
+            " colours for " + std::to_string(slots.size()) + " slots");
+    }
+    for (std::size_t i = 0; i < slots.size(); ++i)
+    {
+        palette[slots[i]] = ReadColour(*files, path, colours[i]);
+    }
+}
+
+std::array<uint16_t, 16> ArchiveAssets::ReadRoomPalette(const std::string& name) const
+{
+    // The room's own colours, in slots 2-14. The rest are the same in every room, as SetRoomPal
+    // (mapload.asm) sets them: 0 transparent, 1 0x0CCC and 15 black.
+    std::array<uint16_t, 16> palette{};
+    palette[1] = 0x0CCC;
+    ReadPaletteSlots(name, 2, 14, "a room palette", palette);
+    return palette;
+}
+
+RoomMap ArchiveAssets::ReadRoomMap(const std::string& name) const
+{
+    // Tilemap3D::ToCsv's three layers, with FromCsv's limits
+    constexpr std::size_t MAX_SIZE = 64;
+    constexpr int MAX_POSITION = 63;
+    constexpr uint16_t MAX_BLOCK = 0x3FF; // Map cells are 10 bits
+    const std::string folder = "rooms/maps/" + name + "/";
+    const std::string fg_path = folder + "foreground.csv";
+    const std::string bg_path = folder + "background.csv";
+    const std::string hm_path = folder + "heightmap.csv";
+    const auto fg_rows = ReadHexCsv(*files, fg_path);
+    const auto bg_rows = ReadHexCsv(*files, bg_path);
+    const auto hm_rows = ReadHexCsv(*files, hm_path);
+
+    const std::size_t width = fg_rows.empty() ? 0 : fg_rows.front().cells.size();
+    const std::size_t height = fg_rows.size();
+    if (width == 0 || width > MAX_SIZE || height > MAX_SIZE)
+    {
+        throw std::runtime_error(fg_path + " in " + files->GetName() + " is not 1 to 64 rows of 1 to 64 blocks");
+    }
+    if (bg_rows.size() != height)
+    {
+        throw std::runtime_error(bg_path + " in " + files->GetName() + " has " + std::to_string(bg_rows.size()) +
+            " rows, not " + std::to_string(height) + " like foreground.csv");
+    }
+    RoomMap map;
+    map.width = static_cast<int>(width);
+    map.height = static_cast<int>(height);
+    const auto read_layer = [&](const std::vector<CsvRow>& rows, const std::string& path)
+    {
+        std::vector<uint16_t> layer;
+        layer.reserve(width * height);
+        for (std::size_t y = 0; y < height; ++y)
+        {
+            if (rows[y].cells.size() != width)
+            {
+                throw std::runtime_error(path + " in " + files->GetName() + ", line " + std::to_string(rows[y].line) + ": " +
+                    std::to_string(rows[y].cells.size()) + " blocks, not " + std::to_string(width) + " like the first row");
+            }
+            for (const uint16_t block : rows[y].cells)
+            {
+                if (block > MAX_BLOCK)
+                {
+                    throw std::runtime_error(path + " in " + files->GetName() + ", line " + std::to_string(rows[y].line) +
+                        ": a block index over 3FF");
+                }
+                layer.push_back(block);
+            }
+        }
+        return layer;
+    };
+    map.foreground = read_layer(fg_rows, fg_path);
+    map.background = read_layer(bg_rows, bg_path);
+
+    // Check the heightmap as Tilemap3D::FromCsv would, so what loads here loads in liblandstalker too
+    const std::size_t hm_width = hm_rows.size() < 2 ? 0 : hm_rows[1].cells.size();
+    if (hm_rows.size() < 2 || hm_rows[0].cells.size() != 2 || hm_rows[0].cells[0] > MAX_POSITION || hm_rows[0].cells[1] > MAX_POSITION ||
+        hm_width == 0 || hm_width > MAX_SIZE || hm_rows.size() - 1 > MAX_SIZE)
+    {
+        throw std::runtime_error(hm_path + " in " + files->GetName() +
+            " needs a \"left,top\" row (each up to 3F), then 1 to 64 rows of 1 to 64 heightmap cells");
+    }
+    for (std::size_t y = 1; y < hm_rows.size(); ++y)
+    {
+        if (hm_rows[y].cells.size() != hm_width)
+        {
+            throw std::runtime_error(hm_path + " in " + files->GetName() + ", line " + std::to_string(hm_rows[y].line) + ": " +
+                std::to_string(hm_rows[y].cells.size()) + " cells, not " + std::to_string(hm_width) + " like the first heightmap row");
+        }
+    }
+    map.left = hm_rows[0].cells[0];
+    map.top = hm_rows[0].cells[1];
+    map.heightmap_width = static_cast<int>(hm_width);
+    map.heightmap_height = static_cast<int>(hm_rows.size() - 1);
+    map.heightmap.reserve(hm_width * (hm_rows.size() - 1));
+    for (std::size_t y = 1; y < hm_rows.size(); ++y)
+    {
+        map.heightmap.insert(map.heightmap.end(), hm_rows[y].cells.begin(), hm_rows[y].cells.end());
+    }
+    return map;
+}
+
+std::size_t ArchiveAssets::GetRoomCount() const
+{
+    return room_names.size();
+}
+
+RoomGraphics ArchiveAssets::GetRoom(uint16_t index) const
+{
+    if (index >= room_names.size())
+    {
+        throw std::out_of_range("There is no room " + std::to_string(index) + " in " + files->GetName() + " (it has " +
+            std::to_string(room_names.size()) + ")");
+    }
+    // RoomToYaml's output: { <name>: { map: Map189, tileset: Tileset10, ... } }
+    const std::string& name = room_names[index];
+    const std::string path = "rooms/" + name + ".yaml";
+    const YAML::Node yaml = ParseYaml(*files, path);
+    const YAML::Node room = yaml.IsMap() ? yaml[name] : YAML::Node();
+    if (!room || !room.IsMap())
+    {
+        throw std::runtime_error(path + " in " + files->GetName() + " has no " + name);
+    }
+    const auto get_name = [&](const char* key)
+    {
+        const YAML::Node node = room[key];
+        if (node && !node.IsScalar())
+        {
+            throw std::runtime_error(path + " in " + files->GetName() + ": " + std::string(key) + " is not a name");
+        }
+        const std::string value = node ? node.Scalar() : std::string{};
+        if (!IsAssetName(value))
+        {
+            throw std::runtime_error(path + " in " + files->GetName() + (value.empty() ? " has no " + std::string(key) :
+                ": " + std::string(key) + " \"" + value + "\" can't be a file name"));
+        }
+        return value;
+    };
+
+    RoomGraphics out;
+    out.info.index = index;
+    out.info.name = name;
+    // Just for showing, so anything readable will do
+    const YAML::Node display_name = room["display_name"];
+    out.info.display_name = display_name && display_name.IsScalar() && !display_name.Scalar().empty() ? display_name.Scalar() : name;
+    out.info.map = get_name("map");
+    out.info.tileset = get_name("tileset");
+    out.info.primary_blockset = get_name("pri_blockset");
+    out.info.secondary_blockset = get_name("sec_blockset");
+    out.info.palette = get_name("room_palette");
+
+    const std::string tileset_base = "graphics/tilesets/" + out.info.tileset;
+    out.tileset = ReadTileImages(*files, tileset_base);
+    if (out.tileset.width != 8 || out.tileset.height != 8 || out.tileset.bpp != 4)
+    {
+        throw std::runtime_error(tileset_base + ".yaml in " + files->GetName() + " is not 8x8 4bpp tiles, as a room tileset must be");
+    }
+    // The map's block indices count through the primary blockset, then the secondary
+    out.blocks = ReadBlockset(out.info.primary_blockset);
+    const auto secondary = ReadBlockset(out.info.secondary_blockset);
+    out.blocks.insert(out.blocks.end(), secondary.begin(), secondary.end());
+    out.palette = ReadRoomPalette(out.info.palette);
+    out.map = ReadRoomMap(out.info.map);
+    CheckRoomReferences(out, path + " in " + files->GetName());
+    out.warps = ReadRoomWarps(room, path + " in " + files->GetName());
+    return out;
+}
+
+std::vector<RoomWarp> ArchiveAssets::ReadRoomWarps(const YAML::Node& room, const std::string& where) const
+{
+    // RoomToYaml's warps, each { type: 0, size: {width: 1, height: 1}, target: Room233,
+    // source: {x: 40, y: 26}, destination: {x: 19, y: 19} }, source being this room's doorway cell.
+    // Checked as RoomToYaml::ImportFromYaml checks them, so what loads here loads in liblandstalker too.
+    std::vector<RoomWarp> warps;
+    const YAML::Node list = room["warps"];
+    if (!list || list.IsNull())
+    {
+        return warps;
+    }
+    if (!list.IsSequence())
+    {
+        throw std::runtime_error(where + ": warps is not a list");
+    }
+    for (std::size_t i = 0; i < list.size(); ++i)
+    {
+        const YAML::Node node = list[i];
+        const std::string context = where + ": warps[" + std::to_string(i) + "]";
+        if (!node.IsMap())
+        {
+            throw std::runtime_error(context + " is not a map");
+        }
+        RoomWarp& warp = warps.emplace_back();
+        warp.type = static_cast<RoomWarp::Type>(RequireInt(node, "type", 0, 3, context));
+        const YAML::Node size = RequireMap(node, "size", context);
+        warp.width = RequireInt(size, "width", 1, 3, context + ".size");
+        warp.height = RequireInt(size, "height", 1, 3, context + ".size");
+        if (warp.width * warp.height == 6)
+        {
+            throw std::runtime_error(context + ".size can't be 2x3 or 3x2: the game can't hold that size");
+        }
+        const YAML::Node source = RequireMap(node, "source", context);
+        warp.x = RequireInt(source, "x", 0, 0xFF, context + ".source");
+        warp.y = RequireInt(source, "y", 0, 0xFF, context + ".source");
+        const YAML::Node destination = RequireMap(node, "destination", context);
+        RequireInt(destination, "x", 0, 0xFF, context + ".destination");
+        RequireInt(destination, "y", 0, 0xFF, context + ".destination");
+        const YAML::Node target = node["target"];
+        const std::string target_name = target && target.IsScalar() ? target.Scalar() : std::string{};
+        const auto found = std::find(room_names.begin(), room_names.end(), target_name);
+        if (found == room_names.end())
+        {
+            throw std::runtime_error(context + ".target \"" + target_name + "\" is not a room in rooms/rooms.yaml");
+        }
+        warp.target = static_cast<uint16_t>(found - room_names.begin());
+    }
+    return warps;
+}
+
+std::optional<SpriteSheet> ArchiveAssets::GetSprite(uint8_t id) const
+{
+    if (!sprites_error.empty())
+    {
+        throw std::runtime_error(sprites_error);
+    }
+    if (!sprite_names)
+    {
+        return std::nullopt;
+    }
+    if (id >= sprite_names->size())
+    {
+        throw std::out_of_range("There is no sprite " + std::to_string(id) + " in " + files->GetName() + " (it has " +
+            std::to_string(sprite_names->size()) + ")");
+    }
+    // SpriteData::WriteSpriteSheet's files: the frames in a grid of equal cells, and a YAML file
+    // holding GetSpriteMetadataYaml's block ({ <name>: { sprite_id: 0, frame_count: 71,
+    // animations: {...}, ... } }) and the grid's layout ({ spritesheet: { columns: 8, rows: 9,
+    // cell_width: 96, cell_height: 80, origin: [56, 48] } })
+    const std::string folder = "graphics/sprites/" + (*sprite_names)[id] + "/";
+    const std::string yaml_path = folder + "sheet.yaml";
+    const std::string png_path = folder + "sheet.png";
+    const std::string where = yaml_path + " in " + files->GetName();
+    const YAML::Node yaml = ParseYaml(*files, yaml_path);
+    if (!yaml.IsMap())
+    {
+        throw std::runtime_error(where + " is not a sprite sheet");
+    }
+    // Generous limits, just to keep the numbers sensible
+    constexpr int MAX_CELL_SIZE = 1024;
+    constexpr int MAX_GRID_SIZE = 1024;
+    const YAML::Node grid = RequireMap(yaml, "spritesheet", where);
+    const std::string grid_where = where + ": spritesheet";
+    const int columns = RequireInt(grid, "columns", 1, MAX_GRID_SIZE, grid_where);
+    const int rows = RequireInt(grid, "rows", 1, MAX_GRID_SIZE, grid_where);
+    SpriteSheet out;
+    out.frame_width = RequireInt(grid, "cell_width", 1, MAX_CELL_SIZE, grid_where);
+    out.frame_height = RequireInt(grid, "cell_height", 1, MAX_CELL_SIZE, grid_where);
+    const YAML::Node origin = grid["origin"];
+    const auto origin_x = origin && origin.IsSequence() && origin.size() == 2 ? GetInt(origin[0], -MAX_CELL_SIZE, MAX_CELL_SIZE) : std::nullopt;
+    const auto origin_y = origin && origin.IsSequence() && origin.size() == 2 ? GetInt(origin[1], -MAX_CELL_SIZE, MAX_CELL_SIZE) : std::nullopt;
+    if (!origin_x || !origin_y)
+    {
+        throw std::runtime_error(grid_where + ": origin must be [x, y]");
+    }
+    out.origin_x = *origin_x;
+    out.origin_y = *origin_y;
+
+    // The sprite's block is the one with a sprite_id, as the Landstalker Editor's
+    // SpriteData::ReadSpriteSheetInfo finds it
+    std::optional<YAML::Node> sprite;
+    for (const auto& entry : yaml)
+    {
+        if (entry.second.IsMap() && entry.second["sprite_id"])
+        {
+            if (sprite)
+            {
+                throw std::runtime_error(where + " has more than one sprite (blocks with a sprite_id)");
+            }
+            sprite.emplace(entry.second);
+        }
+    }
+    if (!sprite)
+    {
+        throw std::runtime_error(where + " has no sprite (a block with a sprite_id)");
+    }
+    // Frame indices are 16-bit
+    const int cells = columns * rows;
+    const int frame_count = RequireInt(*sprite, "frame_count", 0, std::min(cells, 0x10000), where);
+    const YAML::Node animations = RequireMap(*sprite, "animations", where);
+    std::set<std::string> animation_names;
+    // In the file's order, which is the game's
+    for (const auto& entry : animations)
+    {
+        const std::string name = entry.first.IsScalar() ? entry.first.Scalar() : std::string{};
+        if (name.empty() || !animation_names.insert(name).second)
+        {
+            throw std::runtime_error(where + ": animation \"" + name + "\" is " + (name.empty() ? "not a name" : "listed twice"));
+        }
+        if (!entry.second.IsSequence())
+        {
+            throw std::runtime_error(where + ": animation " + name + " is not a list of frames");
+        }
+        auto& animation = out.animations.emplace_back();
+        for (const auto& frame : entry.second)
+        {
+            const auto index = GetInt(frame, 0, frame_count - 1);
+            if (!index)
+            {
+                throw std::runtime_error(where + ": animation " + name + " has a frame that isn't a number from 0 to " +
+                    std::to_string(frame_count - 1) + " (frame_count is " + std::to_string(frame_count) + ")");
+            }
+            animation.push_back(static_cast<uint16_t>(*index));
+        }
+    }
+
+    const IndexedPng image = DecodeIndexedPng(files->ReadRequired(png_path), png_path + " in " + files->GetName());
+    const std::size_t width = static_cast<std::size_t>(columns) * out.frame_width;
+    const std::size_t height = static_cast<std::size_t>(rows) * out.frame_height;
+    if (image.width != width || image.height != height)
+    {
+        throw std::runtime_error(png_path + " in " + files->GetName() + " is " + std::to_string(image.width) + "x" +
+            std::to_string(image.height) + ", not " + std::to_string(width) + "x" + std::to_string(height) + " (" +
+            std::to_string(columns) + "x" + std::to_string(rows) + " cells of " + std::to_string(out.frame_width) + "x" +
+            std::to_string(out.frame_height) + ", as sheet.yaml says)");
+    }
+    out.frames.reserve(frame_count);
+    for (int k = 0; k < frame_count; ++k)
+    {
+        const std::size_t x0 = static_cast<std::size_t>(k % columns) * out.frame_width;
+        const std::size_t y0 = static_cast<std::size_t>(k / columns) * out.frame_height;
+        auto& frame = out.frames.emplace_back();
+        frame.reserve(static_cast<std::size_t>(out.frame_width) * out.frame_height);
+        for (int y = 0; y < out.frame_height; ++y)
+        {
+            const auto row = image.pixels.begin() + static_cast<std::ptrdiff_t>((y0 + y) * image.width + x0);
+            frame.insert(frame.end(), row, row + out.frame_width);
+        }
+        for (const uint8_t value : frame)
+        {
+            if (value > 15)
+            {
+                throw std::runtime_error(png_path + " in " + files->GetName() + " uses colour " + std::to_string(value) +
+                    ": sprites have 16 colours (0-15)");
+            }
+        }
+    }
+    return out;
+}
+
+std::optional<std::array<uint16_t, 16>> ArchiveAssets::GetPlayerPalette() const
+{
+    // Player palettes came later than the rest of the archive's contents: one without them has no
+    // player palette
+    if (!files->Read("graphics/palettes/DefaultPlayerPal.yaml"))
+    {
+        return std::nullopt;
+    }
+    // Palette line 2 as LoadPlayerPalette (screeninit.asm) loads it, then as UpdateEquipPal
+    // (equipmentpaletteswap.asm) sets the armour's and sword's colours with nothing equipped
+    std::array<uint16_t, 16> palette{};
+    ReadPaletteSlots("DefaultPlayerPal", 0, 15, "the player's palette", palette);
+    ReadPaletteSlots("ArmourPalSwaps_0", 11, 12, "an armour palette", palette);
+    ReadPaletteSlots("SwordPalSwaps_0", 13, 14, "a sword palette", palette);
+    palette[0] = 0; // Transparent
+    return palette;
 }

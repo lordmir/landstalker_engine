@@ -2,12 +2,16 @@
 #define _ASSET_SOURCE_H_
 
 #include "GameText.h"
+#include "RoomGraphics.h"
+#include "SpriteGraphics.h"
 #include "TextEncoding.h"
 #include "TileImages.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -62,6 +66,25 @@ public:
     // Voice blip sound effect of special character id (1000+), 0 if none
     uint8_t GetTalkSoundEffect(uint16_t id) const;
 
+    // Rooms, by index (0 to GetRoomCount() - 1). An assets archive without rooms has none, and so
+    // does a source whose room list can't be read: the rest of it still works, and
+    // GetRoomsError() says what went wrong.
+    virtual std::size_t GetRoomCount() const = 0;
+    const std::string& GetRoomsError() const { return rooms_error; }
+    // Throws std::out_of_range for a bad index, or std::runtime_error, naming the file, if the
+    // room's data can't be read
+    virtual RoomGraphics GetRoom(uint16_t index) const = 0;
+
+    // Sprite id's graphics (0 is Nigel), or nothing if the source has none, as an assets archive
+    // made before sprites were added doesn't. Throws std::out_of_range for an id the source
+    // doesn't have, or std::runtime_error, naming the file, if they can't be read.
+    virtual std::optional<SpriteSheet> GetSprite(uint8_t id) const = 0;
+    // Palette line 2 as the game sets it for the player (LoadPlayerPalette, then UpdateEquipPal
+    // with nothing equipped): DefaultPlayerPal, with ArmourPalSwaps:0 in colours 11-12 and
+    // SwordPalSwaps:0 in 13-14. Colour 0 is transparent. Nothing if the source has no player
+    // palettes; throws std::runtime_error if they can't be read.
+    virtual std::optional<std::array<uint16_t, 16>> GetPlayerPalette() const = 0;
+
 protected:
     // The string tables the dialogue uses, all converted when the source is opened
     struct Strings
@@ -78,9 +101,14 @@ protected:
     // How far the dialogue's space moves the cursor: wider in the Japanese release (glyphrender.asm)
     static int GetSpaceAdvance(bool japanese) { return japanese ? 11 : 8; }
     static TilemapData ToTilemapData(const Landstalker::Tilemap2D& map);
+    // Throws std::runtime_error, starting with where, if the room's map uses a block its blocksets
+    // don't have, or a block the map uses has a tile its tileset doesn't have (no release does
+    // either: it would mean, e.g., a truncated blockset file)
+    static void CheckRoomReferences(const RoomGraphics& room, const std::string& where);
 
     std::unique_ptr<TextEncoding> encoding;
     Strings strings;
+    std::string rooms_error;
 };
 
 // Open a ROM or an assets archive, telling them apart by their contents. Throws, with a message for

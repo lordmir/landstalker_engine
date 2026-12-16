@@ -1,0 +1,319 @@
+#include "RoomView.h"
+#include "Graphics.h"
+#include "Keyboard.h"
+#include "Palette.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+RoomView::RoomView(std::shared_ptr<Graphics> graphics, float scale)
+    : graphics(std::move(graphics))
+    , scale(scale)
+{
+    // 256 entries, though a room uses 16: SDL keeps a palette's colours in a 256-entry texture on
+    // some renderers, and setting only part of it makes WebGL warn about a partial upload
+    palette = SDL_CreatePalette(static_cast<int>(Colours().size()));
+    sprite_palette = SDL_CreatePalette(static_cast<int>(Colours().size()));
+    if (!palette || !sprite_palette)
+    {
+        const std::string error = SDL_GetError();
+        SDL_DestroyPalette(palette);
+        SDL_DestroyPalette(sprite_palette);
+        throw std::runtime_error("Unable to create the room palettes: " + error);
+    }
+    // The software renderer scales and blends 8-bit textures pixel by pixel through the palette,
+    // several times slower than 32-bit ones
+    const char* renderer_name = SDL_GetRendererName(this->graphics->GetRenderer());
+    if (renderer_name && std::string(renderer_name) == SDL_SOFTWARE_RENDERER)
+    {
+        use_indexed = false;
+    }
+}
+
+RoomView::~RoomView()
+{
+    DestroyTextures();
+    ClearSprite();
+    SDL_DestroyPalette(palette);
+    SDL_DestroyPalette(sprite_palette);
+}
+
+void RoomView::DestroyTextures()
+{
+    for (auto& texture : layer_parts)
+    {
+        SDL_DestroyTexture(texture);
+        texture = nullptr;
+    }
+}
+
+RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis)
+{
+    // Colour 0 is transparent, as are the entries after the 16: what's behind shows through
+    Colours colours{};
+    for (std::size_t i = 0; i < genesis.size(); ++i)
+    {
+        colours[i] = Palette::GenesisToSdlColour(genesis[i]);
+    }
+    colours[0].a = 0;
+    return colours;
+}
+
+SDL_Texture* RoomView::CreateImageTexture(const RoomLayerImage& image, SDL_Palette* image_palette, const Colours& image_colours)
+{
+    SDL_Renderer* renderer = graphics->GetRenderer();
+    // Check the size first, so the error says why rather than just that it failed
+    if (image.width <= 0 || image.height <= 0)
+    {
+        throw std::runtime_error("The image has no size (" + std::to_string(image.width) + "x" + std::to_string(image.height) + " pixels)");
+    }
+    // 0 means the renderer has no limit
+    const auto max_size = SDL_GetNumberProperty(SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0);
+    if (max_size > 0 && (image.width > max_size || image.height > max_size))
+    {
+        throw std::runtime_error("The room is " + std::to_string(image.width) + "x" + std::to_string(image.height) +
+            " pixels: this renderer's textures can be up to " + std::to_string(max_size) + "x" + std::to_string(max_size));
+    }
+    if (use_indexed)
+    {
+        // 8-bit, coloured by a shared palette, so a palette change (e.g. a fade) needs no new upload
+        SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_INDEX8, SDL_TEXTUREACCESS_STATIC, image.width, image.height);
+        if (texture && SDL_SetTexturePalette(texture, image_palette) && SDL_UpdateTexture(texture, nullptr, image.pixels.data(), image.width))
+        {
+            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+            return texture;
+        }
+        const std::string error = SDL_GetError();
+        SDL_DestroyTexture(texture);
+        // A renderer without 8-bit textures: colour the pixels here from now on
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No 8-bit room textures (%s): using 32-bit ones", error.c_str());
+        use_indexed = false;
+    }
+    return CreateRgbaTexture(image, image_colours);
+}
+
+SDL_Texture* RoomView::CreateRgbaTexture(const RoomLayerImage& image, const Colours& image_colours) const
+{
+    SDL_Renderer* renderer = graphics->GetRenderer();
+    std::vector<SDL_Color> rgba(image.pixels.size());
+    for (std::size_t i = 0; i < image.pixels.size(); ++i)
+    {
+        rgba[i] = image_colours[image.pixels[i]];
+    }
+    SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, image.width, image.height);
+    if (!texture || !SDL_UpdateTexture(texture, nullptr, rgba.data(), image.width * static_cast<int>(sizeof(SDL_Color))))
+    {
+        const std::string error = SDL_GetError();
+        SDL_DestroyTexture(texture);
+        throw std::runtime_error("Unable to create a " + std::to_string(image.width) + "x" + std::to_string(image.height) +
+            " room texture: " + error);
+    }
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+    return texture;
+}
+
+void RoomView::SetRoom(const RoomGraphics& room)
+{
+    const Colours colours = ToColours(room.palette);
+
+    // Make every part before replacing any, so a failure leaves the old room showing in its own
+    // colours
+    std::array<SDL_Texture*, LAYER_PART_COUNT> textures{};
+    try
+    {
+        textures[BACKGROUND_LOW] = CreateImageTexture(ComposeRoomLayer(room, RoomLayer::BACKGROUND, TilePriority::LOW), palette, colours);
+        textures[FOREGROUND_LOW] = CreateImageTexture(ComposeRoomLayer(room, RoomLayer::FOREGROUND, TilePriority::LOW), palette, colours);
+        textures[BACKGROUND_HIGH] = CreateImageTexture(ComposeRoomLayer(room, RoomLayer::BACKGROUND, TilePriority::HIGH), palette, colours);
+        textures[FOREGROUND_HIGH] = CreateImageTexture(ComposeRoomLayer(room, RoomLayer::FOREGROUND, TilePriority::HIGH), palette, colours);
+    }
+    catch (...)
+    {
+        for (auto* texture : textures)
+        {
+            SDL_DestroyTexture(texture);
+        }
+        throw;
+    }
+    DestroyTextures();
+    ClearSprite();
+    layer_parts = textures;
+    SDL_SetPaletteColors(palette, colours.data(), 0, static_cast<int>(colours.size()));
+    width = GetRoomPixelWidth(room.map);
+    height = GetRoomPixelHeight(room.map);
+    CentreOn(width / 2, height / 2);
+}
+
+void RoomView::Clear()
+{
+    DestroyTextures();
+    ClearSprite();
+    width = 0;
+    height = 0;
+    camera_x = 0.0f;
+    camera_y = 0.0f;
+}
+
+void RoomView::SetSprite(const SpriteSheet& sheet, std::size_t frame, bool hflip, const std::array<uint16_t, 16>& genesis,
+    PixelPosition anchor, bool high_priority)
+{
+    if (frame >= sheet.frames.size())
+    {
+        throw std::out_of_range("The sprite has no frame " + std::to_string(frame) + " (it has " +
+            std::to_string(sheet.frames.size()) + ")");
+    }
+    RoomLayerImage image;
+    image.width = sheet.frame_width;
+    image.height = sheet.frame_height;
+    image.pixels = sheet.frames[frame];
+    if (image.pixels.size() != static_cast<std::size_t>(image.width) * image.height)
+    {
+        throw std::runtime_error("The sprite's frame " + std::to_string(frame) + " isn't " + std::to_string(image.width) +
+            "x" + std::to_string(image.height) + " pixels");
+    }
+    for (auto& pixel : image.pixels)
+    {
+        pixel &= 0x0F;
+    }
+    const Colours colours = ToColours(genesis);
+    SDL_Texture* texture = CreateImageTexture(image, sprite_palette, colours);
+    ClearSprite();
+    SDL_SetPaletteColors(sprite_palette, colours.data(), 0, static_cast<int>(colours.size()));
+    sprite.texture = texture;
+    sprite.width = image.width;
+    sprite.height = image.height;
+    // Mirrored, the frame turns about the anchor's column, so its origin moves to the other side
+    sprite.x = hflip ? anchor.x + sheet.origin_x - image.width : anchor.x - sheet.origin_x;
+    sprite.y = anchor.y - sheet.origin_y;
+    sprite.hflip = hflip;
+    sprite.high_priority = high_priority;
+}
+
+void RoomView::ClearSprite()
+{
+    SDL_DestroyTexture(sprite.texture);
+    sprite = Sprite{};
+}
+
+void RoomView::CentreOn(int x, int y)
+{
+    camera_x = x - GetViewWidth() / 2.0f;
+    camera_y = y - GetViewHeight() / 2.0f;
+    ClampCamera();
+}
+
+void RoomView::SetLayerVisible(RoomLayer layer, bool visible)
+{
+    layer_visible[static_cast<std::size_t>(layer)] = visible;
+}
+
+bool RoomView::IsLayerVisible(RoomLayer layer) const
+{
+    return layer_visible[static_cast<std::size_t>(layer)];
+}
+
+float RoomView::GetViewWidth() const
+{
+    return graphics->GetWidth() / scale;
+}
+
+float RoomView::GetViewHeight() const
+{
+    return graphics->GetHeight() / scale;
+}
+
+void RoomView::ClampCamera()
+{
+    // Keep the view's centre over the room, so it can't be scrolled away entirely
+    camera_x = std::clamp(camera_x, -GetViewWidth() / 2.0f, width - GetViewWidth() / 2.0f);
+    camera_y = std::clamp(camera_y, -GetViewHeight() / 2.0f, height - GetViewHeight() / 2.0f);
+}
+
+void RoomView::OnTick(unsigned int total_ticks)
+{
+    auto& keyboard = Keyboard::GetInstance();
+    const float dx = (keyboard.IsKeyPressed(SDL_SCANCODE_RIGHT) ? 1.0f : 0.0f) - (keyboard.IsKeyPressed(SDL_SCANCODE_LEFT) ? 1.0f : 0.0f);
+    const float dy = (keyboard.IsKeyPressed(SDL_SCANCODE_DOWN) ? 1.0f : 0.0f) - (keyboard.IsKeyPressed(SDL_SCANCODE_UP) ? 1.0f : 0.0f);
+    camera_x += dx * SCROLL_SPEED;
+    camera_y += dy * SCROLL_SPEED;
+    ClampCamera();
+}
+
+void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const
+{
+    const bool background = part == BACKGROUND_LOW || part == BACKGROUND_HIGH;
+    SDL_Texture* texture = layer_parts[part];
+    if (!texture || !layer_visible[static_cast<std::size_t>(background ? RoomLayer::BACKGROUND : RoomLayer::FOREGROUND)])
+    {
+        return;
+    }
+    // Whole game pixels, so every pixel is drawn the same size. Clip to the texture: SDL would
+    // stretch a source rectangle that runs off its edge.
+    SDL_FRect s{std::round(camera_x), std::round(camera_y), GetViewWidth(), GetViewHeight()};
+    SDL_FRect d{0.0f, 0.0f, s.w * scale, s.h * scale};
+    if (s.x < 0)
+    {
+        d.x -= s.x * scale;
+        d.w += s.x * scale;
+        s.w += s.x;
+        s.x = 0;
+    }
+    if (s.y < 0)
+    {
+        d.y -= s.y * scale;
+        d.h += s.y * scale;
+        s.h += s.y;
+        s.y = 0;
+    }
+    if (s.x + s.w > width)
+    {
+        const float over = s.x + s.w - width;
+        s.w -= over;
+        d.w -= over * scale;
+    }
+    if (s.y + s.h > height)
+    {
+        const float over = s.y + s.h - height;
+        s.h -= over;
+        d.h -= over * scale;
+    }
+    if (s.w > 0 && s.h > 0)
+    {
+        SDL_RenderTexture(renderer, texture, &s, &d);
+    }
+}
+
+void RoomView::DrawSprite(SDL_Renderer* renderer) const
+{
+    if (!sprite.texture)
+    {
+        return;
+    }
+    // The same whole-pixel camera as the layers, so the sprite stays put on the floor as it scrolls.
+    // The renderer clips whatever is off screen.
+    const SDL_FRect dst{(sprite.x - std::round(camera_x)) * scale, (sprite.y - std::round(camera_y)) * scale,
+        sprite.width * scale, sprite.height * scale};
+    SDL_RenderTextureRotated(renderer, sprite.texture, nullptr, &dst, 0.0, nullptr,
+        sprite.hflip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+}
+
+void RoomView::Draw(SDL_Renderer* renderer)
+{
+    // The Mega Drive's order, back to front
+    DrawLayerPart(renderer, BACKGROUND_LOW);
+    DrawLayerPart(renderer, FOREGROUND_LOW);
+    if (!sprite.high_priority)
+    {
+        DrawSprite(renderer);
+    }
+    DrawLayerPart(renderer, BACKGROUND_HIGH);
+    DrawLayerPart(renderer, FOREGROUND_HIGH);
+    if (sprite.high_priority)
+    {
+        DrawSprite(renderer);
+    }
+}

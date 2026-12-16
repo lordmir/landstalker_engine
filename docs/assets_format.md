@@ -32,8 +32,10 @@ graphics/
     fonts/<Name>.png + <Name>.yaml
     tilemaps/<Name>.csv
     blocksets/<Name>.csv
-    sprites/<Name>/sheet.png + sprite.yaml
+    sprites/sprites.yaml
+    sprites/<Name>/sheet.png + sheet.yaml
 rooms/
+    rooms.yaml
     <RoomName>.yaml
     maps/<MapName>/foreground.csv, background.csv, heightmap.csv
 script/
@@ -57,7 +59,7 @@ The top-level folders follow the grouping used by the disassembly's `assets_pack
 - **Names:** a file is named after its liblandstalker entry, e.g. `StatusBarGfx`, `MainFont`, `TextBoxTilemap`. These names stay the same across regions, and they match the names used by the editor and the disassembly. The engine looks assets up by these names, so it looks them up the same way whatever the source.
 - **One asset per file**, so an archive can be diffed and a single asset can be replaced.
 - **Encoding:** text files are UTF-8 with `\n` line endings. Loaders also accept `\r\n`.
-- **Numbers:** a number can be written in decimal, or in hexadecimal with a `0x` prefix.
+- **Numbers:** a number can be written in decimal, or in hexadecimal with a `0x` prefix. The exceptions are the blockset and room map CSVs (liblandstalker's `BlocksetCmp` and `Tilemap3D` formats), whose cells are always bare hexadecimal.
 
 ## manifest.yaml
 
@@ -74,7 +76,7 @@ source:                     # Informational: what the archive was generated from
 generator: extract_assets   # Tool that wrote the archive
 ```
 
-Every release has the same set of files; their contents differ. A build of the disassembly gives the same archive as the matching ROM, apart from `source`. For the disassembly, the region comes from the entry point's `;; BUILDOPTS` comment (`REGION`, and `REGION_CHECK` for whether there are system strings), since liblandstalker can't tell the beta from the US release, or the UK release from the US one, by their files alone.
+Every release has the same set of files, apart from the blocksets (the Japanese release and the US beta have one fewer); their contents differ. A build of the disassembly gives the same archive as the matching ROM, apart from `source`. For the disassembly, the region comes from the entry point's `;; BUILDOPTS` comment (`REGION`, and `REGION_CHECK` for whether there are system strings), since liblandstalker can't tell the beta from the US release, or the UK release from the US one, by their files alone.
 
 ## strings/
 
@@ -143,20 +145,60 @@ colours: ["#482490", "#FCFCFC", "#B40000", "#FC6CB4", "#6C6C6C"]
 
 ### Blocksets
 
-`blocksets/<Name>.csv` uses liblandstalker's `BlocksetCmp::ToCsv` format. Each block is a row of tile indices in hex. A tile index is followed by `H` and/or `V` when the tile is flipped horizontally or vertically.
+`blocksets/<Name>.csv`, e.g. `BT05_10`, holds one blockset in liblandstalker's `BlocksetCmp::ToCsv` / `FromCsv` format, which the Landstalker Editor's blockset export and import also use:
+
+- **Rows:** one row per block, in block order. A blockset with no blocks is an empty file.
+- **Cells:** each row has the block's four tiles, in the order top-left, top-right, bottom-left, bottom-right.
+- **Tiles:** a tile is its index in hex (at most `7FF`), followed by `H`, `V` and/or `P` when the tile is flipped horizontally, flipped vertically, or has priority. Spaces around a tile are ignored, and the flags may also come before the index.
+
+```
+   0000,   0000,   0000,   0000
+  0123P,  0124P,  0123H,   0124
+```
+
+### Room tilesets and palettes
+
+A room's tileset is an ordinary bitmap, `tilesets/Tileset<NN>.png` + `.yaml` (8x8 tiles, 4bpp; 936 tiles in every release), previewed with the palette of the first room that uses it. A room palette, `palettes/RoomPal<NN>.yaml`, fills slots 2-14 of palette line 0 (13 colours; `slots` may be left out, and if given must list 2 to 14); slot 0 is transparent, slot 1 is `0x0CCC` and slot 15 is black, as the game sets them.
 
 ### Sprites
 
-`sprites/<Name>/` holds the PNG sprite sheet and YAML metadata written by `SpriteData::WriteSpriteSheet`:
+- **`sprites/sprites.yaml`:** the sprite names in sprite-id order, so a sprite can be found by its id (0 is Nigel); its name is usually `SpriteGfx<NNN>`, but needn't be:
 
-- the frames, in a grid of equal-sized cells;
-- animations, hitbox and other sprite metadata (`GetSpriteMetadataYaml`);
-- entity metadata (`GetEntityMetadataYaml`).
+  ```yaml
+  sprites:
+    - SpriteGfx000
+    - SpriteGfx001
+  ```
+
+- **`sprites/<Name>/sheet.png` + `sheet.yaml`:** one sprite's frames, in the format `SpriteData::WriteSpriteSheet` writes and the Landstalker Editor's sprite sheet import reads (`ReadSpriteSheetInfo`):
+  - `sheet.png` is an indexed PNG (the palette is only a preview): a grid of equal-sized cells, one frame per cell, left to right then top to bottom, pixel values 0-15 with 0 transparent. Each frame is drawn so the sprite's position (its anchor: the point on the floor it stands on) is at the same `origin` in every cell.
+  - `sheet.yaml` holds the sprite's metadata (`GetSpriteMetadataYaml`: `sprite_id`, `frame_count`, `animations`, hitbox, flags) and a `spritesheet:` block (`image`, `columns`, `rows`, `cell_width`, `cell_height`, `origin: [x, y]`). `animations` maps each animation's name to its frames (cell numbers, counting from 0), in the game's animation order.
+  - Entity metadata (`GetEntityMetadataYaml`) isn't included: several entities can share a sprite.
+
+### Player palettes
+
+The player is drawn with palette line 2, which the game builds from three palettes (`LoadPlayerPalette`, then `UpdateEquipPal`):
+
+- `palettes/DefaultPlayerPal.yaml`: the whole line, slots 0-15 (11-14 are black until equipment fills them).
+- `palettes/ArmourPalSwaps_<N>.yaml` (slots 11-12) and `palettes/SwordPalSwaps_<N>.yaml` (slots 13-14): the colours of each armour and sword, `N` counting from 0 for nothing equipped. liblandstalker names them `ArmourPalSwaps:<N>` and `SwordPalSwaps:<N>`; `:` can't be used in a file name.
 
 ## rooms/
 
-- **`<RoomName>.yaml`:** a room's properties, entities, warps, chests and flags, in liblandstalker's `RoomToYaml` format.
-- **`maps/<MapName>/`:** a room map as three CSV layers, `foreground.csv`, `background.csv` and `heightmap.csv`, in `Tilemap3D::ToCsv` / `FromCsv` format.
+- **`rooms.yaml`:** the room names in room-index order, so a room can be found by its index (a room's name is usually `Room<NNN>`, but needn't be):
+
+  ```yaml
+  rooms:
+    - Room000
+    - Room001
+    - Room002
+  ```
+
+  An archive without `rooms.yaml` has no rooms; one whose `rooms.yaml` can't be read also loads without rooms, and the engine logs why. Either way its text and graphics still work.
+
+- **`<RoomName>.yaml`:** a room's properties, entities, warps, chests and flags, in liblandstalker's `RoomToYaml` format. Drawing the room uses its `map`, `tileset`, `pri_blockset`, `sec_blockset` and `room_palette`, which name the files below. The engine shows its `display_name` (the Landstalker Editor's room label, e.g. `Verla Mine/B1F/240 Revolving Spiked Ball Room`) in the window title.
+- **`maps/<MapName>/`:** a room map as three CSV layers, `foreground.csv`, `background.csv` and `heightmap.csv`, in `Tilemap3D::ToCsv` / `FromCsv` format (several rooms can share a map):
+  - `foreground.csv`, `background.csv`: one row per map row, each cell a block index (bare hex; a `0x` prefix is also accepted) into the room's primary blockset followed by its secondary blockset. Every index must be a block those blocksets have, and every tile those blocks use must be in the room's tileset: the engine refuses to draw a room that breaks this (no release does).
+  - `heightmap.csv`: a first row holding the map's `left,top` position, then one row per heightmap row, each cell bare hex: the properties nibble, the height nibble and the cell type byte.
 
 ## script/
 
@@ -209,6 +251,8 @@ The first exporter and loader cover only what the engine uses so far:
 | Continue arrow | `graphics/tilesets/DownArrowGfx.png` |
 | Status bar palette | `graphics/palettes/StatusBarPal.yaml` |
 | Textbox layouts | `graphics/tilemaps/TextBoxTilemap.csv`, `graphics/tilemaps/InventoryTextBoxTilemap.csv` |
+| Player sprite | `graphics/sprites/sprites.yaml`, `graphics/sprites/<Name>/sheet.*` (every sprite is exported), `graphics/palettes/DefaultPlayerPal.yaml`, `ArmourPalSwaps_0.yaml`, `SwordPalSwaps_0.yaml`, and each room's `warps` and `heightmap.csv` to place it |
+| Room maps | `rooms/rooms.yaml`, `rooms/<RoomName>.yaml`, `rooms/maps/<MapName>/*.csv`, `graphics/tilesets/Tileset<NN>.*`, `graphics/blocksets/<Name>.csv`, `graphics/palettes/RoomPal<NN>.yaml` |
 | Text | Everything in `strings/` |
 | Character voices | `strings/talk_sfx.yaml` |
 

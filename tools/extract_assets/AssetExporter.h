@@ -43,6 +43,10 @@ private:
     void ExportManifest(const FileSink& sink) const;
     void ExportStrings(const FileSink& sink) const;
     void ExportGraphics(const FileSink& sink) const;
+    void ExportRoomGraphics(const FileSink& sink) const;
+    void ExportSprites(const FileSink& sink) const;
+    void ExportPlayerPalettes(const FileSink& sink) const;
+    void ExportRooms(const FileSink& sink) const;
     void ExportSound(const FileSink& sink) const;
 
     std::shared_ptr<Landstalker::GameData> game_data;

@@ -5,7 +5,9 @@
 
 #include <landstalker/2d_maps/Tilemap2DRLE.h>
 
+#include <algorithm>
 #include <stdexcept>
+#include <string>
 
 static constexpr uint16_t SPECIAL_CHARACTER_BASE = 1000;
 static constexpr uint16_t MENU_STRING_BASE = 0x40;
@@ -90,4 +92,45 @@ std::shared_ptr<const AssetSource> OpenAssetSource(const std::filesystem::path& 
         return std::make_shared<ArchiveAssets>(path);
     }
     return std::make_shared<RomAssets>(path);
+}
+
+void AssetSource::CheckRoomReferences(const RoomGraphics& room, const std::string& where)
+{
+    for (const auto* layer : {&room.map.foreground, &room.map.background})
+    {
+        const auto highest = std::max_element(layer->begin(), layer->end());
+        if (highest != layer->end() && *highest >= room.blocks.size())
+        {
+            throw std::runtime_error(where + ": its map " + room.info.map + " uses block " + std::to_string(*highest) +
+                ", but its blocksets " + room.info.primary_blockset + " and " + room.info.secondary_blockset + " have " +
+                std::to_string(room.blocks.size()) + " blocks");
+        }
+    }
+    // Only the blocks the map uses: a bad block nothing draws shouldn't stop every room sharing its
+    // blockset from showing
+    std::vector<bool> used(room.blocks.size());
+    for (const auto* layer : {&room.map.foreground, &room.map.background})
+    {
+        for (const uint16_t cell : *layer)
+        {
+            used[cell] = true;
+        }
+    }
+    for (std::size_t b = 0; b < room.blocks.size(); ++b)
+    {
+        if (!used[b])
+        {
+            continue;
+        }
+        for (const uint16_t word : room.blocks[b].tiles)
+        {
+            const std::size_t tile = word & RoomBlock::INDEX_MASK;
+            if (tile >= room.tileset.tiles.size())
+            {
+                throw std::runtime_error(where + ": block " + std::to_string(b) + " of its blocksets, used by its map, uses tile " +
+                    std::to_string(tile) + ", but its tileset " + room.info.tileset + " has " +
+                    std::to_string(room.tileset.tiles.size()) + " tiles");
+            }
+        }
+    }
 }

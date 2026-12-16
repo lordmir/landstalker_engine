@@ -7,6 +7,8 @@ namespace Landstalker
 {
     class Rom;
     class GraphicsData;
+    class RoomData;
+    class SpriteData;
     class StringData;
 }
 
@@ -23,11 +25,19 @@ public:
     TileImages GetTileImages(const std::string& name) const override;
     std::vector<uint16_t> GetPalette(const std::string& name) const override;
     TilemapData GetTextboxTilemap(const std::string& name) const override;
+    std::size_t GetRoomCount() const override;
+    RoomGraphics GetRoom(uint16_t index) const override;
+    std::optional<SpriteSheet> GetSprite(uint8_t id) const override;
+    std::optional<std::array<uint16_t, 16>> GetPlayerPalette() const override;
 
 private:
     std::unique_ptr<Landstalker::Rom> rom;
     std::unique_ptr<Landstalker::GraphicsData> graphics_data;
     std::unique_ptr<Landstalker::StringData> string_data;
+    std::unique_ptr<Landstalker::RoomData> room_data;
+    std::unique_ptr<Landstalker::SpriteData> sprite_data;
+    std::string sprites_error; // Why sprite_data couldn't be read
+    unsigned int sprite_count = 0;
 };
 
 #endif // _ROM_ASSETS_H_
