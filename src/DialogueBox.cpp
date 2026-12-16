@@ -643,7 +643,7 @@ bool DialogueBox::ReadABCButtons() const
             return true;
         }
     }
-    return false;
+    return advance_input && advance_input();
 }
 
 // Advance of a glyph (PrintChar/_measureRowWidth): for each row, the rightmost set pixel's column + 2

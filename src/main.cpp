@@ -30,6 +30,7 @@
 #include "EntityPlacement.h"
 #include "Player.h"
 #include "RoomView.h"
+#include "VirtualPad.h"
 
 std::shared_ptr<Graphics> graphics;
 std::unique_ptr<Audio> audio;
@@ -153,19 +154,23 @@ static void ShowPlayer(RoomView& view, PlayerState& state)
     view.CentreOn(anchor.x, anchor.y);
 }
 
-// The joypad, on the keyboard: the arrow keys, Z, X and C for A, B and C, and Return for Start
+// The virtual pad's buttons for the tick being run (see VirtualPad::TakeButtons)
+static unsigned int touch_buttons = 0;
+
+// The joypad: on the keyboard, the arrow keys, Z, X and C for A, B and C, and Return for Start;
+// and the virtual pad's buttons (the web page's touch controls)
 static Joypad ReadJoypad()
 {
     auto& keyboard = Keyboard::GetInstance();
     Joypad pad;
-    pad.up = keyboard.IsKeyPressed(SDL_SCANCODE_UP);
-    pad.down = keyboard.IsKeyPressed(SDL_SCANCODE_DOWN);
-    pad.left = keyboard.IsKeyPressed(SDL_SCANCODE_LEFT);
-    pad.right = keyboard.IsKeyPressed(SDL_SCANCODE_RIGHT);
-    pad.a = keyboard.IsKeyPressed(SDL_SCANCODE_Z);
-    pad.b = keyboard.IsKeyPressed(SDL_SCANCODE_X);
-    pad.c = keyboard.IsKeyPressed(SDL_SCANCODE_C);
-    pad.start = keyboard.IsKeyPressed(SDL_SCANCODE_RETURN);
+    pad.up = keyboard.IsKeyPressed(SDL_SCANCODE_UP) || (touch_buttons & VirtualPad::UP);
+    pad.down = keyboard.IsKeyPressed(SDL_SCANCODE_DOWN) || (touch_buttons & VirtualPad::DOWN);
+    pad.left = keyboard.IsKeyPressed(SDL_SCANCODE_LEFT) || (touch_buttons & VirtualPad::LEFT);
+    pad.right = keyboard.IsKeyPressed(SDL_SCANCODE_RIGHT) || (touch_buttons & VirtualPad::RIGHT);
+    pad.a = keyboard.IsKeyPressed(SDL_SCANCODE_Z) || (touch_buttons & VirtualPad::A);
+    pad.b = keyboard.IsKeyPressed(SDL_SCANCODE_X) || (touch_buttons & VirtualPad::B);
+    pad.c = keyboard.IsKeyPressed(SDL_SCANCODE_C) || (touch_buttons & VirtualPad::C);
+    pad.start = keyboard.IsKeyPressed(SDL_SCANCODE_RETURN) || (touch_buttons & VirtualPad::START);
     return pad;
 }
 
@@ -226,6 +231,34 @@ static void ChangeRoom(int step)
     ShowRoom(*room_view, *game_assets, player, current_room, audio.get());
 }
 
+// Place the HUD, the FPS counter and the dialogue in the view, whatever size it is now
+static void LayOutUi(Hud& hud_box, TextBox& fps_box, DialogueBox& dialogue_box)
+{
+    // Whole game pixels (even view units), so each is drawn the same size whatever the view's scale
+    const auto snap = [](float units) { return std::floor(units / Graphics::UNITS_PER_GAME_PIXEL) * Graphics::UNITS_PER_GAME_PIXEL; };
+    const unsigned int view_width = graphics->GetWidth();
+    // The HUD runs along the top, as many whole tiles as fit beside the FPS counter (it widens
+    // itself to fit its contents)
+    const unsigned int fps_width = fps_box.GetExternalWidthPixels();
+    const unsigned int hud_tiles = view_width > fps_width ? (view_width - fps_width) / hud_box.tile_width : 0;
+    hud_box.SetExternalWidthTiles(std::max(hud_tiles, 2u));
+    // The FPS counter goes right of the HUD, or below it at the right if the view is too narrow
+    // for both
+    if (hud_box.GetExternalWidthPixels() + fps_width <= view_width)
+    {
+        fps_box.SetX(hud_box.GetExternalWidthPixels());
+        fps_box.SetY(0);
+    }
+    else
+    {
+        fps_box.SetX(view_width > fps_width ? static_cast<unsigned int>(snap(static_cast<float>(view_width - fps_width))) : 0);
+        fps_box.SetY(hud_box.GetExternalHeightPixels());
+    }
+    // The textbox sits in the middle of the bottom of the screen, as in the game
+    dialogue_box.SetPosition(snap((view_width - dialogue_box.GetWidthPixels()) / 2),
+        snap(graphics->GetHeight() - dialogue_box.GetHeightPixels()));
+}
+
 // Set everything up from the ROM or assets archive at path; throws if it can't be used
 static void Init(const std::filesystem::path& path)
 {
@@ -256,24 +289,9 @@ static void Init(const std::filesystem::path& path)
 
     // As tall as the menu font: 8px, or 16px with room for accents in the French and German fonts
     auto new_fps = std::make_shared<FpsBox>(ui_tiles, ui_pal, menu_font, 0, 0, 128, menu_font->GetCharHeight() * 2);
-    const int hud_width = static_cast<int>(graphics->GetWidth()) - static_cast<int>(new_fps->GetExternalWidthPixels()) - 32;
-    auto new_hud = std::make_shared<HudDemo>(ui_tiles, ui_pal, 0, 0, static_cast<unsigned int>(std::max(hud_width, 0)), 8);
-    // The FPS counter goes right of the HUD, or below it at the right if the window is too narrow
-    // for both (the HUD widens itself to fit its contents)
-    if (new_hud->GetExternalWidthPixels() + new_fps->GetExternalWidthPixels() <= graphics->GetWidth())
-    {
-        new_fps->SetX(new_hud->GetExternalWidthPixels());
-    }
-    else
-    {
-        new_fps->SetX(graphics->GetWidth() - new_fps->GetExternalWidthPixels());
-        new_fps->SetY(new_hud->GetExternalHeightPixels());
-    }
-
-    // The textbox sits at the bottom of the screen, as in the game
+    auto new_hud = std::make_shared<HudDemo>(ui_tiles, ui_pal, 0, 0, 0, 8);
     auto new_dialogue = std::make_shared<DialogueBox>(graphics, assets, main_font, ui_tiles, ui_pal);
-    new_dialogue->SetPosition((graphics->GetWidth() - new_dialogue->GetWidthPixels()) / 2,
-        graphics->GetHeight() - new_dialogue->GetHeightPixels());
+    LayOutUi(*new_hud, *new_fps, *new_dialogue);
     std::unique_ptr<Audio> new_audio;
     try
     {
@@ -334,6 +352,10 @@ static void Init(const std::filesystem::path& path)
         // Return and Space alone.
         new_dialogue->SetAdvanceKeys({SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE});
     }
+    // The same on the virtual pad: Start goes on with the text, and A, B and C too without a player
+    const unsigned int advance_buttons = new_player ? VirtualPad::START
+        : VirtualPad::A | VirtualPad::B | VirtualPad::C | VirtualPad::START;
+    new_dialogue->SetAdvanceInput([advance_buttons]() { return (touch_buttons & advance_buttons) != 0; });
 
     // Only replace the (empty) state once everything has loaded
     fps = new_fps;
@@ -474,6 +496,12 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
 /* This function runs once per frame, and is the heart of the program. */
 SDL_AppResult SDL_AppIterate(void *appstate)
 {
+    // The window can change size at any time: the view follows it, and what's laid out in it. (The
+    // room is drawn about its camera's point whatever the size.)
+    if (graphics->UpdateView() && hud && fps && dialogue)
+    {
+        LayOutUi(*hud, *fps, *dialogue);
+    }
     if (const auto result = UpdateRom(); result != SDL_APP_CONTINUE)
     {
         return result;
@@ -486,8 +514,13 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     }
     const double delta = Timer::GetDelta();
     std::for_each(drawables.begin(), drawables.end(), [delta](auto& d){ d->OnUpdate(delta); });
+    while (const auto command = VirtualPad::TakeCommand())
+    {
+        ChangeRoom(*command == VirtualPad::Command::PREVIOUS_ROOM ? -1 : 1);
+    }
     Timer::ProcessTicks([](unsigned int tick_count)
     {
+        touch_buttons = VirtualPad::TakeButtons();
         // The game reads the joypad and moves the player once a frame, at 60 frames a second. (It
         // doesn't while text is showing, but the demo dialogue never ends: the player would
         // never move.)

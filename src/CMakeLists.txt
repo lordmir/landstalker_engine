@@ -19,6 +19,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     EntityPlacement.cpp
     Player.cpp
     PlayerAnimation.cpp
+    VirtualPad.cpp
     DefaultAssets.cpp
     GameText.cpp
     TextEncoding.cpp

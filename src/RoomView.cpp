@@ -161,8 +161,8 @@ void RoomView::Clear()
     HideSprite();
     width = 0;
     height = 0;
-    camera_x = 0.0f;
-    camera_y = 0.0f;
+    centre_x = 0;
+    centre_y = 0;
 }
 
 void RoomView::SetSpriteGraphics(const SpriteSheet& sheet, const std::array<uint16_t, 16>& genesis)
@@ -228,8 +228,8 @@ void RoomView::HideSprite()
 
 void RoomView::CentreOn(int x, int y)
 {
-    camera_x = x - GetViewWidth() / 2.0f;
-    camera_y = y - GetViewHeight() / 2.0f;
+    centre_x = x;
+    centre_y = y;
 }
 
 void RoomView::SetLayerVisible(RoomLayer layer, bool visible)
@@ -244,12 +244,25 @@ bool RoomView::IsLayerVisible(RoomLayer layer) const
 
 float RoomView::GetViewWidth() const
 {
-    return graphics->GetWidth() / scale;
+    // Whole game pixels, to cover a view that isn't a whole number of them across
+    return std::ceil(graphics->GetWidth() / scale);
 }
 
 float RoomView::GetViewHeight() const
 {
-    return graphics->GetHeight() / scale;
+    return std::ceil(graphics->GetHeight() / scale);
+}
+
+float RoomView::GetCameraX() const
+{
+    // A whole game pixel, so every pixel is drawn the same size; and worked out as it's drawn, so
+    // the camera stays on its point when the view changes size
+    return std::round(centre_x - graphics->GetWidth() / scale / 2.0f);
+}
+
+float RoomView::GetCameraY() const
+{
+    return std::round(centre_y - graphics->GetHeight() / scale / 2.0f);
 }
 
 void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const
@@ -260,9 +273,8 @@ void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const
     {
         return;
     }
-    // Whole game pixels, so every pixel is drawn the same size. Clip to the texture: SDL would
-    // stretch a source rectangle that runs off its edge.
-    SDL_FRect s{std::round(camera_x), std::round(camera_y), GetViewWidth(), GetViewHeight()};
+    // Clip to the texture: SDL would stretch a source rectangle that runs off its edge
+    SDL_FRect s{GetCameraX(), GetCameraY(), GetViewWidth(), GetViewHeight()};
     SDL_FRect d{0.0f, 0.0f, s.w * scale, s.h * scale};
     if (s.x < 0)
     {
@@ -304,7 +316,7 @@ void RoomView::DrawSprite(SDL_Renderer* renderer) const
     }
     // The same whole-pixel camera as the layers, so the sprite stays put on the floor as it scrolls.
     // The renderer clips whatever is off screen.
-    const SDL_FRect dst{(sprite.x - std::round(camera_x)) * scale, (sprite.y - std::round(camera_y)) * scale,
+    const SDL_FRect dst{(sprite.x - GetCameraX()) * scale, (sprite.y - GetCameraY()) * scale,
         sprite_frames.width * scale, sprite_frames.height * scale};
     SDL_RenderTextureRotated(renderer, sprite_frames.textures[sprite.frame], nullptr, &dst, 0.0, nullptr,
         sprite.hflip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);

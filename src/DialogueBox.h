@@ -58,6 +58,9 @@ public:
     // The keys that work as the game's A, B and C buttons: going on past prompts and pauses. Z, X,
     // C, Return and Space unless set.
     void SetAdvanceKeys(std::vector<SDL_Scancode> keys) { advance_keys = std::move(keys); }
+    // Something else that works as those buttons while it returns true, as well as the keys (e.g.
+    // on-screen buttons). Asked once a tick.
+    void SetAdvanceInput(std::function<bool()> held) { advance_input = std::move(held); }
 
     // Called with the speaker's sound effect id for each voice blip
     void SetTalkBlipHandler(std::function<void(uint8_t)> handler) { talk_blip_handler = std::move(handler); }
@@ -162,6 +165,7 @@ private:
     std::deque<std::function<void()>> script;
     std::function<void(uint8_t)> talk_blip_handler;
     std::vector<SDL_Scancode> advance_keys{SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE};
+    std::function<bool()> advance_input;
 };
 
 #endif // _DIALOGUE_BOX_H_

@@ -93,6 +93,8 @@ private:
     static void DestroySpriteFrames(SpriteFrames& frames);
     float GetViewWidth() const;
     float GetViewHeight() const;
+    float GetCameraX() const;
+    float GetCameraY() const;
     void DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const;
     void DrawSprite(SDL_Renderer* renderer) const;
 
@@ -108,9 +110,9 @@ private:
     Sprite sprite;
     int width = 0;
     int height = 0;
-    // Top-left of the view in the room's layer images, in game pixels
-    float camera_x = 0.0f;
-    float camera_y = 0.0f;
+    // The point of the room's layer images in the middle of the view, in game pixels
+    int centre_x = 0;
+    int centre_y = 0;
 };
 
 #endif // _ROOM_VIEW_H_

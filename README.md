@@ -50,6 +50,10 @@ After developing the [Landstalker Editor](https://github.com/lordmir/landstalker
 | Ctrl+O | Choose a different ROM or assets archive |
 | Escape | Quit |
 
+The window can be any size and shape: the game fills it, showing more of the room the bigger it is, with each of the game's pixels drawn as a whole number of the screen's (two to a desktop pixel where there's room, fewer on small screens, so at least the Mega Drive's 320×224 is in view).
+
+In the browser the game fills the page, with a bar underneath for the room buttons, full screen, the engine's log and **Change ROM**. On phones and tablets the page also shows touch controls: a round direction pad (slide your thumb round it; the diagonals, which walk along the room's axes, are the big wedges), the A, B (jump) and C buttons, and a **Start** button. Tapping the game also goes on with the text. Holding a direction and jumping with another finger works. They are below the game when the device is upright and either side of it when it is on its side. They appear when the device's main pointer is a finger, or at the first touch on the page; add `?touch=1` to the page's address to always show them, or `?touch=0` to never show them.
+
 ## Build instructions
 
 - Build requires [CMake](https://cmake.org/) 3.28 or newer.
