@@ -59,7 +59,7 @@ public:
     // C, Return and Space unless set.
     void SetAdvanceKeys(std::vector<SDL_Scancode> keys) { advance_keys = std::move(keys); }
 
-    // Called with the speaker's sound effect id for each voice blip (there is no audio output yet)
+    // Called with the speaker's sound effect id for each voice blip
     void SetTalkBlipHandler(std::function<void(uint8_t)> handler) { talk_blip_handler = std::move(handler); }
 
     float GetWidthPixels() const;

@@ -6,6 +6,7 @@ target_include_directories(${CMAKE_PROJECT_NAME}
 )
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    Audio.cpp
     Utils.cpp
     AssetSource.cpp
     AssetFiles.cpp

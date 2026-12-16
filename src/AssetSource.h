@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,6 +35,14 @@ struct TilemapData
     std::vector<uint16_t> tiles;
 };
 
+// Transient input to the Cube driver. Both sources use liblandstalker's audio export format.
+struct SoundBank
+{
+    std::string instruments, parameters, samples;
+    std::vector<uint8_t> pcm0, pcm1;
+    std::map<uint8_t, std::string> tracks; // Driver command -> music or SFX YAML
+};
+
 // Where the game's assets come from: a Landstalker ROM (RomAssets), or an assets archive made from
 // one by extract_assets (ArchiveAssets). Assets are looked up by their liblandstalker names, e.g.
 // "MainFont", the same whatever the source.
@@ -45,6 +54,7 @@ public:
     virtual std::string GetDescription() const = 0;
     // True for the English-language (US/UK) releases, whose string ids the demo script uses
     virtual bool IsEnglish() const = 0;
+    virtual SoundBank GetSoundBank() const = 0;
 
     // A tileset or font, one image per tile
     virtual TileImages GetTileImages(const std::string& name) const = 0;

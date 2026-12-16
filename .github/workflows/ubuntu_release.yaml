@@ -25,6 +25,8 @@ jobs:
                 gcc-11 \
                 g++-11 \
                 cmake \
+                libasound2-dev \
+                libpulse-dev \
                 libx11-dev \
                 xserver-xorg-dev \
                 xorg-dev \

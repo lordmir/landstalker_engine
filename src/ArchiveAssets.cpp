@@ -644,6 +644,54 @@ std::size_t ArchiveAssets::GetRoomCount() const
     return room_names.size();
 }
 
+SoundBank ArchiveAssets::GetSoundBank() const
+{
+    SoundBank bank;
+    // ExportSound combines YM patches and instrument parameters in one document.
+    bank.instruments = files->ReadText("sound/instruments.yaml");
+    bank.parameters = bank.instruments;
+    if (auto samples = files->Read("sound/pcm/samples.yaml"))
+    {
+        bank.samples.assign(samples->begin(), samples->end());
+        if (auto first = files->Read("sound/pcm/pcmbank0.bin"))
+        {
+            bank.pcm0 = std::move(*first);
+        }
+        if (auto second = files->Read("sound/pcm/pcmbank1.bin"))
+        {
+            bank.pcm1 = std::move(*second);
+        }
+    }
+    const auto mapping = ParseYaml(*files, "sound/bank_mapping.yaml");
+    for (bool sfx : {false, true})
+    {
+        const auto slots = mapping[sfx ? "sfx_slots" : "music_slots"];
+        if (!slots)
+        {
+            continue;
+        }
+        if (!slots.IsMap())
+        {
+            throw std::runtime_error("Invalid sound/bank_mapping.yaml");
+        }
+        for (const auto& entry : slots)
+        {
+            const int id = entry.first.as<uint8_t>() + (sfx ? 0 : 1);
+            const auto name = entry.second.as<std::string>();
+            if (id < (sfx ? 0x41 : 1) || id > (sfx ? 0x7A : 0x40) || !IsAssetName(name))
+            {
+                throw std::runtime_error("Invalid sound slot in sound/bank_mapping.yaml");
+            }
+            const auto path = (sfx ? "sound/sfx/" : "sound/music/") + name + ".yaml";
+            if (auto bytes = files->Read(path))
+            {
+                bank.tracks[id].assign(bytes->begin(), bytes->end());
+            }
+        }
+    }
+    return bank;
+}
+
 RoomGraphics ArchiveAssets::GetRoom(uint16_t index) const
 {
     if (index >= room_names.size())
@@ -678,6 +726,7 @@ RoomGraphics ArchiveAssets::GetRoom(uint16_t index) const
 
     RoomGraphics out;
     out.info.index = index;
+    out.info.bgm = room["bgm"].as<uint8_t>(0xFF);
     out.info.name = name;
     // Just for showing, so anything readable will do
     const YAML::Node display_name = room["display_name"];

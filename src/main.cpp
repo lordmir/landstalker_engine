@@ -14,6 +14,7 @@
 #include <format>
 
 #include "Graphics.h"
+#include "Audio.h"
 #include "Timer.h"
 #include "VarWidthFont.h"
 #include "Keyboard.h"
@@ -31,6 +32,7 @@
 #include "RoomView.h"
 
 std::shared_ptr<Graphics> graphics;
+std::unique_ptr<Audio> audio;
 std::unique_ptr<DefaultAssets> default_assets;
 std::vector<std::shared_ptr<IDrawable>> drawables;
 std::shared_ptr<TextBox> fps;
@@ -170,13 +172,17 @@ static Joypad ReadJoypad()
 // Show a room, named in the window title, with the player standing in it. A room that can't be
 // shown is logged, named as such in the title, and leaves the view empty: one bad room in a ROM
 // hack or an edited archive shouldn't stop the rest from being viewed.
-static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<PlayerState>& player_state, uint16_t index)
+static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<PlayerState>& player_state, uint16_t index, Audio* sound)
 {
     std::string title;
     try
     {
         const RoomGraphics room = assets.GetRoom(index);
         view.SetRoom(room);
+        if (sound)
+        {
+            sound->PlayRoomMusic(room.info.bgm);
+        }
         if (player_state)
         {
             // Stand the player somewhere sensible in the room (see FindPlayerStart)
@@ -194,6 +200,10 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
     catch (const std::exception& e)
     {
         view.Clear();
+        if (sound)
+        {
+            sound->PlayRoomMusic(0xFF);
+        }
         if (player_state)
         {
             player_state->walker.Leave();
@@ -213,7 +223,7 @@ static void ChangeRoom(int step)
     }
     const int count = static_cast<int>(game_assets->GetRoomCount());
     current_room = static_cast<uint16_t>(((current_room + step) % count + count) % count);
-    ShowRoom(*room_view, *game_assets, player, current_room);
+    ShowRoom(*room_view, *game_assets, player, current_room, audio.get());
 }
 
 // Set everything up from the ROM or assets archive at path; throws if it can't be used
@@ -264,6 +274,22 @@ static void Init(const std::filesystem::path& path)
     auto new_dialogue = std::make_shared<DialogueBox>(graphics, assets, main_font, ui_tiles, ui_pal);
     new_dialogue->SetPosition((graphics->GetWidth() - new_dialogue->GetWidthPixels()) / 2,
         graphics->GetHeight() - new_dialogue->GetHeightPixels());
+    std::unique_ptr<Audio> new_audio;
+    try
+    {
+        new_audio = std::make_unique<Audio>(*assets);
+    }
+    catch (const std::exception& e)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Continuing without sound: %s", e.what());
+    }
+    new_dialogue->SetTalkBlipHandler([](uint8_t id)
+    {
+        if (audio)
+        {
+            audio->PlayEffect(id);
+        }
+    });
     QueueDemoScript(*new_dialogue, *assets);
 
     // The room fills the window, under everything else. An assets archive made before rooms were
@@ -287,7 +313,7 @@ static void Init(const std::filesystem::path& path)
             }
         }
         new_room = static_cast<uint16_t>(std::min<std::size_t>(DEMO_ROOM, assets->GetRoomCount() - 1));
-        ShowRoom(*new_room_view, *assets, new_player, new_room);
+        ShowRoom(*new_room_view, *assets, new_player, new_room, new_audio.get());
     }
     else
     {
@@ -313,6 +339,12 @@ static void Init(const std::filesystem::path& path)
     fps = new_fps;
     hud = new_hud;
     dialogue = new_dialogue;
+    audio = std::move(new_audio);
+    if (audio && !audio->Start())
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot start audio: %s", SDL_GetError());
+        audio.reset();
+    }
     room_view = new_room_view;
     player = std::move(new_player);
     current_room = new_room;
@@ -462,6 +494,18 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         if (player && room_view)
         {
             player->walker.OnTick(ReadJoypad());
+            if (audio && player->walker.IsInRoom())
+            {
+                const auto& state = player->walker.GetState();
+                if (state.jumped)
+                {
+                    audio->PlayEffect(0x53); // SND_Jump
+                }
+                else if (state.landed)
+                {
+                    audio->PlayEffect(0x5D); // SND_JumpLand
+                }
+            }
         }
         std::for_each(drawables.begin(), drawables.end(), [tick_count](auto& d){ d->OnTick(tick_count); });
     });
@@ -487,6 +531,7 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     room_view.reset();
     player.reset();
     dialogue.reset();
+    audio.reset();
     hud.reset();
     fps.reset();
     game_assets.reset();

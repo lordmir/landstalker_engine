@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.28)
 project(dds520)
 set(CMAKE_CXX_STANDARD 20)
 
@@ -109,6 +109,34 @@ if(BUNDLED_ROM)
 else()
     message(STATUS "No ROM bundled: the user will be asked for one")
 endif()
+
+# Use a neighbouring Cube checkout for development, or the pinned revision for standalone builds.
+set(CUBE_AUDIO_SOURCE_DIR "" CACHE PATH "Path to a local cube_audio_driver checkout")
+function(AddCubeAudio)
+    set(CUBE_AUDIO_BUILD_SHARED OFF)
+    set(CUBE_AUDIO_BUILD_PLAYER OFF)
+    set(CUBE_AUDIO_BUILD_TESTING OFF)
+    if(CUBE_AUDIO_SOURCE_DIR)
+        add_subdirectory("${CUBE_AUDIO_SOURCE_DIR}" cube_audio_driver EXCLUDE_FROM_ALL)
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../cube_audio_driver/CMakeLists.txt")
+        add_subdirectory(../cube_audio_driver cube_audio_driver EXCLUDE_FROM_ALL)
+    else()
+        FetchContent_Declare(cube_audio_driver
+            GIT_REPOSITORY https://github.com/lordmir/cube_audio_driver.git
+            GIT_TAG 393078f448073e56ad5419678df869f9218015b8
+            EXCLUDE_FROM_ALL)
+        FetchContent_MakeAvailable(cube_audio_driver)
+    endif()
+endfunction()
+AddCubeAudio()
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE cube_audio_driver)
+
+# Keep the emulator notices with native installs and browser distributions.
+get_target_property(CUBE_SOURCE cube_audio_driver SOURCE_DIR)
+foreach(core IN ITEMS ymfm emu76489)
+    configure_file("${CUBE_SOURCE}/third_party/${core}/LICENSE" "licenses/${core}.txt" COPYONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/licenses/${core}.txt" DESTINATION bin/licenses)
+endforeach()
 
 add_subdirectory("src")
 

@@ -34,6 +34,10 @@ After developing the [Landstalker Editor](https://github.com/lordmir/landstalker
 - Room maps: the background and foreground layers of any room, from a ROM or an assets archive, behind the HUD and dialogue.
 - The player: Nigel standing in each room (where the game starts play, or at a doorway), layered among the map's tiles as the Mega Drive does it. He walks and jumps as in the game, with its animations, and the camera follows him. Higher floors stop him, he slides off their corners, he falls off ledges, and he can jump up one level; nothing else gets in his way yet (other characters, doors, ladders, special floors). (With an assets archive that has no sprites, the view stays on the middle of the room.)
 
+### Audio
+
+[Cube Audio Driver](https://github.com/lordmir/cube_audio_driver) plays room music, dialogue voice blips, jumps and landings through SDL3. The engine reads the selected ROM or the archive's `sound/` entries at load time. It continues silently if audio is unavailable. Rooms sharing the same track keep it playing. Room music uses the initial story state.
+
 ### Controls
 
 | Key | Action |
@@ -48,7 +52,8 @@ After developing the [Landstalker Editor](https://github.com/lordmir/landstalker
 
 ## Build instructions
 
-- Build requires [CMake](https://cmake.org/) to be installed.
+- Build requires [CMake](https://cmake.org/) 3.28 or newer.
+- The engine links Cube Audio Driver statically. CMake uses a sibling `../cube_audio_driver` checkout if present, otherwise it fetches a pinned revision. Use `-DCUBE_AUDIO_SOURCE_DIR=/path/to/cube_audio_driver` to select a checkout. The driver's test player and test assets are not required.
 - You will also need a C++ compiler. On Linux, `gcc` is recommended. For Windows builds, you can either use the [Visual Studio Community compiler](https://visualstudio.microsoft.com/vs/community/), or [gcc](https://github.com/skeeto/w64devkit/releases).
 - Run the following commands to build, from within the project directory:
 ```
@@ -74,5 +79,7 @@ It reads every release: the US, UK, French, German and Japanese ROMs and the US 
 The engine loads an archive just like a ROM: choose it when asked, or with **Ctrl+O** / **Change ROM**. Edit the files inside it (strings, fonts, palettes...) and the engine shows your changes. An archive holds the game's own data, so, like the ROM, don't commit or publish it.
 
 ## Credits
+
+- [ymfm](https://github.com/aaronsgiles/ymfm) by Aaron Giles and [emu76489](https://github.com/digital-sound-antiques/emu76489) by Mitsutaka Okazaki provide the emulated sound chips through Cube Audio Driver.
 
 - Kan Naito and the team at Climax Entertainment for making this incredible game!

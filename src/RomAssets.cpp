@@ -2,6 +2,10 @@
 #include "RomValidation.h"
 #include "Utils.h"
 
+#include <landstalker/audio/AudioTablesYaml.h>
+#include <landstalker/audio/InstrumentParamsYaml.h>
+#include <landstalker/audio/SoundEventYaml.h>
+#include <landstalker/audio/YmInstrumentYaml.h>
 #include <landstalker/main/GraphicsData.h>
 #include <landstalker/main/Rom.h>
 #include <landstalker/main/RomLabels.h>
@@ -149,6 +153,29 @@ std::size_t RomAssets::GetRoomCount() const
     return room_data ? room_data->GetRoomCount() : 0;
 }
 
+SoundBank RomAssets::GetSoundBank() const
+{
+    const auto music = std::make_unique<Landstalker::MusicData>(*rom);
+    const auto audio = std::make_unique<Landstalker::AudioData>(*rom);
+    SoundBank bank;
+    bank.instruments = Landstalker::YmInstrumentsToYamlText(music->GetYmInstruments());
+    bank.parameters = Landstalker::InstrumentParamsToYamlText(music->GetInstrumentParams());
+    bank.samples = Landstalker::PcmSampleTableToYamlText(audio->GetPcmSampleTable());
+    bank.pcm0 = audio->GetPcmBank0();
+    bank.pcm1 = audio->GetPcmBank1();
+    const auto& tracks = music->GetMusicSlotMap();
+    for (std::size_t i = 0; i < tracks.size(); ++i)
+    {
+        bank.tracks[1 + i] = Landstalker::MusicTrackToYamlText(music->GetMusicTrackPool().at(tracks[i]));
+    }
+    const auto& effects = music->GetSfxSlotMap();
+    for (std::size_t i = 0; i < effects.size(); ++i)
+    {
+        bank.tracks[0x41 + i] = Landstalker::SfxEntryToYamlText(music->GetSfxPool().at(effects[i]));
+    }
+    return bank;
+}
+
 RoomGraphics RomAssets::GetRoom(uint16_t index) const
 {
     if (!room_data)
@@ -208,6 +235,7 @@ RoomGraphics RomAssets::GetRoom(uint16_t index) const
     out.info.secondary_blockset = blocksets.back()->GetName();
     out.info.palette = palettes[room->room_palette]->GetName();
     out.info.min_level = room->room_z_begin;
+    out.info.bgm = room->bgm;
 
     out.tileset = ToTileImages(*tileset->GetData());
     for (const auto& entry : blocksets)

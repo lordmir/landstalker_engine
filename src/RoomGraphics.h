@@ -25,6 +25,7 @@ struct RoomInfo
     // The lowest floor level in the room (liblandstalker's room_z_begin): the game doesn't apply
     // gravity to the player there (ProcessGravity, gravity.asm)
     int min_level = 0;
+    uint8_t bgm = 0xFF; // RoomMusicLUT index, or no music
 };
 
 // A block is 2x2 tiles, as 16-bit tile words in the order top-left, top-right, bottom-left,

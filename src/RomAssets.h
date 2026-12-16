@@ -22,6 +22,7 @@ public:
 
     std::string GetDescription() const override;
     bool IsEnglish() const override;
+    SoundBank GetSoundBank() const override;
     TileImages GetTileImages(const std::string& name) const override;
     std::vector<uint16_t> GetPalette(const std::string& name) const override;
     TilemapData GetTextboxTilemap(const std::string& name) const override;
