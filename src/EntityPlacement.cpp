@@ -61,8 +61,21 @@ PixelPosition GetEntityAnchor(const RoomMap& map, const EntityPosition& position
     return anchor;
 }
 
-bool IsSpriteHighPriority(const RoomMap& map, const EntityPosition& position)
+bool IsSpriteHighPriority(const RoomMap& map, const EntityPosition& original, int size)
 {
+    // A sprite bigger than the player's is judged as if it stood size - 8 sixteenths of a cell
+    // further along x and y. As in the game, a step past the cell's edge moves into the next cell
+    // (only the next, however far over it goes), keeping the position within the cell.
+    EntityPosition position = original;
+    if (size > 8)
+    {
+        const int along = size - 8;
+        position.x += position.sub_x + along >= SUBCELLS ? 1 : 0;
+        position.y += position.sub_y + along >= SUBCELLS ? 1 : 0;
+        position.sub_x = (position.sub_x + along) & (SUBCELLS - 1);
+        position.sub_y = (position.sub_y + along) & (SUBCELLS - 1);
+    }
+
     // The cells in front of the sprite, towards the camera (UpdateSpritePriority): A to its south-
     // east, B to its south, C to its south-west, and D whichever diagonal neighbour its position
     // within the cell leans towards
@@ -119,6 +132,23 @@ bool IsSpriteHighPriority(const RoomMap& map, const EntityPosition& position)
         }
     }
     return true;
+}
+
+void CentreWideSprite(EntityPosition& position, int size, int min_size, int offset)
+{
+    if (size < min_size)
+    {
+        return;
+    }
+    // Floor division, so the position within the cell stays 0-15 whichever way it moves
+    const auto move = [offset](int& cell, int& sub)
+    {
+        const int total = cell * SUBCELLS + sub + offset;
+        cell = total >= 0 ? total / SUBCELLS : -((-total + SUBCELLS - 1) / SUBCELLS);
+        sub = total - cell * SUBCELLS;
+    };
+    move(position.x, position.sub_x);
+    move(position.y, position.sub_y);
 }
 
 int GetFloorZ(const RoomMap& map, int x, int y)

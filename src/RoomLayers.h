@@ -46,4 +46,22 @@ int GetBlockPixelY(const RoomMap& map, int x, int y);
 // matter. A block or tile index out of range draws as blank.
 RoomLayerImage ComposeRoomLayer(const RoomGraphics& room, RoomLayer layer, TilePriority priority = TilePriority::ALL);
 
+// A tile as ComposeRoomLayer draws it: its tile word, at (x, y) (top-left) in the layer's image
+struct RoomTilePlacement
+{
+    int x = 0;
+    int y = 0;
+    uint16_t word = 0;
+};
+
+// Where ComposeRoomLayer draws tiles first_tile to first_tile + tile_count - 1 of the tileset (an
+// animation's: see RoomTileAnimation)
+std::vector<RoomTilePlacement> FindRoomLayerTiles(const RoomGraphics& room, RoomLayer layer, TilePriority priority,
+    int first_tile, int tile_count);
+
+// Draw an 8x8 tile (one colour index per pixel) over what was drawn at placement's place, as its
+// word flips it, transparent pixels (0) clearing what was there. A layer's tiles don't overlap, so
+// this replaces the tile drawn there.
+void RedrawRoomTile(RoomLayerImage& image, const std::vector<uint8_t>& tile, const RoomTilePlacement& placement);
+
 #endif // _ROOM_LAYERS_H_

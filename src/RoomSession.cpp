@@ -1,8 +1,10 @@
 #include "RoomSession.h"
+#include "SpriteOrder.h"
 
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <numeric>
 
 namespace
 {
@@ -21,10 +23,27 @@ namespace
 
     constexpr int BLACK = 7;
     constexpr int FRAMES_PER_FADE_STEP = 3; // Sleep(2)
+
+    // The player's hitbox half-size (its RotationAndSize & 0x3E, as for every sprite: see
+    // GetSpriteHitbox), the same in every release, as IsSpriteHighPriority takes it by default
+    constexpr int PLAYER_SIZE = 8;
+
+    // Where the game projects a sprite (ProjectSpriteToScreen, spriterender.asm), its anchor
+    // relative to the player's, which its camera keeps at (160, 104) on its 320x224 screen: from
+    // 192 pixels left of it to 191 right (32 past either side of the screen, ScreenX $60-$1DF),
+    // and from 104 up (the top of the screen, ScreenY $80) to 127 down (where the sum of its
+    // distances from the camera along x and y reaches $100, the other test it makes). Code, the
+    // same in every release. (The game's sum is off by one on every other frame, g_VScrollParity:
+    // so this is right to within a pixel.)
+    constexpr int GAME_SPRITES_LEFT = -192;
+    constexpr int GAME_SPRITES_RIGHT = 192;
+    constexpr int GAME_SPRITES_TOP = -104;
+    constexpr int GAME_SPRITES_BOTTOM = 128;
 }
 
-RoomSession::RoomSession(RoomLoader loader)
+RoomSession::RoomSession(RoomLoader loader, RoomEntities::Data entity_data)
     : loader(std::move(loader))
+    , entities(std::move(entity_data))
 {
 }
 
@@ -37,6 +56,8 @@ void RoomSession::Enter(RoomGraphics new_room)
 void RoomSession::Enter(RoomGraphics new_room, const EntityPosition& start)
 {
     player.Enter(new_room, start);
+    tiles.Reset(new_room);
+    palettes.Reset(new_room);
     room_index = new_room.info.index;
     room = std::move(new_room);
     steps.clear();
@@ -44,17 +65,120 @@ void RoomSession::Enter(RoomGraphics new_room, const EntityPosition& start)
     finish_tick = false;
     darkness = 0;
     events = Events{};
+    // The room's sprites, as the game loads the room (InitSprites, then LoadSprites)
+    ResetEntities();
+    ListSprites();
 }
 
 void RoomSession::Leave()
 {
     player.Leave();
+    tiles.Reset(RoomGraphics{});
+    palettes.Reset(RoomGraphics{});
+    entities.Clear();
+    sprites.clear();
     room.reset();
     steps.clear();
     step_frame = 0;
     finish_tick = false;
     darkness = 0;
     events = Events{};
+}
+
+void RoomSession::ResetEntities()
+{
+    entities.Reset(*room, story);
+}
+
+bool RoomSession::IsInGameWindow(int dx, int dy)
+{
+    return dx >= GAME_SPRITES_LEFT && dx < GAME_SPRITES_RIGHT && dy >= GAME_SPRITES_TOP && dy < GAME_SPRITES_BOTTOM;
+}
+
+bool RoomSession::IsInView(int dx, int dy, const SpriteSheet& sheet) const
+{
+    // Anywhere its frame shows in the view (mirrored or not), with a pixel to spare for the view's
+    // rounding
+    const int reach = std::max(sheet.origin_x, sheet.frame_width - sheet.origin_x); // Across, from the anchor
+    const int top = dy - sheet.origin_y;
+    const int half_width = view_width / 2 + 1;
+    const int half_height = view_height / 2 + 1;
+    return dx - reach < half_width && dx + reach > -half_width && top < half_height && top + sheet.frame_height > -half_height;
+}
+
+void RoomSession::ListSprites()
+{
+    // The player, then the room's entities in order (ProjectAllSprites), each with its box, then
+    // put in order by those (SortSpritesByDepth)
+    sprites.clear();
+    if (!room || !player.IsInRoom())
+    {
+        return;
+    }
+    std::vector<ShownSprite> listed;
+    std::vector<SpriteHitbox> boxes;
+    // Which of listed the game lists (the rest show only in a bigger view, or only when hidden
+    // entities are shown), in order
+    std::vector<std::size_t> game_listed;
+    const PixelPosition centre = player.GetAnchor();
+    game_listed.push_back(listed.size());
+    listed.push_back(ShownSprite{std::nullopt, player.GetPose(), SpritePaletteRef::Player(), centre, player.IsHighPriority()});
+    boxes.push_back(GetSpriteHitbox(player.GetPosition(), PLAYER_SIZE));
+    const auto& all = entities.GetEntities();
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        const RoomEntities::Entity& entity = all[i];
+        const bool hidden = entity.hidden || entity.hidden_by_flags;
+        if (!entity.drawable || (!show_hidden && hidden))
+        {
+            continue;
+        }
+        const PixelPosition anchor = GetEntityAnchor(room->map, entity.position);
+        const int dx = anchor.x - centre.x;
+        const int dy = anchor.y - centre.y;
+        const bool game_lists = !hidden && IsInGameWindow(dx, dy);
+        if (!game_lists && !IsInView(dx, dy, *entity.sheet))
+        {
+            continue;
+        }
+        if (game_lists)
+        {
+            game_listed.push_back(listed.size());
+        }
+        listed.push_back(ShownSprite{i, entity.pose, entity.palette, anchor, entity.high_priority});
+        boxes.push_back(GetSpriteHitbox(entity.position, entity.size));
+    }
+    // The sprites the game lists, in its order: sorted with no others in the list, as any other
+    // sprite can change how they end up (SortSpritesByDepth)
+    std::vector<std::size_t> order = game_listed;
+    SortSpritesByDepth(order, boxes);
+    if (game_listed.size() < listed.size())
+    {
+        // The others go where sorting them all would put them, among the game's in the game's order:
+        // each place the full sort gives one of the game's sprites takes the next of the game's order
+        std::vector<std::size_t> full(listed.size());
+        std::iota(full.begin(), full.end(), std::size_t{0});
+        SortSpritesByDepth(full, boxes);
+        std::vector<bool> is_game(listed.size(), false);
+        for (const std::size_t index : game_listed)
+        {
+            is_game[index] = true;
+        }
+        auto next = order.begin();
+        for (std::size_t& index : full)
+        {
+            if (is_game[index])
+            {
+                index = *next++;
+            }
+        }
+        order = std::move(full);
+    }
+    sprites.reserve(order.size());
+    for (const std::size_t index : order)
+    {
+        sprites.push_back(std::move(listed[index]));
+    }
 }
 
 void RoomSession::QueueSoundsOfTick()
@@ -75,6 +199,17 @@ void RoomSession::QueueSoundsOfTick()
     {
         events.sounds.push_back(SND_CLIMB);
     }
+}
+
+void RoomSession::FinishGameFrame()
+{
+    // UpdateFrames, LoadSprites, UpdateAnimTiles, then CheckAndDoLavaPaletteFx (gameloop.asm), on
+    // the count this frame sees
+    entities.OnTick();
+    ListSprites();
+    events.tiles_changed = tiles.OnTick();
+    events.palette_changed = palettes.OnTick(frame_counter);
+    QueueSoundsOfTick();
 }
 
 void RoomSession::OnTick(const Joypad& pad)
@@ -101,14 +236,14 @@ void RoomSession::Tick(const Joypad& pad)
         // The rest of the frame that changed rooms, in the new room: a door's first step through
         finish_tick = false;
         player.EndTick(pad);
-        QueueSoundsOfTick();
+        FinishGameFrame();
         return;
     }
     auto floor = player.BeginTick();
     if (!floor)
     {
         player.EndTick(pad);
-        QueueSoundsOfTick();
+        FinishGameFrame();
         return;
     }
     // The floor starts a room change: the game does it all before the rest of this frame
@@ -169,12 +304,19 @@ void RoomSession::RunStep()
                 break;
             }
         }
+        if (first_frame)
+        {
+            // Each fade step darkens the room's own colours (DarkenPalette, from g_Pal0Base)
+            events.palette_changed = palettes.Restore();
+        }
         darkness = std::min(step_frame / FRAMES_PER_FADE_STEP + 1, BLACK);
         break;
     case Step::Kind::WARP_PAD_SWEEP:
         if (first_frame)
         {
             events.sounds.push_back(SND_WARP_PAD);
+            // The sweep's bands are the room's own colours, darkened (warppadfx.asm, from g_Pal0Base)
+            events.palette_changed = palettes.Restore();
         }
         darkness = GetWarpPadDarkness(step_frame);
         break;
@@ -215,15 +357,24 @@ void RoomSession::Load()
     {
         RoomGraphics next = loader(change.room);
         player.Arrive(next, change);
+        // The new room's animations start afresh (LoadAnimTiles, in LoadRoom_0)
+        tiles.Reset(next);
+        palettes.Reset(next);
         room = std::move(next);
         room_index = change.room;
         events.room_changed = true;
+        ResetEntities();
+        ListSprites();
     }
     catch (const std::exception& e)
     {
         events.error = e.what();
         room_index = change.room;
         player.Leave();
+        tiles.Reset(RoomGraphics{});
+        palettes.Reset(RoomGraphics{});
+        entities.Clear();
+        sprites.clear();
         room.reset();
         steps.clear();
         step_frame = 0;
@@ -280,6 +431,16 @@ uint16_t RoomSession::GetRoomIndex() const
     return room_index;
 }
 
+const std::vector<int>& RoomSession::GetTileFrames() const
+{
+    return tiles.GetFrames();
+}
+
+const std::array<uint16_t, 16>& RoomSession::GetPalette() const
+{
+    return palettes.GetPalette();
+}
+
 int RoomSession::GetDarkness() const
 {
     return darkness;
@@ -293,6 +454,36 @@ bool RoomSession::IsChangingRoom() const
 const Player& RoomSession::GetPlayer() const
 {
     return player;
+}
+
+const RoomEntities& RoomSession::GetEntities() const
+{
+    return entities;
+}
+
+const std::vector<RoomSession::ShownSprite>& RoomSession::GetSprites() const
+{
+    return sprites;
+}
+
+void RoomSession::SetViewSize(int width, int height)
+{
+    view_width = std::max(width, 0);
+    view_height = std::max(height, 0);
+}
+
+void RoomSession::SetShowHiddenEntities(bool show)
+{
+    if (show != show_hidden)
+    {
+        show_hidden = show;
+        ListSprites();
+    }
+}
+
+bool RoomSession::IsShowingHiddenEntities() const
+{
+    return show_hidden;
 }
 
 uint16_t RoomSession::GetFrameCounter() const

@@ -9,16 +9,22 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <map>
 #include <memory>
+#include <set>
+#include <string>
 #include <vector>
 
 class Graphics;
 
-// Draws a room's map layers, with a sprite (the player) among them, filling the window, seen
-// through a camera the game moves (see CentreOn). As on the Mega Drive, each layer is split by
-// its tiles' priority bit and the sprite goes between the low and high tiles, or over everything
-// if its own priority is high (see TilePriority). Each part is drawn flat once, when it is set,
-// into an 8-bit texture coloured by its palette, so a frame is a handful of draws.
+// Draws a room's map layers, with sprites (the player, the room's entities) among them, filling the
+// window, seen through a camera the game moves (see CentreOn). As on the Mega Drive, each layer is
+// split by its tiles' priority bit and a sprite goes between the low and high tiles, or over
+// everything if its own priority is high (see TilePriority). Each part is drawn flat once, when it
+// is set, into an 8-bit texture coloured by its palette, so a frame is a handful of draws; and each
+// sprite frame the first time it's shown, in each palette it's shown in.
 class RoomView : public Drawable
 {
 public:
@@ -27,35 +33,84 @@ public:
     RoomView(const RoomView&) = delete;
     RoomView& operator=(const RoomView&) = delete;
 
-    // Replace the room shown, hiding the sprite, and centre the camera on it. Throws if its
-    // textures can't be made, leaving the old room showing.
+    // Replace the room shown, hiding the sprites, and centre the camera on it, its tile animations
+    // on frame 0 (the tileset's own tiles). Throws if its textures can't be made, leaving the old
+    // room showing.
     void SetRoom(const RoomGraphics& room);
-    // Show no room, and hide the sprite
+    // Show each of the room's tile animations on this frame (in RoomGraphics::animations' order; one
+    // left out shows frame 0): only the tiles that change are drawn again. Cheap when nothing changes.
+    void SetTileFrames(const std::vector<int>& frames);
+    // Show no room, and hide the sprites
     void Clear();
 
-    // Give the sprite its graphics: every frame of sheet, coloured by palette (Genesis colours;
-    // colour 0 is transparent). Each frame is made into a texture now, so changing frame costs
-    // nothing. Hides the sprite. Throws if a texture can't be made, leaving the old graphics.
-    void SetSpriteGraphics(const SpriteSheet& sheet, const std::array<uint16_t, 16>& palette);
-    // Show the sprite: frame of its sheet (an index into SpriteSheet::frames), mirrored if hflip,
-    // with its anchor at anchor (in the room's layer image pixels, see GetEntityAnchor). Cheap, so
-    // it can be done every frame. Throws std::out_of_range for a frame the sheet hasn't got.
-    void ShowSprite(std::size_t frame, PixelPosition anchor, bool hflip, bool high_priority);
-    void HideSprite();
+    // Sprites: frames of sprite sheets, each given to the view under a key of the caller's choosing
+    // (say, the game's sprite graphic id), shown in a palette (see SpritePaletteRef). Sheets and
+    // palettes stay from room to room, until they're replaced or not kept (KeepSpriteSheets,
+    // KeepSpritePalettes).
+
+    // Give the sheet for key, replacing any it had (nullptr: none). Cheap: each frame is made into
+    // a texture when it's first shown, in each palette it's shown in.
+    void SetSpriteSheet(int key, std::shared_ptr<const SpriteSheet> sheet);
+    // Forget every sheet but these, and their textures
+    void KeepSpriteSheets(const std::set<int>& keys);
+    // A palette of a sprite's own, SpritePaletteRef::Own(key), as Genesis colours (colour 0 is
+    // transparent), replacing any it had. A fade darkens it as it does the room's, except for the
+    // colours in undarkened (bit n: colour n), which stay as they are until the screen is black (as
+    // the game leaves palette line 3's colours 10-15, the status bar's: FadeOutToDarkness darkens
+    // only the first 58 of the 64 colours, d5 = $39 in DarkenPalette's dbf loop; that line's mask
+    // is 0xFC00). Cheap with 8-bit
+    // textures; otherwise the frames in it are coloured again as they're next shown.
+    void SetSpritePalette(int key, const std::array<uint16_t, 16>& genesis, uint16_t undarkened = 0);
+    // Forget every sprite palette of their own but these, and the textures in them
+    void KeepSpritePalettes(const std::set<int>& keys);
+    // The player's palette, SpritePaletteRef::Player(), likewise
+    void SetPlayerPalette(const std::array<uint16_t, 16>& genesis);
+
+    // A sprite to show
+    struct SpriteDraw
+    {
+        int sheet = 0;         // Its key (see SetSpriteSheet)
+        std::size_t frame = 0; // An index into its SpriteSheet::frames
+        SpritePaletteRef palette;
+        PixelPosition anchor;  // In the room's layer image pixels (see GetEntityAnchor)
+        bool hflip = false;    // Mirrored about the anchor
+        bool high_priority = true;
+    };
+    // Show these sprites, replacing those shown: the first drawn over all the others, and so on (see
+    // SortSpritesByDepth). Low-priority sprites go behind the room's high-priority tiles; high-
+    // priority ones over all its tiles. Cheap, so it can be done every frame. One whose sheet, frame
+    // or palette the view hasn't got, or whose texture can't be made, isn't drawn (and is logged,
+    // once).
+    void ShowSprites(std::vector<SpriteDraw> front_first);
+    void HideSprites();
 
     // Move the camera so this point of the room is in the middle of the view. As in the game, the
     // camera isn't kept over the room: what's beyond its edges shows as the backdrop.
     void CentreOn(int x, int y);
 
+    // How much of the room the view shows, in game pixels (whole ones: a part of one at an edge
+    // counts), whatever is in it
+    float GetViewWidth() const;
+    float GetViewHeight() const;
+
     void SetLayerVisible(RoomLayer layer, bool visible);
     bool IsLayerVisible(RoomLayer layer) const;
 
-    // Darken the room and the sprite as the game fades them (DarkenPalette, palette.asm): each of
-    // a colour's three components down by level (of 7), 0 being as they are and 7 black. Rooms and
-    // sprite graphics set later are darkened likewise. Cheap with 8-bit textures (a palette change);
-    // otherwise each change makes the textures again.
+    // Darken the room and the sprites as the game fades them (DarkenPalette, palette.asm): each of
+    // a colour's three components down by level (of 7), 0 being as they are and 7 black. Rooms,
+    // sprites and palettes set later are darkened likewise. Cheap with 8-bit textures (a palette
+    // change); otherwise each change makes the textures again.
     void SetBrightness(int level);
+    // The room's palette line as it is now (RoomSession::GetPalette: its palette animations'),
+    // shown at the room's brightness, and by the sprites in the room's palette. Cheap when nothing
+    // changed, and with 8-bit textures; otherwise the parts of the layers in the animations' colours
+    // are coloured again (and those sprites as they're next shown).
+    void SetRoomPalette(const std::array<uint16_t, 16>& genesis);
     static constexpr int BLACK = 7;
+
+    // For testing: whether to make 8-bit textures (as it does unless the renderer is the software
+    // one, or turns out not to manage them) or 32-bit ones. To be called before SetRoom.
+    void UseIndexedTextures(bool use);
 
     void Draw(SDL_Renderer* renderer) override;
 
@@ -73,56 +128,87 @@ private:
         LAYER_PART_COUNT,
     };
 
-    // The sprite's graphics: a texture for each frame of its sheet, all the same size
-    struct SpriteFrames
+    // A palette the view draws in: the room's, the player's, or a sprite's own
+    struct PaletteColours
     {
-        std::vector<SDL_Texture*> textures;
-        int width = 0;
-        int height = 0;
-        int origin_x = 0; // The anchor's place in a frame, unmirrored
-        int origin_y = 0;
+        std::array<uint16_t, 16> genesis{}; // Undarkened
+        uint16_t undarkened = 0;            // See SetSpritePalette
+        SDL_Palette* palette = nullptr;     // As shown (darkened): the 8-bit textures' colours
+        uint64_t version = 0;               // Changed whenever the colours shown do
     };
-    // Where the sprite is shown, if it is
-    struct Sprite
+    // A sprite frame's texture in one palette
+    struct FrameTexture
     {
-        bool shown = false;
-        std::size_t frame = 0;
-        int x = 0; // Top-left of its frame, in layer image pixels
-        int y = 0;
-        bool hflip = false;
-        bool high_priority = true;
+        SDL_Texture* texture = nullptr;
+        bool indexed = false;  // 8-bit, coloured by its palette as it's drawn
+        uint64_t version = 0;  // 32-bit: the palette's version it was coloured in
+        bool failed = false;   // It couldn't be made: not tried again
+    };
+    struct SheetTextures
+    {
+        std::shared_ptr<const SpriteSheet> sheet;
+        std::map<SpritePaletteRef, std::vector<FrameTexture>> frames; // Indexed by frame, made as shown
     };
 
-    static Colours ToColours(const std::array<uint16_t, 16>& palette, int darkness = 0);
+    // One of the room's tile animations, and where its tiles are drawn
+    struct AnimatedTiles
+    {
+        RoomTileAnimation animation;
+        std::array<std::vector<RoomTilePlacement>, LAYER_PART_COUNT> placements;
+        int frame = 0; // The frame drawn
+    };
+
+    static Colours ToColours(const std::array<uint16_t, 16>& palette, int darkness = 0, uint16_t undarkened = 0);
+    static Colours ToColours(const PaletteColours& palette, int darkness);
+    // Send the part of a layer part's image in rect to its texture again
+    void UpdateLayerPart(LayerPart part, const SDL_Rect& rect);
     // Make the textures again from the images kept for them (32-bit textures, after a fade step)
     void RecolourTextures();
+    // Throws if image can't be a texture: it has no size, or is bigger than the renderer allows
+    void CheckImageSize(const RoomLayerImage& image) const;
+    // An 8-bit texture of image coloured by image_palette, or nullptr (SDL_GetError says why)
+    SDL_Texture* CreateIndexedTexture(const RoomLayerImage& image, SDL_Palette* image_palette) const;
+    // An 8-bit texture, unless they're off (use_indexed), or turn out not to work, which turns them
+    // off; else 32-bit. Throws if it can't be made.
     SDL_Texture* CreateImageTexture(const RoomLayerImage& image, SDL_Palette* image_palette, const Colours& image_colours);
     SDL_Texture* CreateRgbaTexture(const RoomLayerImage& image, const Colours& image_colours) const;
     void DestroyTextures();
-    static void DestroySpriteFrames(SpriteFrames& frames);
-    float GetViewWidth() const;
-    float GetViewHeight() const;
+    static void DestroyFrameTextures(std::vector<FrameTexture>& textures);
+    void DestroySpriteTextures();
+    // Show these colours in palette, and change its version
+    void SetPaletteColours(PaletteColours& palette, const std::array<uint16_t, 16>& genesis, uint16_t undarkened);
+    PaletteColours* FindPalette(const SpritePaletteRef& ref);
+    // The texture to draw a sprite with, made or coloured again if need be; nullptr if it can't be
+    SDL_Texture* GetSpriteTexture(const SpriteDraw& sprite);
+    void LogOnce(const std::string& message);
     float GetCameraX() const;
     float GetCameraY() const;
     void DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const;
-    void DrawSprite(SDL_Renderer* renderer) const;
+    // Draw the sprites of this priority, back to front
+    void DrawSprites(SDL_Renderer* renderer, bool high_priority);
 
     std::shared_ptr<Graphics> graphics;
     float scale;
-    SDL_Palette* palette = nullptr;        // The room's
-    SDL_Palette* sprite_palette = nullptr; // The sprite's
+    PaletteColours room_palette;   // Shared by the sprites in SpritePaletteRef::Room()
+    PaletteColours player_palette;
+    std::map<int, PaletteColours> sprite_palettes;
+    uint64_t colour_changes = 0;   // For PaletteColours::version
     // 8-bit textures, unless the renderer turns out not to manage them, or draws them slowly
     bool use_indexed = true;
     std::array<SDL_Texture*, LAYER_PART_COUNT> layer_parts{};
     std::array<bool, 2> layer_visible{true, true}; // Indexed by RoomLayer
-    SpriteFrames sprite_frames;
-    Sprite sprite;
+    std::map<int, SheetTextures> sprite_sheets;
+    std::vector<SpriteDraw> sprites; // Front first
+    std::set<std::string> logged;    // See LogOnce
     int darkness = 0; // See SetBrightness
-    std::array<uint16_t, 16> room_palette{};   // Genesis colours, undarkened
-    std::array<uint16_t, 16> sprite_palette_colours{};
-    // With 32-bit textures, the images they were made from, to colour them again for a fade
+    // The images the textures were made from: with 32-bit textures, to colour them again for a
+    // fade; and in a room with animated tiles, to draw those again
     std::array<RoomLayerImage, LAYER_PART_COUNT> layer_images;
-    std::vector<RoomLayerImage> sprite_images;
+    std::vector<AnimatedTiles> animated;
+    // The room's palette animations' colours (bit n: colour n), and with 32-bit textures, the part
+    // of each layer part's image that may be in them, to colour again when they change
+    uint16_t animated_colours = 0;
+    std::array<SDL_Rect, LAYER_PART_COUNT> animated_colour_areas{};
     int width = 0;
     int height = 0;
     // The point of the room's layer images in the middle of the view, in game pixels

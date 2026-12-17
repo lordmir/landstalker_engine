@@ -1,12 +1,11 @@
 #include "AssetFiles.h"
-#include "PngReader.h"
+#include "IndexedPng.h"
 
 #include <landstalker/text/Charset.h>
 
 #include <miniz.h>
 #include <yaml-cpp/yaml.h>
 
-#include <atomic>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
@@ -46,6 +45,11 @@ namespace
             throw std::runtime_error(path + " in " + files.GetName() + " is not valid YAML: " + e.what());
         }
     }
+}
+
+std::vector<uint8_t> AssetFiles::MakeArchive() const
+{
+    throw std::runtime_error(GetName() + " can't be saved as an assets archive");
 }
 
 std::vector<uint8_t> AssetFiles::ReadRequired(const std::string& path) const
@@ -117,6 +121,11 @@ ZipFiles::~ZipFiles()
     {
         mz_zip_reader_end(&impl->zip);
     }
+}
+
+std::vector<uint8_t> ZipFiles::MakeArchive() const
+{
+    return impl->data;
 }
 
 std::optional<std::vector<uint8_t>> ZipFiles::Read(const std::string& path) const
@@ -223,23 +232,9 @@ TileImages ReadTileImages(const AssetFiles& files, const std::string& base)
 
 Landstalker::Charset::Charsets ReadCharsets(const AssetFiles& files, const std::string& path)
 {
-    // liblandstalker only reads charsets from a file, so give it one
-    static std::atomic<unsigned int> counter{0};
-    const auto data = files.ReadRequired(path);
-    std::error_code ec;
-    const auto temp = std::filesystem::temp_directory_path(ec) /
-        ("dds520_charset_" + std::to_string(reinterpret_cast<std::uintptr_t>(&files)) + "_" + std::to_string(counter++) + ".yaml");
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-        if (!out)
-        {
-            throw std::runtime_error("Unable to read " + path + " from " + files.GetName() + ": can't write a temporary file");
-        }
-    }
+    const std::string text = files.ReadText(path);
     Landstalker::Charset::Charsets charsets;
-    const bool ok = Landstalker::Charset::LoadCharsetsFromYaml(temp, charsets);
-    std::filesystem::remove(temp, ec);
+    const bool ok = Landstalker::Charset::LoadCharsetsFromYamlText(text, charsets);
     if (!ok)
     {
         throw std::runtime_error(path + " in " + files.GetName() + " is not a valid charset file");

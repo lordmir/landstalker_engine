@@ -92,6 +92,107 @@ struct RoomMap
     static int GetCellHeight(uint16_t cell) { return (cell >> 8) & 0x0F; }
 };
 
+// Which way an entity faces, as the game numbers them (RotationAndSize bits 6-7)
+enum class Facing
+{
+    NORTH_EAST, // Towards -y
+    SOUTH_EAST, // Towards +x
+    SOUTH_WEST, // Towards +y
+    NORTH_WEST, // Towards -x
+};
+
+// Where an entity is in a room, in the game's units (the player's X, Y, SubX, SubY and Z)
+struct EntityPosition
+{
+    int x = 0;      // Cell, in the room's map space (the space RoomMap's left, top and heightmap use)
+    int y = 0;
+    int sub_x = 8;  // Position within the cell, 0-15; 8 is its centre
+    int sub_y = 8;
+    int z = 0;      // Height: 16 per heightmap level, and 16 pixels up on screen
+    Facing facing = Facing::SOUTH_WEST;
+};
+
+// One of a room's entities (characters, enemies, items, chests, doors...), as the room's YAML
+// places it: an entry of the game's room sprite table (RoomSpriteTable), decoded as
+// InitialiseSprites (loadroomsprites.asm) decodes it, before the spawn rules (EntitySpawnRules)
+// give it its sprite and pose. Each value is as the YAML gives it, within the ranges it can hold.
+struct RoomEntity
+{
+    // An entity_id of entities/entities.yaml (whether the archive has it isn't checked here). From
+    // the spawn rules' first_item_type up, the entity is an item.
+    uint16_t type = 0;
+    // Where it is before any wide-sprite centring (EntitySpawnRules::wide_min_size): the YAML's x
+    // and y are in cells, in half-cell steps (cell * 16 + sub = YAML * 16, so sub_x and sub_y are 0
+    // or 8), and its z in levels, in half-level steps (z = YAML z * 16). facing is its orientation.
+    EntityPosition position;
+    int palette = 0;         // Its palette line, 0-3 (byte 1 bits 6-7, TileSource bits 13-14)
+    int speed = 0;           // Its speed index, 0-7: into the spawn rules' speeds
+    uint16_t behaviour = 0;  // Its behaviour, 0-1023 (BehaviourLUTIndex)
+    int dialogue = 0;        // Which of the room's characters it talks as, 0-63
+    // Each says what it is about the bit it holds (liblandstalker's RoomToYaml.h)
+    bool hostile = false;      // IF_HOSTILE
+    bool no_rotate = false;    // IF_NO_ROTATE (the game also keeps an entity that can be picked up
+                               // and has speed index 0 to one orientation)
+    bool no_pickup = false;    // IF_LIFTABLE clear
+    bool has_dialogue = false; // IF_TALKABLE
+    bool no_friction = false;  // IF_FRICTIONLESS: not carried along by a platform
+    bool invisible = false;    // SF_HIDDEN: not drawn
+    bool not_solid = false;    // StateFlags bit 4
+    bool no_gravity = false;   // FallRate bit 7
+    bool reserved = false;     // Byte 3 bit 5
+    bool tile_copy = false;    // It shares copy_source's sprite tiles
+    int copy_source = 0;       // 0-15
+    // A chest's contents, if the YAML gives them: liblandstalker writes them for entities of type
+    // 18 from the room's chest list (the game finds them by the original room, LookupChestContents)
+    std::optional<uint8_t> chest_contents;
+};
+
+// The room's entries in the game's tables that hide or change its entities as the story goes on
+// (roomspriteflags.asm, run as the room loads). A flag is a bit of the game's flags (g_Flags): byte
+// * 8 + bit. An entity is a position in RoomGraphics::entities, counting from 0; one that names no
+// entity there does nothing.
+struct RoomEntityFlags
+{
+    // SpriteVisibilityFlags (CheckSpriteVisibleFlags): the entity is hidden when the flag is set,
+    // or, if not hide_on_flag_set, when it is clear
+    struct Visibility
+    {
+        uint16_t flag = 0; // 0-1023
+        int entity = 0;    // 0-31
+        bool hide_on_flag_set = true;
+    };
+    // OneTimeEventFlags (CheckOneTimeEventFlags): the entity is hidden when both conditions hold,
+    // each holding when its flag is set, or, if not *_flag_set, clear
+    struct OneTimeEvent
+    {
+        uint16_t on_flag = 0; // 0-1023
+        bool on_flag_set = true;
+        uint16_t off_flag = 0; // 0-1023
+        bool off_flag_set = true;
+        int entity = 0; // 0-31
+    };
+    // A flag and an entity: RoomClearFlags (multiple_entity_hides: with the flag set, the game
+    // removes the entity and every later one), LockedDoorSpriteFlags (locked_doors: with it set,
+    // the door has been unlocked, and it and every later entity are removed: both share
+    // _checkAndHide, roomspriteflags.asm, which with FIX_SPRITE_HIDE moves each later slot offscreen
+    // and without it only the named one, whose cleared slot ends the list) and PermanentSwitchFlags
+    // (permanent_switches: with it set, the switch shows pressed). The game
+    // looks only at the room's first entry of each of the first two (FindNextRoomFlagMatch).
+    struct FlagEntity
+    {
+        uint16_t flag = 0; // 0-2047
+        int entity = 0;    // 0-31
+    };
+    std::vector<Visibility> visibility;          // flags.entity_visibility
+    std::vector<OneTimeEvent> one_time_events;   // flags.one_time_events
+    std::vector<FlagEntity> multiple_entity_hides; // flags.multiple_entity_hides (min_entity)
+    std::vector<FlagEntity> locked_doors;        // flags.locked_doors (door_entity)
+    std::vector<FlagEntity> permanent_switches;  // flags.permanent_switches (switch_entity)
+    // flags.sacred_trees, each a tree's flag (0-2047): with it set, the room's nth sacred tree
+    // (counting its entities drawn with the tree's sprite) has been cut down (CheckSacredTreeFlags)
+    std::vector<uint16_t> sacred_trees;
+};
+
 // A doorway (or stairway, or warp pad) to another room: one entry of the game's table of exits
 // (RoomExits), seen from this room. Each entry joins two rooms, the "first" and the "second", with
 // a doorway of the same size in each. The player arrives on it from that room, so it is a sensible
@@ -116,9 +217,7 @@ struct RoomWarp
     // For stairs, whether this room is the entry's first room. Stairs move the arrival cell back a
     // cell (-1) going from the first room to the second, and on a cell (+1) going the other way,
     // so the player arrives past the other room's stairs cell rather than on it. (Other warps don't
-    // use it. A ROM gives it for every warp, and so does an archive's direction key; an archive
-    // made before that key existed doesn't say, and the engine works it out only for stairs,
-    // leaving it true for the rest.)
+    // use it. It's the room YAML's direction key.)
     bool first = true;
     Type type = Type::NORMAL;
 };
@@ -131,16 +230,50 @@ struct RoomDoor
     uint8_t size = 0; // 0-3: liblandstalker's Door::Size (how many blocks the graphic covers)
 };
 
+// A run of the room's tileset that the game animates (water, lava, machinery...): every delay
+// frames, the next of its frames is copied over tiles first_tile to first_tile + tile_count - 1,
+// going back to the first after the last (LoadAnimTiles, UpdateAnimTiles: animtilesets.asm). The
+// tileset itself holds frame 0, which shows until the first change.
+struct RoomTileAnimation
+{
+    std::string name;    // liblandstalker's name, e.g. "Tileset01Anim01"
+    int first_tile = 0;  // Index into RoomGraphics::tileset
+    int tile_count = 0;  // Tiles in a frame
+    int delay = 1;       // Frames each of its frames shows for (the game's "speed")
+    int frame_count = 1;
+    // frame_count * tile_count 8x8 4bpp tiles: frame f's tile t is f * tile_count + t
+    TileImages frames;
+};
+
+// Colours the game steps through in a room (CheckAndDoLavaPaletteFx, lavapalette.asm: the lava of
+// the Lake Shrine). Kept to the game's frame counter, not to when the room was entered: on each
+// game frame whose count is a multiple of delay, step (count / delay) % steps.size() is written.
+// Until then, and again from a fade, the room's own colours show.
+struct RoomPaletteAnimation
+{
+    std::string name;                         // Its colours' palette, e.g. "LavaPaletteRotation"
+    std::vector<int> slots;                   // The colours written: palette line * 16 + colour (0-63)
+    int delay = 1;                            // Frames between steps
+    std::vector<std::vector<uint16_t>> steps; // steps[n][i]: the Genesis colour (0BGR) step n writes to slots[i]
+};
+
 struct RoomGraphics
 {
     RoomInfo info;
     TileImages tileset;                // 8x8 tiles, 4bpp (936 in every release)
+    // The tileset's animations, at most two (the game's two slots), in the game's order
+    std::vector<RoomTileAnimation> animations;
+    std::vector<RoomPaletteAnimation> palette_animations; // Applied in order: a later one wins a shared slot
     std::vector<RoomBlock> blocks;     // The primary blockset's blocks, then the secondary's
     std::array<uint16_t, 16> palette{}; // Palette line 0 as Genesis colours (0BGR): 0 is transparent
                                        // (0x000), 1 is 0x0CCC, 2-14 the room's 13 colours, 15 is 0x000
     RoomMap map;
     std::vector<RoomWarp> warps; // In the game's order
     std::vector<RoomDoor> doors; // In the game's order
+    // In the room's order, which is the game's slot order (Sprite1 up). The game has 15 slots; the
+    // engine takes any number.
+    std::vector<RoomEntity> entities;
+    RoomEntityFlags entity_flags;
 };
 
 #endif // _ROOM_GRAPHICS_H_

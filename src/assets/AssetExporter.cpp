@@ -31,6 +31,7 @@
 #include <cctype>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <set>
 #include <sstream>
@@ -176,16 +177,18 @@ namespace
 
     constexpr std::size_t TILES_PER_ROW = 16;
 
-    // Writes a tileset as <base>.png, its tiles in a grid, and <base>.yaml, the grid's layout.
-    // The preview palette (nullptr: black and white) is only written into the PNG, for viewing it.
+    // Writes a tileset as <base>.png, its tiles in a grid (tiles_per_row across), and <base>.yaml,
+    // the grid's layout, then whatever extra adds to it. The preview palette (nullptr: black and
+    // white) is only written into the PNG, for viewing it.
     void ExportBitmap(const AssetExporter::FileSink& sink, const std::string& base, Tileset& tileset,
-        const Palette* preview_palette, const std::string& preview_name)
+        const Palette* preview_palette, const std::string& preview_name, std::size_t tiles_per_row = TILES_PER_ROW,
+        const std::function<void(YAML::Emitter&)>& extra = nullptr)
     {
         const std::size_t tile_w = tileset.GetTileWidth();
         const std::size_t tile_h = tileset.GetTileHeight();
         const std::size_t count = tileset.GetTileCount();
         const int bpp = static_cast<int>(tileset.GetTileBitDepth());
-        const std::size_t columns = std::min(count, TILES_PER_ROW);
+        const std::size_t columns = std::max<std::size_t>(std::min(count, tiles_per_row), 1);
         const std::size_t rows = (count + columns - 1) / columns;
 
         // Tiles in a grid, left to right then top to bottom; pixels are the tiles' own values
@@ -252,6 +255,10 @@ namespace
         if (preview_palette)
         {
             out << YAML::Key << "preview_palette" << YAML::Value << preview_name;
+        }
+        if (extra)
+        {
+            extra(out);
         }
         out << YAML::EndMap;
         sink(base + ".yaml", ToBytes(EmitterText(out)));
@@ -402,6 +409,12 @@ namespace
 }
 
 AssetExporter::AssetExporter(const std::filesystem::path& input_path)
+    : AssetExporter(input_path, Options{})
+{
+}
+
+AssetExporter::AssetExporter(const std::filesystem::path& input_path, Options options)
+    : tolerate_damage(options.tolerate_damage)
 {
     // liblandstalker's built-in labels, which start out empty, give the room YAML its display_name
     // and the names in its comments (e.g. "Verla Mine/B1F/240 Revolving Spiked Ball Room")
@@ -421,30 +434,35 @@ AssetExporter::AssetExporter(const std::filesystem::path& input_path)
     }
     else
     {
-        try
-        {
-            ValidateLandstalkerRom(input);
-        }
-        catch (const RomValidationError& e)
-        {
-            if (e.reason == RomValidationError::Reason::EXPANDED)
-            {
-                // Expanded builds only come from the disassembly, which can be read instead
-                throw std::runtime_error(input.string() + ": this ROM is larger than a standard Landstalker ROM, so it "
-                    "looks like an expanded build of the disassembly, which can't be read. Use the disassembly's "
-                    ".asm file instead (e.g. landstalker_us_expanded.asm), which gives the same assets.");
-            }
-            throw std::runtime_error(input.string() + ": " + e.what());
-        }
+        // Throws RomValidationError, with a message for the user, if it isn't a release this knows
+        ValidateLandstalkerRom(input);
         Rom rom(input.string());
         const auto date = rom.read_array<char>(RomOffsets::BUILD_DATE_BEGIN, RomOffsets::BUILD_DATE_LENGTH);
         build_date = std::string(date.begin(), date.end());
-        game_data = std::make_shared<GameData>(rom);
+        if (options.tolerate_damage)
+        {
+            game_data = std::make_shared<GameData>();
+            game_data->OpenPartial(rom);
+            load_errors = game_data->GetLoadErrors();
+        }
+        else
+        {
+            game_data = std::make_shared<GameData>(rom);
+        }
         from_rom = true;
     }
-    if (!game_data->GetStringData() || !game_data->GetGraphicsData() || !game_data->GetMusicData() || !game_data->GetAudioData())
+    if (!game_data->GetStringData() || !game_data->GetGraphicsData())
     {
-        throw std::runtime_error("Unable to load the game data from " + input.string());
+        std::string why;
+        for (const auto& [part, error] : load_errors)
+        {
+            why += (why.empty() ? ": " : "; ") + part + ": " + error;
+        }
+        throw std::runtime_error("Unable to load the game data from " + input.filename().string() + why);
+    }
+    if (!options.tolerate_damage && (!game_data->GetMusicData() || !game_data->GetAudioData()))
+    {
+        throw std::runtime_error("Unable to load the game data from " + input.filename().string());
     }
     // The region decides the language and whether there's a region-lockout screen (whose strings
     // are the system strings): the Japanese release and the US beta have none. For a ROM,
@@ -476,6 +494,69 @@ AssetExporter::AssetExporter(const std::filesystem::path& input_path)
 
 AssetExporter::~AssetExporter() = default;
 
+namespace
+{
+    bool StartsWith(const std::string& text, const std::string& prefix)
+    {
+        return text.rfind(prefix, 0) == 0;
+    }
+
+    bool EndsWith(const std::string& text, const std::string& suffix)
+    {
+        return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
+    }
+
+    // "<folder><name><extension>" -> name; nullopt if path isn't like that, or name has a '/'
+    std::optional<std::string> NameIn(const std::string& path, const std::string& folder, const std::string& extension)
+    {
+        if (!StartsWith(path, folder) || !EndsWith(path, extension) || path.size() <= folder.size() + extension.size())
+        {
+            return std::nullopt;
+        }
+        std::string name = path.substr(folder.size(), path.size() - folder.size() - extension.size());
+        if (name.find('/') != std::string::npos)
+        {
+            return std::nullopt;
+        }
+        return name;
+    }
+
+    // "<folder><name>/<file>" -> name
+    std::optional<std::string> FolderIn(const std::string& path, const std::string& folder)
+    {
+        if (!StartsWith(path, folder))
+        {
+            return std::nullopt;
+        }
+        const std::size_t slash = path.find('/', folder.size());
+        if (slash == std::string::npos || slash == folder.size() || path.find('/', slash + 1) != std::string::npos)
+        {
+            return std::nullopt;
+        }
+        return path.substr(folder.size(), slash - folder.size());
+    }
+}
+
+std::shared_ptr<RoomData> AssetExporter::GetRoomData() const
+{
+    if (const auto rd = game_data->GetRoomData())
+    {
+        return rd;
+    }
+    const auto it = load_errors.find("RoomData");
+    throw std::runtime_error("The rooms can't be read" + (it == load_errors.end() ? std::string{} : ": " + it->second));
+}
+
+std::shared_ptr<SpriteData> AssetExporter::GetSpriteData() const
+{
+    if (const auto spd = game_data->GetSpriteData())
+    {
+        return spd;
+    }
+    const auto it = load_errors.find("SpriteData");
+    throw std::runtime_error("The sprites can't be read" + (it == load_errors.end() ? std::string{} : ": " + it->second));
+}
+
 void AssetExporter::Export(const FileSink& output) const
 {
     // An archive unpacked on Windows or macOS can't hold two paths that differ only in case, and
@@ -498,11 +579,239 @@ void AssetExporter::Export(const FileSink& output) const
     ExportManifest(sink);
     ExportStrings(sink);
     ExportGraphics(sink);
-    ExportRoomGraphics(sink);
-    ExportSprites(sink);
+
+    const auto rd = GetRoomData();
+    // GetTilesets(), not GetAllTilesets(), which adds the intro's font
+    for (const auto& entry : rd->GetTilesets())
+    {
+        ExportTileset(sink, *entry);
+    }
+    for (const auto& [name, entry] : rd->GetAllBlocksets())
+    {
+        ExportBlockset(sink, name);
+    }
+    for (std::size_t i = 0; i < rd->GetRoomPalettes().size(); ++i)
+    {
+        ExportRoomPalette(sink, i);
+    }
+
+    const std::size_t sprites = GetSpriteCount();
+    for (std::size_t id = 0; id < sprites; ++id)
+    {
+        ExportSprite(sink, static_cast<uint8_t>(id));
+    }
+    ExportSpriteList(sink);
+    ExportSpritePalettes(sink);
     ExportPlayerPalettes(sink);
-    ExportRooms(sink);
+    ExportEntities(sink);
+    ExportEntitySpawnRules(sink);
+
+    // Every map, whether a room uses it or not (from a ROM, every map is used)
+    for (const auto& [name, entry] : rd->GetMaps())
+    {
+        ExportMap(sink, name);
+    }
+    for (const auto& room : rd->GetRoomlist())
+    {
+        ExportRoom(sink, *room);
+    }
+    ExportRoomList(sink);
+    ExportPaletteAnimation(sink);
+    ExportRoomEffects(sink);
+
     ExportSound(sink);
+}
+
+bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
+{
+    // Whole sections, small or made all at once
+    if (path == "manifest.yaml")
+    {
+        ExportManifest(sink);
+        return true;
+    }
+    if (StartsWith(path, "strings/"))
+    {
+        ExportStrings(sink, tolerate_damage);
+        return true;
+    }
+    if (StartsWith(path, "sound/"))
+    {
+        ExportSound(sink);
+        return true;
+    }
+    if (StartsWith(path, "graphics/fonts/") || StartsWith(path, "graphics/tilemaps/"))
+    {
+        ExportGraphics(sink);
+        return true;
+    }
+    for (const auto& bitmap : BITMAPS)
+    {
+        const std::string base = std::string("graphics/") + bitmap.folder + "/" + bitmap.name;
+        if (path == base + ".png" || path == base + ".yaml")
+        {
+            ExportGraphics(sink);
+            return true;
+        }
+    }
+    if (const auto name = NameIn(path, "graphics/palettes/", ".yaml"))
+    {
+        for (const char* palette : PALETTES)
+        {
+            if (*name == palette)
+            {
+                ExportGraphics(sink);
+                return true;
+            }
+        }
+        if (*name == RomLabels::Rooms::PALETTE_LAVA)
+        {
+            ExportPaletteAnimation(sink);
+            return true;
+        }
+        if (*name == RomLabels::Graphics::PLAYER_PAL || StartsWith(*name, RomLabels::Graphics::ARMOUR_PAL_SWAPS + "_") ||
+            StartsWith(*name, RomLabels::Graphics::SWORD_PAL_SWAPS + "_"))
+        {
+            ExportPlayerPalettes(sink);
+            return true;
+        }
+        // The room and the sprite palettes: either part may be missing from a damaged ROM, so look
+        // in what was loaded, and only if the name isn't there say why the rest couldn't be
+        if (const auto rd = game_data->GetRoomData())
+        {
+            const auto& palettes = rd->GetRoomPalettes();
+            for (std::size_t i = 0; i < palettes.size(); ++i)
+            {
+                if (palettes[i]->GetName() == *name)
+                {
+                    ExportRoomPalette(sink, i);
+                    return true;
+                }
+            }
+        }
+        if (const auto spd = game_data->GetSpriteData())
+        {
+            for (uint8_t i = 0; i < spd->GetLoPaletteCount(); ++i)
+            {
+                if (spd->GetLoPalette(i)->GetName() == *name)
+                {
+                    ExportSpritePalettes(sink);
+                    return true;
+                }
+            }
+            for (uint8_t i = 0; i < spd->GetHiPaletteCount(); ++i)
+            {
+                if (spd->GetHiPalette(i)->GetName() == *name)
+                {
+                    ExportSpritePalettes(sink);
+                    return true;
+                }
+            }
+        }
+        GetRoomData();
+        GetSpriteData();
+        return false;
+    }
+
+    // Room graphics and rooms
+    std::optional<std::string> tileset = NameIn(path, "graphics/tilesets/", ".png");
+    if (!tileset)
+    {
+        tileset = NameIn(path, "graphics/tilesets/", ".yaml");
+    }
+    if (tileset)
+    {
+        // A tileset and its animations are made together: the tileset's YAML lists them
+        const auto rd = GetRoomData();
+        for (const auto& entry : rd->GetTilesets())
+        {
+            bool found = entry->GetName() == *tileset;
+            for (const auto& animation : rd->GetAnimatedTilesets(entry->GetName()))
+            {
+                found = found || animation->GetName() == *tileset;
+            }
+            if (found)
+            {
+                ExportTileset(sink, *entry);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (const auto name = NameIn(path, "graphics/blocksets/", ".csv"))
+    {
+        const auto blocksets = GetRoomData()->GetAllBlocksets();
+        if (blocksets.find(*name) == blocksets.end())
+        {
+            return false;
+        }
+        ExportBlockset(sink, *name);
+        return true;
+    }
+    if (const auto name = FolderIn(path, "rooms/maps/"))
+    {
+        const auto& maps = GetRoomData()->GetMaps();
+        if (maps.find(*name) == maps.end())
+        {
+            return false;
+        }
+        ExportMap(sink, *name);
+        return true;
+    }
+    if (path == "rooms/rooms.yaml")
+    {
+        ExportRoomList(sink);
+        return true;
+    }
+    if (path == "rooms/room_effects.yaml")
+    {
+        ExportRoomEffects(sink);
+        return true;
+    }
+    if (const auto name = NameIn(path, "rooms/", ".yaml"))
+    {
+        for (const auto& room : GetRoomData()->GetRoomlist())
+        {
+            if (room->name == *name)
+            {
+                ExportRoom(sink, *room);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Sprites and entities
+    if (path == "graphics/sprites/sprites.yaml")
+    {
+        ExportSpriteList(sink);
+        return true;
+    }
+    if (path == "entities/entities.yaml")
+    {
+        ExportEntities(sink);
+        return true;
+    }
+    if (path == "entities/spawn_rules.yaml")
+    {
+        ExportEntitySpawnRules(sink);
+        return true;
+    }
+    if (const auto name = FolderIn(path, "graphics/sprites/"))
+    {
+        const auto spd = GetSpriteData();
+        const std::size_t count = GetSpriteCount();
+        for (std::size_t id = 0; id < count; ++id)
+        {
+            if (spd->GetSpriteName(static_cast<uint8_t>(id)) == *name)
+            {
+                ExportSprite(sink, static_cast<uint8_t>(id));
+                return true;
+            }
+        }
+        return false;
+    }
+    return false;
 }
 
 void AssetExporter::ExportManifest(const FileSink& sink) const
@@ -525,7 +834,7 @@ void AssetExporter::ExportManifest(const FileSink& sink) const
     sink("manifest.yaml", ToBytes(EmitterText(out)));
 }
 
-void AssetExporter::ExportStrings(const FileSink& sink) const
+void AssetExporter::ExportStrings(const FileSink& sink, bool allow_empty) const
 {
     const auto sd = game_data->GetStringData();
 
@@ -547,8 +856,10 @@ void AssetExporter::ExportStrings(const FileSink& sink) const
         for (std::size_t i = 0; i < count; ++i)
         {
             const std::string line = wstr_to_utf8(sd->GetString(type, i));
-            // A blank line or a line break would shift every later string's id
-            if (line.empty() || line.find_first_of("\r\n") != std::string::npos)
+            // A line break would shift every later string's id, and so would a blank line in the
+            // Landstalker Editor, whose importer skips them. The engine reads a blank line as an
+            // empty string, so one is fine in the files it reads straight from a ROM.
+            if ((line.empty() && !allow_empty) || line.find_first_of("\r\n") != std::string::npos)
             {
                 throw std::runtime_error(std::string("String ") + std::to_string(i) + " of " + name +
                     " is empty or contains a line break, which the string file format can't hold.");
@@ -584,23 +895,7 @@ void AssetExporter::ExportStrings(const FileSink& sink) const
         sink("strings/end_credits.txt", ToBytes(text));
     }
 
-    // liblandstalker only writes charsets to a file
-    {
-        const auto temp = std::filesystem::temp_directory_path() /
-            ("landstalker_charset_" + std::to_string(reinterpret_cast<std::uintptr_t>(this)) + ".yaml");
-        if (!Charset::SaveCharsetsToYaml(temp, sd->GetCharsets()))
-        {
-            throw std::runtime_error("Unable to write the charset");
-        }
-        std::ifstream in(temp, std::ios::binary);
-        std::ostringstream text;
-        text << in.rdbuf();
-        in.close();
-        std::error_code ec;
-        std::filesystem::remove(temp, ec);
-        sink("strings/charset.yaml", ToBytes(WithNewline(text.str())));
-    }
-
+    sink("strings/charset.yaml", ToBytes(WithNewline(Charset::CharsetsToYamlText(sd->GetCharsets()))));
     sink("strings/talk_sfx.yaml", ToBytes(WithNewline(sd->ExportSpecialCharTalkSfxYaml())));
 }
 
@@ -625,55 +920,200 @@ void AssetExporter::ExportGraphics(const FileSink& sink) const
     }
 }
 
-void AssetExporter::ExportRoomGraphics(const FileSink& sink) const
+void AssetExporter::ExportTileset(const FileSink& sink, TilesetEntry& entry) const
 {
-    const auto rd = game_data->GetRoomData();
+    const auto rd = GetRoomData();
     const auto& rooms = rd->GetRoomlist();
     const auto& palettes = rd->GetRoomPalettes();
 
-    // GetTilesets(), not GetAllTilesets(), which adds the intro's font
-    for (const auto& entry : rd->GetTilesets())
+    // liblandstalker's default palette for a ROM's tilesets is always the first room palette,
+    // which suits few of them: preview each with the palette of the first room that uses it
+    std::shared_ptr<PaletteEntry> preview;
+    for (const auto& room : rooms)
     {
-        // liblandstalker's default palette for a ROM's tilesets is always the first room palette,
-        // which suits few of them: preview each with the palette of the first room that uses it
-        std::shared_ptr<PaletteEntry> preview;
-        for (const auto& room : rooms)
+        if (room->tileset == entry.GetIndex() && room->room_palette < palettes.size())
         {
-            if (room->tileset == entry->GetIndex() && room->room_palette < palettes.size())
+            preview = palettes[room->room_palette];
+            break;
+        }
+    }
+    const Palette* preview_palette = preview ? preview->GetData().get() : nullptr;
+    const std::string preview_name = preview ? preview->GetName() : "";
+    // Its animations (water, lava...), each a bitmap of its own, one frame to a row; listed in
+    // the tileset's YAML in the game's order
+    std::vector<std::string> animations;
+    for (const auto& animation : rd->GetAnimatedTilesets(entry.GetName()))
+    {
+        const auto data = animation->GetData();
+        const std::string name = FileName("Animated tileset", animation->GetName());
+        ExportBitmap(sink, "graphics/tilesets/" + name, *data, preview_palette, preview_name, data->GetFrameSizeTiles(),
+            [&data](YAML::Emitter& out)
             {
-                preview = palettes[room->room_palette];
-                break;
-            }
-        }
-        ExportBitmap(sink, "graphics/tilesets/" + FileName("Tileset", entry->GetName()), *entry->GetData(),
-            preview ? preview->GetData().get() : nullptr, preview ? preview->GetName() : "");
+                out << YAML::Key << "animation" << YAML::Value << YAML::BeginMap;
+                out << YAML::Key << "first_tile" << YAML::Value << data->GetStartTile().GetIndex();
+                out << YAML::Key << "frame_tiles" << YAML::Value << data->GetFrameSizeTiles();
+                // The game runs 0 as 1 for both
+                out << YAML::Key << "frame_count" << YAML::Value << std::max<int>(data->GetAnimationFrames(), 1);
+                out << YAML::Key << "frame_delay" << YAML::Value << std::max<int>(data->GetAnimationSpeed(), 1);
+                out << YAML::EndMap;
+            });
+        animations.push_back(name);
     }
-
-    // The Landstalker Editor's blockset export format: one row per block, its four tiles
-    // top-left, top-right, bottom-left, bottom-right
-    for (const auto& [name, entry] : rd->GetAllBlocksets())
-    {
-        std::string csv = Landstalker::BlocksetCmp::ToCsv(*entry->GetData());
-        if (!csv.empty())
+    ExportBitmap(sink, "graphics/tilesets/" + FileName("Tileset", entry.GetName()), *entry.GetData(),
+        preview_palette, preview_name, TILES_PER_ROW, [&animations](YAML::Emitter& out)
         {
-            csv += '\n'; // ToCsv leaves out the last line's newline
-        }
-        sink("graphics/blocksets/" + FileName("Blockset", name) + ".csv", ToBytes(csv));
-    }
-
-    for (const auto& entry : palettes)
-    {
-        ExportPalette(sink, FileName("Room palette", entry->GetName()), *entry->GetData());
-    }
+            if (!animations.empty())
+            {
+                out << YAML::Key << "animations" << YAML::Value << YAML::Flow << animations;
+            }
+        });
 }
 
-void AssetExporter::ExportSprites(const FileSink& sink) const
+void AssetExporter::ExportBlockset(const FileSink& sink, const std::string& name) const
 {
-    const auto spd = game_data->GetSpriteData();
-    if (!spd)
+    const auto blocksets = GetRoomData()->GetAllBlocksets();
+    const auto it = blocksets.find(name);
+    if (it == blocksets.end())
     {
-        throw std::runtime_error("Unable to load the sprite data");
+        throw std::runtime_error("There is no blockset " + name);
     }
+    // The Landstalker Editor's blockset export format: one row per block, its four tiles
+    // top-left, top-right, bottom-left, bottom-right
+    std::string csv = Landstalker::BlocksetCmp::ToCsv(*it->second->GetData());
+    if (!csv.empty())
+    {
+        csv += '\n'; // ToCsv leaves out the last line's newline
+    }
+    sink("graphics/blocksets/" + FileName("Blockset", name) + ".csv", ToBytes(csv));
+}
+
+void AssetExporter::ExportRoomPalette(const FileSink& sink, std::size_t index) const
+{
+    const auto& entry = GetRoomData()->GetRoomPalettes().at(index);
+    ExportPalette(sink, FileName("Room palette", entry->GetName()), *entry->GetData());
+}
+
+void AssetExporter::ExportMap(const FileSink& sink, const std::string& name) const
+{
+    const auto& maps = GetRoomData()->GetMaps();
+    const auto it = maps.find(name);
+    if (it == maps.end())
+    {
+        throw std::runtime_error("There is no map " + name);
+    }
+    std::string foreground, background, heightmap;
+    if (!it->second->GetData()->ToCsv(foreground, background, heightmap))
+    {
+        throw std::runtime_error("Map " + name + " is empty");
+    }
+    const std::string folder = "rooms/maps/" + FileName("Map", name) + "/";
+    sink(folder + "foreground.csv", ToBytes(foreground));
+    sink(folder + "background.csv", ToBytes(background));
+    sink(folder + "heightmap.csv", ToBytes(heightmap));
+}
+
+void AssetExporter::ExportRoom(const FileSink& sink, const Room& room) const
+{
+    const auto rd = GetRoomData();
+    const auto& rooms = rd->GetRoomlist();
+    // RoomData's lookups, which RoomToYaml uses, only assert that what a room refers to exists,
+    // and a room's YAML names the files it uses, so check them first
+    if (room.index >= rooms.size() || rooms[room.index].get() != &room)
+    {
+        throw std::runtime_error("Room " + room.name + " has index " + std::to_string(room.index) +
+            ", but isn't at that position of the room list");
+    }
+    const char* missing = nullptr;
+    const auto& tilesets = rd->GetTilesets();
+    if (std::none_of(tilesets.begin(), tilesets.end(), [&room](const auto& entry) { return entry->GetIndex() == room.tileset; }))
+    {
+        missing = "tileset";
+    }
+    else if (room.room_palette >= rd->GetRoomPalettes().size())
+    {
+        missing = "room palette";
+    }
+    else if (rd->GetMaps().find(room.map) == rd->GetMaps().end())
+    {
+        missing = "map";
+    }
+    else if (!rd->GetBlockset(room.tileset, room.pri_blockset, 0) ||
+        !rd->GetBlockset(room.tileset, room.pri_blockset, static_cast<uint8_t>(room.sec_blockset + 1)))
+    {
+        missing = "blockset";
+    }
+    if (missing)
+    {
+        throw std::runtime_error("Room " + room.name + " uses a " + missing + " that doesn't exist");
+    }
+    // Its entities and flags come from the sprite data: from a damaged ROM whose sprites couldn't be
+    // read, RoomToYaml leaves them out, and the room still shows
+
+    YAML::Emitter out;
+    RoomToYaml::EmitYaml(out, room, game_data);
+    sink("rooms/" + FileName("Room", room.name) + ".yaml", ToBytes(EmitterText(out)));
+}
+
+void AssetExporter::ExportRoomList(const FileSink& sink) const
+{
+    // Rooms are listed by index in rooms.yaml, since a disassembly label can rename one
+    YAML::Emitter list;
+    list << YAML::BeginMap;
+    list << YAML::Key << "rooms" << YAML::Value << YAML::BeginSeq;
+    for (const auto& room : GetRoomData()->GetRoomlist())
+    {
+        list << room->name;
+    }
+    list << YAML::EndSeq;
+    list << YAML::EndMap;
+    sink("rooms/rooms.yaml", ToBytes(EmitterText(list)));
+}
+
+void AssetExporter::ExportRoomEffects(const FileSink& sink) const
+{
+    // An empty map when there are none (or the routines aren't the game's, so liblandstalker can't
+    // tell what they do)
+    std::string yaml = GetRoomData()->GetRoomEffectsYaml();
+    if (YAML::Load(yaml).IsNull())
+    {
+        yaml = "{}";
+    }
+    sink("rooms/room_effects.yaml", ToBytes(WithNewline(yaml)));
+}
+
+void AssetExporter::ExportPaletteAnimation(const FileSink& sink) const
+{
+    // The table's entries, in order, each the colours the animation writes, in its slots' order
+    // (CheckAndDoLavaPaletteFx: an entry's first colour to its first slot, the second to the second)
+    const auto entries = GetRoomData()->GetMiscPalette(RoomData::MiscPaletteType::LAVA);
+    if (entries.empty())
+    {
+        throw std::runtime_error("There is no " + RomLabels::Rooms::PALETTE_LAVA + " table");
+    }
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    out << YAML::Key << "steps" << YAML::Value << YAML::BeginSeq;
+    for (const auto& entry : entries)
+    {
+        const Palette& palette = *entry->GetData();
+        out << YAML::Flow << YAML::BeginSeq;
+        for (uint8_t slot = 0; slot < 16; ++slot)
+        {
+            if (palette.ColourEditable(slot))
+            {
+                out << YAML::DoubleQuoted << HexColour(palette.GetColour(slot));
+            }
+        }
+        out << YAML::EndSeq;
+    }
+    out << YAML::EndSeq;
+    out << YAML::EndMap;
+    sink("graphics/palettes/" + RomLabels::Rooms::PALETTE_LAVA + ".yaml", ToBytes(EmitterText(out)));
+}
+
+std::size_t AssetExporter::GetSpriteCount() const
+{
+    const auto spd = GetSpriteData();
     // The game finds a sprite's animations by its id, in a table with no gaps, and sprites.yaml
     // lists them by id
     std::size_t count = 0;
@@ -692,49 +1132,119 @@ void AssetExporter::ExportSprites(const FileSink& sink) const
     {
         throw std::runtime_error("There are no sprites");
     }
+    return count;
+}
 
+void AssetExporter::ExportSprite(const FileSink& sink, uint8_t id) const
+{
+    const auto spd = GetSpriteData();
+    const std::string name = spd->GetSpriteName(id);
+    // The metadata's top-level key is the sprite's name, beside the grid's "spritesheet"
+    if (name == "spritesheet")
+    {
+        throw std::runtime_error("A sprite can't be named \"spritesheet\" in the archive");
+    }
+    const std::string folder = "graphics/sprites/" + FileName("Sprite", name) + "/";
+
+    const SpriteData::SpriteSheet sheet = spd->MakeSpriteSheet(id, SPRITE_SHEET_COLUMNS);
+    if (sheet.frame_count == 0)
+    {
+        throw std::runtime_error("Sprite " + name + " has no frames, which the archive can't hold");
+    }
     // The player (sprite 0) is drawn with its own palette line; the others are previewed as the
     // Landstalker Editor shows them, with the palette of the first entity that uses the sprite
-    const std::vector<uint32_t> player_line = PlayerLine(*game_data->GetGraphicsData());
+    std::vector<uint32_t> preview;
+    if (id == 0)
+    {
+        preview = PlayerLine(*game_data->GetGraphicsData());
+    }
+    else
+    {
+        const auto palette = spd->GetSpriteDisplayPalette(id);
+        for (uint8_t slot = 0; slot < 16; ++slot)
+        {
+            preview.push_back(palette->GetColour(slot).GetRGB(false));
+        }
+    }
+    // Throws if a pixel isn't a colour of the 16-colour line
+    sink(folder + "sheet.png", EncodeIndexedPng(sheet.image.GetWidth(), sheet.image.GetHeight(),
+        sheet.image.GetPixels(), preview, 4));
+    sink(folder + "sheet.yaml", ToBytes(SpriteSheetYaml(*spd, id, sheet)));
+}
 
+void AssetExporter::ExportSpriteList(const FileSink& sink) const
+{
+    const auto spd = GetSpriteData();
+    const std::size_t count = GetSpriteCount();
     YAML::Emitter list;
     list << YAML::BeginMap;
     list << YAML::Key << "sprites" << YAML::Value << YAML::BeginSeq;
-    for (std::size_t i = 0; i < count; ++i)
+    for (std::size_t id = 0; id < count; ++id)
     {
-        const auto id = static_cast<uint8_t>(i);
-        const std::string name = spd->GetSpriteName(id);
-        // The metadata's top-level key is the sprite's name, beside the grid's "spritesheet"
-        if (name == "spritesheet")
-        {
-            throw std::runtime_error("A sprite can't be named \"spritesheet\" in the archive");
-        }
-        const std::string folder = "graphics/sprites/" + FileName("Sprite", name) + "/";
-
-        const SpriteData::SpriteSheet sheet = spd->MakeSpriteSheet(id, SPRITE_SHEET_COLUMNS);
-        if (sheet.frame_count == 0)
-        {
-            throw std::runtime_error("Sprite " + name + " has no frames, which the archive can't hold");
-        }
-        std::vector<uint32_t> preview = player_line;
-        if (id != 0)
-        {
-            const auto palette = spd->GetSpriteDisplayPalette(id);
-            preview.clear();
-            for (uint8_t slot = 0; slot < 16; ++slot)
-            {
-                preview.push_back(palette->GetColour(slot).GetRGB(false));
-            }
-        }
-        // Throws if a pixel isn't a colour of the 16-colour line
-        sink(folder + "sheet.png", EncodeIndexedPng(sheet.image.GetWidth(), sheet.image.GetHeight(),
-            sheet.image.GetPixels(), preview, 4));
-        sink(folder + "sheet.yaml", ToBytes(SpriteSheetYaml(*spd, id, sheet)));
-        list << name;
+        list << spd->GetSpriteName(static_cast<uint8_t>(id));
     }
     list << YAML::EndSeq;
     list << YAML::EndMap;
     sink("graphics/sprites/sprites.yaml", ToBytes(EmitterText(list)));
+}
+
+void AssetExporter::ExportSpritePalettes(const FileSink& sink) const
+{
+    // Each with the slots its colours fill: a low palette's 2-7 and a high palette's 8-14
+    // (InitSpritePalettes, spritepaletteload.asm)
+    const auto spd = GetSpriteData();
+    for (uint8_t i = 0; i < spd->GetLoPaletteCount(); ++i)
+    {
+        const auto& entry = spd->GetLoPalette(i);
+        ExportPalette(sink, FileName("Sprite palette", entry->GetName()), *entry->GetData());
+    }
+    for (uint8_t i = 0; i < spd->GetHiPaletteCount(); ++i)
+    {
+        const auto& entry = spd->GetHiPalette(i);
+        ExportPalette(sink, FileName("Sprite palette", entry->GetName()), *entry->GetData());
+    }
+}
+
+void AssetExporter::ExportEntities(const FileSink& sink) const
+{
+    // liblandstalker only asserts that an entity's sprite exists, and entities.yaml names it
+    const auto spd = GetSpriteData();
+    for (const uint8_t id : spd->GetEntityIds())
+    {
+        const uint8_t sprite = spd->GetSpriteFromEntity(id);
+        if (!spd->IsSprite(sprite))
+        {
+            throw std::runtime_error("Entity " + std::to_string(id) + " uses sprite " + std::to_string(sprite) +
+                ", which doesn't exist");
+        }
+    }
+    sink("entities/entities.yaml", ToBytes(WithNewline(spd->GetEntitiesMetadataYaml(game_data->GetStringData()))));
+}
+
+void AssetExporter::ExportEntitySpawnRules(const FileSink& sink) const
+{
+    // liblandstalker reads the rules from InitialiseSprites' instructions: without them (a game whose
+    // code isn't the original's there) there is nothing to say how its entities are spawned
+    const auto spd = GetSpriteData();
+    const auto& rules = spd->GetEntitySpawnRules();
+    if (!rules)
+    {
+        throw std::runtime_error("The entity spawn rules can't be read: the game's InitialiseSprites "
+            "(loadroomsprites.asm) isn't the one liblandstalker knows");
+    }
+    std::vector<uint8_t> sprites = { rules->item_sprite, rules->chest_sprite };
+    for (const auto& [sprite, pose] : rules->spawn_poses)
+    {
+        sprites.push_back(sprite);
+    }
+    for (const uint8_t sprite : sprites)
+    {
+        if (!spd->IsSprite(sprite))
+        {
+            throw std::runtime_error("The entity spawn rules use sprite " + std::to_string(sprite) + ", which doesn't exist");
+        }
+    }
+    sink("entities/spawn_rules.yaml", ToBytes(WithNewline(spd->GetEntitySpawnRulesYaml())));
 }
 
 void AssetExporter::ExportPlayerPalettes(const FileSink& sink) const
@@ -756,85 +1266,22 @@ void AssetExporter::ExportPlayerPalettes(const FileSink& sink) const
     }
 }
 
-void AssetExporter::ExportRooms(const FileSink& sink) const
-{
-    const auto rd = game_data->GetRoomData();
-    const auto& rooms = rd->GetRoomlist();
-    const auto& maps = rd->GetMaps();
-
-    // RoomData's lookups, which RoomToYaml uses, only assert that what a room refers to exists,
-    // and a room's YAML names the files it uses, so check them all before writing any
-    std::set<int> tilesets;
-    for (const auto& entry : rd->GetTilesets())
-    {
-        tilesets.insert(entry->GetIndex());
-    }
-    for (std::size_t i = 0; i < rooms.size(); ++i)
-    {
-        const Room& room = *rooms[i];
-        const char* missing = nullptr;
-        if (room.index != i)
-        {
-            throw std::runtime_error("Room " + room.name + " is at position " + std::to_string(i) +
-                " of the room list, but has index " + std::to_string(room.index));
-        }
-        if (tilesets.count(room.tileset) == 0)
-        {
-            missing = "tileset";
-        }
-        else if (room.room_palette >= rd->GetRoomPalettes().size())
-        {
-            missing = "room palette";
-        }
-        else if (maps.find(room.map) == maps.end())
-        {
-            missing = "map";
-        }
-        else if (!rd->GetBlockset(room.tileset, room.pri_blockset, 0) ||
-            !rd->GetBlockset(room.tileset, room.pri_blockset, static_cast<uint8_t>(room.sec_blockset + 1)))
-        {
-            missing = "blockset";
-        }
-        if (missing)
-        {
-            throw std::runtime_error("Room " + room.name + " uses a " + missing + " that doesn't exist");
-        }
-    }
-
-    // Every map, whether a room uses it or not (from a ROM, every map is used)
-    for (const auto& [name, entry] : maps)
-    {
-        std::string foreground, background, heightmap;
-        if (!entry->GetData()->ToCsv(foreground, background, heightmap))
-        {
-            throw std::runtime_error("Map " + name + " is empty");
-        }
-        const std::string folder = "rooms/maps/" + FileName("Map", name) + "/";
-        sink(folder + "foreground.csv", ToBytes(foreground));
-        sink(folder + "background.csv", ToBytes(background));
-        sink(folder + "heightmap.csv", ToBytes(heightmap));
-    }
-
-    // Rooms are listed by index in rooms.yaml, since a disassembly label can rename one
-    YAML::Emitter list;
-    list << YAML::BeginMap;
-    list << YAML::Key << "rooms" << YAML::Value << YAML::BeginSeq;
-    for (const auto& room : rooms)
-    {
-        YAML::Emitter out;
-        RoomToYaml::EmitYaml(out, *room, game_data);
-        sink("rooms/" + FileName("Room", room->name) + ".yaml", ToBytes(EmitterText(out)));
-        list << room->name;
-    }
-    list << YAML::EndSeq;
-    list << YAML::EndMap;
-    sink("rooms/rooms.yaml", ToBytes(EmitterText(list)));
-}
-
 void AssetExporter::ExportSound(const FileSink& sink) const
 {
     const auto ad = game_data->GetAudioData();
     const auto md = game_data->GetMusicData();
+    if (!ad || !md)
+    {
+        std::string why;
+        for (const char* part : { "AudioData", "MusicData" })
+        {
+            if (const auto it = load_errors.find(part); it != load_errors.end())
+            {
+                why += (why.empty() ? ": " : "; ") + it->second;
+            }
+        }
+        throw std::runtime_error("The sound can't be read" + why);
+    }
 
     sink("sound/pcm/pcmbank0.bin", ad->GetPcmBank0());
     sink("sound/pcm/pcmbank1.bin", ad->GetPcmBank1());

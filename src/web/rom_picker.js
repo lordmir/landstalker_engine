@@ -13,6 +13,7 @@ Module.romPicker = (function () {
   var haveRom = false; // A ROM is running, so the picker can be cancelled
   var overlay = null;
   var changeButton = null;
+  var exportButton = null;
 
   function exists(path) {
     try {
@@ -141,6 +142,40 @@ Module.romPicker = (function () {
       }
     }
     changeButton.style.display = "";
+    showExportButton();
+  }
+
+  // "Export assets": downloads the running game's assets as an assets archive (a ZIP file of
+  // editable files), to change and load back with Change ROM. Making one from a ROM takes a moment.
+  function exportAssets() {
+    if (!Module.engineReady || typeof Module._dds520_export_archive !== "function" || exportButton.disabled) {
+      return;
+    }
+    exportButton.disabled = true;
+    exportButton.value = "Exporting...";
+    // Let the page show that before the engine is busy
+    setTimeout(function () {
+      try {
+        Module._dds520_export_archive();
+      } finally {
+        exportButton.disabled = false;
+        exportButton.value = "Export assets";
+      }
+    }, 50);
+  }
+
+  function showExportButton() {
+    if (!exportButton) {
+      exportButton = document.createElement("input");
+      exportButton.type = "button";
+      exportButton.value = "Export assets";
+      exportButton.title = "Download the game's assets as an archive of editable files, to load back with Change ROM";
+      exportButton.addEventListener("click", exportAssets);
+      if (changeButton.parentNode) {
+        changeButton.parentNode.insertBefore(exportButton, changeButton.nextSibling);
+      }
+    }
+    exportButton.style.display = "";
   }
 
   return {

@@ -27,6 +27,10 @@ public:
     // Where the files come from, for error messages
     virtual std::string GetName() const = 0;
 
+    // The files as an assets archive (a ZIP file), to save and edit. Throws std::runtime_error if
+    // they can't be: by default, files that aren't an archive or a ROM.
+    virtual std::vector<uint8_t> MakeArchive() const;
+
     // Throw, naming the file, if it is missing
     std::vector<uint8_t> ReadRequired(const std::string& path) const;
     std::string ReadText(const std::string& path) const;
@@ -53,6 +57,8 @@ public:
     ~ZipFiles() override;
     std::optional<std::vector<uint8_t>> Read(const std::string& path) const override;
     std::string GetName() const override;
+    // The ZIP file itself
+    std::vector<uint8_t> MakeArchive() const override;
 
     // Whether a file starts like a ZIP file
     static bool IsZipFile(const std::filesystem::path& path);

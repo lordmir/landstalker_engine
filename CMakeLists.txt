@@ -190,7 +190,7 @@ if (WIN32)
     )
 endif ()
 
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SDL3::SDL3 yaml-cpp::yaml-cpp pugixml::static landstalker)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SDL3::SDL3 yaml-cpp::yaml-cpp landstalker)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE miniz)
 # miniz otherwise #defines zlib's names, which would clash with zlib itself
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)

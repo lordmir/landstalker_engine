@@ -12,6 +12,9 @@
 #include <array>
 #include <optional>
 #include <format>
+#include <map>
+#include <mutex>
+#include <set>
 
 #include "Graphics.h"
 #include "Audio.h"
@@ -29,9 +32,14 @@
 #include "GameText.h"
 #include "EntityPlacement.h"
 #include "Player.h"
+#include "RoomEntities.h"
 #include "RoomSession.h"
 #include "RoomView.h"
 #include "VirtualPad.h"
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 std::shared_ptr<Graphics> graphics;
 std::unique_ptr<Audio> audio;
@@ -47,16 +55,17 @@ uint16_t current_room = 0;
 // The player's sprite, drawn in each room shown
 struct PlayerGraphics
 {
-    SpriteSheet sheet;
+    std::shared_ptr<const SpriteSheet> sheet;
     std::array<uint16_t, 16> palette{};
 };
-// The player walking about the room shown, and from room to room, whose graphics the room view has
+// The player walking about the room shown, and from room to room, with the room's entities, whose
+// graphics the room view has
 struct PlayerState
 {
     PlayerGraphics graphics;
     RoomSession session;
-    // Whether a frame the sheet lacks has been logged: only the first is
-    bool frame_substituted = false;
+    // The sprites (by sheet key) a frame of which the sheet lacks has been logged: only the first is
+    std::set<int> frames_substituted;
 };
 std::optional<PlayerState> player;
 constexpr uint8_t PLAYER_SPRITE = 0; // Nigel
@@ -104,25 +113,20 @@ static void QueueDemoScript(DialogueBox& box, const AssetSource& assets)
     box.Sleep(60);
 }
 
-// The player's sprite and palette, or nothing (logged) if the source hasn't got them: rooms still show
+// The player's sprite and palette, or nothing (logged) if they can't be read: rooms still show
 static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets)
 {
     try
     {
         auto sheet = assets.GetSprite(PLAYER_SPRITE);
         const auto palette = assets.GetPlayerPalette();
-        if (!sheet || !palette)
-        {
-            SDL_Log("No player to show: the assets have no %s", sheet ? "player palette" : "sprites");
-            return std::nullopt;
-        }
         // Something to stand: any frame the game would show missing has a stand-in (see ChooseSheetFrame)
-        if (!ChooseSheetFrame(*sheet, SpritePose{}))
+        if (!ChooseSheetFrame(sheet, SpritePose{}))
         {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No player to show: the player's sprite has no frame to stand in");
             return std::nullopt;
         }
-        return PlayerGraphics{std::move(*sheet), *palette};
+        return PlayerGraphics{std::make_shared<const SpriteSheet>(std::move(sheet)), palette};
     }
     catch (const std::exception& e)
     {
@@ -131,28 +135,115 @@ static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets)
     }
 }
 
-// Draw the player where they are now, in the frame the game would show, and keep the camera on
-// them: as in the game, it follows their feet exactly, with no lag. (The game keeps them 8 pixels
-// above the middle of its 224 lines, at (160, 104); here they're in the middle of the window, which
-// has the HUD over its top and the dialogue over its bottom.) Cheap: the view has every frame.
-static void ShowPlayer(RoomView& view, PlayerState& state)
+// The sprite sheets the rooms' entities are drawn with, by sprite id (the room view's keys for
+// them), each read from the assets the first time a room needs it, and kept. One that can't be read
+// is logged, once, and its entities aren't shown.
+static RoomEntities::SheetLookup MakeSpriteSheetLookup(std::shared_ptr<const AssetSource> source,
+    std::shared_ptr<const SpriteSheet> player_sheet)
 {
-    const Player& walker = state.session.GetPlayer();
+    auto sheets = std::make_shared<std::map<uint8_t, std::shared_ptr<const SpriteSheet>>>();
+    (*sheets)[PLAYER_SPRITE] = std::move(player_sheet);
+    return [source = std::move(source), sheets](uint8_t id) -> std::shared_ptr<const SpriteSheet>
+    {
+        const auto found = sheets->find(id);
+        if (found != sheets->end())
+        {
+            return found->second;
+        }
+        std::shared_ptr<const SpriteSheet> sheet;
+        try
+        {
+            sheet = std::make_shared<const SpriteSheet>(source->GetSprite(id));
+        }
+        catch (const std::exception& e)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Sprite %u can't be shown: %s", id, e.what());
+        }
+        (*sheets)[id] = sheet;
+        return sheet;
+    };
+}
+
+// What the rooms' entities spawn from (see RoomEntities), or nothing (logged) if the assets haven't
+// got it: the rooms show without them. status_bar: AssetSource::GetStatusBarPalette's.
+static RoomEntities::Data LoadEntityData(const std::shared_ptr<const AssetSource>& assets,
+    std::shared_ptr<const SpriteSheet> player_sheet, const std::array<uint16_t, 16>& status_bar)
+{
+    RoomEntities::Data data;
+    if (!assets->GetEntitiesError().empty())
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No entities to show: %s", assets->GetEntitiesError().c_str());
+        return data;
+    }
+    // Kept by the assets, which these keep
+    data.types = std::shared_ptr<const EntityTypes>(assets, &assets->GetEntityTypes());
+    data.rules = std::shared_ptr<const EntitySpawnRules>(assets, &assets->GetEntitySpawnRules());
+    data.status_bar = status_bar;
+    data.sheets = MakeSpriteSheetLookup(assets, std::move(player_sheet));
+    data.log = [](const std::string& message) { SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", message.c_str()); };
+    return data;
+}
+
+// Give the view the sprite sheets and palettes of the room the session has just entered or loaded,
+// and forget those it no longer needs. Throws if a palette can't be made.
+static void SetRoomSprites(RoomView& view, const RoomSession& session)
+{
+    std::set<int> sheets{PLAYER_SPRITE};
+    for (const RoomEntities::Entity& entity : session.GetEntities().GetEntities())
+    {
+        if (entity.drawable)
+        {
+            view.SetSpriteSheet(entity.sprite, entity.sheet);
+            sheets.insert(entity.sprite);
+        }
+    }
+    view.KeepSpriteSheets(sheets);
+    std::set<int> palettes;
+    const auto& own = session.GetEntities().GetPalettes();
+    for (std::size_t key = 0; key < own.size(); ++key)
+    {
+        view.SetSpritePalette(static_cast<int>(key), own[key].colours, own[key].undarkened);
+        palettes.insert(static_cast<int>(key));
+    }
+    view.KeepSpritePalettes(palettes);
+}
+
+// Draw the player and the room's entities as the session lists them, in the frames the game would
+// show, and keep the camera on the player: as in the game, it follows their feet exactly, with no
+// lag. (The game keeps them 8 pixels above the middle of its 224 lines, at (160, 104); here they're
+// in the middle of the window, which has the HUD over its top and the dialogue over its bottom.)
+// Cheap: the view makes each frame once.
+static void ShowSprites(RoomView& view, PlayerState& state)
+{
+    const RoomSession& session = state.session;
+    const Player& walker = session.GetPlayer();
     if (!walker.IsInRoom())
     {
         return;
     }
-    const SpritePose& pose = walker.GetPose();
-    // LoadPlayer checked there's always a frame to show
-    const SheetFrame frame = *ChooseSheetFrame(state.graphics.sheet, pose);
-    if (!frame.exact && !state.frame_substituted)
+    const auto& entities = session.GetEntities().GetEntities();
+    std::vector<RoomView::SpriteDraw> shown;
+    for (const RoomSession::ShownSprite& sprite : session.GetSprites())
     {
-        state.frame_substituted = true;
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The player's sprite has no frame %zu in animation %zu: showing sheet frame "
-            "%zu instead (and so on for any others missing)", pose.frame, pose.animation, frame.index);
+        const int key = sprite.entity ? entities[*sprite.entity].sprite : PLAYER_SPRITE;
+        const SpriteSheet& sheet = sprite.entity ? *entities[*sprite.entity].sheet : *state.graphics.sheet;
+        // LoadPlayer checked the player always has a frame to show, and the entities have the
+        // frame they spawn in (but maybe not every frame they go on to)
+        const auto frame = ChooseSheetFrame(sheet, sprite.pose);
+        if (!frame)
+        {
+            continue;
+        }
+        if (!frame->exact && state.frames_substituted.insert(key).second)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s has no frame %zu in animation %zu: showing sheet frame %zu instead "
+                "(and so on for any others missing)", sprite.entity ? ("Sprite " + std::to_string(key)).c_str() : "The player's sprite",
+                sprite.pose.frame, sprite.pose.animation, frame->index);
+        }
+        shown.push_back(RoomView::SpriteDraw{key, frame->index, sprite.palette, sprite.anchor, sprite.pose.hflip, sprite.high_priority});
     }
+    view.ShowSprites(std::move(shown));
     const PixelPosition anchor = walker.GetAnchor();
-    view.ShowSprite(frame.index, anchor, pose.hflip, walker.IsHighPriority());
     view.CentreOn(anchor.x, anchor.y);
 }
 
@@ -218,7 +309,8 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
         if (player_state)
         {
             player_state->session.Enter(std::move(room));
-            ShowPlayer(view, *player_state);
+            SetRoomSprites(view, player_state->session);
+            ShowSprites(view, *player_state);
             const Player& walker = player_state->session.GetPlayer();
             const EntityPosition& position = walker.GetPosition();
             SDL_Log("Player at (%d, %d), z %d, %s priority", position.x, position.y, position.z,
@@ -262,6 +354,7 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
             {
                 current_room = session.GetRoomIndex();
                 ShowRoomInView(view, *session.GetRoom(), sound);
+                SetRoomSprites(view, session);
             }
             else
             {
@@ -272,7 +365,16 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
         {
             session.Leave();
             ShowNoRoom(view, session.GetRoomIndex(), e.what(), sound);
+            return;
         }
+    }
+    // The room's animated tiles, as they are now: also after the room is set again for a door,
+    // which draws them as they first were (cheap when they haven't changed)
+    view.SetTileFrames(session.GetTileFrames());
+    // And its colours (its palette animations'), likewise
+    if (session.GetRoom())
+    {
+        view.SetRoomPalette(session.GetPalette());
     }
 }
 
@@ -339,6 +441,8 @@ static void Init(const std::filesystem::path& path)
     }
     auto ui_tiles = std::make_shared<Texture>(graphics, ui_images.Pack(), 8, 8, 4);
     auto ui_pal = std::make_shared<Palette>(assets->GetPalette("StatusBarPal"), 10, true);
+    // Its colours as palette line 3 has them, which some of the rooms' entities are drawn in
+    const auto status_bar = assets->GetStatusBarPalette();
     // As in the game, colour 15 is opaque black, for the outlines (only colour 0 is transparent):
     // InitPalettes, screeninit.asm
     ui_pal->SetSdlColour(15, Palette::GenesisToSdlColour(0x0000));
@@ -368,8 +472,8 @@ static void Init(const std::filesystem::path& path)
     });
     QueueDemoScript(*new_dialogue, *assets);
 
-    // The room fills the window, under everything else. An assets archive made before rooms were
-    // added has none: the rest still works.
+    // The room fills the window, under everything else. A source whose rooms can't be read has
+    // none: the rest still works.
     std::shared_ptr<RoomView> new_room_view;
     std::optional<PlayerState> new_player;
     uint16_t new_room = 0;
@@ -380,11 +484,14 @@ static void Init(const std::filesystem::path& path)
         {
             try
             {
-                new_room_view->SetSpriteGraphics(player_graphics->sheet, player_graphics->palette);
-                // Rooms the player walks into come from the same assets
+                // The player's sheet, under its sprite id, in the player's palette
+                new_room_view->SetSpriteSheet(PLAYER_SPRITE, player_graphics->sheet);
+                new_room_view->SetPlayerPalette(player_graphics->palette);
+                // Rooms the player walks into come from the same assets, and their entities
                 std::shared_ptr<const AssetSource> source = assets;
+                auto entity_data = LoadEntityData(assets, player_graphics->sheet, status_bar);
                 new_player = PlayerState{std::move(*player_graphics),
-                    RoomSession([source](uint16_t index) { return source->GetRoom(index); }), false};
+                    RoomSession([source](uint16_t index) { return source->GetRoom(index); }, std::move(entity_data)), {}};
             }
             catch (const std::exception& e)
             {
@@ -444,6 +551,156 @@ static void ShowError(const std::string& msg)
     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", msg.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PROJECT_NAME, msg.c_str(), graphics ? graphics->GetWindow() : nullptr);
 }
+
+// Saving the assets as an assets archive, to edit and load in place of the ROM: Ctrl+E, or the
+// page's "Export assets" button on the web. From a ROM it's the archive extract_assets makes.
+static const char* ARCHIVE_FILE_NAME = "landstalker_assets.zip";
+
+#ifdef __EMSCRIPTEN__
+// Hands the archive to the browser as a download
+EM_JS(void, js_download, (const uint8_t* data, std::size_t size, const char* name),
+{
+    const blob = new Blob([HEAPU8.slice(data, data + size)], { type: "application/zip" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = UTF8ToString(name);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+});
+
+extern "C" EMSCRIPTEN_KEEPALIVE int dds520_export_archive()
+{
+    if (!game_assets)
+    {
+        return 0;
+    }
+    try
+    {
+        const auto zip = game_assets->MakeArchive();
+        js_download(zip.data(), zip.size(), ARCHIVE_FILE_NAME);
+        SDL_Log("Exported the assets archive (%zu KiB)", (zip.size() + 1023) / 1024);
+        return 1;
+    }
+    catch (const std::exception& e)
+    {
+        ShowError(std::string("The assets archive can't be made: ") + e.what());
+        return 0;
+    }
+}
+#else
+// Where the save dialog said to save the archive; the dialog may call back on another thread
+static std::mutex archive_path_mutex;
+static std::optional<std::filesystem::path> archive_path;
+static std::optional<std::string> archive_dialog_error;
+
+static void SDLCALL OnArchivePathChosen(void*, const char* const* files, int)
+{
+    if (files == nullptr)
+    {
+        // Shown by the main thread, from ExportArchiveIfChosen
+        std::lock_guard lock(archive_path_mutex);
+        archive_dialog_error = SDL_GetError();
+    }
+    else if (files[0] != nullptr)
+    {
+        std::lock_guard lock(archive_path_mutex);
+        archive_path = std::filesystem::path(reinterpret_cast<const char8_t*>(files[0]));
+    }
+}
+
+static void AskWhereToExportArchive()
+{
+    if (!game_assets)
+    {
+        return;
+    }
+    // Filters and location must stay valid until the dialog calls back
+    static const SDL_DialogFileFilter FILTERS[] = { {"Assets archives", "zip"} };
+    static std::string location;
+    const char* documents = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+    location = documents ? (std::string(documents) + ARCHIVE_FILE_NAME) : std::string(ARCHIVE_FILE_NAME);
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, const_cast<SDL_DialogFileFilter*>(FILTERS));
+    SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, SDL_arraysize(FILTERS));
+    SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, graphics->GetWindow());
+    SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location.c_str());
+    SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, "Export the assets archive");
+    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_SAVEFILE, &OnArchivePathChosen, nullptr, props);
+    SDL_DestroyProperties(props);
+}
+
+// Once a place is chosen: make the archive and save it there (under a temporary name until it's whole)
+static void ExportArchiveIfChosen()
+{
+    std::optional<std::filesystem::path> path;
+    std::optional<std::string> dialog_error;
+    {
+        std::lock_guard lock(archive_path_mutex);
+        path.swap(archive_path);
+        dialog_error.swap(archive_dialog_error);
+    }
+    if (dialog_error)
+    {
+        ShowError("The save dialog can't be shown: " + *dialog_error);
+    }
+    if (!path || !game_assets)
+    {
+        return;
+    }
+    if (!path->has_extension())
+    {
+        // Ctrl+O tells an archive by its extension. The dialog only asked about overwriting the name
+        // as typed, so ask about this one
+        path->replace_extension(".zip");
+        std::error_code ec;
+        if (std::filesystem::exists(*path, ec))
+        {
+            const auto u8 = path->u8string();
+            const std::string question = std::string(u8.begin(), u8.end()) + " already exists. Replace it?";
+            const SDL_MessageBoxButtonData buttons[] = {
+                { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel" },
+                { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Replace" },
+            };
+            const SDL_MessageBoxData box{ SDL_MESSAGEBOX_WARNING, graphics->GetWindow(), PROJECT_NAME,
+                question.c_str(), SDL_arraysize(buttons), buttons, nullptr };
+            int chosen = 0;
+            if (!SDL_ShowMessageBox(&box, &chosen) || chosen != 1)
+            {
+                return;
+            }
+        }
+    }
+    const auto u8 = path->u8string();
+    const std::string name(u8.begin(), u8.end());
+    try
+    {
+        const auto zip = game_assets->MakeArchive();
+        const std::filesystem::path partial = std::filesystem::path(*path).concat(".partial");
+        {
+            std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char*>(zip.data()), static_cast<std::streamsize>(zip.size()));
+            out.close(); // Its last bytes may only be written now
+            if (!out)
+            {
+                throw std::runtime_error("Unable to write " + name);
+            }
+        }
+        std::filesystem::rename(partial, *path);
+        const std::string msg = "Saved the assets archive to " + name + ".\nEdit its files, then load it with Ctrl+O.";
+        SDL_Log("%s", msg.c_str());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, PROJECT_NAME, msg.c_str(), graphics->GetWindow());
+    }
+    catch (const std::exception& e)
+    {
+        std::error_code ec;
+        std::filesystem::remove(std::filesystem::path(*path).concat(".partial"), ec);
+        ShowError(std::string("The assets archive can't be saved: ") + e.what());
+    }
+}
+#endif
 
 /* This function runs once at startup. */
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
@@ -517,6 +774,13 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
             return SDL_APP_SUCCESS;
         }
 #endif
+#ifndef __EMSCRIPTEN__
+        if (event->type == SDL_EVENT_KEY_DOWN && keycode == SDLK_E && (event->key.mod & SDL_KMOD_CTRL) && !event->key.repeat)
+        {
+            AskWhereToExportArchive();
+            return SDL_APP_CONTINUE;
+        }
+#endif
         if (event->type == SDL_EVENT_KEY_DOWN && keycode == SDLK_O && (event->key.mod & SDL_KMOD_CTRL) && !event->key.repeat)
         {
             // Change ROM
@@ -526,8 +790,8 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
         if (event->type == SDL_EVENT_KEY_DOWN && room_view && !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)))
         {
             // Room viewer: Page Up/Down step through the rooms, 1 and 2 show or hide the
-            // background and foreground layers (the arrow keys walk the player: see
-            // SDL_AppIterate)
+            // background and foreground layers, 3 shows or hides the entities the game hides (the
+            // arrow keys walk the player: see SDL_AppIterate)
             switch (event->key.scancode)
             {
             case SDL_SCANCODE_PAGEUP:
@@ -548,6 +812,14 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                     room_view->SetLayerVisible(RoomLayer::FOREGROUND, !room_view->IsLayerVisible(RoomLayer::FOREGROUND));
                 }
                 break;
+            case SDL_SCANCODE_3:
+                if (!event->key.repeat && player)
+                {
+                    RoomSession& session = player->session;
+                    session.SetShowHiddenEntities(!session.IsShowingHiddenEntities());
+                    SDL_Log("%s the entities the game hides", session.IsShowingHiddenEntities() ? "Showing" : "Hiding");
+                }
+                break;
             default:
                 break;
             }
@@ -562,6 +834,9 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 {
     // The window can change size at any time: the view follows it, and what's laid out in it. (The
     // room is drawn about its camera's point whatever the size.)
+#ifndef __EMSCRIPTEN__
+    ExportArchiveIfChosen();
+#endif
     if (graphics->UpdateView() && hud && fps && dialogue)
     {
         LayOutUi(*hud, *fps, *dialogue);
@@ -591,6 +866,11 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     {
         ChangeRoom(*command == VirtualPad::Command::PREVIOUS_ROOM ? -1 : 1);
     }
+    if (player && room_view)
+    {
+        // The entities in view are listed as the game frames run (see RoomSession::SetViewSize)
+        player->session.SetViewSize(static_cast<int>(room_view->GetViewWidth()), static_cast<int>(room_view->GetViewHeight()));
+    }
     Timer::ProcessTicks([](unsigned int tick_count)
     {
         touch_buttons = VirtualPad::TakeButtons();
@@ -611,7 +891,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     });
     if (player && room_view)
     {
-        ShowPlayer(*room_view, *player);
+        ShowSprites(*room_view, *player);
     }
     if (dialogue->IsIdle())
     {

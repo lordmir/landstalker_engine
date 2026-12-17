@@ -140,9 +140,10 @@
       <button type="button" tabindex="-1" data-command="1" aria-label="Next room" title="Next room (Page Down)">&#9654;</button>
       <button type="button" tabindex="-1" class="touch-only" data-buttons="128" aria-label="Start: go on with the text">Start</button>
     </div>
-    <div id="help" class="mouse-only">Arrow keys: walk &middot; X: jump &middot; Return, Space: text &middot; Page Up, Page Down: room &middot; 1, 2: layers</div>
+    <div id="help" class="mouse-only">Arrow keys: walk &middot; X: jump &middot; Return, Space: text &middot; Page Up, Page Down: room &middot; 1, 2: layers &middot; 3: hidden entities</div>
     <div class="group" id="controls">
       <button type="button" id="log-button" class="mouse-only" title="Show or hide the engine's log">Log</button>
+      <button type="button" tabindex="-1" id="buzz-button" class="touch-only" aria-pressed="true" title="Vibrate when a control is pressed">Buzz: on</button>
       <button type="button" id="fullscreen-button" aria-label="Full screen" title="Full screen" hidden>&#x26F6;</button>
     </div>
   </div>
@@ -406,9 +407,39 @@
       update();
     }
 
+    // Whether a press buzzes: on unless turned off with the bar's Buzz button, which the browser
+    // remembers (local storage). The button only shows where the browser can buzz.
+    var BUZZ_KEY = "dds520.vibrate";
+    var buzz = true;
+    try {
+      buzz = localStorage.getItem(BUZZ_KEY) !== "0";
+    } catch (error) {
+      // No storage (e.g. private browsing): on, as it was
+    }
+    var buzzButton = document.getElementById("buzz-button");
+    function showBuzz() {
+      buzzButton.textContent = buzz ? "Buzz: on" : "Buzz: off";
+      buzzButton.setAttribute("aria-pressed", buzz ? "true" : "false");
+      buzzButton.classList.toggle("on", buzz);
+    }
+    if (navigator.vibrate) {
+      showBuzz();
+      buzzButton.addEventListener("click", function () {
+        buzz = !buzz;
+        try {
+          localStorage.setItem(BUZZ_KEY, buzz ? "1" : "0");
+        } catch (error) {
+          // Not kept: just for now
+        }
+        showBuzz();
+      });
+    } else {
+      buzzButton.remove();
+    }
+
     function tick(element) {
       // A short buzz where the browser has one
-      if (navigator.vibrate && element) {
+      if (buzz && navigator.vibrate && element) {
         try {
           navigator.vibrate(8);
         } catch (error) {

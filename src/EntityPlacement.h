@@ -1,27 +1,7 @@
 #ifndef _ENTITY_PLACEMENT_H_
 #define _ENTITY_PLACEMENT_H_
 
-#include "RoomGraphics.h"
-
-// Which way an entity faces, as the game numbers them (RotationAndSize bits 6-7)
-enum class Facing
-{
-    NORTH_EAST, // Towards -y
-    SOUTH_EAST, // Towards +x
-    SOUTH_WEST, // Towards +y
-    NORTH_WEST, // Towards -x
-};
-
-// Where an entity is in a room, in the game's units (the player's X, Y, SubX, SubY and Z)
-struct EntityPosition
-{
-    int x = 0;      // Cell, in the room's map space (the space RoomMap's left, top and heightmap use)
-    int y = 0;
-    int sub_x = 8;  // Position within the cell, 0-15; 8 is its centre
-    int sub_y = 8;
-    int z = 0;      // Height: 16 per heightmap level, and 16 pixels up on screen
-    Facing facing = Facing::SOUTH_WEST;
-};
+#include "RoomGraphics.h" // Facing, EntityPosition
 
 struct PixelPosition
 {
@@ -38,9 +18,17 @@ PixelPosition GetEntityAnchor(const RoomMap& map, const EntityPosition& position
 // Whether the game would give an entity's sprite high priority, drawing it over every map tile,
 // rather than low, behind the tiles with priority set (UpdateSpritePriority, spriterender.asm).
 // The game looks along the diagonal towards the camera: if the floor in front rises above the
-// entity's line of sight, high-priority tiles may be in front of it. For sprites of the player's
-// size (hitbox half-size 8).
-bool IsSpriteHighPriority(const RoomMap& map, const EntityPosition& position);
+// entity's line of sight, high-priority tiles may be in front of it. size is the sprite's hitbox
+// half-size (the game's RotationAndSize & 0x3E; the player's is 8): a bigger sprite is judged from
+// size - 8 further along x and y (towards the camera), as the game does.
+bool IsSpriteHighPriority(const RoomMap& map, const EntityPosition& position, int size = 8);
+
+// Move a wide sprite to the middle of the cells it covers, as the game does to a room's sprites as
+// it places them (_centreWide, loadroomsprites.asm): one whose hitbox half-size (see
+// IsSpriteHighPriority) is at least min_size moves offset sixteenths of a cell along x and y,
+// carrying into the next cell. The game's rule is a min_size of 12 and an offset of 8, which the
+// assets give (the spawn rules' wide_sprite_centring).
+void CentreWideSprite(EntityPosition& position, int size, int min_size, int offset);
 
 // The floor height under a cell's centre: z for an entity standing there
 int GetFloorZ(const RoomMap& map, int x, int y);

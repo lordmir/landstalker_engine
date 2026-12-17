@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 
+# The asset loader, shared with extract_assets
+add_subdirectory(assets)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE dds520_assets)
+
 target_include_directories(${CMAKE_PROJECT_NAME}
     PRIVATE 
         .
@@ -8,25 +12,20 @@ target_include_directories(${CMAKE_PROJECT_NAME}
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Audio.cpp
     Utils.cpp
-    AssetSource.cpp
-    AssetFiles.cpp
-    ArchiveAssets.cpp
-    RomAssets.cpp
-    PngReader.cpp
-    TileImages.cpp
     RoomLayers.cpp
     RoomView.cpp
     EntityPlacement.cpp
     Player.cpp
     RoomExits.cpp
     RoomSession.cpp
+    RoomEntities.cpp
+    TileAnimator.cpp
+    PaletteAnimator.cpp
     PlayerAnimation.cpp
+    SpriteGraphics.cpp
+    SpriteOrder.cpp
     VirtualPad.cpp
     DefaultAssets.cpp
-    GameText.cpp
-    TextEncoding.cpp
-    TextFont.cpp
-    RomValidation.cpp
     DialogueBox.cpp
     RomProvider.cpp
     Graphics.cpp

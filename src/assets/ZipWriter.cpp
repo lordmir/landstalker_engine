@@ -3,6 +3,7 @@
 #include <miniz.h>
 
 #include <ctime>
+#include <memory>
 #include <stdexcept>
 #include <system_error>
 
@@ -40,13 +41,26 @@ ZipWriter::ZipWriter(const std::filesystem::path& path)
     }
 }
 
+ZipWriter::ZipWriter()
+    : archive(std::make_unique<Archive>()),
+      in_memory(true)
+{
+    if (!mz_zip_writer_init_heap(&archive->zip, 0, 0))
+    {
+        throw std::runtime_error("Unable to start an archive: " + ZipError(archive->zip));
+    }
+}
+
 ZipWriter::~ZipWriter()
 {
     if (!finished)
     {
         mz_zip_writer_end(&archive->zip);
-        std::error_code ec;
-        std::filesystem::remove(temp_path, ec);
+        if (!in_memory)
+        {
+            std::error_code ec;
+            std::filesystem::remove(temp_path, ec);
+        }
     }
 }
 
@@ -69,8 +83,32 @@ void ZipWriter::Add(const std::string& name, const std::string& text)
     Add(name, std::vector<uint8_t>(text.begin(), text.end()));
 }
 
+std::vector<uint8_t> ZipWriter::FinishInMemory()
+{
+    if (!in_memory)
+    {
+        throw std::logic_error("This archive is being written to a file");
+    }
+    void* buffer = nullptr;
+    std::size_t size = 0;
+    if (!mz_zip_writer_finalize_heap_archive(&archive->zip, &buffer, &size))
+    {
+        throw std::runtime_error("Unable to build the archive: " + ZipError(archive->zip));
+    }
+    // The writer hands the buffer over: it's ours to free, even if the copy throws
+    const std::unique_ptr<void, decltype(&mz_free)> owned(buffer, &mz_free);
+    std::vector<uint8_t> out(static_cast<const uint8_t*>(buffer), static_cast<const uint8_t*>(buffer) + size);
+    mz_zip_writer_end(&archive->zip);
+    finished = true;
+    return out;
+}
+
 void ZipWriter::Finish()
 {
+    if (in_memory)
+    {
+        throw std::logic_error("This archive is being built in memory");
+    }
     if (!mz_zip_writer_finalize_archive(&archive->zip))
     {
         throw std::runtime_error("Unable to write the archive: " + ZipError(archive->zip));

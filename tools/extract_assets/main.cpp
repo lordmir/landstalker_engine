@@ -2,6 +2,7 @@
 // file, see docs/assets_format.md) that the engine can load instead of a ROM.
 
 #include "AssetExporter.h"
+#include "RomValidation.h"
 #include "ZipWriter.h"
 
 #include <cstring>
@@ -76,6 +77,17 @@ int main(int argc, char** argv)
         std::cout << "Wrote " << output.string() << ": " << zip.GetEntryCount() << " files, "
                   << (bytes + 1023) / 1024 << " KiB uncompressed, "
                   << (std::filesystem::file_size(output) + 1023) / 1024 << " KiB compressed\n";
+    }
+    catch (const RomValidationError& e)
+    {
+        std::cerr << "Error: " << input.string() << ": " << e.what() << "\n";
+        if (e.reason == RomValidationError::Reason::EXPANDED)
+        {
+            // Expanded builds only come from the disassembly, which can be read instead
+            std::cerr << "This looks like an expanded build of the disassembly, which can't be read. Use the "
+                "disassembly's .asm file instead (e.g. landstalker_us_expanded.asm), which gives the same assets.\n";
+        }
+        return 1;
     }
     catch (const std::exception& e)
     {
