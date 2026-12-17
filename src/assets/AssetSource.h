@@ -3,6 +3,7 @@
 
 #include "EntityTypes.h"
 #include "GameText.h"
+#include "PhysicsRules.h"
 #include "RoomGraphics.h"
 #include "SpriteGraphics.h"
 #include "TextEncoding.h"
@@ -67,6 +68,7 @@ public:
     std::vector<uint8_t> MakeArchive() const;
     // True for the English-language (US/UK) releases, whose string ids the demo script uses
     bool IsEnglish() const { return english; }
+    const std::string& GetLanguage() const { return language; }
     SoundBank GetSoundBank() const;
 
     // A tileset or font, one image per tile
@@ -91,6 +93,11 @@ public:
     // character, EntityType::talk_sfx; see GetSpeakerSfx, scriptfuncs_interpreter.asm.)
     uint8_t GetTalkSoundEffect(uint16_t id) const;
 
+    // Item ids in Use menu order, skipping empty slots.
+    std::vector<uint8_t> GetInventoryItems() const;
+    // Sword, armour, boots, ring. Bit 7 marks the always available default.
+    std::array<uint8_t, 20> GetEquipInventoryLayout() const;
+
     // Rooms, by index (0 to GetRoomCount() - 1). A source whose rooms can't be read (e.g. a
     // damaged ROM, or an archive without rooms/rooms.yaml) has none: the rest of it still works,
     // and GetRoomsError() says what went wrong.
@@ -113,11 +120,15 @@ public:
     const EntityTypes& GetEntityTypes() const;
     const EntitySpawnRules& GetEntitySpawnRules() const;
     const std::string& GetEntitiesError() const { return entities_error; }
-    // Palette line 2 as the game sets it for the player (LoadPlayerPalette, then UpdateEquipPal
-    // with nothing equipped): DefaultPlayerPal, with ArmourPalSwaps:0 in colours 11-12 and
-    // SwordPalSwaps:0 in 13-14. Colour 0 is transparent. Throws std::runtime_error, naming the
-    // file, if they can't be read.
-    std::array<uint16_t, 16> GetPlayerPalette() const;
+    // How the game's collision and gravity code works (entities/physics.yaml), read when the source
+    // is opened. A source whose rules can't be read (a damaged ROM, one whose sprites can't be read,
+    // or with that file missing or malformed) has none: the rest of it still works, the entities
+    // included, GetPhysicsError() says what went wrong, and GetPhysicsRules throws
+    // std::runtime_error saying it.
+    const PhysicsRules& GetPhysicsRules() const;
+    const std::string& GetPhysicsError() const { return physics_error; }
+    // UpdateEquipPal takes item ids (zero for the slot's default).
+    std::array<uint16_t, 16> GetPlayerPalette(uint8_t sword = 0, uint8_t armour = 0) const;
     // Palette line 3's colours that its sprites don't load, as InitPalettes sets them: StatusBarPal
     // (the status bar's colours) in its slots, 10-14; the rest 0. Throws std::runtime_error, naming
     // the file, if they can't be read.
@@ -172,11 +183,14 @@ private:
     // entities/spawn_rules.yaml, then entities/entities.yaml and the palettes it names
     EntitySpawnRules ReadEntitySpawnRules() const;
     EntityTypes ReadEntityTypes(const EntitySpawnRules& rules) const;
+    // entities/physics.yaml
+    PhysicsRules ReadPhysicsRules() const;
 
     std::unique_ptr<AssetFiles> files;
     std::unique_ptr<TextEncoding> encoding;
     Strings strings;
     std::string description;
+    std::string language;
     bool english = false;
     std::vector<std::string> room_names; // From rooms/rooms.yaml, in room index order
     // From graphics/sprites/sprites.yaml, in sprite id order: nullopt if they can't be read (sprites_error says why)
@@ -194,6 +208,9 @@ private:
     std::optional<EntityTypes> entity_types;
     std::optional<EntitySpawnRules> spawn_rules;
     std::string entities_error;
+    // From entities/physics.yaml: nullopt if it can't be read (physics_error says why)
+    std::optional<PhysicsRules> physics_rules;
+    std::string physics_error;
 };
 
 // Open a ROM or an assets archive, telling them apart by their contents. Throws, with a message for

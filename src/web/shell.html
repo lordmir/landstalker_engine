@@ -138,9 +138,9 @@
       <span class="label mouse-only">Room</span>
       <button type="button" tabindex="-1" data-command="0" aria-label="Previous room" title="Previous room (Page Up)">&#9664;</button>
       <button type="button" tabindex="-1" data-command="1" aria-label="Next room" title="Next room (Page Down)">&#9654;</button>
-      <button type="button" tabindex="-1" class="touch-only" data-buttons="128" aria-label="Start: go on with the text">Start</button>
+      <button type="button" tabindex="-1" class="touch-only" data-buttons="128" aria-label="Start: inventory">Start</button>
     </div>
-    <div id="help" class="mouse-only">Arrow keys: walk &middot; X: jump &middot; Return, Space: text &middot; Page Up, Page Down: room &middot; 1, 2: layers &middot; 3: hidden entities</div>
+    <div id="help" class="mouse-only">Arrow keys: walk &middot; X: jump &middot; I or Return: inventory &middot; Left/Right: Use or Equip &middot; Z/C: confirm &middot; X: close &middot; Space: text &middot; Page Up, Page Down: room &middot; 1, 2: layers &middot; 3: hidden entities</div>
     <div class="group" id="controls">
       <button type="button" id="log-button" class="mouse-only" title="Show or hide the engine's log">Log</button>
       <button type="button" tabindex="-1" id="buzz-button" class="touch-only" aria-pressed="true" title="Vibrate when a control is pressed">Buzz: on</button>
@@ -254,7 +254,7 @@
   // by what is under the finger, so it can roll from one button to the next. The buttons held by
   // all the fingers together go to the engine's virtual pad whenever they change.
   (function () {
-    var UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, START = 128; // VirtualPad::Button
+    var UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TEXT = 256; // VirtualPad::Button
     // The pad's eight directions, by angle anticlockwise from the right. Walking takes two
     // directions together, along the room's diagonals, which run about 27 degrees off level on
     // the screen: the diagonals get wide sectors so pushing that way doesn't fall in a narrow one.
@@ -520,11 +520,11 @@
     document.querySelectorAll("#app [data-command]").forEach(function (element) {
       listen(element, "command");
     });
-    // A tap on the game goes on with its text, like Start
+    // A tap on the game advances the dialogue independently of Start
     canvasElement.addEventListener("pointerdown", function (event) {
       if (event.pointerType !== "mouse") {
         release(event.pointerId);
-        fingers.set(event.pointerId, { kind: "canvas", element: null, buttons: START, timer: 0 });
+        fingers.set(event.pointerId, { kind: "canvas", element: null, buttons: TEXT, timer: 0 });
         update();
       }
     });

@@ -98,6 +98,9 @@ private:
     // code's operands (SpriteData::GetEntitySpawnRulesYaml)
     void ExportEntities(const FileSink& sink) const;
     void ExportEntitySpawnRules(const FileSink& sink) const;
+    // entities/physics.yaml: how the game's collision and gravity code works, which it keeps as its
+    // code's operands, a table in its code and build-time code variants (SpriteData::GetPhysicsRulesYaml)
+    void ExportPhysicsRules(const FileSink& sink) const;
 
     // The loaded parts the files are made from: throw, saying what went wrong, if one couldn't be loaded
     std::shared_ptr<Landstalker::RoomData> GetRoomData() const;

@@ -182,6 +182,13 @@ if(NOT EMSCRIPTEN)
     add_subdirectory(tools/extract_assets)
 endif()
 
+# The engine's tests (tests/; not for the web): cmake -DDDS520_BUILD_TESTS=ON, then ctest
+option(DDS520_BUILD_TESTS "Build the engine's tests" OFF)
+if(DDS520_BUILD_TESTS AND NOT EMSCRIPTEN)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
 if (WIN32)
     add_custom_command (
         TARGET "${CMAKE_PROJECT_NAME}" POST_BUILD

@@ -19,7 +19,8 @@ namespace VirtualPad
         B = 1 << 5,
         C = 1 << 6,
         START = 1 << 7,
-        ALL_BUTTONS = (1 << 8) - 1
+        TEXT = 1 << 8, // Tap the canvas to advance dialogue independently of Start
+        ALL_BUTTONS = (1 << 9) - 1
     };
 
     // What the page's other buttons ask for, once per press. The page uses the same numbers.

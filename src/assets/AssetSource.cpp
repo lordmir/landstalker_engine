@@ -446,7 +446,7 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
             " assets archive: this engine reads up to version " + std::to_string(FORMAT_VERSION));
     }
 
-    const std::string language = GetString(manifest, "language");
+    language = GetString(manifest, "language");
     const YAML::Node source = manifest["source"];
     const std::string region = source && source.IsMap() ? GetString(source, "region") : std::string{};
     const std::string source_type = source && source.IsMap() ? GetString(source, "type") : std::string{};
@@ -519,6 +519,21 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
         entity_types.reset();
         entities_error = e.what();
     }
+    // The physics rules name a sprite too. They have their own error: the player needs them even
+    // where the entities can't be read.
+    try
+    {
+        if (!sprites_error.empty())
+        {
+            throw std::runtime_error(sprites_error);
+        }
+        physics_rules = ReadPhysicsRules();
+    }
+    catch (const std::exception& e)
+    {
+        physics_rules.reset();
+        physics_error = e.what();
+    }
 }
 
 AssetSource::~AssetSource() = default;
@@ -555,6 +570,36 @@ GameText AssetSource::GetCharacterName(uint16_t id) const
         return strings.character_names[id];
     }
     return strings.default_name;
+}
+
+std::vector<uint8_t> AssetSource::GetInventoryItems() const
+{
+    // Older archives predate the inventory table. Use the standard menu order for those.
+    auto items = files->Read("entities/inventory.bin").value_or(std::vector<uint8_t>{
+        0, 45, 18, 28, 21, 46, 20, 19, 50, 49, 51, 53, 25, 24, 31, 32,
+        30, 22, 27, 26, 47, 23, 44, 48, 54, 41, 36, 39, 43, 55, 56, 57, 40, 42
+    });
+    std::erase_if(items, [](uint8_t id) { return id >= 0x40; });
+    return items;
+}
+
+std::array<uint8_t, 20> AssetSource::GetEquipInventoryLayout() const
+{
+    // Original layout for archives made before the table was exported.
+    std::array<uint8_t, 20> layout{
+        0xBA, 1, 3, 2, 4, 0xBB, 9, 10, 11, 12,
+        0xBC, 7, 5, 6, 8, 0xBD, 15, 13, 14, 16
+    };
+    if (const auto data = files->Read("entities/equip_inventory.bin"))
+    {
+        if (data->size() != layout.size() ||
+            std::any_of(data->begin(), data->end(), [](uint8_t value) { return (value & 0x7F) >= 64; }))
+        {
+            throw std::runtime_error("Invalid equipment layout in entities/equip_inventory.bin");
+        }
+        std::copy(data->begin(), data->end(), layout.begin());
+    }
+    return layout;
 }
 
 GameText AssetSource::GetItemOrMenuString(uint16_t id) const
@@ -1532,14 +1577,16 @@ SpriteSheet AssetSource::GetSprite(uint8_t id) const
     return out;
 }
 
-std::array<uint16_t, 16> AssetSource::GetPlayerPalette() const
+std::array<uint16_t, 16> AssetSource::GetPlayerPalette(uint8_t sword, uint8_t armour) const
 {
-    // Palette line 2 as LoadPlayerPalette (screeninit.asm) loads it, then as UpdateEquipPal
-    // (equipmentpaletteswap.asm) sets the armour's and sword's colours with nothing equipped
+    // EquipmentPaletteSwap: the thunder and ice sword colours are in reverse item-id order.
+    constexpr std::array<int, 5> sword_indices{0, 1, 3, 2, 4};
+    const int sword_index = sword < sword_indices.size() ? sword_indices[sword] : 0;
+    const int armour_index = armour >= 9 && armour <= 12 ? armour - 8 : 0;
     std::array<uint16_t, 16> palette{};
     ReadPaletteSlots("DefaultPlayerPal", 0, 15, "the player's palette", palette);
-    ReadPaletteSlots("ArmourPalSwaps_0", 11, 12, "an armour palette", palette);
-    ReadPaletteSlots("SwordPalSwaps_0", 13, 14, "a sword palette", palette);
+    ReadPaletteSlots("ArmourPalSwaps_" + std::to_string(armour_index), 11, 12, "an armour palette", palette);
+    ReadPaletteSlots("SwordPalSwaps_" + std::to_string(sword_index), 13, 14, "a sword palette", palette);
     palette[0] = 0; // Transparent
     return palette;
 }
@@ -1568,6 +1615,15 @@ const EntitySpawnRules& AssetSource::GetEntitySpawnRules() const
         throw std::runtime_error(entities_error);
     }
     return *spawn_rules;
+}
+
+const PhysicsRules& AssetSource::GetPhysicsRules() const
+{
+    if (!physics_rules)
+    {
+        throw std::runtime_error(physics_error);
+    }
+    return *physics_rules;
 }
 
 uint8_t AssetSource::FindSprite(const YAML::Node& node, const std::string& key, const std::string& where) const
@@ -1669,6 +1725,89 @@ EntitySpawnRules AssetSource::ReadEntitySpawnRules() const
         }
     }
     read_list("item_drop_chances", rules.item_drop_chances, 0xFFFF);
+    return rules;
+}
+
+PhysicsRules AssetSource::ReadPhysicsRules() const
+{
+    // SpriteData::GetPhysicsRulesYaml, every key required: { player: { size: 8, height: 31 },
+    // gravity: { fall_steps: [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8] },
+    // hitbox: { flat_top_sprite: SpriteGfx028 }, collision: { non_hostile_test_blocks_permanent: true,
+    // overlapping_player_moves: test_non_hostile } }
+    const std::string path = "entities/physics.yaml";
+    const std::string where = path + " in " + files->GetName();
+    const YAML::Node root = ParseYaml(*files, path);
+    if (!root.IsMap() || root.size() == 0)
+    {
+        throw std::runtime_error(where + " has no physics rules");
+    }
+    // Every key is required, and no other is known
+    const auto require_keys = [](const YAML::Node& node, std::initializer_list<std::string_view> keys, const std::string& at)
+    {
+        CheckKeys(node, keys, at);
+        for (const auto key : keys)
+        {
+            if (!node[std::string(key)])
+            {
+                throw std::runtime_error(at + " lacks " + std::string(key));
+            }
+        }
+    };
+    require_keys(root, {"player", "gravity", "hitbox", "collision"}, where);
+    PhysicsRules rules;
+
+    const YAML::Node player = RequireMap(root, "player", where);
+    const std::string player_where = where + ": player";
+    require_keys(player, {"size", "height"}, player_where);
+    rules.player_size = static_cast<uint8_t>(RequireInt(player, "size", 2, 0x3E, player_where));
+    if (rules.player_size % 2 != 0)
+    {
+        throw std::runtime_error(player_where + ": size must be even (RotationAndSize's bits 1-5)");
+    }
+    rules.player_height = static_cast<uint8_t>(RequireInt(player, "height", 1, 0xFF, player_where));
+
+    const YAML::Node gravity = RequireMap(root, "gravity", where);
+    const std::string gravity_where = where + ": gravity";
+    require_keys(gravity, {"fall_steps"}, gravity_where);
+    const YAML::Node steps = RequireList(gravity, "fall_steps", gravity_where);
+    const std::string steps_error = gravity_where + ": fall_steps must be a list of " +
+        std::to_string(rules.fall_steps.size()) + " numbers from 1 to 255";
+    if (steps.size() != rules.fall_steps.size())
+    {
+        throw std::runtime_error(steps_error);
+    }
+    for (std::size_t i = 0; i < rules.fall_steps.size(); ++i)
+    {
+        const auto step = GetInt(steps[i], 1, 0xFF);
+        if (!step)
+        {
+            throw std::runtime_error(steps_error);
+        }
+        rules.fall_steps[i] = static_cast<uint8_t>(*step);
+    }
+
+    const YAML::Node hitbox = RequireMap(root, "hitbox", where);
+    const std::string hitbox_where = where + ": hitbox";
+    require_keys(hitbox, {"flat_top_sprite"}, hitbox_where);
+    rules.flat_top_sprite = FindSprite(hitbox["flat_top_sprite"], "flat_top_sprite", hitbox_where);
+
+    const YAML::Node collision = RequireMap(root, "collision", where);
+    const std::string collision_where = where + ": collision";
+    require_keys(collision, {"non_hostile_test_blocks_permanent", "overlapping_player_moves"}, collision_where);
+    rules.non_hostile_test_blocks_permanent = RequireBool(collision, "non_hostile_test_blocks_permanent", collision_where);
+    const std::string moves = GetString(collision, "overlapping_player_moves");
+    if (moves == "test_non_hostile")
+    {
+        rules.overlapping_player_moves = PhysicsRules::OverlappingMoves::TEST_NON_HOSTILE;
+    }
+    else if (moves == "untested")
+    {
+        rules.overlapping_player_moves = PhysicsRules::OverlappingMoves::UNTESTED;
+    }
+    else
+    {
+        throw std::runtime_error(collision_where + ": overlapping_player_moves must be test_non_hostile or untested");
+    }
     return rules;
 }
 

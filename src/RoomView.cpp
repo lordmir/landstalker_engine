@@ -94,7 +94,7 @@ RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, i
                 colour |= static_cast<uint16_t>(std::max(component - level, 0) << (shift + 1));
             }
         }
-        colours[i] = Palette::GenesisToSdlColour(colour);
+        colours[i] = Palette::GenesisToSdlColour(effect.Colour(colour));
     }
     colours[0].a = 0;
     return colours;
@@ -570,6 +570,37 @@ void RoomView::SetBrightness(int level)
         return;
     }
     darkness = level;
+    RefreshColours();
+}
+
+void RoomView::SetTransition(const VisualEffect& transition)
+{
+    if (!effect.Active() && !transition.Active())
+    {
+        return;
+    }
+    const int before = effect.PaletteKey();
+    effect = transition;
+    if (before != effect.PaletteKey())
+    {
+        RefreshColours();
+    }
+}
+
+int RoomView::TickEffect()
+{
+    const int before = effect.PaletteKey();
+    const int sound = effect.Tick();
+    preview = effect.Active();
+    if (before != effect.PaletteKey())
+    {
+        RefreshColours();
+    }
+    return sound;
+}
+
+void RoomView::RefreshColours()
+{
     // The 8-bit textures take their colours from the palettes as they're drawn; 32-bit sprites are
     // coloured again as they're next drawn
     SetPaletteColours(room_palette, room_palette.genesis, room_palette.undarkened);
@@ -667,6 +698,22 @@ void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const
     // Clip to the texture: SDL would stretch a source rectangle that runs off its edge
     SDL_FRect s{GetCameraX(), GetCameraY(), GetViewWidth(), GetViewHeight()};
     SDL_FRect d{0.0f, 0.0f, s.w * scale, s.h * scale};
+    if (effect.Waves())
+    {
+        for (int y = 0; y < GetViewHeight(); ++y)
+        {
+            const float x = s.x - effect.LineOffset(y);
+            const float left = std::max(0.0f, x);
+            const float right = std::min(static_cast<float>(width), x + s.w);
+            if (s.y + y >= 0 && s.y + y < height && right > left)
+            {
+                SDL_FRect src{left, s.y + y, right - left, 1};
+                SDL_FRect dst{(left - x) * scale, y * scale, src.w * scale, scale};
+                SDL_RenderTexture(renderer, texture, &src, &dst);
+            }
+        }
+        return;
+    }
     if (s.x < 0)
     {
         d.x -= s.x * scale;
@@ -799,6 +846,16 @@ void RoomView::DrawSprites(SDL_Renderer* renderer, bool high_priority)
 
 void RoomView::Draw(SDL_Renderer* renderer)
 {
+    // The backdrop is palette entry zero, including during a whiteout.
+    if (effect.Colour(0))
+    {
+        SDL_Color saved{};
+        SDL_GetRenderDrawColor(renderer, &saved.r, &saved.g, &saved.b, &saved.a);
+        const auto c = Palette::GenesisToSdlColour(effect.Colour(0));
+        SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
+        SDL_RenderFillRect(renderer, nullptr);
+        SDL_SetRenderDrawColor(renderer, saved.r, saved.g, saved.b, saved.a);
+    }
     // The Mega Drive's order, back to front
     DrawLayerPart(renderer, BACKGROUND_LOW);
     DrawLayerPart(renderer, FOREGROUND_LOW);
@@ -806,4 +863,71 @@ void RoomView::Draw(SDL_Renderer* renderer)
     DrawLayerPart(renderer, BACKGROUND_HIGH);
     DrawLayerPart(renderer, FOREGROUND_HIGH);
     DrawSprites(renderer, true);
+    DrawEffect(renderer);
+}
+
+void RoomView::DrawEffect(SDL_Renderer* renderer) const
+{
+    const int tick = effect.Sweep();
+    if (tick < 0 && !effect.Count())
+    {
+        return;
+    }
+    SDL_Color saved{};
+    SDL_BlendMode blend;
+    SDL_GetRenderDrawColor(renderer, &saved.r, &saved.g, &saved.b, &saved.a);
+    SDL_GetRenderDrawBlendMode(renderer, &blend);
+    if (tick >= 0)
+    {
+        // Subtract a fixed amount per channel where supported. Software SDL can blend to black.
+        const auto subtract = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE,
+            SDL_BLENDOPERATION_REV_SUBTRACT, SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+        const bool exact = SDL_SetRenderDrawBlendMode(renderer, subtract);
+        if (!exact)
+        {
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        }
+        int top = 0;
+        for (int k = 0; k < 7; ++k)
+        {
+            const int row = VisualEffect::BandEnd(tick, k);
+            if (row < 23)
+            {
+                continue;
+            }
+            const int bottom = static_cast<int>(row * GetViewHeight() / 223);
+            const Uint8 amount = (7 - k) * 255 / 7;
+            const Uint8 c = exact ? (7 - k) * 30 : 0;
+            SDL_SetRenderDrawColor(renderer, c, c, c, amount);
+            SDL_FRect band{0, top * scale, GetViewWidth() * scale, (bottom - top) * scale};
+            SDL_RenderFillRect(renderer, &band);
+            top = bottom;
+        }
+    }
+    else
+    {
+        constexpr uint16_t colours[][2] = {{8,0x24C},{10,0x24E},{12,0x24E},{14,0x24E},
+                                            {12,0x24E},{10,0x24C},{8,0x24C},{6,0x028}};
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+        for (int i = 0; i < effect.Count(); ++i)
+        {
+            const auto& star = effect.Stars()[i];
+            const float x = std::floor(GetViewWidth() / 2) + star.x;
+            const float y = std::floor(GetViewHeight() / 2) + star.y;
+            for (int part = 0; part < 2; ++part)
+            {
+                const auto c = Palette::GenesisToSdlColour(effect.StarColour(colours[effect.Cycle()][part]));
+                SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
+                SDL_FRect rect{(x + 1) * scale, (y + part) * scale, 3 * scale, (3 - 2 * part) * scale};
+                SDL_RenderFillRect(renderer, &rect);
+                if (!part)
+                {
+                    SDL_FRect middle{x * scale, (y + 1) * scale, 5 * scale, scale};
+                    SDL_RenderFillRect(renderer, &middle);
+                }
+            }
+        }
+    }
+    SDL_SetRenderDrawBlendMode(renderer, blend);
+    SDL_SetRenderDrawColor(renderer, saved.r, saved.g, saved.b, saved.a);
 }

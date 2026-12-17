@@ -2,6 +2,7 @@
 #define _ROOM_VIEW_H_
 
 #include "Drawable.h"
+#include "VisualEffect.h"
 #include "EntityPlacement.h"
 #include "RoomLayers.h"
 #include "SpriteGraphics.h"
@@ -28,6 +29,10 @@ class Graphics;
 class RoomView : public Drawable
 {
 public:
+    void StartEffect(VisualEffect::Id id) { effect.Start(id); preview = true; }
+    bool PreviewingEffect() const { return preview; }
+    int TickEffect();
+    void SetTransition(const VisualEffect& transition);
     explicit RoomView(std::shared_ptr<Graphics> graphics, float scale = 2.0f);
     ~RoomView() override;
     RoomView(const RoomView&) = delete;
@@ -115,6 +120,10 @@ public:
     void Draw(SDL_Renderer* renderer) override;
 
 private:
+    VisualEffect effect;
+    bool preview = false;
+    void RefreshColours();
+    void DrawEffect(SDL_Renderer* renderer) const;
     // Colours as SDL draws them: a palette, padded to 256 entries
     using Colours = std::array<SDL_Color, 256>;
 
@@ -158,8 +167,8 @@ private:
         int frame = 0; // The frame drawn
     };
 
-    static Colours ToColours(const std::array<uint16_t, 16>& palette, int darkness = 0, uint16_t undarkened = 0);
-    static Colours ToColours(const PaletteColours& palette, int darkness);
+    Colours ToColours(const std::array<uint16_t, 16>& palette, int darkness = 0, uint16_t undarkened = 0);
+    Colours ToColours(const PaletteColours& palette, int darkness);
     // Send the part of a layer part's image in rect to its texture again
     void UpdateLayerPart(LayerPart part, const SDL_Rect& rect);
     // Make the textures again from the images kept for them (32-bit textures, after a fade step)

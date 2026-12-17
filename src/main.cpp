@@ -25,6 +25,7 @@
 #include "TextBox.h"
 #include "FpsBox.h"
 #include "HudDemo.h"
+#include "InventoryMenu.h"
 #include "AssetSource.h"
 #include "DialogueBox.h"
 #include "RomProvider.h"
@@ -47,6 +48,8 @@ std::unique_ptr<DefaultAssets> default_assets;
 std::vector<std::shared_ptr<IDrawable>> drawables;
 std::shared_ptr<TextBox> fps;
 std::shared_ptr<Hud> hud;
+std::shared_ptr<InventoryMenu> inventory;
+bool wait_for_jump_release = false;
 std::shared_ptr<DialogueBox> dialogue;
 std::shared_ptr<const AssetSource> game_assets;
 std::shared_ptr<RoomView> room_view;
@@ -263,7 +266,7 @@ static Joypad ReadJoypad()
     pad.a = keyboard.IsKeyPressed(SDL_SCANCODE_Z) || (touch_buttons & VirtualPad::A);
     pad.b = keyboard.IsKeyPressed(SDL_SCANCODE_X) || (touch_buttons & VirtualPad::B);
     pad.c = keyboard.IsKeyPressed(SDL_SCANCODE_C) || (touch_buttons & VirtualPad::C);
-    pad.start = keyboard.IsKeyPressed(SDL_SCANCODE_RETURN) || (touch_buttons & VirtualPad::START);
+    pad.start = keyboard.IsKeyPressed(SDL_SCANCODE_I) || keyboard.IsKeyPressed(SDL_SCANCODE_RETURN) || (touch_buttons & VirtualPad::START);
     return pad;
 }
 
@@ -301,6 +304,7 @@ static void ShowRoomInView(RoomView& view, const RoomGraphics& room, Audio* soun
 // were in the middle of
 static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<PlayerState>& player_state, uint16_t index, Audio* sound)
 {
+    view.SetTransition({});
     view.SetBrightness(0);
     try
     {
@@ -339,7 +343,8 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
         }
     }
     // Darkened before a new room is shown, so it never shows at full brightness first
-    view.SetBrightness(session.GetDarkness());
+    view.SetTransition(session.GetTransition());
+    view.SetBrightness(session.GetTransition().Active() ? 0 : session.GetDarkness());
     if (events.error)
     {
         current_room = session.GetRoomIndex();
@@ -378,10 +383,30 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
     }
 }
 
+// CheckForMenuOpen applies all four slots together on exit. The room remains loaded.
+static void ApplyEquipment(Player::Equipment gear)
+{
+    const auto old = player->session.GetPlayer().GetEquipment();
+    if (old == gear) return;
+    player->session.SetEquipment(gear);
+    if (old.sword != gear.sword) hud->SetMagicSwordCharge(0);
+    if (old.sword == gear.sword && old.armour == gear.armour) return;
+
+    try
+    {
+        player->graphics.palette = game_assets->GetPlayerPalette(gear.sword, gear.armour);
+        room_view->SetPlayerPalette(player->graphics.palette);
+    }
+    catch (const std::exception& e)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Equipment colours unavailable: %s", e.what());
+    }
+}
+
 // Step through the rooms, wrapping round at either end
 static void ChangeRoom(int step)
 {
-    if (!room_view || !game_assets || game_assets->GetRoomCount() == 0)
+    if ((inventory && inventory->IsOpen()) || !room_view || room_view->PreviewingEffect() || !game_assets || game_assets->GetRoomCount() == 0)
     {
         return;
     }
@@ -513,21 +538,31 @@ static void Init(const std::filesystem::path& path)
         }
         SDL_SetWindowTitle(graphics->GetWindow(), PROJECT_NAME);
     }
+    std::shared_ptr<InventoryMenu> new_inventory;
     if (new_player)
     {
-        // The game's text waits for A, B or C, but here the player has those, and the demo
-        // dialogue never ends: X would jump and advance the text together. So it goes on with
-        // Return and Space alone.
-        new_dialogue->SetAdvanceKeys({SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE});
+        try
+        {
+            new_inventory = std::make_shared<InventoryMenu>(graphics, *assets, menu_glyphs, *main_font, ui_tiles);
+        }
+        catch (const std::exception& e)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Inventory unavailable: %s", e.what());
+        }
+        // Reserve Start for inventory and Space for the looping demo dialogue.
+        new_dialogue->SetAdvanceKeys(new_inventory ? std::vector{SDL_SCANCODE_SPACE}
+                                                   : std::vector{SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE});
     }
-    // The same on the virtual pad: Start goes on with the text, and A, B and C too without a player
-    const unsigned int advance_buttons = new_player ? VirtualPad::START
-        : VirtualPad::A | VirtualPad::B | VirtualPad::C | VirtualPad::START;
+    unsigned int advance_buttons = VirtualPad::TEXT;
+    if (!new_inventory) advance_buttons |= VirtualPad::START;
+    if (!new_player) advance_buttons |= VirtualPad::A | VirtualPad::B | VirtualPad::C;
     new_dialogue->SetAdvanceInput([advance_buttons]() { return (touch_buttons & advance_buttons) != 0; });
 
     // Only replace the (empty) state once everything has loaded
     fps = new_fps;
     hud = new_hud;
+    inventory = std::move(new_inventory);
+    wait_for_jump_release = false;
     dialogue = new_dialogue;
     audio = std::move(new_audio);
     if (audio && !audio->Start())
@@ -787,8 +822,23 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
             rom_provider->Change();
             return SDL_APP_CONTINUE;
         }
-        if (event->type == SDL_EVENT_KEY_DOWN && room_view && !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)))
+        if (event->type == SDL_EVENT_KEY_DOWN && room_view && !(inventory && inventory->IsOpen()) && !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)))
         {
+            if ((event->key.mod & SDL_KMOD_SHIFT) && !event->key.repeat &&
+                !room_view->PreviewingEffect() && (!player || !player->session.IsChangingRoom()))
+            {
+                const auto key = event->key.scancode;
+                if ((key >= SDL_SCANCODE_1 && key <= SDL_SCANCODE_0) || key == SDL_SCANCODE_A)
+                {
+                    const int id = key == SDL_SCANCODE_A ? 10 : key == SDL_SCANCODE_0 ? 0 : key - SDL_SCANCODE_1 + 1;
+                    room_view->StartEffect(static_cast<VisualEffect::Id>(id));
+                    return SDL_APP_CONTINUE;
+                }
+            }
+            if (room_view->PreviewingEffect())
+            {
+                return SDL_APP_CONTINUE;
+            }
             // Room viewer: Page Up/Down step through the rooms, 1 and 2 show or hide the
             // background and foreground layers, 3 shows or hides the entities the game hides (the
             // arrow keys walk the player: see SDL_AppIterate)
@@ -861,7 +911,19 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         return SDL_APP_CONTINUE;
     }
     const double delta = Timer::GetDelta();
-    std::for_each(drawables.begin(), drawables.end(), [delta](auto& d){ d->OnUpdate(delta); });
+    if (inventory)
+    {
+        // The FPS box may sit beside the HUD or on the next row in a narrow view.
+        inventory->SetTop(std::max(hud->GetExternalHeightPixels(), fps->GetY() + fps->GetExternalHeightPixels()));
+    }
+    if (inventory && inventory->IsOpen())
+    {
+        fps->OnUpdate(delta);
+    }
+    else
+    {
+        std::for_each(drawables.begin(), drawables.end(), [delta](auto& d){ d->OnUpdate(delta); });
+    }
     while (const auto command = VirtualPad::TakeCommand())
     {
         ChangeRoom(*command == VirtualPad::Command::PREVIOUS_ROOM ? -1 : 1);
@@ -874,12 +936,45 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     Timer::ProcessTicks([](unsigned int tick_count)
     {
         touch_buttons = VirtualPad::TakeButtons();
+        Joypad pad = ReadJoypad();
+        if (inventory)
+        {
+            const bool was_open = inventory->IsOpen();
+            const int sound = inventory->Tick(pad, !room_view->PreviewingEffect() && !player->session.IsChangingRoom());
+            if (was_open || inventory->IsOpen())
+            {
+                if (!inventory->IsOpen()) ApplyEquipment(inventory->GetEquipment());
+                wait_for_jump_release = pad.b;
+                if (audio)
+                {
+                    if (sound) audio->PlayEffect(sound);
+                    audio->OnTick();
+                }
+                return;
+            }
+            // Closing with B must not also start a jump.
+            if (!pad.b) wait_for_jump_release = false;
+            if (wait_for_jump_release) pad.b = false;
+        }
+        if (room_view && room_view->PreviewingEffect())
+        {
+            const int sound = room_view->TickEffect();
+            if (audio)
+            {
+                if (sound)
+                {
+                    audio->PlayEffect(sound);
+                }
+                audio->OnTick();
+            }
+            return;
+        }
         // The game reads the joypad and moves the player once a frame, at 60 frames a second. (It
         // doesn't while text is showing, but the demo dialogue never ends: the player would
         // never move.)
         if (player && room_view)
         {
-            player->session.OnTick(ReadJoypad());
+            player->session.OnTick(pad);
             ApplySessionEvents(*room_view, player->session, audio.get());
         }
         std::for_each(drawables.begin(), drawables.end(), [tick_count](auto& d){ d->OnTick(tick_count); });
@@ -889,6 +984,11 @@ SDL_AppResult SDL_AppIterate(void *appstate)
             audio->OnTick();
         }
     });
+    if (inventory && inventory->IsOpen())
+    {
+        graphics->Render({inventory, hud, fps});
+        return SDL_APP_CONTINUE;
+    }
     if (player && room_view)
     {
         ShowSprites(*room_view, *player);
@@ -912,6 +1012,7 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     player.reset();
     dialogue.reset();
     audio.reset();
+    inventory.reset();
     hud.reset();
     fps.reset();
     game_assets.reset();

@@ -2,6 +2,7 @@
 #define _ROOM_SESSION_H_
 
 #include "Player.h"
+#include "VisualEffect.h"
 #include "RoomEntities.h"
 #include "RoomGraphics.h"
 #include "PaletteAnimator.h"
@@ -21,8 +22,8 @@
 // warp pads, pits and ladders as the game takes them (ProcessFloorType and what it calls: DoorWarp,
 // HandleFloorPit, HandleFloorLadder, the fades, LoadRoom_0). Ticked once a frame. A room change
 // stops the game for its frames, as in the game: a door's graphic opening (7 frames), the fade to
-// black (21; a warp pad's sweep to black instead, 81), the next room loading in the dark
-// (LOAD_FRAMES, see SetLoadFrames), and the fade in (21). The rest of the frame that started it
+// black (21), loading (LOAD_FRAMES), then the fade in (21). Pads replace the first fade
+// with a sweep, or both fades with tree or Nole effects. The rest of the frame that started it
 // then runs in the new room. The entities, tiles and colours don't animate while the game is
 // stopped, and a fade or warp pad sweep puts the room's own colours back. Nothing here draws or
 // plays: each tick says what to show and play (GetEvents, GetSprites, GetDarkness...), so it can be
@@ -71,8 +72,10 @@ public:
     const std::array<uint16_t, 16>& GetPalette() const;
     // How dark the room should be shown (see RoomView::SetBrightness): 0 but in a room change
     int GetDarkness() const;
+    const VisualEffect& GetTransition() const { return transition; }
     bool IsChangingRoom() const;
     const Player& GetPlayer() const;
+    void SetEquipment(Player::Equipment value) { player.SetEquipment(value); }
     // The room's entities: their sprites and their own palettes (RoomEntities::GetPalettes), set
     // as the room is entered or loaded
     const RoomEntities& GetEntities() const;
@@ -127,7 +130,7 @@ public:
     void SetLoadFrames(int frames);
     static constexpr int DOOR_OPEN_FRAMES = 7;   // Sleep(6)
     static constexpr int FADE_FRAMES = 21;       // 7 steps of 3 frames
-    static constexpr int WARP_PAD_FRAMES = 81;   // WarpPadFx
+    static constexpr int WARP_PAD_FRAMES = VisualEffect::Duration(VisualEffect::Id::PAD);   // WarpPadFx
 
     // How dark the warp pad's sweep makes the room on a frame of it, 0 to 80: an average over the
     // screen, as the game darkens it in bands from the top down
@@ -141,13 +144,15 @@ private:
         {
             OPEN_DOOR,
             FADE_OUT,
-            WARP_PAD_SWEEP,
+            WARP_EFFECT,
             LOAD,
             FADE_IN,
         };
         Kind kind;
         int frames;
+        VisualEffect::Id effect = VisualEffect::Id::PAD;
     };
+    VisualEffect transition;
     // The frame, but for counting it
     void Tick(const Joypad& pad);
     // Show the next frame of the room change

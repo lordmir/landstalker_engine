@@ -32,7 +32,7 @@ struct FloorEvent
     {
         DOOR,     // A doorway or a room's edge (floor types 1, 4, 6, 9 and $0D): sound $55, fades
         STAIRS,   // Type 5: likewise
-        WARP_PAD, // Type 8: sound $4D, the pad's sweep to black, a fade in
+        WARP_PAD, // Type 8: ordinary, tree or Nole warp (see RoomSession)
         FALL,     // A pit (type 7, or next to a ladder) into the room below: sound $54, fades
         CLIMB,    // Up a ladder (types $0B and $0C) past the room's top, into the room above: fades
         // Riding a platform past the room's top (type $0F, and a pit or ladder not stood on): as
@@ -129,10 +129,27 @@ public:
     const SpritePose& GetPose() const;
     const State& GetState() const;
 
+    // Item ids persist through room loads. A default slot has id zero.
+    struct Equipment
+    {
+        uint8_t sword = 0, armour = 0, boots = 0, ring = 0;
+        bool operator==(const Equipment&) const = default;
+
+        // UpdatePlayerDefence stores a damage multiplier in units of 1/256.
+        int Defence() const
+        {
+            constexpr int defence[] = {0x100, 0xE6, 0xCC, 0xB3, 0x80};
+            return defence[armour >= 9 && armour <= 12 ? armour - 8 : 0];
+        }
+    };
+    const Equipment& GetEquipment() const { return equipment; }
+    void SetEquipment(Equipment value) { equipment = value; }
+
     // The game's walking speed, in sixteenths of a cell per frame (g_PlayerSpeed)
     static constexpr int WALK_SPEED = 2;
 
 private:
+    Equipment equipment;
     // Hold buttons for the player for timer frames, counting this one (PlaybackInput)
     void PlayBack(uint8_t buttons, uint8_t timer);
     // The joypad, or the buttons held for the player (ProcessControlScript)

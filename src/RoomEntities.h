@@ -4,6 +4,7 @@
 #include "EntityPlacement.h"
 #include "EntityTypes.h"
 #include "RoomGraphics.h"
+#include "SpriteCollision.h"
 #include "SpriteGraphics.h"
 #include "StoryFlags.h"
 
@@ -19,12 +20,15 @@
 // A room's entities (characters, enemies, items, chests, doors...) as the game spawns them when the
 // room loads (InitSprites, loadroomsprites.asm: InitialiseSprites, the flag tables that hide them,
 // InitSpritePalettes), and as they animate with no behaviour running: the game's frame update
-// (UpdateFrames, spriteanimation.asm) does nothing for them but step the idle cycle of the sprites
-// that have one. Every rule that depends on the release (which sprite draws what, the special
-// poses, the wide sprites' centring, the speeds...) comes from the assets (EntityTypes,
-// EntitySpawnRules). Nothing here draws: see RoomSession::GetSprites.
+// (UpdateFrames, spriteanimation.asm) steps the idle cycle of the sprites that have one, and shows
+// the poses of starting and ending a fall. Their bodies (GetBody), which collide, stand on each
+// other and fall, are RoomSession's to move (see SpriteCollision), which tells them here where they
+// are and what they did (SetZ, SetAction) before each frame's update. Every rule that depends on the
+// release (which sprite draws what, the special poses, the wide sprites' centring, the speeds...)
+// comes from the assets (EntityTypes, EntitySpawnRules, PhysicsRules). Nothing here draws: see
+// RoomSession::GetSprites.
 //
-// Not done yet: behaviours (so nothing moves, turns, falls or collides), the opened chests, the
+// Not done yet: behaviours (so nothing walks, turns, attacks or jumps), the opened chests, the
 // flag tables but for the two that hide entities (RoomEntityFlags::visibility and one_time_events:
 // the rest do nothing until a flag is set), and the custom room actions, the game's code for
 // particular rooms that CheckFlags runs before those tables (DoCustomRoomActions,
@@ -77,6 +81,21 @@ public:
         bool idle_cycle = false;
         uint8_t speed = 0; // EntitySpawnRules::speeds for its speed index (Speed)
         uint8_t phase = 0; // The idle cycle's count (AnimPhase)
+        // It keeps to one orientation (IF_NO_ROTATE): as the room says, or anything that can be
+        // picked up and doesn't move (speed index 0), or a chest (InitialiseSprites sets a chest's
+        // InteractFlags to IF_NO_ROTATE alone)
+        bool no_rotate = false;
+        // Its idle pose is in the second bank (CombatFlags bit 6, CF_ALT_ANIM_BANK): set for the
+        // sprites given an ambush pose (_initAmbush, loadroomsprites.asm), which are the spawn rules'
+        // poses that don't flip with facing
+        bool alt_bank = false;
+        // What it did this frame (QueuedAction: in step 1, falling, ACT_FALL, or nothing), and in the
+        // last (PrevAction)
+        uint16_t action = 0;
+        uint16_t previous_action = 0;
+        // Its pose is to be reset (AnimCtrl bit 7, AC_FRAME_DIRTY): each frame's LoadSprites clears
+        // it, so it lasts no longer than the frame update that sets it
+        bool frame_dirty = false;
     };
 
     // A palette of an entity's own, for SpritePaletteRef::Own(key): GetPalettes()[key]. undarkened
@@ -95,8 +114,23 @@ public:
     // entity types.
     void Reset(const RoomGraphics& room, const StoryFlags& flags);
     void Clear();
-    // A game frame (UpdateFrames): the idle cycles step on. Whether any entity's pose changed.
+    // A game frame (UpdateFrames, UpdateSpriteFrame without behaviours): each entity's pose for what
+    // it did this frame (SetAction), and the idle cycles step on. Whether any entity's pose changed.
     bool OnTick();
+
+    // An entity's body as InitialiseSprites leaves it, for the collision routines (SpriteCollision):
+    // its box, flags, gravity and what touching it costs, at its position. One that can't be drawn
+    // for want of a sheet has no size: it is parked out of every test (HideSprite), as is one the
+    // flag tables hide. An entity with a behaviour, or an item (which the game always gives one),
+    // has a non-zero behaviour_param, standing for the parameter its script would load (design §1.2
+    // minor 2: no room in any release uses a behaviour whose parameter word is 0).
+    SpriteBody GetBody(std::size_t index, const RoomGraphics& room, const CollisionRules& rules) const;
+    // Its height changed (it fell, or rode up on something): where it's drawn moves, and whether it
+    // shows over the map's tiles is worked out again (IsSpriteHighPriority, as LoadSprites does for a
+    // sprite that moved)
+    void SetZ(std::size_t index, int z, const RoomMap& map);
+    // What it did this frame (QueuedAction), for its pose
+    void SetAction(std::size_t index, uint16_t action);
 
     // In the room's order (RoomGraphics::entities)
     const std::vector<Entity>& GetEntities() const { return entities; }

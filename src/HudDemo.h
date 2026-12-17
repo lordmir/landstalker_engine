@@ -12,7 +12,7 @@ public:
 
     virtual void OnTick(unsigned int total_ticks) override
     {
-        static double factor = 0.0;
+        double factor = GetMagicSwordCharge();
         static bool direction = true;
 
         SetGold((GetGold() + 7) % (GOLD_CAP + 1));

@@ -171,9 +171,12 @@ namespace
         { "MainFont", "fonts", nullptr },
         { "MenuFont", "fonts", nullptr },
         { "StatusBarGfx", "tilesets", "StatusBarPal" },
+        { "MenuCursor2BPP", "tilesets", nullptr },
+        { "ArrowGraphic2BPP", "tilesets", nullptr },
+        { "RightArrowGfx", "tilesets", "StatusBarPal" },
         { "DownArrowGfx", "tilesets", "StatusBarPal" },
     };
-    const char* const PALETTES[] = { "StatusBarPal" };
+    const char* const PALETTES[] = { "StatusBarPal", "InvItemPal", "InvPalette1", "InvPalette2_GreyedOut" };
 
     constexpr std::size_t TILES_PER_ROW = 16;
 
@@ -605,6 +608,7 @@ void AssetExporter::Export(const FileSink& output) const
     ExportPlayerPalettes(sink);
     ExportEntities(sink);
     ExportEntitySpawnRules(sink);
+    ExportPhysicsRules(sink);
 
     // Every map, whether a room uses it or not (from a ROM, every map is used)
     for (const auto& [name, entry] : rd->GetMaps())
@@ -787,7 +791,7 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
         ExportSpriteList(sink);
         return true;
     }
-    if (path == "entities/entities.yaml")
+    if (path == "entities/entities.yaml" || path == "entities/inventory.bin" || path == "entities/equip_inventory.bin")
     {
         ExportEntities(sink);
         return true;
@@ -795,6 +799,11 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
     if (path == "entities/spawn_rules.yaml")
     {
         ExportEntitySpawnRules(sink);
+        return true;
+    }
+    if (path == "entities/physics.yaml")
+    {
+        ExportPhysicsRules(sink);
         return true;
     }
     if (const auto name = FolderIn(path, "graphics/sprites/"))
@@ -914,6 +923,9 @@ void AssetExporter::ExportGraphics(const FileSink& sink) const
         ExportPalette(sink, name, *FindPalette(*game_data, name));
     }
 
+    const auto inventory = game_data->GetGraphicsData()->GetMap("InvScreenTilemap");
+    if (!inventory) throw std::runtime_error("Missing inventory screen tilemap");
+    sink("graphics/tilemaps/InvScreenTilemap.csv", ToBytes(WithNewline(inventory->GetData()->ToCsv())));
     for (const auto& map : game_data->GetStringData()->GetTextboxMaps())
     {
         sink("graphics/tilemaps/" + map->GetName() + ".csv", ToBytes(WithNewline(map->GetData()->ToCsv())));
@@ -1218,6 +1230,8 @@ void AssetExporter::ExportEntities(const FileSink& sink) const
                 ", which doesn't exist");
         }
     }
+    sink("entities/equip_inventory.bin", spd->GetEquipInventoryLayout());
+    sink("entities/inventory.bin", spd->GetInventoryItems());
     sink("entities/entities.yaml", ToBytes(WithNewline(spd->GetEntitiesMetadataYaml(game_data->GetStringData()))));
 }
 
@@ -1245,6 +1259,25 @@ void AssetExporter::ExportEntitySpawnRules(const FileSink& sink) const
         }
     }
     sink("entities/spawn_rules.yaml", ToBytes(WithNewline(spd->GetEntitySpawnRulesYaml())));
+}
+
+void AssetExporter::ExportPhysicsRules(const FileSink& sink) const
+{
+    // liblandstalker reads the rules from the collision and gravity code, and a disassembly's build
+    // options: without them (a game whose code isn't the original's there, or a disassembly that
+    // doesn't say which build it is) there is nothing to say how its sprites collide and fall
+    const auto spd = GetSpriteData();
+    const auto& rules = spd->GetPhysicsRules();
+    if (!rules)
+    {
+        throw std::runtime_error("The physics rules can't be read: " + spd->GetPhysicsRulesError());
+    }
+    if (!spd->IsSprite(rules->flat_top_sprite))
+    {
+        throw std::runtime_error("The physics rules use sprite " + std::to_string(rules->flat_top_sprite) +
+            ", which doesn't exist");
+    }
+    sink("entities/physics.yaml", ToBytes(WithNewline(spd->GetPhysicsRulesYaml())));
 }
 
 void AssetExporter::ExportPlayerPalettes(const FileSink& sink) const

@@ -36,7 +36,10 @@ graphics/
     sprites/<Name>/sheet.png + sheet.yaml
 entities/
     entities.yaml
+    inventory.bin
+    equip_inventory.bin
     spawn_rules.yaml
+    physics.yaml
 rooms/
     rooms.yaml
     room_effects.yaml
@@ -227,7 +230,7 @@ colours: ["#FCD8B4", "#4824B4", "#486C6C", "#FC6C90", "#904800", "#D89000"]
 
 ## entities/
 
-What the game keeps about each type of entity, and how it spawns a room's entities. The engine reads both files, and the palettes `entities.yaml` names, when it opens the archive. If any of them is missing or malformed, or the sprites can't be read, it loads without entities (rooms and the player still show) and logs why.
+What the game keeps about each type of entity, how it spawns a room's entities, and how its sprites collide and fall. The engine reads `entities.yaml`, `spawn_rules.yaml` and the palettes `entities.yaml` names when it opens the archive. If any of them is missing or malformed, or the sprites can't be read, it loads without entities (rooms and the player still show) and logs why. It reads `physics.yaml` then too, on its own: the player needs it even where the entities can't be read.
 
 ### entities.yaml
 
@@ -264,6 +267,26 @@ entities:
 - **Palettes:** an entity is drawn with the palette line its room entry gives. Lines 0 and 2 are the room's and the player's, so an entity on them shares those colours (and the room's palette animations and fades). On lines 1 and 3 the game loads the entity's low palette into colours 2-7 of the line, for each entity in turn, and on line 1 only its high palette into colours 8-14 (line 3's are the status bar's); the engine gives each entity on those lines a palette of its own, made from its type's palettes as the [sprite palettes](#sprite-palettes) section describes.
 - **Numbers** are read as written (decimal, or hexadecimal with `0x`); `item_drop_probability` must be a number (liblandstalker also takes its name).
 
+### inventory.bin
+
+The Use menu reads one unsigned item id per byte, in display order. The original table has 40 entries. The engine skips empty slots (0xFF) and ids outside 0–63. The item sprite comes from the spawn rules, with colours from `graphics/palettes/InvItemPal.yaml`. Older archives without these files use the standard menu order and player palette.
+
+### equip_inventory.bin
+
+The unmodified `EquipInventoryLayout` table. Each of the four equipment categories has five one-byte entries. Rows are swords, armour, boots and rings. Bits 0–6 give the item id for the name and icon. Bit 7 marks an always-available default that equips item id zero. Unequipped icons use the dim colours derived from `InvItemPal` by `InitEquipGreyedOutPal`.
+
+### Inventory graphics
+
+The inventory window uses `graphics/tilemaps/InvScreenTilemap.csv` (40 × 19 tiles) and `InventoryTextBoxTilemap.csv` (40 × 6), both drawn with `StatusBarGfx`. The inventory starts below the existing HUD and FPS counter, including the extra row when the counter wraps. Larger views extend the interiors of both frames.
+
+| Tileset under `graphics/tilesets/` | Size | Palette |
+|---|---|---|
+| `MenuCursor2BPP` | 32 × 32 | `InvItemPal` slots 0, 5, 10, 15 |
+| `ArrowGraphic2BPP` | 16 × 16 | Slots 0, 11, 14, 15 of the menu palette, flipped vertically for down |
+| `RightArrowGfx` | 16 × 16 | Menu palette |
+
+The menu palette combines `InvPalette1` slots 0–7 with `StatusBarPal` slots 10–14 and black at 15. Slot 0 is transparent. `InvPalette2_GreyedOut` contains the alternate item colours for depleted items. Older archives without the inventory graphics use the two-line textbox frame and a plain selection outline.
+
 ### spawn_rules.yaml
 
 How the game places a room's entities as it loads the room (`InitialiseSprites`, `loadroomsprites.asm`), which it keeps as its code's operands and a small table inside its code: liblandstalker's `SpriteData::GetEntitySpawnRulesYaml`, read from the code of each release and of the disassembly. Every key is required and no other is allowed. A sprite is a name in `graphics/sprites/sprites.yaml`; animations and frames count from 0, as in a sprite sheet's `animations`.
@@ -291,6 +314,34 @@ item_drop_chances: [64, 128, 256, 512, 1024, 2048, 0, 1]  # For each item_drop_p
 ```
 
 Every release has the same rules. liblandstalker can't read them from a game whose `InitialiseSprites` isn't the original's (a hack that changed it): `extract_assets` then stops with an error, and the engine reading such a ROM has no entities.
+
+### physics.yaml
+
+How the game's collision and gravity code works, which it keeps as its code's operands, a table inside its code, and build-time variants of its code: liblandstalker's `SpriteData::GetPhysicsRulesYaml`, read from the code of each release and of the disassembly. Every key is required and no other is allowed. Sizes, heights and steps are in sixteenths of a cell (a level is 16). A sprite is a name in `graphics/sprites/sprites.yaml`.
+
+```yaml
+player:                     # The player's hitbox (InitPlayerForRoom, mapload.asm):
+  size: 8                   #   x and y from centre - size + 1 to centre + size - 1: even, 2-62
+  height: 31                #   z to z + height - 1: 1-255
+gravity:                    # How far a falling sprite drops on each frame of its fall (1-255 each), the last repeating
+  fall_steps: [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8]  # (FallAcceleration, ProcessGravity, gravity.asm)
+hitbox:
+  flat_top_sprite: SpriteGfx028                # A sprite drawn with it has a flat top at its base, to stand on (CalcSpriteHitbox)
+collision:
+  non_hostile_test_blocks_permanent: true      # The non-hostile test still blocks on a permanent hostile (FIX_COLL_1)
+  overlapping_player_moves: test_non_hostile   # A player overlapping a sprite moves tested with the non-hostile test,
+                                               # or untested (FIX_COLL_2): test_non_hostile or untested
+```
+
+`collision` holds the two build options of the disassembly's `build.yaml` that change the collision code. A permanent hostile is one whose item drop chance (`spawn_rules.yaml`'s `item_drop_chances`, by its `item_drop_probability`) is 1 and whose `gold_drop` is 0: trees, spiked balls. The releases differ only there:
+
+| Release | `non_hostile_test_blocks_permanent` | `overlapping_player_moves` |
+|---|---|---|
+| Japanese | `false` | `untested` |
+| US beta | `true` | `untested` |
+| US, European, French, German | `true` | `test_non_hostile` |
+
+liblandstalker reads the code's shape for `flat_top_sprite` and `collision`, which a game's data can't change: it refuses to write other values back into a ROM or the disassembly. From the disassembly it takes the build options from `build.yaml`'s build whose `Source` is the entry point, or else from the entry point's `;; BUILDOPTS = ... /e NAME=value;...` header. It can't read the rules from a game whose code there isn't the original's, or from a disassembly that gives neither: `extract_assets` then stops with an error saying which, and the engine reading such a ROM has no physics rules (`AssetSource::GetPhysicsError` says why; its rooms and entities still load).
 
 ## rooms/
 
@@ -415,6 +466,8 @@ The first exporter and loader cover only what the engine uses so far:
 | Status bar and textbox graphics | `graphics/tilesets/StatusBarGfx.png` |
 | Continue arrow | `graphics/tilesets/DownArrowGfx.png` |
 | Status bar palette | `graphics/palettes/StatusBarPal.yaml` |
+| Equip inventory | `entities/equip_inventory.bin`, item sprites and names, sword and armour palette swaps |
+| Use inventory | `entities/inventory.bin`, [inventory graphics](#inventory-graphics), item names, entity types and item sprite |
 | Textbox layouts | `graphics/tilemaps/TextBoxTilemap.csv`, `graphics/tilemaps/InventoryTextBoxTilemap.csv` |
 | Player sprite | `graphics/sprites/sprites.yaml`, `graphics/sprites/<Name>/sheet.*` (every sprite is exported), `graphics/palettes/DefaultPlayerPal.yaml`, `ArmourPalSwaps_0.yaml`, `SwordPalSwaps_0.yaml`, and each room's `warps` and `heightmap.csv` to place it |
 | Room maps | `rooms/rooms.yaml`, `rooms/<RoomName>.yaml`, `rooms/maps/<MapName>/*.csv`, `graphics/tilesets/Tileset<NN>.*`, `graphics/blocksets/<Name>.csv`, `graphics/palettes/RoomPal<NN>.yaml` |
@@ -424,5 +477,6 @@ The first exporter and loader cover only what the engine uses so far:
 | Text | Everything in `strings/` |
 | Character voices | `strings/talk_sfx.yaml` (the special characters'; `entities/entities.yaml`'s `talk_sfx` has the others', which the engine doesn't use yet) |
 | Entities | `entities/entities.yaml`, `entities/spawn_rules.yaml`, `graphics/palettes/LowSpritePal<NNN>.yaml`, `HiSpritePal<NNN>.yaml`, each room's `entities` and the entity tables in its `flags`, and each sprite's `hitbox` and `animation_flags` |
+| Collision and gravity rules | `entities/physics.yaml` (read when the archive opens) |
 
 The rest of the layout is filled in as the engine starts using it.

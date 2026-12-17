@@ -14,6 +14,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Utils.cpp
     RoomLayers.cpp
     RoomView.cpp
+    VisualEffect.cpp
     EntityPlacement.cpp
     Player.cpp
     RoomExits.cpp
@@ -24,6 +25,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     PlayerAnimation.cpp
     SpriteGraphics.cpp
     SpriteOrder.cpp
+    SpriteCollision.cpp
     VirtualPad.cpp
     DefaultAssets.cpp
     DialogueBox.cpp
@@ -41,6 +43,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     TextBox.cpp
     InputBox.cpp
     Hud.cpp
+    InventoryMenu.cpp
     Bitmap.cpp
     Tileset.cpp
     main.cpp

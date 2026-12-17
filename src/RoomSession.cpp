@@ -9,7 +9,8 @@
 namespace
 {
     // Sound effects (Audio::PlayEffect's ids, as the game queues them)
-    constexpr uint8_t SND_WARP_PAD = 0x4D;
+    constexpr uint16_t ROOM_NOLE_WARP = 0xAA;
+    constexpr uint8_t TREE_WARP_BGM = 7; // RoomMusicLUT[7] = SND_MusicTreeWarp ($1D)
     constexpr uint8_t SND_JUMP = 0x53;
     constexpr uint8_t SND_DOOR = 0x55;
     constexpr uint8_t SND_DOOR_OPEN = 0x58; // SND_DoorLock
@@ -60,6 +61,7 @@ void RoomSession::Enter(RoomGraphics new_room, const EntityPosition& start)
     palettes.Reset(new_room);
     room_index = new_room.info.index;
     room = std::move(new_room);
+    transition = {};
     steps.clear();
     step_frame = 0;
     finish_tick = false;
@@ -78,6 +80,7 @@ void RoomSession::Leave()
     entities.Clear();
     sprites.clear();
     room.reset();
+    transition = {};
     steps.clear();
     step_frame = 0;
     finish_tick = false;
@@ -233,6 +236,7 @@ void RoomSession::Tick(const Joypad& pad)
     }
     if (finish_tick)
     {
+        transition = {};
         // The rest of the frame that changed rooms, in the new room: a door's first step through
         finish_tick = false;
         player.EndTick(pad);
@@ -253,16 +257,31 @@ void RoomSession::Tick(const Joypad& pad)
     {
         steps.push_back({Step::Kind::OPEN_DOOR, DOOR_OPEN_FRAMES});
     }
+    // HandleFloorWarpPad selects both halves in the departure room, before looking up the exit.
+    using Id = VisualEffect::Id;
+    const auto warp = [](Id id) { return Step{Step::Kind::WARP_EFFECT, VisualEffect::Duration(id), id}; };
+    Step out{Step::Kind::FADE_OUT, FADE_FRAMES};
+    Step in{Step::Kind::FADE_IN, FADE_FRAMES};
     if (change.kind == FloorEvent::Kind::WARP_PAD)
     {
-        steps.push_back({Step::Kind::WARP_PAD_SWEEP, WARP_PAD_FRAMES});
+        if (room_index == ROOM_NOLE_WARP)
+        {
+            out = warp(Id::NOLE_OUT);
+            in = warp(Id::NOLE_IN);
+        }
+        else if (room->info.bgm == TREE_WARP_BGM)
+        {
+            out = warp(Id::TREE_OUT);
+            in = warp(Id::TREE_IN);
+        }
+        else
+        {
+            out = warp(Id::PAD);
+        }
     }
-    else
-    {
-        steps.push_back({Step::Kind::FADE_OUT, FADE_FRAMES});
-    }
+    steps.push_back(out);
     steps.push_back({Step::Kind::LOAD, load_frames});
-    steps.push_back({Step::Kind::FADE_IN, FADE_FRAMES});
+    steps.push_back(in);
     RunStep();
 }
 
@@ -311,19 +330,31 @@ void RoomSession::RunStep()
         }
         darkness = std::min(step_frame / FRAMES_PER_FADE_STEP + 1, BLACK);
         break;
-    case Step::Kind::WARP_PAD_SWEEP:
+    case Step::Kind::WARP_EFFECT:
         if (first_frame)
         {
-            events.sounds.push_back(SND_WARP_PAD);
-            // The sweep's bands are the room's own colours, darkened (warppadfx.asm, from g_Pal0Base)
+            transition.Start(step.effect);
             events.palette_changed = palettes.Restore();
         }
-        darkness = GetWarpPadDarkness(step_frame);
+        if (const int sound = transition.Tick())
+        {
+            events.sounds.push_back(static_cast<uint8_t>(sound));
+        }
+        darkness = transition.Sweep() >= 0 ? GetWarpPadDarkness(step_frame) : 0;
         break;
     case Step::Kind::LOAD:
-        darkness = BLACK;
         if (first_frame)
         {
+            // Keep Nole's final white frame through loading. Other transitions load in black.
+            if (transition.Active() && transition.GetId() == VisualEffect::Id::NOLE_OUT)
+            {
+                darkness = 0;
+            }
+            else
+            {
+                transition = {};
+                darkness = BLACK;
+            }
             Load();
             if (!room)
             {
@@ -376,6 +407,7 @@ void RoomSession::Load()
         entities.Clear();
         sprites.clear();
         room.reset();
+        transition = {};
         steps.clear();
         step_frame = 0;
         finish_tick = false;
@@ -392,19 +424,13 @@ int RoomSession::GetWarpPadDarkness(int frame)
     // HUD, which the game leaves alone.
     constexpr int FIRST_LINE = 24;
     constexpr int LINES = 224;
-    constexpr int BOTTOM = 183;
     int total = 0;
     for (int line = FIRST_LINE; line < LINES; ++line)
     {
         int level = 0;
         for (int k = 0; k < 8; ++k)
         {
-            const int phase = std::max(frame - 24 + 6 * k, 0);
-            int row = phase * phase >> 4;
-            if (row >= BOTTOM)
-            {
-                row = LINES - 1; // $DF: the band covers the rest of the screen (bar its last line)
-            }
+            const int row = VisualEffect::BandEnd(frame, k);
             if (row >= 23 && line < row)
             {
                 level = BLACK - k;
