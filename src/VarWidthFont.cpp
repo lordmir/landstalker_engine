@@ -63,7 +63,7 @@ VarWidthFont::VarWidthFont(std::shared_ptr<Texture> tileset, std::u32string char
 
 std::pair<unsigned int, unsigned int> VarWidthFont::GetExtent(char32_t c, float x_scale, float y_scale) const
 {
-    int tile_index = CharToTile(c);
+    int tile_index = TileOf(c);
     if (tile_index != -1)
     {
         return {static_cast<unsigned int>(ceil((widths.at(tile_index) + char_spacing) * x_scale)),

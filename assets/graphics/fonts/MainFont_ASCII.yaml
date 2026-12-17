@@ -1,5 +1,5 @@
 tile_width: 16
 tile_height: 15
 bpp: 1
-tiles: 85
+tiles: 96
 tiles_per_row: 16

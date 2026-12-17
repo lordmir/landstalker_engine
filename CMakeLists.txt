@@ -49,18 +49,18 @@ if(EMSCRIPTEN)
     # The page: the game filling the window, and touch controls for phones and tablets
     set(WEB_SHELL "${CMAKE_SOURCE_DIR}/src/web/shell.html")
     # The heap grows as needed: a ROM's room data alone is about 20 MiB
-    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -lidbfs.js -sFORCE_FILESYSTEM=1 -sALLOW_MEMORY_GROWTH=1 "SHELL:--pre-js ${ROM_PICKER_JS}"
-        "SHELL:--shell-file ${WEB_SHELL}")
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -lidbfs.js -sFORCE_FILESYSTEM=1 -sALLOW_MEMORY_GROWTH=1 "SHELL:--pre-js \"${ROM_PICKER_JS}\""
+        "SHELL:--shell-file \"${WEB_SHELL}\"")
     set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${ROM_PICKER_JS}" "${WEB_SHELL}")
 endif()
 add_compile_definitions(PROJECT_NAME="${CMAKE_PROJECT_NAME}")
 
-# The engine's own assets (assets/): the English fonts and charset, the defaults for any text a ROM's
-# fonts don't cover. Embedded in the web build at /assets; copied next to the executable otherwise.
+# The engine's own assets (assets/): the ASCII fonts, the defaults for any text a ROM's fonts don't
+# cover. Embedded in the web build at /assets; copied next to the executable otherwise.
 set(ENGINE_ASSETS_DIR "${CMAKE_SOURCE_DIR}/assets")
 file(GLOB_RECURSE ENGINE_ASSET_FILES CONFIGURE_DEPENDS "${ENGINE_ASSETS_DIR}/*")
 if(EMSCRIPTEN)
-    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "SHELL:--embed-file ${ENGINE_ASSETS_DIR}@/assets")
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "SHELL:--embed-file \"${ENGINE_ASSETS_DIR}@/assets\"")
     set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS ${ENGINE_ASSET_FILES})
 else()
     # Copied after linking, replacing the old copy so removed files go too. Editing an asset relinks
@@ -100,7 +100,7 @@ if(BUNDLED_ROM)
     endif()
     message(STATUS "Bundling ROM: ${BUNDLED_ROM}")
     if(EMSCRIPTEN)
-        target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "SHELL:--embed-file ${BUNDLED_ROM}@${ROM_PATH}")
+        target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "SHELL:--embed-file \"${BUNDLED_ROM}@${ROM_PATH}\"")
         set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${BUNDLED_ROM}")
     else()
         add_custom_command(

@@ -31,11 +31,19 @@ static void FollowCanvas(SDL_Window* window)
     {
         return;
     }
-    const bool ratio_changed = std::abs(SDL_GetWindowPixelDensity(window) - static_cast<float>(emscripten_get_device_pixel_ratio())) > 0.001f;
-    if (new_width != width || new_height != height || ratio_changed)
+    // The pixels the canvas should hold, as SDL works them out from the window's size (its own
+    // handler for the browser window's resizing uses the unrounded size, which can be one off)
+    static double last_ratio = 0.0;
+    const double ratio = emscripten_get_device_pixel_ratio();
+    int canvas_width = 0;
+    int canvas_height = 0;
+    emscripten_get_canvas_element_size(canvas, &canvas_width, &canvas_height);
+    const bool canvas_wrong = canvas_width != std::lround(new_width * ratio) || canvas_height != std::lround(new_height * ratio);
+    if (new_width != width || new_height != height || ratio != last_ratio || canvas_wrong)
     {
         // Sets the number of pixels the canvas holds, for its size on the page and the pixel ratio
         SDL_SetWindowSize(window, new_width, new_height);
+        last_ratio = ratio;
     }
 }
 #endif
@@ -49,6 +57,27 @@ Graphics::Graphics(unsigned int width, unsigned int height, const std::string& t
         SDL_Log("Couldn't create window and renderer: %s", SDL_GetError());
         throw std::runtime_error(SDL_GetError());
     }
+
+#ifndef __EMSCRIPTEN__
+    // Where windows are sized in the screen's pixels rather than the desktop's units (Windows and
+    // X11), scale the window up for the desktop's scale, as the size is meant in its units; but no
+    // bigger than fits on the screen
+    const float content_scale = SDL_GetWindowDisplayScale(window);
+    if (SDL_GetWindowPixelDensity(window) == 1.0f && content_scale > 1.0f)
+    {
+        float scale = content_scale;
+        SDL_Rect usable{};
+        if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &usable))
+        {
+            scale = std::min({scale, usable.w * 0.9f / width, usable.h * 0.9f / height});
+        }
+        if (scale > 1.0f)
+        {
+            SDL_SetWindowSize(window, static_cast<int>(width * scale), static_cast<int>(height * scale));
+            SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        }
+    }
+#endif
 
     // Draw once per display refresh: without this, a native build draws as fast as it can (thousands
     // of frames a second), for no benefit. The game logic runs on its own timer either way.
@@ -101,8 +130,14 @@ bool Graphics::UpdateView()
         // No output to fit just now (e.g. the window is minimised): keep the view as it is
         return false;
     }
+#ifdef __EMSCRIPTEN__
+    // The page's pixel ratio: SDL works the scale out from whole numbers of pixels, which for a
+    // ratio such as 1.25 can land either side of the half that ChoosePixelSize rounds
+    float display_scale = static_cast<float>(emscripten_get_device_pixel_ratio());
+#else
     // 0 if the display's scale isn't known
     float display_scale = SDL_GetWindowDisplayScale(window);
+#endif
     if (display_scale <= 0.0f)
     {
         display_scale = 1.0f;

@@ -28,7 +28,8 @@ public:
     static constexpr unsigned int HP_PER_SMALL_HEART = 1;
     static constexpr unsigned int HP_PER_MEDIUM_HEART = 10;
     static constexpr unsigned int HP_PER_LARGE_HEART = 50;
-    // The narrowest the HUD can be and still fit everything (at the caps): it widens itself to this
+    // The narrowest the HUD can be and still fit everything (at the caps), without the gaps between
+    // its parts: it widens itself to this. (It fits the narrowest view, the Mega Drive's 320 pixels.)
     unsigned int GetMinimumInternalWidthTiles() const;
 protected:
     virtual void PrepareTilemap() override;

@@ -25,7 +25,8 @@ void Font::SetColours(const std::vector<SDL_Color>& colours, const std::vector<i
 std::pair<unsigned int, unsigned int> Font::GetExtent(char32_t c, float x_scale, float y_scale) const
 {
     // Implementation for getting the extent of a character with scaling
-    if (GetControlChar(c) == CONTROL_CHAR::PRINTABLE)
+    // Printable: not a control character, with its own tile or the replacement's
+    if (control_chars.find(c) == control_chars.end() && TileOf(c) != -1)
     {
         return {static_cast<unsigned int>(ceil(texture->GetTileWidth() * x_scale)),
             static_cast<unsigned int>(ceil(texture->GetTileHeight() * y_scale))};
@@ -84,7 +85,7 @@ std::pair<unsigned int, unsigned int> Font::GetExtent(std::string str, float sca
 std::pair<unsigned int, unsigned int> Font::PrintCharacter(SDL_Renderer* renderer, unsigned int x, unsigned int y, char32_t c, float x_scale, float y_scale) const
 {
     auto extent = GetExtent(c, x_scale, y_scale);
-    int tile_index = CharToTile(c);
+    int tile_index = TileOf(c);
     auto src_rect = GetSourceRect(tile_index);
     auto dest_rect = GetDestRect(tile_index, x, y, x_scale, y_scale);
     SDL_RenderTexture(renderer, texture->GetSdlTexture(), &src_rect, &dest_rect);
@@ -105,7 +106,7 @@ std::pair<unsigned int, unsigned int> Font::PrintString(SDL_Renderer* renderer, 
     
     for(const char32_t c : Utf8ToUtf32(str))
     {
-        int tile = CharToTile(c);
+        int tile = TileOf(c);
         if (tile != -1)
         {
             auto extent = GetExtent(c, x_scale, y_scale);
@@ -255,6 +256,16 @@ int Font::CharToTile(char32_t c) const
 {
     const auto it = tiles.find(c);
     return it == tiles.end() ? -1 : it->second;
+}
+
+int Font::TileOf(char32_t c) const
+{
+    const int tile = CharToTile(c);
+    if (tile != -1 || control_chars.find(c) != control_chars.end())
+    {
+        return tile;
+    }
+    return CharToTile(U'\x7F');
 }
 
 bool Font::IsValid(char32_t c) const

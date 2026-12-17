@@ -45,6 +45,12 @@ const TextFont::Glyph* TextFont::Find(char32_t c) const
     return it == glyphs.end() ? nullptr : &it->second;
 }
 
+const TextFont::Glyph* TextFont::FindOrReplacement(char32_t c) const
+{
+    const Glyph* glyph = Find(c);
+    return glyph ? glyph : Find(REPLACEMENT);
+}
+
 void TextFont::Set(char32_t c, Glyph glyph)
 {
     if (glyph.pixels.size() != static_cast<std::size_t>(glyph_width * glyph_height))

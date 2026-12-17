@@ -12,13 +12,17 @@
 // One of the game's 1bpp fonts - the dialogue's MainFont or the menus' MenuFont - with its glyphs
 // looked up by character rather than by a ROM's character code.
 //
-// The engine starts from its own English font (the assets folder), then merges in a ROM's font:
-// the ROM's glyph replaces the default one for each character its charset has, and the characters
-// only it has are added. Characters the ROM lacks keep the default glyph, so text written for the
-// engine still prints with, say, the Japanese ROM loaded.
+// The engine starts from its own ASCII font (DefaultAssets, the assets folder), then merges in a
+// ROM's font: the ROM's glyph replaces the default one for each character its charset has, and the
+// characters only it has are added. Characters the ROM lacks keep the ASCII glyph, so English text
+// written for the engine still prints with, say, the Japanese ROM loaded. A character no font has
+// prints as REPLACEMENT's glyph (U+007F's box).
 class TextFont
 {
 public:
+    // The character whose glyph is shown for a character the font has none for
+    static constexpr char32_t REPLACEMENT = U'\x7F';
+
     struct Glyph
     {
         std::vector<uint8_t> pixels;  // width x height, row-major: non-zero where the glyph is set
@@ -41,6 +45,8 @@ public:
 
     // nullptr if the font has no glyph for the character
     const Glyph* Find(char32_t c) const;
+    // The character's glyph, or REPLACEMENT's if it has none (nullptr if neither has one)
+    const Glyph* FindOrReplacement(char32_t c) const;
     // Add the glyph, or replace the character's existing one
     void Set(char32_t c, Glyph glyph);
     // Every character with a glyph, in the order first added

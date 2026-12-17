@@ -4,7 +4,7 @@
 
 The engine can load its assets from an **assets archive** as well as from a Landstalker ROM. An assets archive is a ZIP file. A ROM can be converted into one, using liblandstalker.
 
-The engine's own `assets/` folder uses the same layout, for the few assets it ships with: the English fonts (`graphics/fonts/MainFont.*`, `MenuFont.*`) and charset (`strings/charset.yaml`), which text falls back on for any character a ROM's fonts lack.
+The engine's own `assets/` folder uses the same layout, for the few assets it ships with: ASCII fonts (`graphics/fonts/MainFont_ASCII.*`, `MenuFont_ASCII.*`: 96 glyphs, for U+0020 to U+007F in order, with U+007F the box printed for any character no font has). A ROM's glyphs go over them; text falls back on them for any character a ROM's fonts lack.
 
 Inside the archive, everything a person might want to edit is a text file (YAML, CSV or plain text). Where a standard tool can edit the binary data, it is stored as a binary file: indexed PNG for graphics, raw bytes for PCM sample banks.
 
@@ -83,7 +83,7 @@ Every release has the same set of files, apart from the blocksets (the Japanese 
 String files use the Landstalker Editor's string import/export format (`StringEditorFrame::ExportStrings`):
 
 - **Layout:** one string per line, in table order. The line number (counting from 1) minus one is the string's id.
-- **Encoding:** text uses liblandstalker's text form for that language's charset. Control codes and characters without a printable form are written as `{XX}`, where `XX` is two hex digits.
+- **Encoding:** text uses liblandstalker's text form for that language's charset. Control codes and characters without a printable form are written as `{XX}`, where `XX` is two hex digits. The engine also accepts characters the charset lacks, and prints them with its own ASCII glyph, or as the U+007F box if it has none; such strings can't be converted back into the release's encoding.
 - **Blank lines:** a blank line is not allowed. The editor's importer skips blank lines, which would renumber every string after one. No table in any release contains an empty string.
 - **Intro and end credits:** `intro.txt` and `end_credits.txt` start with a header row. Each line after it holds one string's positioning fields and its text, as written by `IntroString::Serialise` / `EndCreditString::Serialise`.
 

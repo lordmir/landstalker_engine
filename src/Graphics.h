@@ -17,7 +17,8 @@ class Font;
 class Graphics
 {
 public:
-    // A window of width by height, in the desktop's units
+    // A window of width by height, in the desktop's units (scaled up by the desktop's scale where
+    // windows are sized in pixels, so far as the screen has room)
     Graphics(unsigned int width, unsigned int height, const std::string& title);
     ~Graphics();
 

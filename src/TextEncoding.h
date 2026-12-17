@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace Landstalker::Charset
@@ -17,7 +18,7 @@ namespace Landstalker::Charset
 }
 
 // How one release encodes text - which character each of its character codes stands for - built
-// from liblandstalker's charsets (a ROM's, or the engine's own in assets/strings/charset.yaml).
+// from liblandstalker's charsets (a ROM's, or an assets archive's strings/charset.yaml).
 //
 // It converts the release's strings into GameText, and merges the release's fonts into the engine's.
 class TextEncoding
@@ -33,6 +34,8 @@ public:
     // A string as liblandstalker decodes it - with the main charset, which it uses for every string
     // table the dialogue prints, item names and menu strings included - as text. Codes from the
     // string-begin marker up are control codes; liblandstalker's "{XX}" escapes are taken as code XX.
+    // A character the charset doesn't have (only in an edited archive's strings) is kept as it is,
+    // for the engine's fonts: their ASCII glyph, or the replacement box.
     GameText Decode(const std::wstring& str) const;
     GameText Decode(std::u32string_view str) const;
 
@@ -53,7 +56,10 @@ private:
     };
 
     static CodePage MakeCodePage(const std::map<uint8_t, std::u32string>& entries);
-    std::vector<uint8_t> Encode(std::u32string_view str, const CodePage& page) const;
+    // Each piece of the string: one of the release's character codes, or a character its charset
+    // doesn't have
+    using EncodedChar = std::variant<uint8_t, char32_t>;
+    std::vector<EncodedChar> Encode(std::u32string_view str, const CodePage& page) const;
     TextChar CodeToChar(uint8_t code) const;
     char32_t CharOf(const CodePage& page, uint8_t code) const;
     void Merge(TextFont& font, const CodePage& page, const TileImages& glyphs, bool main) const;

@@ -2,8 +2,6 @@
 
 #include "AssetFiles.h"
 
-#include <landstalker/text/Charset.h>
-
 #include <SDL3/SDL.h>
 
 #include <stdexcept>
@@ -12,6 +10,9 @@
 namespace
 {
     constexpr int SPACE_ADVANCE = 8;
+    // The ASCII fonts' glyphs, in order: the printable characters and DEL (shown for unknown ones)
+    constexpr char32_t ASCII_FIRST = U' ';
+    constexpr std::size_t ASCII_COUNT = TextFont::REPLACEMENT - ASCII_FIRST + 1;
 
     TileImages ReadFont(const AssetFiles& files, const std::string& name, int width, int height)
     {
@@ -22,6 +23,31 @@ namespace
                 std::to_string(width) + "x" + std::to_string(height) + " 1bpp glyphs");
         }
         return glyphs;
+    }
+
+    // A glyph for every ASCII character, the font's starting point. Only the space needs telling
+    // apart: the rest are measured as they are printed. (A ROM's font, merged over it, marks its
+    // own release's special characters: the talk marker, the ellipsis dot and so on.)
+    void SetAsciiGlyphs(TextFont& font, const AssetFiles& files, const std::string& name, bool main)
+    {
+        const TileImages glyphs = ReadFont(files, name, font.GetGlyphWidth(), font.GetGlyphHeight());
+        if (glyphs.tiles.size() != ASCII_COUNT)
+        {
+            throw std::runtime_error("graphics/fonts/" + name + ".yaml in " + files.GetName() + " does not have " +
+                std::to_string(ASCII_COUNT) + " glyphs, one for each character from U+0020 to U+007F");
+        }
+        for (std::size_t i = 0; i < ASCII_COUNT; ++i)
+        {
+            TextFont::Glyph glyph;
+            glyph.pixels = glyphs.tiles[i];
+            const char32_t c = ASCII_FIRST + static_cast<char32_t>(i);
+            if (main && c == U' ')
+            {
+                glyph.advance = SPACE_ADVANCE;
+                glyph.silent = true;
+            }
+            font.Set(c, std::move(glyph));
+        }
     }
 }
 
@@ -41,9 +67,8 @@ DefaultAssets LoadDefaultAssets(const std::filesystem::path& assets_path)
 {
     // The same layout as an assets archive
     const FolderFiles files(assets_path);
-    DefaultAssets assets{TextFont(16, 15), TextFont(8, 8),
-        std::make_shared<TextEncoding>(ReadCharsets(files, "strings/charset.yaml"), SPACE_ADVANCE)};
-    assets.encoding->MergeMainFont(assets.main_font, ReadFont(files, "MainFont", 16, 15));
-    assets.encoding->MergeMenuFont(assets.menu_font, ReadFont(files, "MenuFont", 8, 8));
+    DefaultAssets assets{TextFont(16, 15), TextFont(8, 8)};
+    SetAsciiGlyphs(assets.main_font, files, "MainFont_ASCII", true);
+    SetAsciiGlyphs(assets.menu_font, files, "MenuFont_ASCII", false);
     return assets;
 }

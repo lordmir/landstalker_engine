@@ -300,10 +300,11 @@ void DialogueBox::ProcessChar(const Char& c)
         HandleControl(c.value);
         return;
     }
-    const TextFont::Glyph* glyph = font->Find(c.value);
+    // A character no font has prints as the replacement (U+007F's box)
+    const TextFont::Glyph* glyph = font->FindOrReplacement(c.value);
     if (!glyph)
     {
-        return; // Neither the ROM's font nor the engine's has this character
+        return; // Not even that
     }
     if (!glyph->printed_as.empty())
     {

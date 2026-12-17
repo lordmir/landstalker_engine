@@ -34,7 +34,8 @@ namespace VirtualPad
     // The buttons to read for one tick of the game: those held now, and any pressed since the last
     // tick's were taken, so a tap shorter than a tick still counts as pressed for one
     unsigned int TakeButtons();
-    // Ask for a command, to be carried out before the next frame
+    // Ask for a command, to be carried out before the next frame that shows a room (commands given
+    // while there's none are dropped)
     void PushCommand(int command);
     // The oldest command not yet carried out, if any
     std::optional<Command> TakeCommand();

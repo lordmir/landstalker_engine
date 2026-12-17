@@ -93,7 +93,7 @@ std::optional<uint8_t> TextEncoding::FindConstant(const char* name) const
 
 // Back to character codes: escapes, then the longest charset entry that matches. The inverse of
 // liblandstalker's decoding (LSString::DecodeChar, ApplyDiacritics).
-std::vector<uint8_t> TextEncoding::Encode(std::u32string_view decoded, const CodePage& page) const
+std::vector<TextEncoding::EncodedChar> TextEncoding::Encode(std::u32string_view decoded, const CodePage& page) const
 {
     std::u32string str;
     for (const char32_t c : decoded)
@@ -110,13 +110,13 @@ std::vector<uint8_t> TextEncoding::Encode(std::u32string_view decoded, const Cod
         }
     }
 
-    std::vector<uint8_t> out;
+    std::vector<EncodedChar> out;
     std::size_t i = 0;
     while (i < str.size())
     {
         if (str[i] == U'{' && i + 3 < str.size() && str[i + 3] == U'}' && HexDigit(str[i + 1]) >= 0 && HexDigit(str[i + 2]) >= 0)
         {
-            out.push_back(static_cast<uint8_t>(HexDigit(str[i + 1]) * 16 + HexDigit(str[i + 2])));
+            out.push_back(EncodedChar(std::in_place_type<uint8_t>, static_cast<uint8_t>(HexDigit(str[i + 1]) * 16 + HexDigit(str[i + 2]))));
             i += 4;
             continue;
         }
@@ -126,14 +126,17 @@ std::vector<uint8_t> TextEncoding::Encode(std::u32string_view decoded, const Cod
             const auto it = page.codes.find(std::u32string(str.substr(i, len)));
             if (it != page.codes.end())
             {
-                out.push_back(it->second);
+                out.push_back(EncodedChar(std::in_place_type<uint8_t>, it->second));
                 i += len;
                 found = true;
             }
         }
         if (!found)
         {
-            ++i; // Not in the charset: liblandstalker never decodes to one of these
+            // Not in the charset: liblandstalker never decodes to one of these, but an edited
+            // archive's strings can have any character
+            out.push_back(EncodedChar(std::in_place_type<char32_t>, str[i]));
+            ++i;
         }
     }
     return out;
@@ -156,9 +159,16 @@ GameText TextEncoding::Decode(const std::wstring& str) const
 GameText TextEncoding::Decode(std::u32string_view str) const
 {
     GameText out;
-    for (const uint8_t code : Encode(str, main))
+    for (const EncodedChar& piece : Encode(str, main))
     {
-        out.push_back(CodeToChar(code));
+        if (const uint8_t* code = std::get_if<uint8_t>(&piece))
+        {
+            out.push_back(CodeToChar(*code));
+        }
+        else
+        {
+            out.push_back(TextChar::Char(std::get<char32_t>(piece)));
+        }
     }
     return out;
 }

@@ -48,11 +48,7 @@ Hud::Hud(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, un
 
 unsigned int Hud::GetMinimumInternalWidthTiles() const
 {
-    return GetGoldWidth() + GOLD_RIGHT_PADDING +
-        GetEkeEkeWidth() + EKEEKE_RIGHT_PADDING +
-        GetHealthDigitsWidth() + HEALTH_DIGITS_RIGHT_PADDING +
-        GetTotalHeartWidth() + HEARTS_RIGHT_PADDING +
-        MIN_SWORD_CHARGE_LENGTH + SWORD_CHARGE_RIGHT_PADDING;
+    return GetGoldWidth() + GetEkeEkeWidth() + GetHealthDigitsWidth() + GetTotalHeartWidth() + MIN_SWORD_CHARGE_LENGTH;
 }
 
 void Hud::PrepareTilemap()
@@ -75,11 +71,26 @@ void Hud::PrepareTilemap()
     UIBox::PrepareTilemap();
 
     // Additional HUD-specific tile preparations can be done here
-    auto col = RenderGold(GetInternalWidthTiles() - GOLD_RIGHT_PADDING);
-    col = RenderEkeEke(col - EKEEKE_RIGHT_PADDING);
-    col = RenderHealthDigits(col - HEALTH_DIGITS_RIGHT_PADDING);
-    col = RenderHealthHearts(col - HEARTS_RIGHT_PADDING);
-    col = RenderSwordCharge(BORDER_WIDTH, col - SWORD_CHARGE_RIGHT_PADDING - BORDER_WIDTH);
+    // The gaps between the parts, as many as there's room for, the one between the health digits
+    // and the EkeEke first, and the one before the gold (which has room in its own digits) last.
+    // The sword charge gets whatever is left.
+    unsigned int spare = GetInternalWidthTiles() - GetMinimumInternalWidthTiles();
+    const auto take = [&spare](unsigned int tiles)
+    {
+        const unsigned int given = std::min(tiles, spare);
+        spare -= given;
+        return given;
+    };
+    const unsigned int health_digits_padding = take(HEALTH_DIGITS_RIGHT_PADDING);
+    const unsigned int hearts_padding = take(HEARTS_RIGHT_PADDING);
+    const unsigned int sword_charge_padding = take(SWORD_CHARGE_RIGHT_PADDING);
+    const unsigned int ekeeke_padding = take(EKEEKE_RIGHT_PADDING);
+    const unsigned int gold_padding = take(GOLD_RIGHT_PADDING);
+    auto col = RenderGold(GetInternalWidthTiles() - gold_padding);
+    col = RenderEkeEke(col - ekeeke_padding);
+    col = RenderHealthDigits(col - health_digits_padding);
+    col = RenderHealthHearts(col - hearts_padding);
+    col = RenderSwordCharge(BORDER_WIDTH, col - sword_charge_padding - BORDER_WIDTH);
 }
 
 unsigned int Hud::GetGoldWidth() const

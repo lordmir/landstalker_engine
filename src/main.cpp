@@ -242,18 +242,16 @@ static void LayOutUi(Hud& hud_box, TextBox& fps_box, DialogueBox& dialogue_box)
     const unsigned int fps_width = fps_box.GetExternalWidthPixels();
     const unsigned int hud_tiles = view_width > fps_width ? (view_width - fps_width) / hud_box.tile_width : 0;
     hud_box.SetExternalWidthTiles(std::max(hud_tiles, 2u));
-    // The FPS counter goes right of the HUD, or below it at the right if the view is too narrow
-    // for both
-    if (hud_box.GetExternalWidthPixels() + fps_width <= view_width)
+    // The FPS counter goes at the right, beside the HUD (any gap the HUD's whole tiles leave being
+    // between them, not at the screen's edge), or below the HUD if the view is too narrow for both,
+    // the HUD then having the whole width
+    const bool beside = hud_box.GetExternalWidthPixels() + fps_width <= view_width;
+    if (!beside)
     {
-        fps_box.SetX(hud_box.GetExternalWidthPixels());
-        fps_box.SetY(0);
+        hud_box.SetExternalWidthTiles(std::max(view_width / hud_box.tile_width, 2u));
     }
-    else
-    {
-        fps_box.SetX(view_width > fps_width ? static_cast<unsigned int>(snap(static_cast<float>(view_width - fps_width))) : 0);
-        fps_box.SetY(hud_box.GetExternalHeightPixels());
-    }
+    fps_box.SetX(view_width > fps_width ? static_cast<unsigned int>(snap(static_cast<float>(view_width - fps_width))) : 0);
+    fps_box.SetY(beside ? 0 : hud_box.GetExternalHeightPixels());
     // The textbox sits in the middle of the bottom of the screen, as in the game
     dialogue_box.SetPosition(snap((view_width - dialogue_box.GetWidthPixels()) / 2),
         snap(graphics->GetHeight() - dialogue_box.GetHeightPixels()));
@@ -449,10 +447,13 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
     else if (event->type == SDL_EVENT_KEY_DOWN || event->type == SDL_EVENT_KEY_UP)
     {
         auto keycode = SDL_GetKeyFromScancode(event->key.scancode, event->key.mod, false);
+#ifndef __EMSCRIPTEN__
+        // (Not on the web, where nothing could start the engine again short of reloading the page)
         if(event->type == SDL_EVENT_KEY_DOWN && keycode == SDLK_ESCAPE)
         {
             return SDL_APP_SUCCESS;
         }
+#endif
         if (event->type == SDL_EVENT_KEY_DOWN && keycode == SDLK_O && (event->key.mod & SDL_KMOD_CTRL) && !event->key.repeat)
         {
             // Change ROM
@@ -508,7 +509,11 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     }
     if (!dialogue)
     {
-        // No ROM yet
+        // No ROM yet: no room to change, so the room buttons do nothing (rather than all being
+        // carried out at once when one is loaded)
+        while (VirtualPad::TakeCommand())
+        {
+        }
         graphics->Render(drawables);
         return SDL_APP_CONTINUE;
     }
@@ -529,14 +534,18 @@ SDL_AppResult SDL_AppIterate(void *appstate)
             player->walker.OnTick(ReadJoypad());
             if (audio && player->walker.IsInRoom())
             {
+                // As ProcessJumpAndFall does (playermovement.asm:820-823, playerjump.asm): the
+                // landing, then the jump, both on a tick when a jump starts on landing. The
+                // landing is $5E, which the disassembly calls SND_LadderClimb: the names of $5D
+                // and $5E are the wrong way round (climbing a ladder plays $5D, :269-270).
                 const auto& state = player->walker.GetState();
+                if (state.landed)
+                {
+                    audio->PlayEffect(0x5E);
+                }
                 if (state.jumped)
                 {
                     audio->PlayEffect(0x53); // SND_Jump
-                }
-                else if (state.landed)
-                {
-                    audio->PlayEffect(0x5D); // SND_JumpLand
                 }
             }
         }

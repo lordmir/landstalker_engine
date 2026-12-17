@@ -257,12 +257,13 @@ float RoomView::GetCameraX() const
 {
     // A whole game pixel, so every pixel is drawn the same size; and worked out as it's drawn, so
     // the camera stays on its point when the view changes size
-    return std::round(centre_x - graphics->GetWidth() / scale / 2.0f);
+    // (Rounding halves up, not away from zero, so a half lands the same way either side of 0)
+    return std::floor(centre_x - graphics->GetWidth() / scale / 2.0f + 0.5f);
 }
 
 float RoomView::GetCameraY() const
 {
-    return std::round(centre_y - graphics->GetHeight() / scale / 2.0f);
+    return std::floor(centre_y - graphics->GetHeight() / scale / 2.0f + 0.5f);
 }
 
 void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const

@@ -63,6 +63,9 @@ protected:
     virtual SDL_FRect GetDestRect(int tile_index, float x, float y, float x_scale, float y_scale) const;
 
     int CharToTile(char32_t c) const;
+    // The tile to print the character with: its own, or the replacement's (U+007F: the ASCII font's
+    // box) for any character the font has no tile for, control characters aside. -1 if neither.
+    int TileOf(char32_t c) const;
     CONTROL_CHAR GetControlChar(char32_t c) const;
     unsigned int GetLineCount(std::string str) const;
 

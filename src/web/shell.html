@@ -19,7 +19,8 @@
   :root {
     /* The direction pad's diameter: the other controls are sized from it. Small enough that the
        pad and the buttons fit side by side across the narrowest phone. */
-    --pad: clamp(120px, min(20vmin + 70px, 43vw - 18px), 230px);
+    --pad-size: clamp(96px, min(20vmin + 70px, 43vw - 18px), 230px);
+    --pad: var(--pad-size);
     --big: calc(var(--pad) * 0.5);
     --small: calc(var(--pad) * 0.39);
     --gap: 10px;
@@ -30,10 +31,15 @@
     --panel: #1b1030;
     color-scheme: dark;
   }
+  /* A whole number of pixels where the browser can round, so the game beside the controls in
+     landscape is a whole number too, and its pixels aren't stretched by a fraction */
+  @supports (width: round(1px, 1px)) {
+    :root { --pad: round(var(--pad-size), 1px); }
+  }
   html, body { height: 100%; margin: 0; background: #000; color: #eee; overflow: hidden; overscroll-behavior: none; }
   body { position: fixed; inset: 0; font: 14px/1.3 system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
   #app, #app * { box-sizing: border-box; }
-  #app { position: absolute; inset: 0; display: flex; flex-direction: column;
+  #app { position: absolute; inset: 0; display: flex; flex-direction: column; touch-action: none;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 
   /* The game */
@@ -53,10 +59,12 @@
   #output[hidden] { display: none; }
 
   /* The bar: room buttons, key help, and the page's own buttons. Under the game. */
-  #bar { flex: none; display: flex; align-items: center; gap: var(--gap); min-height: var(--bar); padding: 3px 8px;
+  #bar { flex: none; display: flex; flex-wrap: wrap; row-gap: 4px; align-items: center; gap: var(--gap); min-height: var(--bar); padding: 3px 8px;
     padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right));
     padding-bottom: max(3px, env(safe-area-inset-bottom)); background: var(--panel); touch-action: none; }
   #bar .group { display: flex; align-items: center; gap: 6px; flex: none; }
+  /* At the right, or on a row of its own if the bar is too narrow (a small phone) */
+  #controls { margin-left: auto; }
   #help { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; opacity: 0.7; font-size: 12px; }
   #bar button, #bar input[type=button] { appearance: none; -webkit-appearance: none; margin: 0; height: 28px; min-width: 34px; padding: 0 10px;
     display: inline-flex; align-items: center; justify-content: center; line-height: 1;
@@ -76,8 +84,7 @@
   .pad .arrow { fill: var(--ink); }
   .pad .tick { fill: var(--ink); opacity: 0.6; }
   .buttons { position: relative; flex: none; width: calc(var(--small) * 2 + var(--big) + 8px); height: var(--pad); touch-action: none; }
-  /* A whole number of pixels where the browser can round, so the game beside it in landscape is
-     a whole number too, and its pixels aren't stretched by a fraction */
+  /* (Whole pixels too, as the pad is) */
   .buttons { width: round(up, calc(var(--small) * 2 + var(--big) + 8px), 1px); }
   .buttons button { position: absolute; appearance: none; -webkit-appearance: none; margin: 0; padding: 0; border: 2px solid var(--ink);
     border-radius: 50%; background: var(--fill); color: #fff; font: bold 20px system-ui, sans-serif; touch-action: none; }
@@ -89,8 +96,9 @@
 
   html.touch .touch-only { display: flex !important; }
   html.touch .mouse-only { display: none !important; }
-  html.touch #bar { --bar: 44px; }
-  html.touch #bar button, html.touch #bar input[type=button] { height: 36px; min-width: 44px; }
+  html.touch #bar { --bar: 50px; }
+  /* Big enough for a finger (44 pixels) */
+  html.touch #bar button, html.touch #bar input[type=button] { height: 44px; min-width: 44px; }
   html.touch #touch { display: flex; flex: none; justify-content: space-between; align-items: flex-end; background: var(--panel);
     padding: 4px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
   /* Upright: the game on top, then the bar, then the controls. The bar's own bottom inset goes. */
@@ -99,6 +107,9 @@
   /* On its side: the pad to the left of the game and the buttons to its right, with the bar under
      the game. Nothing covers the game, so its text stays readable. */
   @media (orientation: landscape) {
+    /* Small enough to leave the game the Mega Drive's 320 pixels across, so far as it can: the
+       pad, the buttons (1.28 pads and 8px) and their margins (56px) take 2.28 pads and 64px */
+    html.touch { --pad-size: clamp(96px, min(20vmin + 70px, (100vw - 384px) / 2.28), 230px); }
     html.touch #app { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto;
       grid-template-areas: "left stage right" "left bar right"; background: var(--panel); }
     html.touch #stage { grid-area: stage; margin: 0; margin-top: env(safe-area-inset-top); }
@@ -327,16 +338,30 @@
       }
     }
 
-    // Show what's held, and tell the engine if it changed
-    function update() {
+    // The buttons all the fingers hold. Only the latest finger on the pad counts (until it lifts):
+    // two directions at once would be a mask the game ignores, stopping the player.
+    function held() {
       var buttons = 0;
-      var lit = new Set();
       var direction = 0;
       fingers.forEach(function (finger) {
-        buttons |= finger.buttons;
+        // In the order the fingers went down, so the last pad finger seen is the latest
         if (finger.kind === "pad") {
-          direction |= finger.buttons;
-        } else if (finger.element) {
+          direction = finger.buttons;
+        } else {
+          buttons |= finger.buttons;
+        }
+      });
+      return { buttons: buttons | direction, direction: direction };
+    }
+
+    // Show what's held, and tell the engine if it changed
+    function update() {
+      var now = held();
+      var buttons = now.buttons;
+      var direction = now.direction;
+      var lit = new Set();
+      fingers.forEach(function (finger) {
+        if (finger.kind !== "pad" && finger.element) {
           lit.add(finger.element);
         }
       });
@@ -486,10 +511,7 @@
     });
     // The engine may start (or load another ROM) with buttons already held
     setInterval(function () {
-      var buttons = 0;
-      fingers.forEach(function (finger) {
-        buttons |= finger.buttons;
-      });
+      var buttons = held().buttons;
       if (buttons !== sent && sendPad(buttons)) {
         sent = buttons;
       }
