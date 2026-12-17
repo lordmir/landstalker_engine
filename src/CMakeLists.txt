@@ -18,6 +18,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     RoomView.cpp
     EntityPlacement.cpp
     Player.cpp
+    RoomExits.cpp
+    RoomSession.cpp
     PlayerAnimation.cpp
     VirtualPad.cpp
     DefaultAssets.cpp

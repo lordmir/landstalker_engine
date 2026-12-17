@@ -134,17 +134,28 @@ EntityPosition FindPlayerStart(const RoomGraphics& room)
         return StandingAt(map, GAME_START_X, GAME_START_Y);
     }
 
-    // A doorway: the player arrives on it. (The game moves the player one cell further for some
-    // stairways, depending on which way they were taken; standing on the stairway itself is
-    // close enough here.)
+    // A doorway: the player arrives on it. Not on a stairway, though, which would take them away at
+    // once: on the cell they arrive on from the other room, a cell past it (towards the wall it
+    // climbs to, from the second room, see RoomWarp::first).
     std::optional<EntityPosition> hidden_doorway;
     for (const RoomWarp& warp : room.warps)
     {
-        if (!CanStandOn(map, warp.x, warp.y))
+        int x = warp.x;
+        int y = warp.y;
+        const int stairs_move = warp.first ? 1 : -1;
+        if (warp.type == RoomWarp::Type::STAIRS_SOUTH_EAST)
+        {
+            y += stairs_move;
+        }
+        else if (warp.type == RoomWarp::Type::STAIRS_SOUTH_WEST)
+        {
+            x += stairs_move;
+        }
+        if (!CanStandOn(map, x, y))
         {
             continue;
         }
-        const EntityPosition position = StandingAt(map, warp.x, warp.y);
+        const EntityPosition position = StandingAt(map, x, y);
         if (IsSpriteHighPriority(map, position))
         {
             return position;

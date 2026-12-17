@@ -29,6 +29,7 @@
 #include "GameText.h"
 #include "EntityPlacement.h"
 #include "Player.h"
+#include "RoomSession.h"
 #include "RoomView.h"
 #include "VirtualPad.h"
 
@@ -49,11 +50,11 @@ struct PlayerGraphics
     SpriteSheet sheet;
     std::array<uint16_t, 16> palette{};
 };
-// The player walking about the room shown, whose graphics the room view has
+// The player walking about the room shown, and from room to room, whose graphics the room view has
 struct PlayerState
 {
     PlayerGraphics graphics;
-    Player walker;
+    RoomSession session;
     // Whether a frame the sheet lacks has been logged: only the first is
     bool frame_substituted = false;
 };
@@ -136,11 +137,12 @@ static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets)
 // has the HUD over its top and the dialogue over its bottom.) Cheap: the view has every frame.
 static void ShowPlayer(RoomView& view, PlayerState& state)
 {
-    if (!state.walker.IsInRoom())
+    const Player& walker = state.session.GetPlayer();
+    if (!walker.IsInRoom())
     {
         return;
     }
-    const SpritePose& pose = state.walker.GetPose();
+    const SpritePose& pose = walker.GetPose();
     // LoadPlayer checked there's always a frame to show
     const SheetFrame frame = *ChooseSheetFrame(state.graphics.sheet, pose);
     if (!frame.exact && !state.frame_substituted)
@@ -149,8 +151,8 @@ static void ShowPlayer(RoomView& view, PlayerState& state)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The player's sprite has no frame %zu in animation %zu: showing sheet frame "
             "%zu instead (and so on for any others missing)", pose.frame, pose.animation, frame.index);
     }
-    const PixelPosition anchor = state.walker.GetAnchor();
-    view.ShowSprite(frame.index, anchor, pose.hflip, state.walker.IsHighPriority());
+    const PixelPosition anchor = walker.GetAnchor();
+    view.ShowSprite(frame.index, anchor, pose.hflip, walker.IsHighPriority());
     view.CentreOn(anchor.x, anchor.y);
 }
 
@@ -174,49 +176,104 @@ static Joypad ReadJoypad()
     return pad;
 }
 
-// Show a room, named in the window title, with the player standing in it. A room that can't be
-// shown is logged, named as such in the title, and leaves the view empty: one bad room in a ROM
-// hack or an edited archive shouldn't stop the rest from being viewed.
+// A room that can't be shown: logged, named as such in the title, and the view left empty. One bad
+// room in a ROM hack or an edited archive shouldn't stop the rest from being viewed.
+static void ShowNoRoom(RoomView& view, uint16_t index, const char* error, Audio* sound)
+{
+    view.Clear();
+    if (sound)
+    {
+        sound->PlayRoomMusic(0xFF);
+    }
+    const std::string title = std::string(PROJECT_NAME) + " - room " + std::to_string(index) + " can't be shown";
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to show room %u: %s", index, error);
+    SDL_SetWindowTitle(graphics->GetWindow(), title.c_str());
+}
+
+// Show a room in the view, with its music, named in the window title. Throws if the view can't
+// show it.
+static void ShowRoomInView(RoomView& view, const RoomGraphics& room, Audio* sound)
+{
+    view.SetRoom(room);
+    if (sound)
+    {
+        sound->PlayRoomMusic(room.info.bgm);
+    }
+    // e.g. "Verla Mine/B1F/240 Revolving Spiked Ball Room (Map327)"
+    const std::string title = std::string(PROJECT_NAME) + " - " + room.info.display_name + " (" +
+        (room.info.display_name == room.info.name ? "" : room.info.name + ", ") + room.info.map + ")";
+    SDL_SetWindowTitle(graphics->GetWindow(), title.c_str());
+    SDL_Log("Showing room %u: %s, %s (%s)", room.info.index, room.info.name.c_str(), room.info.map.c_str(), room.info.display_name.c_str());
+}
+
+// Show a room, with the player standing in it (see FindPlayerStart), ending any room change they
+// were in the middle of
 static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<PlayerState>& player_state, uint16_t index, Audio* sound)
 {
-    std::string title;
+    view.SetBrightness(0);
     try
     {
-        const RoomGraphics room = assets.GetRoom(index);
-        view.SetRoom(room);
-        if (sound)
-        {
-            sound->PlayRoomMusic(room.info.bgm);
-        }
+        RoomGraphics room = assets.GetRoom(index);
+        ShowRoomInView(view, room, sound);
         if (player_state)
         {
-            // Stand the player somewhere sensible in the room (see FindPlayerStart)
-            player_state->walker.Enter(room);
+            player_state->session.Enter(std::move(room));
             ShowPlayer(view, *player_state);
-            const EntityPosition& position = player_state->walker.GetPosition();
+            const Player& walker = player_state->session.GetPlayer();
+            const EntityPosition& position = walker.GetPosition();
             SDL_Log("Player at (%d, %d), z %d, %s priority", position.x, position.y, position.z,
-                player_state->walker.IsHighPriority() ? "high" : "low");
+                walker.IsHighPriority() ? "high" : "low");
         }
-        // e.g. "Verla Mine/B1F/240 Revolving Spiked Ball Room (Map327)"
-        title = std::string(PROJECT_NAME) + " - " + room.info.display_name + " (" +
-            (room.info.display_name == room.info.name ? "" : room.info.name + ", ") + room.info.map + ")";
-        SDL_Log("Showing room %u: %s, %s (%s)", index, room.info.name.c_str(), room.info.map.c_str(), room.info.display_name.c_str());
     }
     catch (const std::exception& e)
     {
-        view.Clear();
-        if (sound)
-        {
-            sound->PlayRoomMusic(0xFF);
-        }
         if (player_state)
         {
-            player_state->walker.Leave();
+            player_state->session.Leave();
         }
-        title = std::string(PROJECT_NAME) + " - room " + std::to_string(index) + " can't be shown";
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to show room %u: %s", index, e.what());
+        ShowNoRoom(view, index, e.what(), sound);
     }
-    SDL_SetWindowTitle(graphics->GetWindow(), title.c_str());
+}
+
+// Show what a frame of the player's session did: their sounds, and a room they've gone into
+static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* sound)
+{
+    const RoomSession::Events& events = session.GetEvents();
+    if (sound)
+    {
+        for (const uint8_t id : events.sounds)
+        {
+            sound->PlayEffect(id);
+        }
+    }
+    // Darkened before a new room is shown, so it never shows at full brightness first
+    view.SetBrightness(session.GetDarkness());
+    if (events.error)
+    {
+        current_room = session.GetRoomIndex();
+        ShowNoRoom(view, current_room, events.error->c_str(), sound);
+        return;
+    }
+    if ((events.room_changed || events.doors_opened) && session.GetRoom())
+    {
+        try
+        {
+            if (events.room_changed)
+            {
+                current_room = session.GetRoomIndex();
+                ShowRoomInView(view, *session.GetRoom(), sound);
+            }
+            else
+            {
+                view.SetRoom(*session.GetRoom()); // The same room, its door open
+            }
+        }
+        catch (const std::exception& e)
+        {
+            session.Leave();
+            ShowNoRoom(view, session.GetRoomIndex(), e.what(), sound);
+        }
+    }
 }
 
 // Step through the rooms, wrapping round at either end
@@ -236,16 +293,19 @@ static void LayOutUi(Hud& hud_box, TextBox& fps_box, DialogueBox& dialogue_box)
 {
     // Whole game pixels (even view units), so each is drawn the same size whatever the view's scale
     const auto snap = [](float units) { return std::floor(units / Graphics::UNITS_PER_GAME_PIXEL) * Graphics::UNITS_PER_GAME_PIXEL; };
-    const unsigned int view_width = graphics->GetWidth();
+    // Lined up against the units wholly on screen, so nothing at the right or bottom is cut off
+    const unsigned int view_width = graphics->GetWholeWidth();
     // The HUD runs along the top, as many whole tiles as fit beside the FPS counter (it widens
     // itself to fit its contents)
     const unsigned int fps_width = fps_box.GetExternalWidthPixels();
     const unsigned int hud_tiles = view_width > fps_width ? (view_width - fps_width) / hud_box.tile_width : 0;
     hud_box.SetExternalWidthTiles(std::max(hud_tiles, 2u));
     // The FPS counter goes at the right, beside the HUD (any gap the HUD's whole tiles leave being
-    // between them, not at the screen's edge), or below the HUD if the view is too narrow for both,
-    // the HUD then having the whole width
-    const bool beside = hud_box.GetExternalWidthPixels() + fps_width <= view_width;
+    // between them, not at the screen's edge), or below the HUD if the view is too narrow for both
+    // with the HUD's parts spaced out, the HUD then having the whole width
+    const unsigned int hud_border_tiles = hud_box.GetExternalWidthTiles() - hud_box.GetInternalWidthTiles();
+    const bool beside = hud_tiles >= hud_box.GetSpacedInternalWidthTiles() + hud_border_tiles &&
+        hud_box.GetExternalWidthPixels() + fps_width <= view_width;
     if (!beside)
     {
         hud_box.SetExternalWidthTiles(std::max(view_width / hud_box.tile_width, 2u));
@@ -254,7 +314,7 @@ static void LayOutUi(Hud& hud_box, TextBox& fps_box, DialogueBox& dialogue_box)
     fps_box.SetY(beside ? 0 : hud_box.GetExternalHeightPixels());
     // The textbox sits in the middle of the bottom of the screen, as in the game
     dialogue_box.SetPosition(snap((view_width - dialogue_box.GetWidthPixels()) / 2),
-        snap(graphics->GetHeight() - dialogue_box.GetHeightPixels()));
+        snap(static_cast<float>(graphics->GetWholeHeight()) - dialogue_box.GetHeightPixels()));
 }
 
 // Set everything up from the ROM or assets archive at path; throws if it can't be used
@@ -321,7 +381,10 @@ static void Init(const std::filesystem::path& path)
             try
             {
                 new_room_view->SetSpriteGraphics(player_graphics->sheet, player_graphics->palette);
-                new_player = PlayerState{std::move(*player_graphics), Player(), false};
+                // Rooms the player walks into come from the same assets
+                std::shared_ptr<const AssetSource> source = assets;
+                new_player = PlayerState{std::move(*player_graphics),
+                    RoomSession([source](uint16_t index) { return source->GetRoom(index); }), false};
             }
             catch (const std::exception& e)
             {
@@ -503,17 +566,22 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     {
         LayOutUi(*hud, *fps, *dialogue);
     }
+    if (!dialogue)
+    {
+        // No ROM yet: no room to change and no player, so the touch controls do nothing (rather
+        // than all being carried out at once when one is loaded, in the frame it loads). Buttons
+        // still held then are sent again by the page.
+        while (VirtualPad::TakeCommand())
+        {
+        }
+        VirtualPad::TakeButtons();
+    }
     if (const auto result = UpdateRom(); result != SDL_APP_CONTINUE)
     {
         return result;
     }
     if (!dialogue)
     {
-        // No ROM yet: no room to change, so the room buttons do nothing (rather than all being
-        // carried out at once when one is loaded)
-        while (VirtualPad::TakeCommand())
-        {
-        }
         graphics->Render(drawables);
         return SDL_APP_CONTINUE;
     }
@@ -531,25 +599,15 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         // never move.)
         if (player && room_view)
         {
-            player->walker.OnTick(ReadJoypad());
-            if (audio && player->walker.IsInRoom())
-            {
-                // As ProcessJumpAndFall does (playermovement.asm:820-823, playerjump.asm): the
-                // landing, then the jump, both on a tick when a jump starts on landing. The
-                // landing is $5E, which the disassembly calls SND_LadderClimb: the names of $5D
-                // and $5E are the wrong way round (climbing a ladder plays $5D, :269-270).
-                const auto& state = player->walker.GetState();
-                if (state.landed)
-                {
-                    audio->PlayEffect(0x5E);
-                }
-                if (state.jumped)
-                {
-                    audio->PlayEffect(0x53); // SND_Jump
-                }
-            }
+            player->session.OnTick(ReadJoypad());
+            ApplySessionEvents(*room_view, player->session, audio.get());
         }
         std::for_each(drawables.begin(), drawables.end(), [tick_count](auto& d){ d->OnTick(tick_count); });
+        // The frame's VBlank: the next of the sounds queued goes to the driver
+        if (audio)
+        {
+            audio->OnTick();
+        }
     });
     if (player && room_view)
     {

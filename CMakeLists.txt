@@ -134,6 +134,41 @@ endfunction()
 AddCubeAudio()
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE cube_audio_driver)
 
+# On the web, the sound plays in an AudioWorklet, on the browser's audio thread (src/Audio.cpp): the
+# Cube driver linked again as a module of its own (cube_worklet.js and .wasm), embedded in dds520
+# with the page's side of it, so the published files stay dds520.html, .js and .wasm. It shares the
+# main build's Cube and yaml-cpp libraries, so it has the same (JavaScript) exceptions.
+if(EMSCRIPTEN)
+    set(WEB_DIR "${CMAKE_SOURCE_DIR}/src/web")
+    add_executable(cube_worklet "${WEB_DIR}/cube_worklet_api.cpp")
+    target_link_libraries(cube_worklet PRIVATE cube_audio_driver yaml-cpp::yaml-cpp)
+    set_target_properties(cube_worklet PROPERTIES SUFFIX ".js")
+    # An AudioWorkletGlobalScope has no fetch or DOM: the page hands the module its wasm
+    # (wasmBinary). These come after CMAKE_EXE_LINKER_FLAGS, so they win over its -sASSERTIONS.
+    # With ENVIRONMENT=worklet alone, Emscripten assumes the newest browsers and uses resizable
+    # ArrayBuffers (Chrome 144, Firefox 145, Safari 26.2): GROWABLE_ARRAYBUFFERS=0 keeps it to plain
+    # memory views, so older browsers run it too.
+    target_link_options(cube_worklet PRIVATE
+        -sASSERTIONS=0 -sENVIRONMENT=worklet -sGROWABLE_ARRAYBUFFERS=0 -sMODULARIZE=1 -sEXPORT_NAME=createCubeModule
+        -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=8MB -sSTACK_SIZE=256KB
+        "-sEXPORTED_FUNCTIONS=_malloc,_free,_Cube_Create,_Cube_Destroy,_Cube_LoadInstruments,_Cube_LoadSamples,_Cube_LoadTrack,_Cube_Command,_cube_render_planar"
+        -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPF32
+        -sINCOMING_MODULE_JS_API=wasmBinary,print,printErr
+        "SHELL:--extern-post-js \"${WEB_DIR}/cube_processor.js\"")
+    set_property(TARGET cube_worklet APPEND PROPERTY LINK_DEPENDS "${WEB_DIR}/cube_processor.js")
+
+    add_dependencies(${CMAKE_PROJECT_NAME} cube_worklet)
+    set(CUBE_WORKLET_DIR "$<TARGET_FILE_DIR:cube_worklet>")
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
+        "SHELL:--pre-js \"${WEB_DIR}/cube_audio.js\""
+        "SHELL:--embed-file \"${CUBE_WORKLET_DIR}/cube_worklet.js@/cube/cube_worklet.js\""
+        "SHELL:--embed-file \"${CUBE_WORKLET_DIR}/cube_worklet.wasm@/cube/cube_worklet.wasm\"")
+    # Relink dds520 whenever the worklet changes (add_dependencies only orders the builds). Only the
+    # .js is a declared output, but emcc writes the .js and .wasm together on every link.
+    set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${WEB_DIR}/cube_audio.js"
+        "$<TARGET_FILE:cube_worklet>")
+endif()
+
 # Keep the emulator notices with native installs and browser distributions.
 get_target_property(CUBE_SOURCE cube_audio_driver SOURCE_DIR)
 foreach(core IN ITEMS ymfm emu76489)

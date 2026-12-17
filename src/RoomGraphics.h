@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,19 @@ struct RoomInfo
     // The lowest floor level in the room (liblandstalker's room_z_begin): the game doesn't apply
     // gravity to the player there (ProcessGravity, gravity.asm)
     int min_level = 0;
+    // The highest (liblandstalker's room_z_end), 0-15: a ladder climbed above it leads to the room
+    // above, and a fall from a pit arrives half a level under it (g_RoomMaxHeight, LoadRoomParams)
+    int max_level = 15;
     uint8_t bgm = 0xFF; // RoomMusicLUT index, or no music
+    // The room this one stands in for as the story goes on (a variant of it), or index if it isn't
+    // one: the last entry of the game's RoomTransitionLookup naming this room as the variant,
+    // whatever its flag (GetOriginalRoomNum, roomwarps.asm)
+    uint16_t original = 0;
+    // Where a pit in this room drops the player (g_RoomFallDest), and where a ladder climbed above
+    // max_level leads (g_RoomClimbDest), if anywhere. As the game uses them: it looks them up for
+    // the original room (LoadFallClimbDests), so a variant's own are never used.
+    std::optional<uint16_t> fall_destination;
+    std::optional<uint16_t> climb_destination;
 };
 
 // A block is 2x2 tiles, as 16-bit tile words in the order top-left, top-right, bottom-left,
@@ -79,24 +92,43 @@ struct RoomMap
     static int GetCellHeight(uint16_t cell) { return (cell >> 8) & 0x0F; }
 };
 
-// A doorway (or stairway) to another room. The player arrives on it from that room, so it is a
-// sensible place to stand when a room is entered (cf. LoadWarps, roomwarps.asm).
+// A doorway (or stairway, or warp pad) to another room: one entry of the game's table of exits
+// (RoomExits), seen from this room. Each entry joins two rooms, the "first" and the "second", with
+// a doorway of the same size in each. The player arrives on it from that room, so it is a sensible
+// place to stand when a room is entered (cf. LoadWarps, roomwarps.asm).
 struct RoomWarp
 {
     enum class Type : uint8_t
     {
         NORMAL,
-        STAIRS_SOUTH_EAST, // liblandstalker's STAIR_SE
-        STAIRS_SOUTH_WEST, // STAIR_SW
-        UNKNOWN,
+        STAIRS_SOUTH_EAST, // liblandstalker's STAIR_SE: the arrival cell moves one cell along y
+        STAIRS_SOUTH_WEST, // STAIR_SW: along x
+        UNKNOWN,           // No move (no release has one)
     };
 
     int x = 0;          // The doorway's first cell, in this room's map space
     int y = 0;
-    int width = 1;      // Cells, along x and y
+    int width = 1;      // Cells, along x and y (both over 1 is taken as one cell, as the game does)
     int height = 1;
     uint16_t target = 0; // The room it leads to
+    int target_x = 0;   // That room's doorway's first cell, in its map space (before any stairs move)
+    int target_y = 0;
+    // For stairs, whether this room is the entry's first room. Stairs move the arrival cell back a
+    // cell (-1) going from the first room to the second, and on a cell (+1) going the other way,
+    // so the player arrives past the other room's stairs cell rather than on it. (Other warps don't
+    // use it. A ROM gives it for every warp, and so does an archive's direction key; an archive
+    // made before that key existed doesn't say, and the engine works it out only for stairs,
+    // leaving it true for the rest.)
+    bool first = true;
     Type type = Type::NORMAL;
+};
+
+// A door's graphic, which opens when the player walks into the doorway (DoorTable, doors.asm)
+struct RoomDoor
+{
+    int x = 0;      // Its corner cell: the doorway's first cell, in this room's map space
+    int y = 0;
+    uint8_t size = 0; // 0-3: liblandstalker's Door::Size (how many blocks the graphic covers)
 };
 
 struct RoomGraphics
@@ -108,6 +140,7 @@ struct RoomGraphics
                                        // (0x000), 1 is 0x0CCC, 2-14 the room's 13 colours, 15 is 0x000
     RoomMap map;
     std::vector<RoomWarp> warps; // In the game's order
+    std::vector<RoomDoor> doors; // In the game's order
 };
 
 #endif // _ROOM_GRAPHICS_H_

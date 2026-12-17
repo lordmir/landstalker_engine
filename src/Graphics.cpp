@@ -32,13 +32,17 @@ static void FollowCanvas(SDL_Window* window)
         return;
     }
     // The pixels the canvas should hold, as SDL works them out from the window's size (its own
-    // handler for the browser window's resizing uses the unrounded size, which can be one off)
+    // handler for the browser window's resizing uses the unrounded size, which can be one off).
+    // SDL keeps the ratio as a float and rounds in single precision (Emscripten_SetWindowSize):
+    // in double, a size whose product lands near .5 can round the other way, and the canvas would
+    // then be set again every frame.
     static double last_ratio = 0.0;
     const double ratio = emscripten_get_device_pixel_ratio();
+    const float sdl_ratio = static_cast<float>(ratio);
     int canvas_width = 0;
     int canvas_height = 0;
     emscripten_get_canvas_element_size(canvas, &canvas_width, &canvas_height);
-    const bool canvas_wrong = canvas_width != std::lround(new_width * ratio) || canvas_height != std::lround(new_height * ratio);
+    const bool canvas_wrong = canvas_width != SDL_lroundf(new_width * sdl_ratio) || canvas_height != SDL_lroundf(new_height * sdl_ratio);
     if (new_width != width || new_height != height || ratio != last_ratio || canvas_wrong)
     {
         // Sets the number of pixels the canvas holds, for its size on the page and the pixel ratio
@@ -154,6 +158,8 @@ bool Graphics::UpdateView()
     const float units_per_pixel = static_cast<float>(UNITS_PER_GAME_PIXEL) / pixel_size;
     width = static_cast<unsigned int>(std::ceil(output_width * units_per_pixel));
     height = static_cast<unsigned int>(std::ceil(output_height * units_per_pixel));
+    whole_width = static_cast<unsigned int>(std::floor(output_width * units_per_pixel));
+    whole_height = static_cast<unsigned int>(std::floor(output_height * units_per_pixel));
     if (!SDL_SetRenderScale(renderer, 1.0f / units_per_pixel, 1.0f / units_per_pixel))
     {
         SDL_Log("Couldn't set the view's scale: %s", SDL_GetError());

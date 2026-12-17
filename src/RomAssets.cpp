@@ -235,7 +235,30 @@ RoomGraphics RomAssets::GetRoom(uint16_t index) const
     out.info.secondary_blockset = blocksets.back()->GetName();
     out.info.palette = palettes[room->room_palette]->GetName();
     out.info.min_level = room->room_z_begin;
+    out.info.max_level = room->room_z_end;
     out.info.bgm = room->bgm;
+    // A room that stands in for another as the story goes on (a variant) is the other room, its
+    // "original", for its warps and where its pits and ladders lead (GetOriginalRoomNum,
+    // roomwarps.asm: the last entry naming it as the variant gives the original)
+    uint16_t original = index;
+    for (const auto& transition : room_data->GetTransitions(index))
+    {
+        if (transition.dst_rm == index)
+        {
+            original = transition.src_rm;
+        }
+    }
+    out.info.original = original;
+    // The original's entries of the game's tables (LoadFallClimbDests): none, or a room that isn't
+    // there (which the game couldn't load either), is nowhere to go
+    if (room_data->HasFallDestination(original) && room_data->GetFallDestination(original) < room_data->GetRoomCount())
+    {
+        out.info.fall_destination = room_data->GetFallDestination(original);
+    }
+    if (room_data->HasClimbDestination(original) && room_data->GetClimbDestination(original) < room_data->GetRoomCount())
+    {
+        out.info.climb_destination = room_data->GetClimbDestination(original);
+    }
 
     out.tileset = ToTileImages(*tileset->GetData());
     for (const auto& entry : blocksets)
@@ -283,17 +306,35 @@ RoomGraphics RomAssets::GetRoom(uint16_t index) const
     }
 
     // A warp joins two rooms, and holds a doorway cell in each: this room's is (x1, y1) if it is
-    // room1, otherwise (x2, y2), as RoomToYaml writes a warp's source
-    for (const auto& warp : room_data->GetWarpsForRoom(index))
+    // room1, otherwise (x2, y2), as RoomToYaml writes a warp's source. A variant room (see
+    // RoomInfo::original) has its own warps, then its original's (LoadAllWarps, roomwarps.asm).
+    auto warps = room_data->GetWarpsForRoom(index);
+    std::vector<uint16_t> warp_rooms(warps.size(), index);
+    if (original != index)
     {
-        const bool first = warp.room1 == index;
+        const auto original_warps = room_data->GetWarpsForRoom(original);
+        warps.insert(warps.end(), original_warps.begin(), original_warps.end());
+        warp_rooms.resize(warps.size(), original);
+    }
+    for (std::size_t i = 0; i < warps.size(); ++i)
+    {
+        const auto& warp = warps[i];
+        const bool first = warp.room1 == warp_rooms[i];
         RoomWarp& added = out.warps.emplace_back();
         added.x = first ? warp.x1 : warp.x2;
         added.y = first ? warp.y1 : warp.y2;
         added.width = warp.x_size;
         added.height = warp.y_size;
         added.target = first ? warp.room2 : warp.room1;
+        added.target_x = first ? warp.x2 : warp.x1;
+        added.target_y = first ? warp.y2 : warp.y1;
+        added.first = first;
         added.type = static_cast<RoomWarp::Type>(warp.type); // The same four types, in the same order
+    }
+    // liblandstalker's door cells are heightmap cells
+    for (const auto& door : room_data->GetDoors(index))
+    {
+        out.doors.push_back({door.x + RoomMap::HEIGHTMAP_OFFSET, door.y + RoomMap::HEIGHTMAP_OFFSET, static_cast<uint8_t>(door.size)});
     }
     CheckRoomReferences(out, room_error.substr(0, room_error.size() - 1));
     return out;

@@ -30,9 +30,12 @@ public:
     // Fit the view to the window, which may have changed size or moved to another display, and
     // say whether the view changed. To be called before each frame is drawn.
     bool UpdateView();
-    // The view's size, in view units
+    // The view's size, in view units, counting a last unit that's partly off the window's edge
     unsigned int GetWidth() const { return width; }
     unsigned int GetHeight() const { return height; }
+    // The units wholly in the window: what to line things up against its right and bottom edges by
+    unsigned int GetWholeWidth() const { return whole_width; }
+    unsigned int GetWholeHeight() const { return whole_height; }
 
     // View units per game pixel
     static constexpr int UNITS_PER_GAME_PIXEL = 2;
@@ -50,6 +53,8 @@ private:
     
     unsigned int width;
     unsigned int height;
+    unsigned int whole_width = 0;
+    unsigned int whole_height = 0;
     int output_width = 0;
     int output_height = 0;
     int pixel_size = 0; // Output pixels per game pixel; 0 until the view is first fitted

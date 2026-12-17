@@ -10,6 +10,8 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <utility>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <set>
@@ -742,6 +744,11 @@ RoomGraphics ArchiveAssets::GetRoom(uint16_t index) const
     {
         out.info.min_level = RequireInt(room, "room_z_begin", 0, 0x0F, path + " in " + files->GetName());
     }
+    // Likewise: only needed for pits and ladders. (Without it, the highest level there is.)
+    if (room["room_z_end"])
+    {
+        out.info.max_level = RequireInt(room, "room_z_end", 0, 0x0F, path + " in " + files->GetName());
+    }
 
     const std::string tileset_base = "graphics/tilesets/" + out.info.tileset;
     out.tileset = ReadTileImages(*files, tileset_base);
@@ -756,15 +763,119 @@ RoomGraphics ArchiveAssets::GetRoom(uint16_t index) const
     out.palette = ReadRoomPalette(out.info.palette);
     out.map = ReadRoomMap(out.info.map);
     CheckRoomReferences(out, path + " in " + files->GetName());
-    out.warps = ReadRoomWarps(room, path + " in " + files->GetName());
+    out.warps = ReadRoomWarps(room, index, out.map, path + " in " + files->GetName());
+    out.doors = ReadRoomDoors(room, path + " in " + files->GetName());
+    // A room that stands in for another as the story goes on (a variant) has its own warps, then
+    // the other room's, its "original" (LoadAllWarps, roomwarps.asm): the destination of the last
+    // of its room_transitions with on_flag_set: false, the entries for the rooms it is the variant
+    // of (GetOriginalRoomNum's lookup, from this room's side)
+    const uint16_t original = ReadOriginalRoom(room, index, path + " in " + files->GetName());
+    out.info.original = original;
+    if (original == index)
+    {
+        out.info.fall_destination = ReadRoomDestination(room, "fall_destination", path + " in " + files->GetName());
+        out.info.climb_destination = ReadRoomDestination(room, "climb_destination", path + " in " + files->GetName());
+    }
+    else
+    {
+        const std::string& original_name = room_names[original];
+        const std::string original_path = "rooms/" + original_name + ".yaml";
+        try
+        {
+            const YAML::Node original_yaml = ParseYaml(*files, original_path);
+            const YAML::Node original_room = original_yaml.IsMap() ? original_yaml[original_name] : YAML::Node();
+            if (!original_room || !original_room.IsMap())
+            {
+                throw std::runtime_error(original_path + " in " + files->GetName() + " has no " + original_name);
+            }
+            const YAML::Node original_map = original_room["map"];
+            if (!original_map || !original_map.IsScalar() || !IsAssetName(original_map.Scalar()))
+            {
+                throw std::runtime_error(original_path + " in " + files->GetName() + " has no map");
+            }
+            const auto original_warps = ReadRoomWarps(original_room, original, ReadRoomMap(original_map.Scalar()), original_path + " in " + files->GetName());
+            out.warps.insert(out.warps.end(), original_warps.begin(), original_warps.end());
+            // Where its pits and ladders lead are the original's too (LoadFallClimbDests looks them
+            // up for GetOriginalRoomNum's room): the variant's own keys are never used. (In the
+            // game's data, several variants have none where their original has one.)
+            out.info.fall_destination = ReadRoomDestination(original_room, "fall_destination", original_path + " in " + files->GetName());
+            out.info.climb_destination = ReadRoomDestination(original_room, "climb_destination", original_path + " in " + files->GetName());
+        }
+        catch (const std::exception& e)
+        {
+            throw std::runtime_error(std::string(e.what()) + " (needed for " + name + ", which stands in for " + original_name + ")");
+        }
+    }
     return out;
 }
 
-std::vector<RoomWarp> ArchiveAssets::ReadRoomWarps(const YAML::Node& room, const std::string& where) const
+uint16_t ArchiveAssets::ReadOriginalRoom(const YAML::Node& room, uint16_t index, const std::string& where) const
 {
-    // RoomToYaml's warps, each { type: 0, size: {width: 1, height: 1}, target: Room233,
-    // source: {x: 40, y: 26}, destination: {x: 19, y: 19} }, source being this room's doorway cell.
-    // Checked as RoomToYaml::ImportFromYaml checks them, so what loads here loads in liblandstalker too.
+    // RoomToYaml's flags.room_transitions, each { flag: 3, on_flag_set: false, destination: Room185 }
+    const YAML::Node flags = room["flags"];
+    const YAML::Node list = flags && flags.IsMap() ? flags["room_transitions"] : YAML::Node();
+    uint16_t original = index;
+    if (!list || !list.IsSequence())
+    {
+        return original;
+    }
+    for (std::size_t i = 0; i < list.size(); ++i)
+    {
+        const YAML::Node entry = list[i];
+        const std::string context = where + ": flags.room_transitions[" + std::to_string(i) + "]";
+        if (!entry.IsMap() || !entry["on_flag_set"] || !entry["destination"] || !entry["destination"].IsScalar())
+        {
+            throw std::runtime_error(context + " needs on_flag_set and destination");
+        }
+        bool on_flag_set = true;
+        if (!YAML::convert<bool>::decode(entry["on_flag_set"], on_flag_set))
+        {
+            throw std::runtime_error(context + ".on_flag_set is not true or false");
+        }
+        if (on_flag_set)
+        {
+            continue;
+        }
+        const auto destination = std::find(room_names.begin(), room_names.end(), entry["destination"].Scalar());
+        if (destination == room_names.end())
+        {
+            throw std::runtime_error(context + ".destination \"" + entry["destination"].Scalar() + "\" is not a room in rooms/rooms.yaml");
+        }
+        original = static_cast<uint16_t>(destination - room_names.begin());
+    }
+    return original;
+}
+
+std::optional<uint16_t> ArchiveAssets::ReadRoomDestination(const YAML::Node& room, const char* key, const std::string& where) const
+{
+    // RoomToYaml's fall_destination and climb_destination: none, or a room's name, resolved as
+    // RoomToYaml::ImportFromYaml resolves them. The engine is more lenient than that import: a
+    // missing key (which the import takes as "leave the value alone") and a null both mean none.
+    const YAML::Node node = room[key];
+    if (!node || node.IsNull())
+    {
+        return std::nullopt;
+    }
+    const std::string name = node.IsScalar() ? node.Scalar() : std::string{};
+    if (name == "none")
+    {
+        return std::nullopt;
+    }
+    const auto found = std::find(room_names.begin(), room_names.end(), name);
+    if (found == room_names.end())
+    {
+        throw std::runtime_error(where + ": " + key + " \"" + name + "\" is not a room in rooms/rooms.yaml");
+    }
+    return static_cast<uint16_t>(found - room_names.begin());
+}
+
+std::vector<RoomWarp> ArchiveAssets::ReadRoomWarps(const YAML::Node& room, uint16_t index, const RoomMap& map, const std::string& where) const
+{
+    // RoomToYaml's warps, each { type: 0, direction: forward, size: {width: 1, height: 1},
+    // target: Room233, source: {x: 40, y: 26}, destination: {x: 19, y: 19} }, source being this
+    // room's doorway cell. direction says which room comes first in the game's table: forward,
+    // this one; reverse, the target. Checked as RoomToYaml::ImportFromYaml checks them, so what
+    // loads here loads in liblandstalker too.
     std::vector<RoomWarp> warps;
     const YAML::Node list = room["warps"];
     if (!list || list.IsNull())
@@ -796,8 +907,46 @@ std::vector<RoomWarp> ArchiveAssets::ReadRoomWarps(const YAML::Node& room, const
         warp.x = RequireInt(source, "x", 0, 0xFF, context + ".source");
         warp.y = RequireInt(source, "y", 0, 0xFF, context + ".source");
         const YAML::Node destination = RequireMap(node, "destination", context);
-        RequireInt(destination, "x", 0, 0xFF, context + ".destination");
-        RequireInt(destination, "y", 0, 0xFF, context + ".destination");
+        warp.target_x = RequireInt(destination, "x", 0, 0xFF, context + ".destination");
+        warp.target_y = RequireInt(destination, "y", 0, 0xFF, context + ".destination");
+        const YAML::Node direction = node["direction"];
+        if (direction)
+        {
+            const std::string value = direction.IsScalar() ? direction.Scalar() : std::string{};
+            if (value != "forward" && value != "reverse")
+            {
+                throw std::runtime_error(context + ".direction \"" + value + "\" is not forward or reverse");
+            }
+            warp.first = value == "forward";
+        }
+        // Which end of the game's table entry this room is matters only for stairs. An archive
+        // made before the direction key doesn't say (RoomToYaml wrote this room's doorway as the
+        // source whichever end it was), but it shows in the map: in the second room, the player
+        // arrives from the first on the cells just before the stairway (along the axis the arrival
+        // moves), so those are floor a level or so from the stairs; in the first room, the stairs
+        // climb from a wall or a drop. Room 358 (one wall, one floor cell beside its stairway) and
+        // room 369 (one wall, one floor cell five levels below) need both tests. This gives every
+        // release's table, as LoadAllWarps builds it, for all 241 stairways.
+        else if (warp.type == RoomWarp::Type::STAIRS_SOUTH_EAST || warp.type == RoomWarp::Type::STAIRS_SOUTH_WEST)
+        {
+            const bool along_y = warp.type == RoomWarp::Type::STAIRS_SOUTH_EAST;
+            // The game takes a doorway that's over one cell both ways as one cell
+            const int across = warp.width > 1 && warp.height > 1 ? 1 : along_y ? warp.width : warp.height;
+            constexpr uint16_t IMPASSABLE = 0x4000;
+            constexpr int REACH = 1; // Levels between a stairs cell and the floor that leads onto it
+            warp.first = true;
+            for (int i = 0; i < across; ++i)
+            {
+                const int x = along_y ? warp.x + i : warp.x;
+                const int y = along_y ? warp.y : warp.y + i;
+                const uint16_t stairs = map.GetHeightmapCell(x, y);
+                const uint16_t before = map.GetHeightmapCell(x - (along_y ? 0 : 1), y - (along_y ? 1 : 0));
+                if ((before & IMPASSABLE) == 0 && std::abs(RoomMap::GetCellHeight(before) - RoomMap::GetCellHeight(stairs)) <= REACH)
+                {
+                    warp.first = false;
+                }
+            }
+        }
         const YAML::Node target = node["target"];
         const std::string target_name = target && target.IsScalar() ? target.Scalar() : std::string{};
         const auto found = std::find(room_names.begin(), room_names.end(), target_name);
@@ -806,8 +955,45 @@ std::vector<RoomWarp> ArchiveAssets::ReadRoomWarps(const YAML::Node& room, const
             throw std::runtime_error(context + ".target \"" + target_name + "\" is not a room in rooms/rooms.yaml");
         }
         warp.target = static_cast<uint16_t>(found - room_names.begin());
+        if (warp.target == index && !warp.first)
+        {
+            // A warp within one room runs only from the first cell to the second (roomwarps.asm
+            // matches room1 first): written from the second's end, it leads back to the source
+            std::swap(warp.x, warp.target_x);
+            std::swap(warp.y, warp.target_y);
+            warp.first = true;
+        }
     }
     return warps;
+}
+
+std::vector<RoomDoor> ArchiveAssets::ReadRoomDoors(const YAML::Node& room, const std::string& where) const
+{
+    // RoomToYaml's doors, each { x: 12, y: 6, size: 0 }, in heightmap cells
+    std::vector<RoomDoor> doors;
+    const YAML::Node list = room["doors"];
+    if (!list || list.IsNull())
+    {
+        return doors;
+    }
+    if (!list.IsSequence())
+    {
+        throw std::runtime_error(where + ": doors is not a list");
+    }
+    for (std::size_t i = 0; i < list.size(); ++i)
+    {
+        const YAML::Node node = list[i];
+        const std::string context = where + ": doors[" + std::to_string(i) + "]";
+        if (!node.IsMap())
+        {
+            throw std::runtime_error(context + " is not a map");
+        }
+        RoomDoor& door = doors.emplace_back();
+        door.x = RequireInt(node, "x", 0, 0x3F, context) + RoomMap::HEIGHTMAP_OFFSET;
+        door.y = RequireInt(node, "y", 0, 0x3F, context) + RoomMap::HEIGHTMAP_OFFSET;
+        door.size = static_cast<uint8_t>(RequireInt(node, "size", 0, 3, context));
+    }
+    return doors;
 }
 
 std::optional<SpriteSheet> ArchiveAssets::GetSprite(uint8_t id) const

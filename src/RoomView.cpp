@@ -2,6 +2,7 @@
 #include "Graphics.h"
 #include "Palette.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -57,13 +58,25 @@ void RoomView::DestroySpriteFrames(SpriteFrames& frames)
     frames = SpriteFrames{};
 }
 
-RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis)
+RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, int level)
 {
     // Colour 0 is transparent, as are the entries after the 16: what's behind shows through
     Colours colours{};
     for (std::size_t i = 0; i < genesis.size(); ++i)
     {
-        colours[i] = Palette::GenesisToSdlColour(genesis[i]);
+        // Each component is 3 bits (in bits 1-3 of its nibble): down by level, stopping at 0
+        // (DarkenColour, palette.asm)
+        uint16_t colour = genesis[i];
+        if (level > 0)
+        {
+            colour = 0;
+            for (int shift = 0; shift < 12; shift += 4)
+            {
+                const int component = (genesis[i] >> (shift + 1)) & 7;
+                colour |= static_cast<uint16_t>(std::max(component - level, 0) << (shift + 1));
+            }
+        }
+        colours[i] = Palette::GenesisToSdlColour(colour);
     }
     colours[0].a = 0;
     return colours;
@@ -126,17 +139,23 @@ SDL_Texture* RoomView::CreateRgbaTexture(const RoomLayerImage& image, const Colo
 
 void RoomView::SetRoom(const RoomGraphics& room)
 {
-    const Colours colours = ToColours(room.palette);
+    const Colours colours = ToColours(room.palette, darkness);
 
     // Make every part before replacing any, so a failure leaves the old room showing in its own
     // colours
     std::array<SDL_Texture*, LAYER_PART_COUNT> textures{};
+    std::array<RoomLayerImage, LAYER_PART_COUNT> images;
     try
     {
-        textures[BACKGROUND_LOW] = CreateImageTexture(ComposeRoomLayer(room, RoomLayer::BACKGROUND, TilePriority::LOW), palette, colours);
-        textures[FOREGROUND_LOW] = CreateImageTexture(ComposeRoomLayer(room, RoomLayer::FOREGROUND, TilePriority::LOW), palette, colours);
-        textures[BACKGROUND_HIGH] = CreateImageTexture(ComposeRoomLayer(room, RoomLayer::BACKGROUND, TilePriority::HIGH), palette, colours);
-        textures[FOREGROUND_HIGH] = CreateImageTexture(ComposeRoomLayer(room, RoomLayer::FOREGROUND, TilePriority::HIGH), palette, colours);
+        images[BACKGROUND_LOW] = ComposeRoomLayer(room, RoomLayer::BACKGROUND, TilePriority::LOW);
+        images[FOREGROUND_LOW] = ComposeRoomLayer(room, RoomLayer::FOREGROUND, TilePriority::LOW);
+        images[BACKGROUND_HIGH] = ComposeRoomLayer(room, RoomLayer::BACKGROUND, TilePriority::HIGH);
+        images[FOREGROUND_HIGH] = ComposeRoomLayer(room, RoomLayer::FOREGROUND, TilePriority::HIGH);
+        for (std::size_t i = 0; i < textures.size(); ++i)
+        {
+            textures[i] = CreateImageTexture(images[i], palette, colours);
+        }
+        // (Had making one turn 8-bit textures off, the ones before are coloured anyway: as now)
     }
     catch (...)
     {
@@ -149,6 +168,8 @@ void RoomView::SetRoom(const RoomGraphics& room)
     DestroyTextures();
     HideSprite();
     layer_parts = textures;
+    room_palette = room.palette;
+    layer_images = use_indexed ? std::array<RoomLayerImage, LAYER_PART_COUNT>{} : std::move(images);
     SDL_SetPaletteColors(palette, colours.data(), 0, static_cast<int>(colours.size()));
     width = GetRoomPixelWidth(room.map);
     height = GetRoomPixelHeight(room.map);
@@ -158,6 +179,7 @@ void RoomView::SetRoom(const RoomGraphics& room)
 void RoomView::Clear()
 {
     DestroyTextures();
+    layer_images = {};
     HideSprite();
     width = 0;
     height = 0;
@@ -167,7 +189,8 @@ void RoomView::Clear()
 
 void RoomView::SetSpriteGraphics(const SpriteSheet& sheet, const std::array<uint16_t, 16>& genesis)
 {
-    const Colours colours = ToColours(genesis);
+    const Colours colours = ToColours(genesis, darkness);
+    std::vector<RoomLayerImage> images;
     // Make every frame before replacing any, so a failure leaves the old graphics
     SpriteFrames frames;
     frames.width = sheet.frame_width;
@@ -192,6 +215,7 @@ void RoomView::SetSpriteGraphics(const SpriteSheet& sheet, const std::array<uint
                 pixel &= 0x0F;
             }
             frames.textures.push_back(CreateImageTexture(image, sprite_palette, colours));
+            images.push_back(std::move(image));
         }
     }
     catch (...)
@@ -202,7 +226,57 @@ void RoomView::SetSpriteGraphics(const SpriteSheet& sheet, const std::array<uint
     DestroySpriteFrames(sprite_frames);
     sprite_frames = std::move(frames);
     HideSprite();
+    sprite_palette_colours = genesis;
+    sprite_images = use_indexed ? std::vector<RoomLayerImage>{} : std::move(images);
     SDL_SetPaletteColors(sprite_palette, colours.data(), 0, static_cast<int>(colours.size()));
+}
+
+void RoomView::SetBrightness(int level)
+{
+    level = std::clamp(level, 0, BLACK);
+    if (level == darkness)
+    {
+        return;
+    }
+    darkness = level;
+    const Colours colours = ToColours(room_palette, darkness);
+    const Colours sprite_colours = ToColours(sprite_palette_colours, darkness);
+    // The 8-bit textures take their colours from the palettes as they're drawn
+    SDL_SetPaletteColors(palette, colours.data(), 0, static_cast<int>(colours.size()));
+    SDL_SetPaletteColors(sprite_palette, sprite_colours.data(), 0, static_cast<int>(sprite_colours.size()));
+    if (!use_indexed)
+    {
+        RecolourTextures();
+    }
+}
+
+void RoomView::RecolourTextures()
+{
+    try
+    {
+        const Colours colours = ToColours(room_palette, darkness);
+        for (std::size_t i = 0; i < layer_parts.size(); ++i)
+        {
+            if (layer_parts[i] && layer_images[i].width > 0)
+            {
+                SDL_Texture* texture = CreateRgbaTexture(layer_images[i], colours);
+                SDL_DestroyTexture(layer_parts[i]);
+                layer_parts[i] = texture;
+            }
+        }
+        const Colours sprite_colours = ToColours(sprite_palette_colours, darkness);
+        for (std::size_t i = 0; i < sprite_frames.textures.size() && i < sprite_images.size(); ++i)
+        {
+            SDL_Texture* texture = CreateRgbaTexture(sprite_images[i], sprite_colours);
+            SDL_DestroyTexture(sprite_frames.textures[i]);
+            sprite_frames.textures[i] = texture;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        // The fade shows wrongly, but the game goes on
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Unable to recolour the room: %s", e.what());
+    }
 }
 
 void RoomView::ShowSprite(std::size_t frame, PixelPosition anchor, bool hflip, bool high_priority)

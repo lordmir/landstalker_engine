@@ -50,6 +50,13 @@ public:
     void SetLayerVisible(RoomLayer layer, bool visible);
     bool IsLayerVisible(RoomLayer layer) const;
 
+    // Darken the room and the sprite as the game fades them (DarkenPalette, palette.asm): each of
+    // a colour's three components down by level (of 7), 0 being as they are and 7 black. Rooms and
+    // sprite graphics set later are darkened likewise. Cheap with 8-bit textures (a palette change);
+    // otherwise each change makes the textures again.
+    void SetBrightness(int level);
+    static constexpr int BLACK = 7;
+
     void Draw(SDL_Renderer* renderer) override;
 
 private:
@@ -86,7 +93,9 @@ private:
         bool high_priority = true;
     };
 
-    static Colours ToColours(const std::array<uint16_t, 16>& palette);
+    static Colours ToColours(const std::array<uint16_t, 16>& palette, int darkness = 0);
+    // Make the textures again from the images kept for them (32-bit textures, after a fade step)
+    void RecolourTextures();
     SDL_Texture* CreateImageTexture(const RoomLayerImage& image, SDL_Palette* image_palette, const Colours& image_colours);
     SDL_Texture* CreateRgbaTexture(const RoomLayerImage& image, const Colours& image_colours) const;
     void DestroyTextures();
@@ -108,6 +117,12 @@ private:
     std::array<bool, 2> layer_visible{true, true}; // Indexed by RoomLayer
     SpriteFrames sprite_frames;
     Sprite sprite;
+    int darkness = 0; // See SetBrightness
+    std::array<uint16_t, 16> room_palette{};   // Genesis colours, undarkened
+    std::array<uint16_t, 16> sprite_palette_colours{};
+    // With 32-bit textures, the images they were made from, to colour them again for a fade
+    std::array<RoomLayerImage, LAYER_PART_COUNT> layer_images;
+    std::vector<RoomLayerImage> sprite_images;
     int width = 0;
     int height = 0;
     // The point of the room's layer images in the middle of the view, in game pixels

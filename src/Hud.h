@@ -31,6 +31,8 @@ public:
     // The narrowest the HUD can be and still fit everything (at the caps), without the gaps between
     // its parts: it widens itself to this. (It fits the narrowest view, the Mega Drive's 320 pixels.)
     unsigned int GetMinimumInternalWidthTiles() const;
+    // And with every gap between the parts
+    unsigned int GetSpacedInternalWidthTiles() const;
 protected:
     virtual void PrepareTilemap() override;
 private:

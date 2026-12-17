@@ -18,8 +18,9 @@
 <style>
   :root {
     /* The direction pad's diameter: the other controls are sized from it. Small enough that the
-       pad and the buttons fit side by side across the narrowest phone. */
-    --pad-size: clamp(96px, min(20vmin + 70px, 43vw - 18px), 230px);
+       pad and the buttons fit side by side across the narrowest phone, and leave a phone on its
+       side most of its height for the game. */
+    --pad-size: clamp(84px, min(17vmin + 60px, 43vw - 18px), 196px);
     --pad: var(--pad-size);
     --big: calc(var(--pad) * 0.5);
     --small: calc(var(--pad) * 0.39);
@@ -84,8 +85,11 @@
   .pad .arrow { fill: var(--ink); }
   .pad .tick { fill: var(--ink); opacity: 0.6; }
   .buttons { position: relative; flex: none; width: calc(var(--small) * 2 + var(--big) + 8px); height: var(--pad); touch-action: none; }
-  /* (Whole pixels too, as the pad is) */
-  .buttons { width: round(up, calc(var(--small) * 2 + var(--big) + 8px), 1px); }
+  /* (Whole pixels too, as the pad is, where the browser has round(): without it, a value with
+     var() in it would leave the width at nothing rather than be skipped) */
+  @supports (width: round(1px, 1px)) {
+    .buttons { width: round(up, calc(var(--small) * 2 + var(--big) + 8px), 1px); }
+  }
   .buttons button { position: absolute; appearance: none; -webkit-appearance: none; margin: 0; padding: 0; border: 2px solid var(--ink);
     border-radius: 50%; background: var(--fill); color: #fff; font: bold 20px system-ui, sans-serif; touch-action: none; }
   .buttons button.on { background: var(--down); }
@@ -104,19 +108,20 @@
   /* Upright: the game on top, then the bar, then the controls. The bar's own bottom inset goes. */
   html.touch #bar { padding-bottom: 3px; }
 
-  /* On its side: the pad to the left of the game and the buttons to its right, with the bar under
-     the game. Nothing covers the game, so its text stays readable. */
+  /* On its side: the game has the whole width, however wide the screen, with the bar under it, and
+     the pad and the buttons over its bottom corners. The game's text box is in the middle of its
+     bottom edge: where the controls would cover its ends (a small phone), they move up above it
+     (--lift, set by the script below), so its text stays readable. */
   @media (orientation: landscape) {
-    /* Small enough to leave the game the Mega Drive's 320 pixels across, so far as it can: the
-       pad, the buttons (1.28 pads and 8px) and their margins (56px) take 2.28 pads and 64px */
-    html.touch { --pad-size: clamp(96px, min(20vmin + 70px, (100vw - 384px) / 2.28), 230px); }
-    html.touch #app { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto;
-      grid-template-areas: "left stage right" "left bar right"; background: var(--panel); }
-    html.touch #stage { grid-area: stage; margin: 0; margin-top: env(safe-area-inset-top); }
-    html.touch #bar { grid-area: bar; padding-left: 8px; padding-right: 8px; padding-bottom: max(3px, env(safe-area-inset-bottom)); }
-    html.touch #touch { display: contents; }
-    html.touch .pad { grid-area: left; align-self: end; margin: 0 14px max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
-    html.touch .buttons { grid-area: right; align-self: end; margin: 0 max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) 14px; }
+    html.touch #app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-areas: "stage" "bar"; background: var(--panel); }
+    html.touch #stage { grid-area: stage; }
+    html.touch #bar { grid-area: bar; padding-bottom: max(3px, env(safe-area-inset-bottom)); }
+    /* Over the game, so a darker fill, to show up over a bright room as well as a dark one */
+    html.touch #touch { display: contents; --fill: rgba(0, 0, 0, 0.3); }
+    html.touch .pad, html.touch .buttons { grid-area: stage; align-self: end; z-index: 1; margin-bottom: calc(14px + var(--lift, 0px)); }
+    html.touch .pad { justify-self: start; margin-left: max(14px, env(safe-area-inset-left)); }
+    html.touch .buttons { justify-self: end; margin-right: max(14px, env(safe-area-inset-right)); }
     html.touch #help { display: none; }
   }
 </style>
@@ -537,10 +542,52 @@
       }
     }, { passive: false });
 
+    // On its side, the pad and the buttons are over the game's bottom corners. Where they would
+    // cover the ends of its text box, they go up above it, if the game is tall enough for that.
+    // The box is where the engine puts it: the game's 40 by 9 tiles (TextBoxTilemap), in the
+    // middle of the bottom of the view (LayOutUi), drawn at the engine's scale (ChoosePixelSize,
+    // src/Graphics.cpp).
+    var stage = document.getElementById("stage");
+    var buttonsBox = document.getElementById("buttons");
+    var landscape = window.matchMedia ? window.matchMedia("(orientation: landscape)") : null;
+    var BOX_WIDTH = 320, BOX_HEIGHT = 72, MIN_WIDTH = 320, MIN_HEIGHT = 224; // In game pixels
+    var BOX_GAP = 8; // CSS pixels between the box and the controls above it
+    var MARGIN = 14; // The controls' own margin below them (see the CSS)
+    function placeControls() {
+      var lift = 0;
+      if (root.classList.contains("touch") && landscape && landscape.matches) {
+        var area = stage.getBoundingClientRect();
+        var ratio = window.devicePixelRatio || 1;
+        var width = Math.round(area.width * ratio), height = Math.round(area.height * ratio);
+        // Screen pixels to the game pixel, as the engine chooses them
+        var size = Math.max(Math.min(Math.round(2 * ratio), Math.floor(width / MIN_WIDTH), Math.floor(height / MIN_HEIGHT)), 1);
+        var boxWidth = BOX_WIDTH * size / ratio, boxHeight = BOX_HEIGHT * size / ratio;
+        var boxLeft = area.left + (area.width - boxWidth) / 2;
+        var padArea = pad.getBoundingClientRect(), buttonsArea = buttonsBox.getBoundingClientRect();
+        var covers = padArea.right > boxLeft || buttonsArea.left < boxLeft + boxWidth;
+        var tallest = Math.max(padArea.height, buttonsArea.height);
+        if (covers && area.height >= boxHeight + BOX_GAP + tallest + MARGIN) {
+          lift = Math.ceil(boxHeight + BOX_GAP - MARGIN);
+        }
+      }
+      root.style.setProperty("--lift", Math.max(lift, 0) + "px");
+    }
+    window.addEventListener("resize", placeControls);
+    window.addEventListener("orientationchange", placeControls);
+    if (window.ResizeObserver) {
+      new ResizeObserver(placeControls).observe(stage);
+    }
+    if (landscape && landscape.addEventListener) {
+      landscape.addEventListener("change", placeControls);
+    }
+
     // Who gets the controls
     var wanted = new URLSearchParams(location.search).get("touch");
     function showTouch() {
-      root.classList.add("touch");
+      if (!root.classList.contains("touch")) {
+        root.classList.add("touch");
+        placeControls();
+      }
     }
     if (wanted === "1") {
       showTouch();

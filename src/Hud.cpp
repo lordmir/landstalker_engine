@@ -51,6 +51,12 @@ unsigned int Hud::GetMinimumInternalWidthTiles() const
     return GetGoldWidth() + GetEkeEkeWidth() + GetHealthDigitsWidth() + GetTotalHeartWidth() + MIN_SWORD_CHARGE_LENGTH;
 }
 
+unsigned int Hud::GetSpacedInternalWidthTiles() const
+{
+    return GetMinimumInternalWidthTiles() + HEALTH_DIGITS_RIGHT_PADDING + HEARTS_RIGHT_PADDING + SWORD_CHARGE_RIGHT_PADDING +
+        EKEEKE_RIGHT_PADDING + GOLD_RIGHT_PADDING;
+}
+
 void Hud::PrepareTilemap()
 {
     // Too narrow for everything (e.g. given what's left of a small window): widen to fit, rather than

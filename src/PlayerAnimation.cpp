@@ -1,5 +1,7 @@
 #include "PlayerAnimation.h"
 
+#include <array>
+
 uint16_t PlayerAnimation::GetWalkAction(Facing facing)
 {
     switch (facing)
@@ -52,7 +54,11 @@ void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing)
     }
     if ((action & WALK_MASK) == 0)
     {
-        // Something else the game animates (attacking, climbing...): not done yet
+        if (action & CLIMB)
+        {
+            Climb(facing);
+        }
+        // Otherwise something else the game animates (attacking...): not done yet
         return;
     }
     // A change of direction starts the step at once
@@ -73,6 +79,34 @@ void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing)
     pose.animation = towards_camera ? 3 : 2;
     pose.frame = frame;
     pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
+}
+
+void PlayerAnimation::Climb(Facing facing)
+{
+    // On a ladder, which comes after everything else (PlayerClimb): animation 16, mirrored as
+    // standing is, and a step of the climb every 4 frames, its frames going 0, 1, 0, 2. Between
+    // them the frame stays as it was, so a grab from the air keeps the jump's frame until then.
+    // (After a step off the top the walk steps on from it.)
+    constexpr std::array<uint8_t, 4> CLIMB_FRAMES{0, 1, 0, 2};
+    pose.animation = 16;
+    pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
+    if ((phase & 3) == 0)
+    {
+        frame = CLIMB_FRAMES[(phase >> 2) & 3];
+    }
+    pose.frame = frame;
+}
+
+void PlayerAnimation::StartClimb()
+{
+    // The phase's first step makes it 0, the first frame of the climb
+    frame = 0;
+    phase = 0xFF;
+}
+
+void PlayerAnimation::ClimbStep()
+{
+    phase = static_cast<uint8_t>(phase + 1);
 }
 
 const SpritePose& PlayerAnimation::GetPose() const
