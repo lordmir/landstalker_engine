@@ -60,7 +60,7 @@ In the browser the game fills the page, with a bar underneath for the room butto
 ## Build instructions
 
 - Build requires [CMake](https://cmake.org/) 3.28 or newer.
-- The engine links Cube Audio Driver statically. CMake uses a sibling `../cube_audio_driver` checkout if present, otherwise it fetches a pinned revision. Use `-DCUBE_AUDIO_SOURCE_DIR=/path/to/cube_audio_driver` to select a checkout. The driver's test player and test assets are not required.
+- liblandstalker and Cube Audio Driver (linked statically) are git submodules in `modules/`. Clone with `git clone --recursive`, or run `git submodule update --init --recursive` in an existing clone; configuring with CMake also does this when git is available. To build the engine against your own Cube checkout instead of the submodule (to work on both), add `-DCUBE_AUDIO_SOURCE_DIR=/path/to/cube_audio_driver`. The driver's test player and test assets are not required.
 - You will also need a C++ compiler. On Linux, `gcc` is recommended. For Windows builds, you can either use the [Visual Studio Community compiler](https://visualstudio.microsoft.com/vs/community/), or [gcc](https://github.com/skeeto/w64devkit/releases).
 - Run the following commands to build, from within the project directory:
 ```

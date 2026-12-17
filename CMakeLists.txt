@@ -113,22 +113,21 @@ else()
     message(STATUS "No ROM bundled: the user will be asked for one")
 endif()
 
-# Use a neighbouring Cube checkout for development, or the pinned revision for standalone builds.
-set(CUBE_AUDIO_SOURCE_DIR "" CACHE PATH "Path to a local cube_audio_driver checkout")
+# Cube Audio Driver: the modules/cube_audio_driver submodule, at the revision the repo pins, or a
+# checkout of your own (to work on the driver and the engine together) with CUBE_AUDIO_SOURCE_DIR.
+set(CUBE_AUDIO_SOURCE_DIR "" CACHE PATH "Path to a cube_audio_driver checkout to build instead of the submodule")
 function(AddCubeAudio)
     set(CUBE_AUDIO_BUILD_SHARED OFF)
     set(CUBE_AUDIO_BUILD_PLAYER OFF)
     set(CUBE_AUDIO_BUILD_TESTING OFF)
     if(CUBE_AUDIO_SOURCE_DIR)
+        message(STATUS "Cube Audio Driver from ${CUBE_AUDIO_SOURCE_DIR}")
         add_subdirectory("${CUBE_AUDIO_SOURCE_DIR}" cube_audio_driver EXCLUDE_FROM_ALL)
-    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../cube_audio_driver/CMakeLists.txt")
-        add_subdirectory(../cube_audio_driver cube_audio_driver EXCLUDE_FROM_ALL)
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/modules/cube_audio_driver/CMakeLists.txt")
+        add_subdirectory(modules/cube_audio_driver EXCLUDE_FROM_ALL)
     else()
-        FetchContent_Declare(cube_audio_driver
-            GIT_REPOSITORY https://github.com/lordmir/cube_audio_driver.git
-            GIT_TAG 393078f448073e56ad5419678df869f9218015b8
-            EXCLUDE_FROM_ALL)
-        FetchContent_MakeAvailable(cube_audio_driver)
+        message(FATAL_ERROR "modules/cube_audio_driver is empty: run 'git submodule update --init --recursive' "
+            "(or clone with --recursive), or set CUBE_AUDIO_SOURCE_DIR to a cube_audio_driver checkout")
     endif()
 endfunction()
 AddCubeAudio()
