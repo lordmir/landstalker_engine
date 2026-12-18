@@ -1,0 +1,15 @@
+# design_v3 §9.5 A-S6, without behaviours. The player stands on the crate (slot 5, z_end 63) and
+# follows it down (MoveWithPlatformZ): never FALL, no landing sound.
+id: A-S6
+name: Ride a falling crate
+releases: [US, JP, BETA]
+room: 22
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 552, y: 616, z: 64, facing: NE}
+frames: 15
+input:
+  - {frames: 15, buttons: []}
+expect:
+  - {field: player.z, from: 0, values: [63, 62, 61, 59, 57, 55, 53, 50, 47, 44, 40, 36, 32]}
+  - {field: player.action, mask: 0x10, from: 0, to: 14, equals: 0}
+  - {field: sounds, from: 0, to: 14, equals: ""}

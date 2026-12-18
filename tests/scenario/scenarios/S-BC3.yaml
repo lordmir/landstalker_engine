@@ -1,0 +1,30 @@
+# FollowPlayerNoJump in a real room: Room204's balls (slots 1 and 8, b108: FollowPlayerNoJump 2,
+# MoveUntilCollision, GoToInstruction 1; spritebehaviours.asm:933-1004). Slot 1, facing SE, steps once
+# towards the player (frame 0: SE, the count 2 to 1), the count ends on frame 1 (on at once into
+# MoveUntilCollision), and it rolls SE down the steps until the player's box stops it (frame 81).
+# There, 15 from the player along x and 0 along y (_fpNearChk: both within $0F), it steers away
+# (NW), and with no way along y to take, facing SE, the frame count picks one ((g_VBlankCounterLow
+# ror 2) & $C0, SB:1126-1130): it jiggles NE, NW, back SE, SW... a pixel at a time beside the player.
+# The model's frame count is the engine's (RoomSession's, 0 as the scenario starts).
+id: S-BC3
+name: A ball follows the player and stands off
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 204
+player: {x: 456, y: 392, z: 144, facing: SW}
+frames: 100
+input:
+  - {frames: 100, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 99, equals: 108}
+  - {field: slot1.cmd, from: 0, values: [0x2C, 0x13, 0x13]}
+  - {field: slot1.param, from: 0, values: [1]}
+  - {field: slot1.facing, from: 0, to: 80, equals: 64}
+  - {field: slot1.cx, from: 0, values: [361, 362, 363]}
+  - {field: slot1.cy, from: 0, to: 80, equals: 392}
+  - {field: slot1.jump_rate, from: 0, to: 99, equals: 0}
+  - {field: slot1.facing, from: 81, values: [0, 192, 192, 128, 64, 64, 192, 192, 0, 64, 64, 192, 192, 128, 64, 64, 0, 192, 192]}
+  - {field: slot1.cx, from: 81, values: [441, 440, 439, 439, 440, 441, 440, 439, 439, 440, 441, 440, 439, 439, 440, 441, 441, 440, 439]}
+  - {field: slot1.cy, from: 81, values: [391, 391, 391, 392, 392, 392, 392, 392, 391, 391, 391, 391, 391, 392, 392, 392, 391, 391, 391]}
+  - {field: slot1.cmd, from: 81, values: [0x2C, 0x2C, 0x13, 0x2C, 0x2C, 0x13, 0x2C, 0x13, 0x2C, 0x2C, 0x13]}
+  - {field: slot8.cmd, from: 0, values: [0x2C, 0x13]}
+  - {field: player.cx, from: 0, to: 99, equals: 456}

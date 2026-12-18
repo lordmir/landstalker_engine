@@ -1,0 +1,31 @@
+# A hostile sprite crushing the player: Room005's ball (slot 1, hostile, Speed 4) raised to z 80 over
+# the player (c(568,680), z 32, head 63), on `MoveDownRelative 20`. It sinks 4 a tick (ACT_FALL, the
+# count 19..16) to 64 (frame 3); frame 4's step to 60 meets the player: CheckZMoveCollision
+# (spritebehaviours.asm:1582-1605) sets the pending hit $80 with the ball's AttackStrength (256) and
+# blocks it; the step is undone and isn't counted (MoveDownRelative, :1555-1567), so it pushes again
+# every tick, the hit pending each frame. The hit isn't applied yet (hit step 2): the player stands.
+id: S-BZ13
+name: A hostile ball crushing the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+scripts:
+  48: [{MoveDownRelative: {Steps: 20}}, {Pause: {Ticks: 255}}]
+entities:
+  - {slot: 1, z: 80}
+player: {x: 568, y: 680, z: 32, facing: SW}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+expect:
+  - {field: slot1.z, from: 0, values: [76, 72, 68, 64]}
+  - {field: slot1.param, from: 0, values: [19, 18, 17, 16]}
+  - {field: slot1.action, from: 0, to: 3, equals: 0x10}
+  - {field: pending_hit, from: 0, to: 3, equals: none}
+  - {field: slot1.z, from: 4, to: 19, equals: 64}
+  - {field: slot1.param, from: 4, to: 19, equals: 16}
+  - {field: slot1.cmd, from: 4, to: 19, equals: 0x31}
+  - {field: slot1.action, from: 4, to: 19, equals: 0}
+  - {field: pending_hit.code, from: 4, to: 19, equals: 0x80}
+  - {field: pending_hit.slot, from: 4, to: 19, equals: 1}
+  - {field: pending_hit.strength, from: 4, to: 19, equals: 256}
+  - {field: player.z, from: 0, to: 19, equals: 32}

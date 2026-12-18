@@ -1,0 +1,43 @@
+# Vertical behaviours in a real room: Room768 (Mir's Tower, the falling spiked balls), hostile balls
+# at z 240 (Speed 4). The player stands at (312,296), z 32 (head 63), under slot 1 (b185: Pause 10,
+# MoveDownUntilCollision, Pause 20, ResetToInitParams, Pause 40, GoToInstruction 2). It drops 4 a tick
+# from frame 10; frame 54's step to 60 meets the player: CheckZMoveCollision (spritebehaviours.asm:
+# 1582-1605) - a hostile mover on the player - sets the pending hit $80 with its AttackStrength and
+# blocks it (undone at 64, the next command loaded). ResetToInitParams (frame 75, :1871-1900) puts it
+# back at z 240, valid (no barrier, floor 32 under 240), and chains into Pause 40 at once (39). Slot
+# 10 (b193: Pause 250, EnableGravity, Pause 20, DisableGravity, ResetToInitParams, Pause 40,
+# EnableGravity, GoToInstruction 2) falls by gravity from frame 251 (:36 ResetSpriteActions), is still
+# in the air when gravity goes off (frame 269, at 166) and is reset at once: z 240, FallRate keeping
+# its count 17 under bit 7 ($91: ResetToInitParams doesn't restore it), so its next fall (frame 310)
+# starts at 8 a frame.
+id: S-BZ4
+name: Mir's Tower's falling spiked balls
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 768
+player: {x: 312, y: 296, z: 32, facing: NE}
+frames: 340
+input:
+  - {frames: 340, buttons: []}
+expect:
+  - {field: slot1.z, from: 9, values: [240, 236, 232]}
+  - {field: slot1.action, from: 10, to: 53, equals: 0x10}
+  - {field: slot1.z, from: 52, values: [68, 64, 64]}
+  - {field: pending_hit, from: 0, to: 53, equals: none}
+  - {field: pending_hit.code, from: 54, equals: 0x80}
+  - {field: pending_hit.slot, from: 54, equals: 1}
+  - {field: pending_hit.strength, from: 54, equals: 512}
+  - {field: pending_hit, from: 55, to: 60, equals: none}
+  - {field: slot1.cmd, from: 54, equals: 0}
+  - {field: slot1.param, from: 54, equals: 20}
+  - {field: slot1.cmd, from: 74, equals: 0x4D}
+  - {field: slot1.z, from: 74, values: [64, 240]}
+  - {field: slot1.param, from: 75, equals: 39}
+  - {field: slot1.state_flags, from: 0, to: 339, equals: 0}
+  - {field: player.z, from: 0, to: 339, equals: 32}
+  - {field: slot10.fall_rate, from: 249, values: [0x80, 0, 1, 2]}
+  - {field: slot10.z, from: 250, values: [240, 239, 238, 237]}
+  - {field: slot10.z, from: 268, values: [174, 166, 240, 240]}
+  - {field: slot10.fall_rate, from: 270, to: 309, equals: 0x91}
+  - {field: slot10.param, from: 270, equals: 39}
+  - {field: slot10.fall_rate, from: 310, equals: 17}
+  - {field: slot10.z, from: 310, values: [240, 232]}

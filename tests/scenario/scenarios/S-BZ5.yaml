@@ -1,0 +1,26 @@
+# Jump in a real room: Room601 (Gumi, the sacrifice), the bears on b47 (MoveRelative 32, TurnCCW,
+# MoveRelative 16, Pause 20, Jump, PlaySound...). Slot 3's Jump (frame 69; spritebehaviours.asm:
+# 1306-1308) sets JumpRate bit 7 and goes straight on to the next command (PlaySound) in the same
+# tick. Frame 70's ResetSpriteActions (gravity.asm, ProcessSpriteJump) takes the bit:
+# the bear rises 4, 4, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1 (JumpRate 1..11, ACT_JUMP, FallRate bit 7 held)
+# to 124 on frame 81, then falls back under gravity (FallRate 1..11, ACT_FALL) to the floor, 96, on
+# frame 93. Slot 6, on the same script, jumps on the same frames.
+id: S-BZ5
+name: Gumi's jumping bears
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 601
+player: {x: 600, y: 696, z: 96, facing: NE}
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+expect:
+  - {field: slot3.cmd, from: 68, equals: 0x27}
+  - {field: slot3.z, from: 68, values: [96, 96, 100, 104, 107, 110, 113, 115, 117, 119, 121, 122, 123, 124, 123, 122, 121, 119, 117, 115, 113, 110, 107, 104, 100, 96, 96]}
+  - {field: slot3.jump_rate, from: 68, values: [0, 128, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0]}
+  - {field: slot3.fall_rate, from: 69, values: [0, 128, 128]}
+  - {field: slot3.fall_rate, from: 81, values: [0, 1, 2]}
+  - {field: slot3.action, from: 70, to: 81, equals: 0x20}
+  - {field: slot3.action, from: 82, to: 93, equals: 0x10}
+  - {field: slot3.action, from: 94, equals: 0}
+  - {field: slot6.jump_rate, from: 68, values: [0, 128, 1]}
+  - {field: slot6.z, from: 81, values: [124, 123]}

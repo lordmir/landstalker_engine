@@ -1,0 +1,19 @@
+# A sprite the room's flag tables hide is parked before its box is ever worked out (CheckFlags, then
+# InitSpritePositions skips X $7F: loadroomsprites.asm:9-10, :559-560), so it stops nothing and
+# nothing stands on it: Room070's only entity (a woman at (256, 488), hidden while flag 148 is clear)
+# is where the player walks, north-west along y 488, and they walk on through her place. The model
+# has no flag tables: scenario_test parks the slots the engine's tables hid (ModelDriver's Make).
+id: A-S13-flag-hidden
+name: A flag-hidden entity is out of the way
+releases: [US, JP, BETA]
+room: 70
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 312, y: 488, z: 0, facing: NW}
+frames: 30
+input:
+  - {frames: 30, buttons: [up, left]}
+expect:
+  - {field: player.cx, from: 0, values: [310, 308, 306, 304, 302, 300, 298, 296, 294, 292, 290, 288, 286, 284, 282,
+                                         280, 278, 276, 274, 272, 270, 268, 266, 264, 262, 260, 258, 256, 254, 252]}
+  - {field: player.collided, from: 0, to: 29, equals: "false"}
+  - {field: slot1.z_end, from: 0, to: 29, equals: 0}

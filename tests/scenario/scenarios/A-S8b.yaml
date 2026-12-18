@@ -1,0 +1,16 @@
+# design_v3 §9.5 A-S8 with the crate, letting go after 3 frames: still no climb.
+id: A-S8b
+name: Headroom on a ladder (then let go)
+releases: [US, JP, BETA]
+room: 276
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {inject: {type: 22, x: 456, y: 536, z: 31, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 456, y: 536, z: 0, facing: NW}
+frames: 6
+input:
+  - {frames: 3, buttons: [up, left]}
+  - {frames: 3, buttons: []}
+expect:
+  - {field: player.z, from: 0, to: 5, equals: 0}
+  - {field: player.action, mask: 0x1000, from: 0, to: 5, equals: 0}

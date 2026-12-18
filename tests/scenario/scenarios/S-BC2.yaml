@@ -1,0 +1,29 @@
+# PlaySound on each bounce: Room022's Small Grey Balls (slots 6, 7, 8 and 10, b905:
+# MoveUntilCollision, PlaySound 73, Turn180, GoToInstruction 1; spritebehaviours.asm:2329-2333). A
+# blocked step ends MoveUntilCollision and runs on into PlaySound, which queues $49 (trap #0) and runs
+# on into Turn180, the same tick. Slot 6 bounces off the wall on frame 32 (facing NE, then SW), and
+# again on frame 98; slots 7 and 10 on frame 64, slots 6 and 8 on frame 65. The player's landing
+# (frame 13) is the only other sound.
+id: S-BC2
+name: A ball's bounce sound
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 22
+player: {x: 600, y: 600, z: 48, facing: SW}
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+expect:
+  - {field: slot6.script, from: 0, to: 119, equals: 905}
+  - {field: slot6.cmd, from: 31, values: [0x13, 0x12, 0x13]}
+  - {field: slot6.offset, from: 31, values: [0, 4, 0]}
+  - {field: slot6.facing, from: 31, values: [0, 128, 128]}
+  - {field: slot6.cy, from: 31, values: [504, 504, 508]}
+  - {field: sounds, from: 0, to: 12, equals: ""}
+  - {field: sounds, from: 13, equals: land}
+  - {field: sounds, from: 14, to: 31, equals: ""}
+  - {field: sounds, from: 32, equals: "$49"}
+  - {field: sounds, from: 33, to: 63, equals: ""}
+  - {field: sounds, from: 64, values: ["$49 $49", "$49 $49"]}
+  - {field: sounds, from: 66, to: 97, equals: ""}
+  - {field: sounds, from: 98, equals: "$49"}
+  - {field: sounds, from: 99, to: 119, equals: ""}

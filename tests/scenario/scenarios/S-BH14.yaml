@@ -1,0 +1,27 @@
+# Goto loops: a tick that would run more commands than the behaviour table has bytes (a goto loop,
+# which hangs the game) ends there, its entity standing (stop "loop", logged once); the next tick
+# tries again. Room005's b48 (slots 1 and 6) becomes `GoToInstruction 1` (a goto to itself), b49
+# (slots 2 and 5) `GoToInstruction 2, GoToInstruction 1` (a two-goto cycle). Neither moves; b50's
+# balls (slots 3 and 4) walk on as in S-BH2.
+id: S-BH14
+name: Goto loops end the tick
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+scripts:
+  48: [{GoToInstruction: {Command: 1}}]
+  49: [{GoToInstruction: {Command: 2}}, {GoToInstruction: {Command: 1}}]
+player: {x: 672, y: 552, z: 32, facing: SW}
+frames: 8
+input:
+  - {frames: 8, buttons: []}
+expect:
+  - {field: slot1.stop, from: 0, to: 7, equals: loop}
+  - {field: slot1.cmd, from: 0, to: 7, equals: 0x12}
+  - {field: slot1.cy, from: 0, to: 7, equals: 680}
+  - {field: slot1.action, from: 0, to: 7, equals: 0}
+  - {field: slot6.stop, from: 0, to: 7, equals: loop}
+  - {field: slot2.stop, from: 0, to: 7, equals: loop}
+  - {field: slot5.stop, from: 0, to: 7, equals: loop}
+  - {field: slot2.action, from: 0, to: 7, equals: 0}
+  - {field: slot3.stop, from: 0, to: 7, equals: none}
+  - {field: slot3.cy, from: 0, values: [615, 614, 613]}

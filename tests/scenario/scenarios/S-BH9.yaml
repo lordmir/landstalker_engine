@@ -1,0 +1,24 @@
+# design §9 S-BH9. An unsupported command stops its entity's script: Room068's chef with b252
+# replaced by `MoveRelative 8, StartLoCutscene 113, MoveTimed 32` (StartLoCutscene, $4E, is a command
+# the engine doesn't run yet; this used Jump, $27, until the engine ran it). Frames 0..7 step `cx` −2;
+# frame 7 ends the walk at offset 2, on StartLoCutscene. From frame 8 the script is stopped there for
+# good (stop "unsupported", logged once): the chef stands (action 0), the command word unchanged.
+id: S-BH9
+name: An unsupported command stops the script
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [{MoveRelative: {Steps: 8}}, {StartLoCutscene: {Cutscene: 113}}, {MoveTimed: {Ticks: 32}}]
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 19, equals: 252}
+  - {field: slot1.cx, from: 0, values: [342, 340, 338, 336, 334, 332, 330, 328]}
+  - {field: slot1.stop, from: 0, to: 7, equals: none}
+  - {field: slot1.offset, from: 7, to: 19, equals: 2}
+  - {field: slot1.cmd, from: 7, to: 19, equals: 0x4E}
+  - {field: slot1.stop, from: 8, to: 19, equals: unsupported}
+  - {field: slot1.cx, from: 8, to: 19, equals: 328}
+  - {field: slot1.action, from: 8, to: 19, equals: 0}

@@ -1,0 +1,30 @@
+# A-S14 in a room of 20 entities (A-S1-long's archive): Room022's crate is the 20th entity and the
+# crate injected above it the 21st, so the stack's links (21 on 20 on the player) are all past the
+# game's 15 slots. The model runs A-S14's snapshot, its slots 5 and 11 compared with sprites 20 and 21.
+id: A-S14-two-crates-long
+name: Two crates on the head, as the 20th and 21st entities
+releases: [US]
+archive: LONG
+room: 22
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {inject: {type: 22, x: 552, y: 616, z: 80, facing: NE, speed: 0, flags: {no_rotate: true}}}
+player: {x: 552, y: 616, z: 16, facing: SW}
+frames: 30
+input:
+  - {frames: 14, buttons: []}
+  - {frames: 16, buttons: [down, right]}
+model_snapshot: A-S14-two-crates
+model_slots: {20: 5, 21: 11}
+expect:
+  - {field: slot20.underneath, from: 1, to: 20, equals: 0}
+  - {field: slot21.z, from: 0, values: [79, 78, 77, 75, 73, 71, 69, 66, 63, 63]}
+  - {field: slot21.underneath, from: 0, to: 8, equals: -1}
+  - {field: slot21.underneath, from: 9, to: 24, equals: 20}
+  - {field: slot21.underneath, from: 25, to: 29, equals: -1}
+  - {field: player.cx, from: 21, equals: 568}
+  - {field: slot20.underneath, from: 21, to: 29, equals: -1}
+  - {field: slot20.z, from: 21, values: [46, 45, 44, 42, 40]}
+  - {field: slot21.z, from: 21, values: [62, 61, 60, 59, 58]}
+  - {field: player.z, from: 0, to: 29, equals: 16}
+  - {field: player.collided, from: 0, to: 29, equals: "false"}

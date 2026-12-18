@@ -1,0 +1,640 @@
+<!doctype html>
+<!--
+  The web build's page (linked with --shell-file: Emscripten puts the engine's script in place of
+  the SCRIPT marker at the end). The game's canvas fills all the space the page has, whatever its
+  shape: the engine follows the canvas's size (Graphics::UpdateView) and shows more or less of the
+  room. Touch users also get on-screen controls, which press the engine's virtual pad
+  (src/VirtualPad.h). Everything is in this one file: the page needs nothing else to be published.
+
+  ?touch=1 always shows the touch controls and ?touch=0 never does; otherwise they show on devices
+  whose main pointer is a finger, and from the first touch on any other.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>dds520</title>
+<style>
+  :root {
+    /* The direction pad's diameter: the other controls are sized from it. Small enough that the
+       pad and the buttons fit side by side across the narrowest phone, and leave a phone on its
+       side most of its height for the game. */
+    --pad-size: clamp(84px, min(17vmin + 60px, 43vw - 18px), 196px);
+    --pad: var(--pad-size);
+    --big: calc(var(--pad) * 0.5);
+    --small: calc(var(--pad) * 0.39);
+    --gap: 10px;
+    --bar: 34px;
+    --ink: rgba(255, 255, 255, 0.6);
+    --fill: rgba(255, 255, 255, 0.13);
+    --down: rgba(255, 255, 255, 0.5);
+    --panel: #1b1030;
+    color-scheme: dark;
+  }
+  /* A whole number of pixels where the browser can round, so the game beside the controls in
+     landscape is a whole number too, and its pixels aren't stretched by a fraction */
+  @supports (width: round(1px, 1px)) {
+    :root { --pad: round(var(--pad-size), 1px); }
+  }
+  html, body { height: 100%; margin: 0; background: #000; color: #eee; overflow: hidden; overscroll-behavior: none; }
+  body { position: fixed; inset: 0; font: 14px/1.3 system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  #app, #app * { box-sizing: border-box; }
+  #app { position: absolute; inset: 0; display: flex; flex-direction: column; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+
+  /* The game */
+  #stage { position: relative; flex: 1 1 0; min-height: 0; min-width: 0; overflow: hidden; touch-action: none;
+    margin-top: env(safe-area-inset-top); margin-left: env(safe-area-inset-left); margin-right: env(safe-area-inset-right); }
+  /* The canvas must have no border or padding (pointer positions would be off). It fills the
+     stage whatever size SDL gives it in its own style (hence !important), and the engine sets the
+     number of pixels it holds from the size it's shown at. */
+  #canvas { position: absolute; left: 0; top: 0; width: 100% !important; height: 100% !important; display: block; border: 0; padding: 0;
+    outline: none; background: #000; image-rendering: pixelated; touch-action: none; }
+  #status { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); max-width: 90%; padding: 0.6em 1em;
+    border-radius: 6px; background: rgba(0, 0, 0, 0.75); text-align: center; pointer-events: none; }
+  #status:empty { display: none; }
+  #output { position: absolute; left: 0; right: 0; bottom: 0; height: 45%; width: 100%; margin: 0; padding: 6px; border: 0;
+    border-top: 1px solid #555; background: rgba(0, 0, 0, 0.88); color: #cfc; font: 12px/1.3 monospace; resize: none;
+    -webkit-user-select: text; user-select: text; }
+  #output[hidden] { display: none; }
+
+  /* The bar: room buttons, key help, and the page's own buttons. Under the game. */
+  #bar { flex: none; display: flex; flex-wrap: wrap; row-gap: 4px; align-items: center; gap: var(--gap); min-height: var(--bar); padding: 3px 8px;
+    padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right));
+    padding-bottom: max(3px, env(safe-area-inset-bottom)); background: var(--panel); touch-action: none; }
+  #bar .group { display: flex; align-items: center; gap: 6px; flex: none; }
+  /* At the right, or on a row of its own if the bar is too narrow (a small phone) */
+  #controls { margin-left: auto; }
+  #help { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; opacity: 0.7; font-size: 12px; }
+  #bar button, #bar input[type=button] { appearance: none; -webkit-appearance: none; margin: 0; height: 28px; min-width: 34px; padding: 0 10px;
+    display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+    border: 1px solid var(--ink); border-radius: 6px; background: var(--fill); color: #eee; font: inherit; font-size: 13px;
+    cursor: pointer; touch-action: none; }
+  #bar button.on, #bar button:active, #bar input[type=button]:active { background: var(--down); }
+  #bar .label { opacity: 0.7; font-size: 12px; }
+  .touch-only { display: none !important; }
+
+  /* The touch controls: shown for touch users (html.touch) */
+  #touch { display: none; }
+  .pad { position: relative; width: var(--pad); height: var(--pad); flex: none; touch-action: none; }
+  .pad svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .pad .rim { fill: var(--fill); stroke: var(--ink); stroke-width: 1.2; }
+  .pad .seg { fill: transparent; }
+  .pad .seg.on { fill: var(--down); }
+  .pad .arrow { fill: var(--ink); }
+  .pad .tick { fill: var(--ink); opacity: 0.6; }
+  .buttons { position: relative; flex: none; width: calc(var(--small) * 2 + var(--big) + 8px); height: var(--pad); touch-action: none; }
+  /* (Whole pixels too, as the pad is, where the browser has round(): without it, a value with
+     var() in it would leave the width at nothing rather than be skipped) */
+  @supports (width: round(1px, 1px)) {
+    .buttons { width: round(up, calc(var(--small) * 2 + var(--big) + 8px), 1px); }
+  }
+  .buttons button { position: absolute; appearance: none; -webkit-appearance: none; margin: 0; padding: 0; border: 2px solid var(--ink);
+    border-radius: 50%; background: var(--fill); color: #fff; font: bold 20px system-ui, sans-serif; touch-action: none; }
+  .buttons button.on { background: var(--down); }
+  /* The Mega Drive's arc: A low at the left, C high at the right, and B (jump), the biggest, between */
+  #btn-a { left: 0; bottom: 2%; width: var(--small); height: var(--small); }
+  #btn-b { left: calc(var(--small) + 4px); bottom: 14%; width: var(--big); height: var(--big); font-size: 26px; }
+  #btn-c { right: 0; bottom: 46%; width: var(--small); height: var(--small); }
+
+  html.touch .touch-only { display: flex !important; }
+  html.touch .mouse-only { display: none !important; }
+  html.touch #bar { --bar: 50px; }
+  /* Big enough for a finger (44 pixels) */
+  html.touch #bar button, html.touch #bar input[type=button] { height: 44px; min-width: 44px; }
+  html.touch #touch { display: flex; flex: none; justify-content: space-between; align-items: flex-end; background: var(--panel);
+    padding: 4px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+  /* Upright: the game on top, then the bar, then the controls. The bar's own bottom inset goes. */
+  html.touch #bar { padding-bottom: 3px; }
+
+  /* On its side: the game has the whole width, however wide the screen, with the bar under it, and
+     the pad and the buttons over its bottom corners. The game's text box is in the middle of its
+     bottom edge: where the controls would cover its ends (a small phone), they move up above it
+     (--lift, set by the script below), so its text stays readable. */
+  @media (orientation: landscape) {
+    html.touch #app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-areas: "stage" "bar"; background: var(--panel); }
+    html.touch #stage { grid-area: stage; }
+    html.touch #bar { grid-area: bar; padding-bottom: max(3px, env(safe-area-inset-bottom)); }
+    /* Over the game, so a darker fill, to show up over a bright room as well as a dark one */
+    html.touch #touch { display: contents; --fill: rgba(0, 0, 0, 0.3); }
+    html.touch .pad, html.touch .buttons { grid-area: stage; align-self: end; z-index: 1; margin-bottom: calc(14px + var(--lift, 0px)); }
+    html.touch .pad { justify-self: start; margin-left: max(14px, env(safe-area-inset-left)); }
+    html.touch .buttons { justify-self: end; margin-right: max(14px, env(safe-area-inset-right)); }
+    html.touch #help { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="status" role="status">Downloading...</div>
+    <textarea id="output" rows="8" readonly hidden aria-label="Log"></textarea>
+  </div>
+  <div id="bar">
+    <div class="group">
+      <span class="label mouse-only">Room</span>
+      <button type="button" tabindex="-1" data-command="0" aria-label="Previous room" title="Previous room (Page Up)">&#9664;</button>
+      <button type="button" tabindex="-1" data-command="1" aria-label="Next room" title="Next room (Page Down)">&#9654;</button>
+      <button type="button" tabindex="-1" class="touch-only" data-buttons="128" aria-label="Start: inventory">Start</button>
+    </div>
+    <div id="help" class="mouse-only">Arrow keys: walk &middot; X: jump &middot; I or Return: inventory &middot; Left/Right: Use or Equip &middot; Z/C: confirm &middot; X: close &middot; Space: text &middot; Page Up, Page Down: room &middot; 1, 2: layers &middot; 3: hidden entities &middot; 4: freeze behaviours &middot; 5: log behaviours &middot; Shift+0-9, Shift+A: effects &middot; D: dump state &middot; 6/7/8: flags &middot; 9: all items &middot; 0: sword &middot; G/H: gold, health</div>
+    <div class="group" id="controls">
+      <button type="button" id="log-button" class="mouse-only" title="Show or hide the engine's log">Log</button>
+      <button type="button" tabindex="-1" id="buzz-button" class="touch-only" aria-pressed="true" title="Vibrate when a control is pressed">Buzz: on</button>
+      <button type="button" id="fullscreen-button" aria-label="Full screen" title="Full screen" hidden>&#x26F6;</button>
+    </div>
+  </div>
+  <div id="touch">
+    <div class="pad" id="pad" role="group" aria-label="Direction pad">
+      <svg viewBox="-50 -50 100 100" aria-hidden="true"><circle class="rim" r="49"/><g id="pad-marks"></g></svg>
+    </div>
+    <div class="buttons" id="buttons" role="group" aria-label="Buttons">
+      <button type="button" tabindex="-1" id="btn-a" data-buttons="16" aria-label="A">A</button>
+      <button type="button" tabindex="-1" id="btn-b" data-buttons="32" aria-label="B: jump">B</button>
+      <button type="button" tabindex="-1" id="btn-c" data-buttons="64" aria-label="C">C</button>
+    </div>
+  </div>
+</div>
+<script>
+  var statusElement = document.getElementById("status");
+  var canvasElement = document.getElementById("canvas");
+  var outputElement = document.getElementById("output");
+  outputElement.value = ""; // The browser may have kept the last visit's
+
+  function setStatus(text) {
+    // "Downloading data... (12/345)" and the like: shown as they come
+    statusElement.textContent = text || "";
+  }
+
+  // The engine's output, for the Log button: the last few hundred lines
+  function addToLog(text) {
+    var lines = (outputElement.value + text + "\n").split("\n");
+    outputElement.value = lines.slice(-400).join("\n");
+    outputElement.scrollTop = outputElement.scrollHeight;
+  }
+
+  var Module = {
+    print: function () {
+      var text = Array.prototype.slice.call(arguments).join(" ");
+      console.log(text);
+      addToLog(text);
+    },
+    // SDL logs everything here, not only errors
+    printErr: function () {
+      var text = Array.prototype.slice.call(arguments).join(" ");
+      console.warn(text);
+      addToLog(text);
+    },
+    canvas: canvasElement,
+    setStatus: setStatus,
+    totalDependencies: 0,
+    monitorRunDependencies: function (left) {
+      this.totalDependencies = Math.max(this.totalDependencies, left);
+      setStatus(left ? "Preparing... (" + (this.totalDependencies - left) + "/" + this.totalDependencies + ")" : "");
+    },
+    // Set once the engine's functions can be called (see sendPad below)
+    engineReady: false,
+    onRuntimeInitialized: function () {
+      Module.engineReady = true;
+    }
+  };
+  window.onerror = window.onunhandledrejection = function () {
+    setStatus("Something went wrong: see the browser's console");
+    setStatus = function (text) {
+      if (text) {
+        console.error("[status after the error] " + text);
+      }
+    };
+    Module.setStatus = function (text) { setStatus(text); };
+  };
+
+  // The page's own buttons
+  (function () {
+    var controls = document.getElementById("controls");
+    // A button keeps the focus after a click, and Space or Return (the game's keys) would then
+    // press it again: give the focus back. (The ROM picker adds its Change ROM button here.)
+    controls.addEventListener("click", function () {
+      if (document.activeElement && document.activeElement !== document.body) {
+        document.activeElement.blur();
+      }
+    });
+    document.getElementById("log-button").addEventListener("click", function () {
+      outputElement.hidden = !outputElement.hidden;
+      outputElement.scrollTop = outputElement.scrollHeight;
+    });
+    // The whole page goes full screen, not the canvas alone, so the touch controls stay. Not
+    // every browser can (Safari on the iPhone can't): the button only shows where it works.
+    var root = document.documentElement;
+    var request = root.requestFullscreen || root.webkitRequestFullscreen;
+    var exit = document.exitFullscreen || document.webkitExitFullscreen;
+    var button = document.getElementById("fullscreen-button");
+    if (request && exit && (document.fullscreenEnabled || document.webkitFullscreenEnabled)) {
+      button.hidden = false;
+      button.addEventListener("click", function () {
+        var result;
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+          result = exit.call(document);
+        } else {
+          result = request.call(root);
+        }
+        if (result && result.catch) {
+          result.catch(function (error) {
+            console.warn("Full screen isn't available:", error);
+          });
+        }
+      });
+    }
+  })();
+
+  // The touch controls. Every finger on a control is followed by its pointer id until it lifts:
+  // the direction pad by its angle from the middle, so the thumb can slide round it, and a button
+  // by what is under the finger, so it can roll from one button to the next. The buttons held by
+  // all the fingers together go to the engine's virtual pad whenever they change.
+  (function () {
+    var UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TEXT = 256; // VirtualPad::Button
+    // The pad's eight directions, by angle anticlockwise from the right. Walking takes two
+    // directions together, along the room's diagonals, which run about 27 degrees off level on
+    // the screen: the diagonals get wide sectors so pushing that way doesn't fall in a narrow one.
+    var STRAIGHT = 12; // Half the width of an up, down, left or right sector, in degrees
+    var SECTORS = [
+      { mask: RIGHT, centre: 0 }, { mask: UP | RIGHT, centre: 45 }, { mask: UP, centre: 90 }, { mask: UP | LEFT, centre: 135 },
+      { mask: LEFT, centre: 180 }, { mask: DOWN | LEFT, centre: 225 }, { mask: DOWN, centre: 270 }, { mask: DOWN | RIGHT, centre: 315 }
+    ];
+    var DEAD_ZONE = 0.2; // Of the pad's radius: no direction this close to the middle
+    var REPEAT_DELAY = 400, REPEAT_EVERY = 120; // A held room button steps again, in ms
+
+    var root = document.documentElement;
+    var pad = document.getElementById("pad");
+    var marks = document.getElementById("pad-marks");
+    var fingers = new Map(); // Pointer id to { kind, element, buttons, timer }
+    var sent = 0;
+
+    // Draw the pad: a wedge to light up for each sector, an arrow for each diagonal, a dot for the rest
+    function point(radius, degrees) {
+      var a = degrees * Math.PI / 180;
+      return (radius * Math.cos(a)).toFixed(2) + " " + (-radius * Math.sin(a)).toFixed(2);
+    }
+    function svg(name, attributes) {
+      var element = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (var key in attributes) {
+        element.setAttribute(key, attributes[key]);
+      }
+      marks.appendChild(element);
+      return element;
+    }
+    SECTORS.forEach(function (sector) {
+      var straight = sector.centre % 90 === 0;
+      var half = straight ? STRAIGHT : 45 - STRAIGHT;
+      sector.from = sector.centre - half;
+      sector.to = sector.centre + half;
+      var inner = 49 * DEAD_ZONE, outer = 49;
+      sector.wedge = svg("path", { "class": "seg", d: "M" + point(inner, sector.from) + " L" + point(outer, sector.from) +
+        " A" + outer + " " + outer + " 0 0 0 " + point(outer, sector.to) + " L" + point(inner, sector.to) +
+        " A" + inner + " " + inner + " 0 0 1 " + point(inner, sector.from) + " Z" });
+      if (straight) {
+        svg("circle", { "class": "tick", r: 2, cx: point(38, sector.centre).split(" ")[0], cy: point(38, sector.centre).split(" ")[1] });
+      } else {
+        svg("path", { "class": "arrow", d: "M" + point(42, sector.centre) + " L" + point(27, sector.centre + 22) +
+          " L" + point(27, sector.centre - 22) + " Z" });
+      }
+    });
+
+    // The pad's buttons for a finger at this point of the page
+    function padButtons(x, y) {
+      var box = pad.getBoundingClientRect();
+      var dx = x - (box.left + box.width / 2);
+      var dy = (box.top + box.height / 2) - y;
+      if (Math.hypot(dx, dy) < box.width / 2 * DEAD_ZONE) {
+        return 0;
+      }
+      var angle = Math.atan2(dy, dx) * 180 / Math.PI;
+      for (var i = 0; i < SECTORS.length; i++) {
+        // How far round from the sector's middle, between -180 and 180
+        var off = ((angle - SECTORS[i].centre) % 360 + 540) % 360 - 180;
+        if (Math.abs(off) <= (SECTORS[i].to - SECTORS[i].from) / 2) {
+          return SECTORS[i].mask;
+        }
+      }
+      return 0;
+    }
+
+    function sendPad(buttons) {
+      // The engine's functions can't be called until it has started, or once it has stopped
+      if (!Module.engineReady || typeof Module._dds520_set_pad !== "function") {
+        return false;
+      }
+      try {
+        Module._dds520_set_pad(buttons);
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    function sendCommand(command) {
+      if (Module.engineReady && typeof Module._dds520_command === "function") {
+        try {
+          Module._dds520_command(command);
+        } catch (error) {
+          // The engine has stopped
+        }
+      }
+    }
+
+    // The buttons all the fingers hold. Only the latest finger on the pad counts (until it lifts):
+    // two directions at once would be a mask the game ignores, stopping the player.
+    function held() {
+      var buttons = 0;
+      var direction = 0;
+      fingers.forEach(function (finger) {
+        // In the order the fingers went down, so the last pad finger seen is the latest
+        if (finger.kind === "pad") {
+          direction = finger.buttons;
+        } else {
+          buttons |= finger.buttons;
+        }
+      });
+      return { buttons: buttons | direction, direction: direction };
+    }
+
+    // Show what's held, and tell the engine if it changed
+    function update() {
+      var now = held();
+      var buttons = now.buttons;
+      var direction = now.direction;
+      var lit = new Set();
+      fingers.forEach(function (finger) {
+        if (finger.kind !== "pad" && finger.element) {
+          lit.add(finger.element);
+        }
+      });
+      SECTORS.forEach(function (sector) {
+        sector.wedge.classList.toggle("on", sector.mask === direction);
+      });
+      document.querySelectorAll("#app [data-buttons], #app [data-command]").forEach(function (element) {
+        element.classList.toggle("on", lit.has(element));
+      });
+      if (buttons !== sent && sendPad(buttons)) {
+        sent = buttons;
+      }
+    }
+
+    // The control button under a point, among those a finger that started on `first` may roll to
+    function buttonAt(x, y, first) {
+      var element = document.elementFromPoint(x, y);
+      element = element && element.closest ? element.closest("[data-buttons]") : null;
+      return element && element.parentNode === first.parentNode ? element : null;
+    }
+
+    function release(id) {
+      var finger = fingers.get(id);
+      if (!finger) {
+        return;
+      }
+      clearTimeout(finger.timer);
+      fingers.delete(id);
+      update();
+    }
+
+    function releaseAll() {
+      fingers.forEach(function (finger) {
+        clearTimeout(finger.timer);
+      });
+      fingers.clear();
+      update();
+    }
+
+    // Whether a press buzzes: on unless turned off with the bar's Buzz button, which the browser
+    // remembers (local storage). The button only shows where the browser can buzz.
+    var BUZZ_KEY = "dds520.vibrate";
+    var buzz = true;
+    try {
+      buzz = localStorage.getItem(BUZZ_KEY) !== "0";
+    } catch (error) {
+      // No storage (e.g. private browsing): on, as it was
+    }
+    var buzzButton = document.getElementById("buzz-button");
+    function showBuzz() {
+      buzzButton.textContent = buzz ? "Buzz: on" : "Buzz: off";
+      buzzButton.setAttribute("aria-pressed", buzz ? "true" : "false");
+      buzzButton.classList.toggle("on", buzz);
+    }
+    if (navigator.vibrate) {
+      showBuzz();
+      buzzButton.addEventListener("click", function () {
+        buzz = !buzz;
+        try {
+          localStorage.setItem(BUZZ_KEY, buzz ? "1" : "0");
+        } catch (error) {
+          // Not kept: just for now
+        }
+        showBuzz();
+      });
+    } else {
+      buzzButton.remove();
+    }
+
+    function tick(element) {
+      // A short buzz where the browser has one
+      if (buzz && navigator.vibrate && element) {
+        try {
+          navigator.vibrate(8);
+        } catch (error) {
+          // Not allowed: no matter
+        }
+      }
+    }
+
+    function down(event, kind, element) {
+      if (event.pointerType === "mouse" && event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      // Later events for this finger come here wherever it goes
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch (error) {
+        // Already gone
+      }
+      release(event.pointerId);
+      var finger = { kind: kind, element: element, first: element, buttons: 0, timer: 0 };
+      if (kind === "pad") {
+        finger.buttons = padButtons(event.clientX, event.clientY);
+      } else if (kind === "command") {
+        var command = Number(element.getAttribute("data-command"));
+        var repeat = function () {
+          sendCommand(command);
+          finger.timer = setTimeout(repeat, REPEAT_EVERY);
+        };
+        sendCommand(command);
+        finger.timer = setTimeout(repeat, REPEAT_DELAY);
+      } else {
+        finger.buttons = Number(element.getAttribute("data-buttons"));
+      }
+      fingers.set(event.pointerId, finger);
+      tick(element);
+      update();
+    }
+
+    function move(event) {
+      var finger = fingers.get(event.pointerId);
+      if (!finger) {
+        return;
+      }
+      event.preventDefault();
+      if (finger.kind === "pad") {
+        finger.buttons = padButtons(event.clientX, event.clientY);
+      } else if (finger.kind === "button") {
+        // Rolled onto the next button, or off them all (which lets go until it comes back)
+        var element = buttonAt(event.clientX, event.clientY, finger.first);
+        if (element !== finger.element) {
+          finger.element = element;
+          finger.buttons = element ? Number(element.getAttribute("data-buttons")) : 0;
+          tick(element);
+        }
+      }
+      update();
+    }
+
+    function up(event) {
+      release(event.pointerId);
+    }
+
+    function listen(target, kind, element) {
+      target.addEventListener("pointerdown", function (event) {
+        down(event, kind, element || event.currentTarget);
+      });
+      target.addEventListener("pointermove", move);
+      target.addEventListener("pointerup", up);
+      target.addEventListener("pointercancel", up);
+      target.addEventListener("lostpointercapture", up);
+    }
+
+    listen(pad, "pad");
+    document.querySelectorAll("#app [data-buttons]").forEach(function (element) {
+      listen(element, "button");
+    });
+    document.querySelectorAll("#app [data-command]").forEach(function (element) {
+      listen(element, "command");
+    });
+    // A tap on the game advances the dialogue independently of Start
+    canvasElement.addEventListener("pointerdown", function (event) {
+      if (event.pointerType !== "mouse") {
+        release(event.pointerId);
+        fingers.set(event.pointerId, { kind: "canvas", element: null, buttons: TEXT, timer: 0 });
+        update();
+      }
+    });
+    ["pointerup", "pointercancel", "pointerleave", "pointerout"].forEach(function (name) {
+      canvasElement.addEventListener(name, function (event) {
+        var finger = fingers.get(event.pointerId);
+        if (finger && finger.kind === "canvas") {
+          release(event.pointerId);
+        }
+      });
+    });
+
+    // Nothing stays held when the page loses the fingers: another app, another tab, a dialog
+    window.addEventListener("blur", releaseAll);
+    window.addEventListener("pagehide", releaseAll);
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        releaseAll();
+      }
+    });
+    // The engine may start (or load another ROM) with buttons already held
+    setInterval(function () {
+      var buttons = held().buttons;
+      if (buttons !== sent && sendPad(buttons)) {
+        sent = buttons;
+      }
+    }, 250);
+
+    // No browser gestures over the game and its controls: zooming, the callout menu, selecting
+    var app = document.getElementById("app");
+    ["gesturestart", "gesturechange", "dblclick", "selectstart"].forEach(function (name) {
+      app.addEventListener(name, function (event) {
+        if (event.target !== outputElement) {
+          event.preventDefault();
+        }
+      });
+    });
+    app.addEventListener("contextmenu", function (event) {
+      if (event.target !== outputElement) {
+        event.preventDefault();
+      }
+    });
+    app.addEventListener("touchmove", function (event) {
+      if (event.target !== outputElement) {
+        event.preventDefault();
+      }
+    }, { passive: false });
+
+    // On its side, the pad and the buttons are over the game's bottom corners. Where they would
+    // cover the ends of its text box, they go up above it, if the game is tall enough for that.
+    // The box is where the engine puts it: the game's 40 by 9 tiles (TextBoxTilemap), in the
+    // middle of the bottom of the view (LayOutUi), drawn at the engine's scale (ChoosePixelSize,
+    // src/Graphics.cpp).
+    var stage = document.getElementById("stage");
+    var buttonsBox = document.getElementById("buttons");
+    var landscape = window.matchMedia ? window.matchMedia("(orientation: landscape)") : null;
+    var BOX_WIDTH = 320, BOX_HEIGHT = 72, MIN_WIDTH = 320, MIN_HEIGHT = 224; // In game pixels
+    var BOX_GAP = 8; // CSS pixels between the box and the controls above it
+    var MARGIN = 14; // The controls' own margin below them (see the CSS)
+    function placeControls() {
+      var lift = 0;
+      if (root.classList.contains("touch") && landscape && landscape.matches) {
+        var area = stage.getBoundingClientRect();
+        var ratio = window.devicePixelRatio || 1;
+        var width = Math.round(area.width * ratio), height = Math.round(area.height * ratio);
+        // Screen pixels to the game pixel, as the engine chooses them
+        var size = Math.max(Math.min(Math.round(2 * ratio), Math.floor(width / MIN_WIDTH), Math.floor(height / MIN_HEIGHT)), 1);
+        var boxWidth = BOX_WIDTH * size / ratio, boxHeight = BOX_HEIGHT * size / ratio;
+        var boxLeft = area.left + (area.width - boxWidth) / 2;
+        var padArea = pad.getBoundingClientRect(), buttonsArea = buttonsBox.getBoundingClientRect();
+        var covers = padArea.right > boxLeft || buttonsArea.left < boxLeft + boxWidth;
+        var tallest = Math.max(padArea.height, buttonsArea.height);
+        if (covers && area.height >= boxHeight + BOX_GAP + tallest + MARGIN) {
+          lift = Math.ceil(boxHeight + BOX_GAP - MARGIN);
+        }
+      }
+      root.style.setProperty("--lift", Math.max(lift, 0) + "px");
+    }
+    window.addEventListener("resize", placeControls);
+    window.addEventListener("orientationchange", placeControls);
+    if (window.ResizeObserver) {
+      new ResizeObserver(placeControls).observe(stage);
+    }
+    if (landscape && landscape.addEventListener) {
+      landscape.addEventListener("change", placeControls);
+    }
+
+    // Who gets the controls
+    var wanted = new URLSearchParams(location.search).get("touch");
+    function showTouch() {
+      if (!root.classList.contains("touch")) {
+        root.classList.add("touch");
+        placeControls();
+      }
+    }
+    if (wanted === "1") {
+      showTouch();
+    } else if (wanted !== "0") {
+      if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+        showTouch();
+      }
+      window.addEventListener("pointerdown", function (event) {
+        if (event.pointerType === "touch") {
+          showTouch();
+        }
+      }, true);
+      window.addEventListener("touchstart", showTouch, { capture: true, passive: true });
+    }
+  })();
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

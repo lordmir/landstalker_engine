@@ -1,0 +1,35 @@
+# design §9's Room634: S-BH6's townsfolk (b1) with another seed, 0xBEEF. The stagger gives
+# MoveTimed 16, 13, 10, 7, 4 (slots 1-5); frame 0's tick takes one off. Slot 2 (the dog, SE from
+# c(552,920)) and slot 3 (NW from c(584,920)) walk at each other: slot 3 is blocked by slot 2 from
+# frame 8, slot 2 by slot 3 from frame 9; MoveTimed counts its ticks down while blocked (unlike
+# MoveRelative, S-BH4), so both reach Pause on time (frames 9 and 12). The facings after
+# TurnRandom are the LCG's (behav_model.h).
+id: S-BH6b
+name: Room634's townsfolk
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 634
+seed: 0xBEEF
+player: {x: 600, y: 600, z: 16, facing: SW}
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+expect:
+  - {field: rng, from: 0, values: [48880, 48881]}
+  - {field: slot1.param, from: 0, equals: 15}
+  - {field: slot2.param, from: 0, equals: 12}
+  - {field: slot3.param, from: 0, equals: 9}
+  - {field: slot4.param, from: 0, equals: 6}
+  - {field: slot5.param, from: 0, equals: 3}
+  - {field: slot2.cx, from: 0, values: [553, 554, 555, 556, 557, 558, 559, 560, 561]}
+  - {field: slot3.cx, from: 0, values: [583, 582, 581, 580, 579, 578, 577, 576]}
+  - {field: slot3.cx, from: 7, to: 72, equals: 576}
+  - {field: slot2.cx, from: 8, to: 75, equals: 561}
+  - {field: slot3.action, from: 8, equals: 0}
+  - {field: slot3.param, from: 8, values: [1, 63]}
+  - {field: slot3.offset, from: 9, equals: 2}
+  - {field: slot2.action, from: 9, to: 11, equals: 0}
+  - {field: slot2.param, from: 9, values: [3, 2, 1, 63]}
+  - {field: slot2.offset, from: 12, equals: 2}
+  - {field: slot1.facing, from: 78, values: [0, 64]}
+  - {field: slot3.facing, from: 152, values: [192, 128]}
+  - {field: slot5.facing, from: 146, values: [128, 192]}

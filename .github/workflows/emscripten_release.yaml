@@ -1,18 +1,24 @@
 name: "build-release-emscripten"
 on:
   push:
+    branches: ['**']
   release:
     types: [published]
   pull_request:
-    types: [opened, edited, synchronize, reopened]
-    branches: master
+    types: [opened, synchronize, reopened]
+
+# A newer push to the same branch or PR supersedes a build still running, so an older build can't
+# finish last and overwrite a newer demo
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
 jobs:
   build:
     name: Emscriptem/WASM release build
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - name: Checkout sources
         uses: actions/checkout@v5
@@ -63,60 +69,70 @@ jobs:
       - name: Compress artifacts
         working-directory: ${{github.workspace}}/landstalker_engine/build
         shell: bash
-        run: tar zvcf landstalker_engine_emscripten.tar.gz dds520.wasm dds520.js dds520.html
+        run: tar zvcf landstalker_engine_emscripten.tar.gz dds520.wasm dds520.js dds520.html licenses
 
       - name: Archive artifacts
         uses: actions/upload-artifact@v4
         with:
           name: landstalker_engine_binary_emscripten
-          path: ${{github.workspace}}/landstalker_engine/build/landstalker_engine_emscripten.tar.gz
+          path: |
+            ${{github.workspace}}/landstalker_engine/build/dds520.wasm
+            ${{github.workspace}}/landstalker_engine/build/dds520.js
+            ${{github.workspace}}/landstalker_engine/build/dds520.html
+            ${{github.workspace}}/landstalker_engine/build/licenses/
 
-      - name: Copy artifacts to root
-        working-directory: ${{github.workspace}}
+  # Live demos, on GitHub Pages (the gh-pages branch):
+  #   /             master
+  #   /branch/<b>/  each branch, updated on every push
+  #   /pr/<n>/      each pull request, linked from a comment on it
+  #   /<tag>/       each release
+  # Each run updates only its own demos. Removed when the branch is deleted or the PR closed
+  # (pages_cleanup.yaml).
+  deploy:
+    name: Publish live demo
+    needs: build
+    # A pull request from a fork has a read-only token, so its demo can't be published
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: landstalker_engine_binary_emscripten
+          path: html
+
+      - name: Prepare page
+        run: mv html/dds520.html html/index.html
+
+      - name: Publish
+        env:
+          PAGES_REMOTE: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+          PAGES_MESSAGE: "deploy: ${{ github.sha }} (${{ github.event_name }} ${{ github.ref_name }})"
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_NUMBER: ${{ github.event.number }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          mkdir ${{github.workspace}}/html
-          cp ${{github.workspace}}/landstalker_engine/build/dds520.html ${{github.workspace}}/html/index.html
-          cp ${{github.workspace}}/landstalker_engine/build/dds520.{js,wasm} ${{github.workspace}}/html
+          case "$EVENT" in
+            push)
+              folders=("branch/$REF_NAME")
+              if [ "$REF_NAME" = master ]; then
+                folders+=(.)
+              fi ;;
+            pull_request) folders=("pr/$PR_NUMBER") ;;
+            release) folders=("$TAG") ;;
+          esac
+          .github/scripts/update_pages.sh publish html "${folders[@]}"
 
-      - name: Extract branch name
-        shell: bash
-        run: |
-          echo "branch=${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}" >> $GITHUB_OUTPUT
-          echo "tag=${GITHUB_HEAD_REF:-${GITHUB_REF#refs/tags/}}" >> $GITHUB_OUTPUT
-        id: extract_branch
-
-      - name: Publish page (master)
-        uses: peaceiris/actions-gh-pages@v4
-        if: ${{ steps.extract_branch.outputs.branch == 'master' }}
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ${{github.workspace}}/html
-
-      - name: Publish page (branch)
-        uses: peaceiris/actions-gh-pages@v4
-        if: ${{ github.event_name == 'push' }}
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ${{github.workspace}}/html
-          destination_dir: ./branch/${{ steps.extract_branch.outputs.branch }}
-
-      - name: Publish page (PR)
-        uses: peaceiris/actions-gh-pages@v4
-        if: ${{ github.event_name == 'pull_request' }}
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ${{github.workspace}}/html
-          destination_dir: ./pr/${{ github.event.number }}
-
-      - name: Publish page (release)
-        uses: peaceiris/actions-gh-pages@v4
-        if: ${{ github.event_name == 'release' }}
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ${{github.workspace}}/html
-          destination_dir: ${{ steps.extract_branch.outputs.tag }}
-
-      - name: Update comment
+      - name: Comment on PR
         uses: hasura/comment-progress@v2.2.0
         if: ${{ github.event_name == 'pull_request' }}
         with:
@@ -124,4 +140,4 @@ jobs:
           repository: ${{ github.repository }}
           number: ${{ github.event.number }}
           id: deploy-preview
-          message: "A preview of ${{ github.event.after }} is uploaded and can be seen here:\n\n ✨ https://lordmir.github.io/landstalker_engine/pr/${{ github.event.number }} ✨\n\nChanges may take a few minutes to propagate."
+          message: "A preview of ${{ github.event.pull_request.head.sha }} is uploaded and can be seen here:\n\n ✨ https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/pr/${{ github.event.number }}/ ✨\n\nChanges may take a few minutes to propagate."

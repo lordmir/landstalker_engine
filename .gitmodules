@@ -1,3 +1,6 @@
-[submodule "vendored/SDL"]
-	path = third_party/SDL
-	url = git@github.com:libsdl-org/SDL.git
+[submodule "modules/liblandstalker"]
+	path = modules/liblandstalker
+	url = git@github.com:lordmir/liblandstalker.git
+[submodule "cube_audio_driver"]
+	path = modules/cube_audio_driver
+	url = git@github.com:lordmir/cube_audio_driver.git

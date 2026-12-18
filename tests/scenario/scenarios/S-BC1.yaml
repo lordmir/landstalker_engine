@@ -1,0 +1,31 @@
+# ShowWhenCollisionClear waits for the player, and Hide: Room382's hidden spiked ball (slot 3, b491:
+# ShowWhenCollisionClear, Pause 30, Hide, GoToInstruction 1; spritebehaviours.asm:1793-1807). The
+# player falls through its box as the room starts (it spawns hidden, SF_HIDDEN, and isn't solid):
+# CheckForCollision finds them in its way until frame 12, when it shows and its Pause loads at once
+# (29 left after that tick's count). Frame 41 the Pause ends (Hide loaded); frame 42 Hide, the goto,
+# ShowWhenCollisionClear (clear: shown again) and the Pause all run in the one tick, so it never ends
+# a frame hidden. The crushers (slots 2 and 7, b74) land on frame 16 and their PlaySound 88 ($58)
+# queues on frame 17, after the player's sounds of the frame.
+id: S-BC1
+name: ShowWhenCollisionClear waits for the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 382
+player: {x: 584, y: 536, z: 80, facing: SW}
+frames: 60
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 50, buttons: [down]}
+expect:
+  - {field: slot3.script, from: 0, to: 59, equals: 491}
+  - {field: slot3.state_flags, from: 0, to: 11, equals: 1}
+  - {field: slot3.cmd, from: 0, to: 11, equals: 0x45}
+  - {field: slot3.offset, from: 0, to: 11, equals: 0}
+  - {field: slot3.state_flags, from: 12, to: 59, equals: 0}
+  - {field: slot3.offset, from: 12, values: [1, 1]}
+  - {field: slot3.param, from: 12, values: [29, 28]}
+  - {field: slot3.cmd, from: 41, values: [0x44, 0x00]}
+  - {field: slot3.offset, from: 41, values: [3, 1]}
+  - {field: slot3.param, from: 42, values: [29]}
+  - {field: slot3.cx, from: 0, to: 59, equals: 584}
+  - {field: slot3.z, from: 0, to: 59, equals: 80}
+  - {field: sounds, from: 15, values: ["", "", "$58 $58", land]}

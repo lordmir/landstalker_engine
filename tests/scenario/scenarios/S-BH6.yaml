@@ -1,0 +1,40 @@
+# design §9 S-BH6. Room633: townsfolk on b1 `MoveTimed 16, Pause 64, TurnRandom, Goto 0`, speed 1,
+# with `seed: 0x1234` on both sides (g_RNG as frame 0 starts; VBlank steps it after every frame).
+# The stagger (loadroomsprites.asm: each b1 entity, in room order, starts its first param that much
+# lower; the stagger += 3, & $0F) gives MoveTimed 16, 13, 10, 7 (slots 1-4), 4 (slot 6), 1 (slot 7,
+# whose first tick ends the walk), 14 (slot 11, the stagger having wrapped to 2); frame 0's tick
+# takes one off. Slots 5, 8, 9 and 10 aren't b1 and don't step the stagger. TurnRandom draws from
+# the RNG (the facings below are the LCG's, behav_model.h); the draws step g_RNG, so later frames'
+# `rng` is the LCG's too.
+id: S-BH6
+name: Room633's townsfolk
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 633
+seed: 0x1234
+player: {x: 600, y: 600, z: 16, facing: SW}
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+expect:
+  - {field: rng, from: 0, values: [4661, 4662, 4663]}
+  - {field: slot1.param, from: 0, equals: 15}
+  - {field: slot2.param, from: 0, equals: 12}
+  - {field: slot3.param, from: 0, equals: 9}
+  - {field: slot4.param, from: 0, equals: 6}
+  - {field: slot6.param, from: 0, equals: 3}
+  - {field: slot7.offset, from: 0, equals: 2}
+  - {field: slot7.param, from: 0, equals: 63}
+  - {field: slot11.param, from: 0, equals: 13}
+  - {field: slot5.script, from: 0, equals: 266}
+  - {field: slot1.cy, from: 0, values: [425, 426, 427]}
+  # the first TurnRandoms (offset 4): slot 7's on frame 64, slot 6's on 67, slot 11's on 77,
+  # slot 1's on 79
+  - {field: slot7.facing, from: 63, values: [64, 192]}
+  - {field: slot6.facing, from: 66, values: [192, 0]}
+  - {field: slot11.facing, from: 76, values: [128, 192]}
+  - {field: slot1.facing, from: 78, values: [128, 0]}
+  - {field: slot1.offset, from: 78, values: [4, 5, 0]}
+  - {field: rng, from: 78, values: [60925, 5601, 5602]}
+  - {field: slot1.cy, from: 80, values: [439, 438]}
+  - {field: slot2.facing, from: 155, values: [64, 128]}
+  - {field: slot1.facing, from: 158, values: [0, 192]}

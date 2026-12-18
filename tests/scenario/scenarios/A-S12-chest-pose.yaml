@@ -1,0 +1,23 @@
+# A chest's spawn pose comes from the room's own flags: SetSpriteRotationAnimFlags (_npcSprite) runs
+# before _chkChest sets its InteractFlags to $01 (loadroomsprites.asm:248, :258), so a chest the room
+# lets rotate shows the pose facing the camera. Room001, three chests (type 18, can't be picked up,
+# speed 0) injected as slots 8-10: SE and rotatable (the second animation), SE with no_rotate (the
+# first), SW and rotatable (the second). From then on a chest keeps its pose (UpdateSpriteFrame:
+# IF_NO_ROTATE).
+id: A-S12-chest-pose
+name: A chest's spawn pose, from the room's no_rotate
+releases: [US, JP, BETA]
+room: 1
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {inject: {type: 18, x: 360, y: 408, z: 32, facing: SE, speed: 0, flags: {no_pickup: true}}}
+  - {inject: {type: 18, x: 360, y: 456, z: 32, facing: SE, speed: 0, flags: {no_pickup: true, no_rotate: true}}}
+  - {inject: {type: 18, x: 408, y: 456, z: 32, facing: SW, speed: 0, flags: {no_pickup: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot8.animation, from: 0, to: 3, equals: 1}
+  - {field: slot9.animation, from: 0, to: 3, equals: 0}
+  - {field: slot10.animation, from: 0, to: 3, equals: 1}

@@ -1,0 +1,948 @@
+#include "Player.h"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace
+{
+    constexpr int SUBCELLS = 16;     // Positions per cell along x and y
+    constexpr int LEVEL_HEIGHT = 16; // z per heightmap level
+
+    // A heightmap cell stops the player if its level, with the impassable bit, is above theirs
+    // (CheckWallNE etc., collision.asm): so no floor higher than they are, however little, and
+    // nothing impassable, which includes everything outside the heightmap
+    constexpr uint16_t WALL_MASK = 0x4F00;
+    // The floor type the player doesn't slide off: a shop counter (FLOOR_COUNTER, floors.inc)
+    constexpr uint8_t FLOOR_TYPE_MASK = 0x3F;
+    constexpr uint8_t FLOOR_COUNTER = 0x0E;
+
+    // JumpRate: a frame count in bits 0-4
+    constexpr uint8_t RATE_COUNT_MASK = 0x1F;
+    // Arriving down a pit: falling as if for 16 frames already, at full speed (SetPlayerArrivalZ)
+    constexpr uint8_t FALL_RATE_ARRIVAL = 0x10;
+    // The player's MovedDirFlags: every step sets its direction's bit and nothing clears them
+    // (playermovement.asm:380, :512, :638, :803), so from the first step on GetDropDistance always
+    // looks at the heightmap again (design §7.1). An accepted deviation: after power-on the game's
+    // bits are 0 (InitPlayerForRoom leaves $6D alone) until the player's first step, and until then
+    // GetDropDistance uses the cached FloorHeight. The two only differ if the floor under a player
+    // who has never walked changes, which nothing does without behaviours or scripts (the reference
+    // model's harness, tests/scenario/ModelDriver.h, seeds the same $0F).
+    constexpr uint8_t MOVED_ALL_DIRECTIONS = 0x0F;
+    // GetHighestFloorUnder's threshold for any floor at all
+    constexpr uint16_t ANY_FLOOR = 0xFFFF;
+
+    bool StopsPlayer(uint16_t cell, int z)
+    {
+        return ((cell & WALL_MASK) >> 8) > (z >> 4);
+    }
+
+    // The floor types that lead to other rooms (floors.inc), as ProcessFloorType tells them apart
+    constexpr uint8_t FLOOR_DOOR_NE = 0x01;          // A doorway in the north-east wall
+    constexpr uint8_t FLOOR_DOOR_SE = 0x02;          // An opening towards the camera, south-east...
+    constexpr uint8_t FLOOR_DOOR_SW = 0x03;          // ...and south-west
+    constexpr uint8_t FLOOR_DOOR_NW = 0x04;          // A doorway in the north-west wall
+    constexpr uint8_t FLOOR_STAIRS = 0x05;
+    constexpr uint8_t FLOOR_DOOR = 0x06;             // Two cells past a south-east or south-west opening
+    constexpr uint8_t FLOOR_PIT = 0x07;              // A hole down into the room below
+    constexpr uint8_t FLOOR_WARP_PAD = 0x08;
+    constexpr uint8_t FLOOR_EXIT_NW = 0x09;          // An edge of the room with no door
+    constexpr uint8_t FLOOR_LADDER_NW = 0x0B;        // At the foot of a ladder up the wall north-west...
+    constexpr uint8_t FLOOR_LADDER_NE = 0x0C;        // ...or north-east
+    constexpr uint8_t FLOOR_EXIT_NE = 0x0D;
+    constexpr uint8_t FLOOR_ELEVATOR = 0x0F;         // Where a platform can carry them to the room above
+    constexpr uint8_t FLOOR_LOCKED_DOOR_SE = 0x26;   // As FLOOR_DOOR_SE, but a door (not done yet) may block it
+    constexpr uint8_t FLOOR_LOCKED_DOOR_SW = 0x27;
+
+    // The joypad's bits, as the game's held buttons have them (CTRLBF_*, controls.inc)
+    constexpr uint8_t BUTTON_UP = 0x01;
+    constexpr uint8_t BUTTON_DOWN = 0x02;
+    constexpr uint8_t BUTTON_LEFT = 0x04;
+    constexpr uint8_t BUTTON_RIGHT = 0x08;
+    constexpr uint8_t BUTTON_B = 0x10;
+    constexpr uint8_t BUTTON_C = 0x20;
+    constexpr uint8_t BUTTON_A = 0x40;
+    constexpr uint8_t BUTTON_START = 0x80;
+
+    // The buttons held to walk the player through a doorway, and for how many frames, counting the
+    // one they start in (InputPlayback sequences 0-3): 17 or 16 frames, 2 cells
+    constexpr uint8_t PLAYBACK_DOOR_SE_TIMER = 0x12;
+    constexpr uint8_t PLAYBACK_DOOR_SW_TIMER = 0x12;
+    constexpr uint8_t PLAYBACK_DOOR_NE_TIMER = 0x11;
+    constexpr uint8_t PLAYBACK_DOOR_NW_TIMER = 0x11;
+    // The timer that holds the buttons for good (a cutscene's: none here)
+    constexpr uint8_t PLAYBACK_HOLD = 0xFE;
+    // A FLOOR_DOOR cell sends the player on when the walk through the opening has this many frames
+    // left: two cells past the opening's cell
+    constexpr uint8_t PLAYBACK_DOOR_TIMER = 2;
+}
+
+Player::Player(const PhysicsRules& physics)
+    : rules(MakeCollisionRules(physics))
+    , sprites(1)
+{
+}
+
+void Player::Enter(const RoomGraphics& room)
+{
+    Enter(room, FindPlayerStart(room));
+}
+
+void Player::Enter(const RoomGraphics& room, const EntityPosition& start)
+{
+    position = start;
+    SetRoom(room);
+    // Standing, as rooms are chosen here, with nothing held for them. (A door keeps the animation
+    // going: see Arrive.) A held jump button stays held.
+    const bool jump_latch = state.jump_latch;
+    state = State{};
+    state.speed = WALK_SPEED;
+    state.jump_latch = jump_latch;
+    // As if they'd arrived here: a warp pad under them doesn't send them on until they step off it
+    state.ground = GetCell();
+    state.previous_ground = state.ground;
+    ResetBody();
+    state.floor = GetFloorUnder(position.z);
+    hit = {};
+    animation.Reset(position.facing);
+}
+
+void Player::ResetBody()
+{
+    // Its box from where they are (CalcSpriteHitbox, a word add), the room's sprites to come
+    sprites.resize(1);
+    InitPlayerBody(Body(), rules);
+    state.head = static_cast<uint16_t>(position.z + rules.player_height - 1);
+    SyncBody();
+}
+
+SpriteBody& Player::Body()
+{
+    return sprites.front();
+}
+
+HeightmapCells Player::Cells() const
+{
+    return [this](int x, int y) { return map->GetHeightmapCell(x, y); };
+}
+
+void Player::SyncBody()
+{
+    SpriteBody& body = Body();
+    body.box.z = static_cast<uint16_t>(position.z);
+    CalcSpriteHitbox(body, position.x, position.y, position.sub_x, position.sub_y, Cells(), rules);
+    body.box.z_end = state.head;
+    body.ground = state.ground;
+    body.action = state.action;
+    body.fall_rate = state.fall_rate;
+    body.jump_rate = state.jump_rate;
+    body.floor_height = static_cast<uint8_t>(state.floor);
+    body.moved_dir_flags = MOVED_ALL_DIRECTIONS;
+}
+
+void Player::ReadBody()
+{
+    const SpriteBody& body = Body();
+    position.z = body.box.z;
+    state.head = body.box.z_end;
+    state.fall_rate = body.fall_rate;
+    state.jump_rate = body.jump_rate;
+    state.floor = body.floor_height;
+}
+
+void Player::SetRoom(const RoomGraphics& room)
+{
+    map = room.map;
+    warps = BuildWarpTable(room.warps);
+    doors = room.doors;
+    room_index = room.info.index;
+    min_z = room.info.min_level * LEVEL_HEIGHT;
+    max_z = room.info.max_level * LEVEL_HEIGHT;
+    fall_destination = room.info.fall_destination;
+    climb_destination = room.info.climb_destination;
+}
+
+uint16_t Player::GetCell() const
+{
+    return map->GetHeightmapCell(position.x, position.y);
+}
+
+void Player::Leave()
+{
+    map.reset();
+    // Only their own body is left, so it stands on nothing (the room's sprites are gone)
+    sprites.resize(1);
+    Body().underneath = -1;
+    hit = {};
+}
+
+bool Player::IsInRoom() const
+{
+    return map.has_value();
+}
+
+std::optional<Facing> Player::GetWalkDirection(const Joypad& pad) const
+{
+    // The joypad's diagonals walk along the room's axes, the way they look on screen: up-right is
+    // north-east, and so on. A single direction keeps to the axis the player faces, so it can only
+    // turn them round: up or right goes north-east when facing along the y axis (north-east or
+    // south-west), and so on. Anything else (opposite directions, three or four at once) does
+    // nothing, not even turning.
+    // The joypad bits, as the game's table of moves is indexed (CTRLBF_*, controls.inc)
+    constexpr int UP = 1;
+    constexpr int DOWN = 2;
+    constexpr int LEFT = 4;
+    constexpr int RIGHT = 8;
+    const int bits = (pad.up ? UP : 0) | (pad.down ? DOWN : 0) | (pad.left ? LEFT : 0) | (pad.right ? RIGHT : 0);
+    // (After a door, the other axis: see State::flip)
+    const bool y_axis = (position.facing == Facing::NORTH_EAST || position.facing == Facing::SOUTH_WEST) != state.flip;
+    switch (bits)
+    {
+    case UP | RIGHT: return Facing::NORTH_EAST;
+    case DOWN | RIGHT: return Facing::SOUTH_EAST;
+    case DOWN | LEFT: return Facing::SOUTH_WEST;
+    case UP | LEFT: return Facing::NORTH_WEST;
+    case UP: return y_axis ? Facing::NORTH_EAST : Facing::NORTH_WEST;
+    case RIGHT: return y_axis ? Facing::NORTH_EAST : Facing::SOUTH_EAST;
+    case DOWN: return y_axis ? Facing::SOUTH_WEST : Facing::SOUTH_EAST;
+    case LEFT: return y_axis ? Facing::SOUTH_WEST : Facing::NORTH_WEST;
+    default: return std::nullopt;
+    }
+}
+
+bool Player::IsStandingOnFloor() const
+{
+    return position.z == RoomMap::GetCellHeight(state.ground) * LEVEL_HEIGHT;
+}
+
+void Player::PlayBack(uint8_t buttons, uint8_t timer)
+{
+    state.playback_buttons = buttons;
+    state.playback_timer = timer;
+}
+
+FloorEvent Player::MakeEvent(FloorEvent::Kind kind) const
+{
+    FloorEvent event;
+    event.kind = kind;
+    event.room = room_index;
+    if (const WarpEntry* entry = FindWarp(warps, position.x, position.y))
+    {
+        event.room = entry->room;
+        event.arrival = EntityPosition{entry->target_x, entry->target_y, 8, 8, position.z, position.facing};
+    }
+    return event;
+}
+
+FloorEvent Player::EnterDoor(std::optional<std::vector<std::pair<int, int>>> opened_door)
+{
+    state.previous_ground = state.ground;
+    state.flip = true;
+    FloorEvent event = MakeEvent(FloorEvent::Kind::DOOR);
+    event.opened_door = std::move(opened_door);
+    return event;
+}
+
+std::optional<FloorEvent> Player::RidingFloorEvent()
+{
+    // A pit only once they stand on it: walking in at its level, on the frame after they land in it,
+    // or arriving on it (so never over a jump, nor on its rim with the hitbox over higher floor); with
+    // nowhere to fall to, it's just floor. Up into the room above, standing on a sprite
+    // (Player_SpriteUnderneath) that has carried them above the room's top. Up a ladder past the
+    // room's top (z's low byte against it, unsigned, as the game compares them), on into the room
+    // above, if there is one, with no sound, whether they're climbing or not (a jump never gets that
+    // high): the climb goes on there. Otherwise the bottom of a shaft: a pit beside the ladder, in
+    // the cell past it along x or along y (whichever wall the ladder's on, and whatever else is in
+    // that cell), makes this cell a pit (_ladderChkPit), at the ladder cell's own level.
+    SyncBody();
+    const RidingFloor floor = GetRidingFloor(sprites, Cells(), static_cast<uint8_t>(max_z), fall_destination.has_value(),
+                                             climb_destination.has_value());
+    FloorEvent event;
+    switch (floor.kind)
+    {
+    case RidingFloor::Kind::PIT:
+        // Into the room below, as the story has it (CheckForRoomTransition: no story here, so the
+        // room itself). The game plays the fall's sound unless they're standing on a sprite, then
+        // fades out (see RoomSession).
+        event.kind = FloorEvent::Kind::FALL;
+        event.room = *fall_destination;
+        event.riding = !floor.fall_sound;
+        return event;
+    case RidingFloor::Kind::ELEVATOR:
+        event.kind = FloorEvent::Kind::ELEVATOR;
+        event.room = *climb_destination;
+        return event;
+    case RidingFloor::Kind::CLIMB:
+        event.kind = FloorEvent::Kind::CLIMB;
+        event.room = *climb_destination;
+        return event;
+    case RidingFloor::Kind::NONE:
+        break;
+    }
+    return std::nullopt;
+}
+
+std::optional<FloorEvent> Player::BeginTick()
+{
+    if (!map)
+    {
+        return std::nullopt;
+    }
+    // The floor type of the cell they're in, whatever their height (but stairs and warp pads only
+    // work for a player standing on them); and where in the cell they are, which decides when a
+    // doorway takes them (unsigned compares, so 0-6 is under 7)
+    const auto warp_unless_from_pad = [this]() -> std::optional<FloorEvent>
+    {
+        // _warpIfNewFloor: not if they came off a warp pad
+        if ((state.previous_ground & FLOOR_TYPE_MASK) == FLOOR_WARP_PAD)
+        {
+            return std::nullopt;
+        }
+        return EnterDoor();
+    };
+    switch (state.ground & FLOOR_TYPE_MASK)
+    {
+    case FLOOR_DOOR_NE:
+        // When the hitbox's leading edge reaches the cell behind (so never, if that's a wall): any
+        // door graphic opens, they'll be walked on through the doorway in the next room, and off
+        // they go
+        if (position.sub_y >= 7)
+        {
+            return std::nullopt;
+        }
+        {
+            auto opened = FindDoorBlocks(*map, doors, position.x, position.y, true);
+            PlayBack(BUTTON_UP | BUTTON_RIGHT, PLAYBACK_DOOR_NE_TIMER);
+            return EnterDoor(std::move(opened));
+        }
+    case FLOOR_DOOR_NW:
+        if (position.sub_x >= 7)
+        {
+            return std::nullopt;
+        }
+        {
+            auto opened = FindDoorBlocks(*map, doors, position.x, position.y, false);
+            PlayBack(BUTTON_UP | BUTTON_LEFT, PLAYBACK_DOOR_NW_TIMER);
+            return EnterDoor(std::move(opened));
+        }
+    case FLOOR_DOOR_SE:
+    case FLOOR_LOCKED_DOOR_SE:
+        // Past the cell's centre, facing out: walk them on out, which starts afresh every frame
+        // until they've left the cell (the FLOOR_DOOR cell then takes them)
+        if (position.sub_x <= 9 || position.facing != Facing::SOUTH_EAST)
+        {
+            return std::nullopt;
+        }
+        state.previous_ground = state.ground;
+        PlayBack(BUTTON_DOWN | BUTTON_RIGHT, PLAYBACK_DOOR_SE_TIMER);
+        state.flip = true;
+        return std::nullopt;
+    case FLOOR_DOOR_SW:
+    case FLOOR_LOCKED_DOOR_SW:
+        if (position.sub_y <= 9 || position.facing != Facing::SOUTH_WEST)
+        {
+            return std::nullopt;
+        }
+        PlayBack(BUTTON_DOWN | BUTTON_LEFT, PLAYBACK_DOOR_SW_TIMER);
+        state.previous_ground = state.ground;
+        state.flip = true;
+        return std::nullopt;
+    case FLOOR_DOOR:
+        // Only at that point of the walk out (the timer is tested whatever the buttons are)
+        if (state.playback_timer != PLAYBACK_DOOR_TIMER)
+        {
+            return std::nullopt;
+        }
+        return warp_unless_from_pad();
+    case FLOOR_EXIT_NW:
+        if (position.sub_x >= 8)
+        {
+            return std::nullopt;
+        }
+        return warp_unless_from_pad();
+    case FLOOR_EXIT_NE:
+        if (position.sub_y >= 8)
+        {
+            return std::nullopt;
+        }
+        return warp_unless_from_pad();
+    case FLOOR_STAIRS:
+        // As soon as they stand on it. (Stairs lead to the cell past the other room's stairs, so
+        // there's no going straight back.)
+        if (!IsStandingOnFloor())
+        {
+            return std::nullopt;
+        }
+        return MakeEvent(FloorEvent::Kind::STAIRS);
+    case FLOOR_WARP_PAD:
+        // As soon as they stand on it, unless they came from a pad (or arrived on this one)
+        if ((state.previous_ground & FLOOR_TYPE_MASK) == FLOOR_WARP_PAD || !IsStandingOnFloor())
+        {
+            return std::nullopt;
+        }
+        state.previous_ground = state.ground;
+        return MakeEvent(FloorEvent::Kind::WARP_PAD);
+    case FLOOR_PIT:
+    case FLOOR_LADDER_NW:
+    case FLOOR_LADDER_NE:
+    case FLOOR_ELEVATOR:
+        return RidingFloorEvent();
+    default:
+        return std::nullopt;
+    }
+}
+
+Joypad Player::ReadButtons(const Joypad& pad)
+{
+    // Buttons held for them replace the whole joypad, so they can't jump or do anything else
+    // meanwhile. The last frame of a walk is the joypad's again.
+    if (state.playback_buttons == 0 && state.playback_timer == 0)
+    {
+        state.locked = false;
+        return pad;
+    }
+    const uint8_t buttons = state.playback_buttons;
+    if (state.playback_timer != PLAYBACK_HOLD)
+    {
+        state.playback_timer = static_cast<uint8_t>(state.playback_timer - 1);
+        if (state.playback_timer == 0)
+        {
+            // Each walk is one step, so this is its end
+            state.playback_buttons = 0;
+            state.locked = false;
+            return pad;
+        }
+    }
+    state.locked = true;
+    Joypad held;
+    held.up = buttons & BUTTON_UP;
+    held.down = buttons & BUTTON_DOWN;
+    held.left = buttons & BUTTON_LEFT;
+    held.right = buttons & BUTTON_RIGHT;
+    held.b = buttons & BUTTON_B;
+    held.c = buttons & BUTTON_C;
+    held.a = buttons & BUTTON_A;
+    held.start = buttons & BUTTON_START;
+    return held;
+}
+
+void Player::EndTick(const Joypad& pad)
+{
+    RunControls(pad);
+    RunMovement();
+    FollowSupportZ();
+    FollowSupportXY();
+    Animate();
+}
+
+void Player::RunControls(const Joypad& pad)
+{
+    ReadControls(pad);
+    JumpOrFall();
+}
+
+const Joypad& Player::ReadControls(const Joypad& pad)
+{
+    if (!map)
+    {
+        frame_pad = {};
+        return frame_pad;
+    }
+    // In the game's order (GameLoop, gameloop.asm): what the player did is cleared each frame (but
+    // climbing, which lasts until they let go of the ladder), and the buttons are read (or held for
+    // them)
+    hit = {};
+    state.action &= PlayerAnimation::CLIMB;
+    state.jumped = false;
+    state.landed = false;
+    state.climbed = false;
+    frame_pad = ReadButtons(pad);
+    return frame_pad;
+}
+
+void Player::ClearControls()
+{
+    frame_pad = {};
+}
+
+void Player::JumpOrFall()
+{
+    if (!map)
+    {
+        return;
+    }
+    JumpAndFall(frame_pad);
+    SyncBody();
+}
+
+void Player::RunMovement()
+{
+    if (!map)
+    {
+        return;
+    }
+    // Overlapping a sprite as the walk begins (HandleDirectionalInput, playermovement.asm:81-85),
+    // then a step at their usual speed
+    SyncBody();
+    state.collided = CheckForCollision(sprites, 0, Body().box) >= 0;
+    state.speed = WALK_SPEED;
+    if (const auto direction = GetWalkDirection(frame_pad))
+    {
+        // Walking by themselves ends what a door did to the joypad's single directions
+        if (state.playback_buttons == 0 && state.playback_timer == 0)
+        {
+            state.flip = false;
+        }
+        Walk(*direction, WALK_SPEED);
+    }
+    SyncBody();
+}
+
+void Player::FollowSupportZ()
+{
+    if (!map)
+    {
+        return;
+    }
+    // It sets no fall: riding down isn't falling, for the animation or the landing's sound
+    SyncBody();
+    MoveWithPlatformZ(sprites, Cells());
+    ReadBody();
+}
+
+void Player::FollowSupportXY()
+{
+    if (!map)
+    {
+        return;
+    }
+    SyncBody();
+    // MoveWithPlatform (playermovement.asm:7-35): standing on a sprite with speed (:8-15), the way
+    // it walked (its walk bits, north-east first: :18-30)
+    const SpriteBody& body = Body();
+    if (body.underneath < 0)
+    {
+        return;
+    }
+    const SpriteBody& support = sprites.at(static_cast<std::size_t>(body.underneath));
+    constexpr uint8_t STEP_MASK = 0x0F;
+    const int speed = support.speed & STEP_MASK;
+    if (speed == 0)
+    {
+        return;
+    }
+    std::optional<Facing> direction;
+    if (support.action & SpriteBody::ACT_WALK_NE)
+    {
+        direction = Facing::NORTH_EAST;
+    }
+    else if (support.action & SpriteBody::ACT_WALK_SW)
+    {
+        direction = Facing::SOUTH_WEST;
+    }
+    else if (support.action & SpriteBody::ACT_WALK_NW)
+    {
+        direction = Facing::NORTH_WEST;
+    }
+    else if (support.action & SpriteBody::ACT_WALK_SE)
+    {
+        direction = Facing::SOUTH_EAST;
+    }
+    if (!direction)
+    {
+        // g_PlayerSpeed put back, ACTBH_RIDING cleared (:31-32): as they were
+        return;
+    }
+    // The step (_platformSteer, :115-118, into HandleUpRight etc.) at its speed, which stays theirs
+    // (g_PlayerSpeed isn't put back on this path); as in any walk, one not played back ends a
+    // door's turn round
+    constexpr uint16_t GROUND_RAFT_TRACK = 0x1000;
+    riding = true;
+    riding_raft = support.ground & GROUND_RAFT_TRACK;
+    state.speed = speed;
+    if (state.playback_buttons == 0 && state.playback_timer == 0)
+    {
+        state.flip = false;
+    }
+    Walk(*direction, speed);
+    riding = false;
+    SyncBody();
+}
+
+void Player::Animate()
+{
+    if (!map)
+    {
+        return;
+    }
+    // The animation steps by the speed, which a wall slows (UpdatePlayerSprite, playeranim.asm)
+    animation.OnTick(state.action, state.speed, position.facing);
+}
+
+void Player::OnTick(const Joypad& pad)
+{
+    BeginTick();
+    EndTick(pad);
+}
+
+void Player::Arrive(const RoomGraphics& room, const FloorEvent& event)
+{
+    if (!map)
+    {
+        return;
+    }
+    // How high they arrive depends on how they came (LoadRoom_0's mode, SetPlayerArrivalZ,
+    // mapload.asm). They face the same way, and go on as they were.
+    const int old_max_z = max_z;
+    switch (event.kind)
+    {
+    case FloorEvent::Kind::DOOR:
+    case FloorEvent::Kind::STAIRS:
+    case FloorEvent::Kind::WARP_PAD:
+    {
+        // The arrival cell's centre (or where they were, with nowhere to go) (InitPlayerForRoom),
+        // and as high above the floor as they were: the highest floor under them, impassable or
+        // not, plus their height above the floor they had
+        if (event.arrival)
+        {
+            position.x = event.arrival->x;
+            position.y = event.arrival->y;
+            position.sub_x = 8;
+            position.sub_y = 8;
+        }
+        SetRoom(room);
+        state.ground = GetCell();
+        const int floor = GetFloorUnder(ANY_FLOOR);
+        position.z = floor + (position.z - state.floor);
+        state.floor = floor;
+        break;
+    }
+    case FloorEvent::Kind::FALL:
+        // Down a pit: where they were, half a level under the room's top (in a byte, so a room
+        // whose top is level 0 has them at 248), already falling fast. The floor under them is
+        // found as they fall.
+        SetRoom(room);
+        state.ground = GetCell();
+        position.z = (max_z - LEVEL_HEIGHT / 2) & 0xFF;
+        state.fall_rate = FALL_RATE_ARRIVAL;
+        break;
+    case FloorEvent::Kind::CLIMB:
+    {
+        // Up a ladder: where they were, a step above the highest floor under them, however high,
+        // not falling (and still climbing: so they hang there, or climb on)
+        SetRoom(room);
+        state.ground = GetCell();
+        const int floor = GetFloorUnder(ANY_FLOOR);
+        position.z = (floor & 0xFF00) | ((floor + 1) & 0xFF);
+        state.fall_rate = 0;
+        break;
+    }
+    case FloorEvent::Kind::ELEVATOR:
+    {
+        // Carried up: where they were, as far above the floor of the cell they're in as they were
+        // above the last room's top, and a little more
+        SetRoom(room);
+        state.ground = GetCell();
+        const int floor = RoomMap::GetCellHeight(state.ground) * LEVEL_HEIGHT;
+        position.z = (floor + (position.z - old_max_z) + 7) & 0xFF;
+        state.floor = floor;
+        break;
+    }
+    }
+    // Nothing under them, their box where they are (InitPlayerForRoom, InitSprites)
+    ResetBody();
+    // Everything else carries on: their walk, jump, fall or climb, the buttons held for them, the
+    // door's turn, and the cell they came from (so a warp pad they arrive on doesn't send them
+    // back). The room load picks their sprite's frame once more, as they were moving in the last
+    // frame.
+    animation.OnTick(state.action, state.speed, position.facing);
+}
+
+void Player::Walk(Facing direction, int speed)
+{
+    // The hitbox reaches this far either side of their position, along x and y (CalcSpriteHitbox,
+    // loadroomsprites.asm): for size 8, 7 positions, so it straddles two cells unless they're at 7
+    // or 8 within one
+    const int reach = (rules.player_size & 0x3E) - 1;
+    const bool north = direction == Facing::NORTH_EAST || direction == Facing::NORTH_WEST;
+    // A step away from the walls lets go of any ladder at once (_seProbe, _swProbe)
+    if (!north)
+    {
+        state.action &= ~PlayerAnimation::CLIMB;
+    }
+    // Positions in sixteenths of a cell
+    const int cx = position.x * SUBCELLS + position.sub_x;
+    const int cy = position.y * SUBCELLS + position.sub_y;
+    const int dx = direction == Facing::SOUTH_EAST ? 1 : direction == Facing::NORTH_WEST ? -1 : 0;
+    const int dy = direction == Facing::SOUTH_WEST ? 1 : direction == Facing::NORTH_EAST ? -1 : 0;
+    const int new_cx = cx + speed * dx;
+    const int new_cy = cy + speed * dy;
+    const bool along_y = dy != 0;
+
+    // The game only looks at the heightmap when the hitbox's leading edge crosses into the next row
+    // or column of cells, and then at the cells it crosses into: one, or two if the hitbox
+    // straddles two (the "first" being on the lower side). (It tests bit 3 of the edge before and
+    // after the step, which comes to the same for steps of up to 8.)
+    const int lead = along_y ? cy + dy * reach : cx + dx * reach;
+    const int new_lead = along_y ? new_cy + dy * reach : new_cx + dx * reach;
+    if ((lead >> 4) != (new_lead >> 4))
+    {
+        uint16_t first = 0;
+        uint16_t second = 0;
+        if (along_y)
+        {
+            const int row = new_lead >> 4;
+            first = map->GetHeightmapCell((new_cx - reach) >> 4, row);
+            second = map->GetHeightmapCell((new_cx + reach) >> 4, row);
+        }
+        else
+        {
+            const int column = new_lead >> 4;
+            first = map->GetHeightmapCell(column, (new_cy - reach) >> 4);
+            second = map->GetHeightmapCell(column, (new_cy + reach) >> 4);
+        }
+        // Riding on a raft track, the walls north-east and south-east don't stop them (_neProbe,
+        // :232-235; _seProbe, :403-406: the south-west and north-west copies don't look)
+        const bool raft = riding && riding_raft && (direction == Facing::NORTH_EAST || direction == Facing::SOUTH_EAST);
+        const bool first_stops = !raft && StopsPlayer(first, position.z);
+        const bool second_stops = !raft && StopsPlayer(second, position.z);
+        if (first_stops || second_stops)
+        {
+            if (north)
+            {
+                // Into the wall at the foot of a ladder up it, in the middle of the cell across the
+                // wall (x within a position of the centre, for either wall's ladder): up it, before
+                // anything else (_neBlocked, _nwBlocked)
+                const uint8_t ladder = direction == Facing::NORTH_EAST ? FLOOR_LADDER_NE : FLOOR_LADDER_NW;
+                if (((position.sub_x + 1) & 0xFE) == 8 && (state.ground & FLOOR_TYPE_MASK) == ladder)
+                {
+                    // (Riding, this skips _xxFinish, so ACTBH_RIDING stays set until :25 clears it:
+                    // the engine's player has no such bit, and its animation for climbing is the same)
+                    Climb(direction);
+                    return;
+                }
+                // Otherwise they let go of any ladder (_neDeflect, _nwDeflect)
+                state.action &= ~PlayerAnimation::CLIMB;
+            }
+            // Stopped: they walk on the spot, at half speed (which slows the animation). If only
+            // one of the cells stops them, they slide sideways off its corner instead, at that
+            // speed, turning to face the way they slide: the game hands over to that direction's
+            // walk. (That can't be stopped in turn: the hitbox's edge in the slide's direction is
+            // inside a cell, as it straddles two cells across the way they were walking.)
+            state.speed = 1;
+            const uint16_t stopper = first_stops ? first : second;
+            if ((stopper & FLOOR_TYPE_MASK) != FLOOR_COUNTER)
+            {
+                if (!first_stops)
+                {
+                    Walk(along_y ? Facing::NORTH_WEST : Facing::NORTH_EAST, 1);
+                    return;
+                }
+                if (!second_stops)
+                {
+                    Walk(along_y ? Facing::SOUTH_EAST : Facing::SOUTH_WEST, 1);
+                    return;
+                }
+            }
+            FinishWalk(direction);
+            return;
+        }
+    }
+    // Nothing of the heightmap's in the way: off any ladder (_neClip, _nwClip). A sprite may be: their
+    // box moved by the step along its axis, tested as their overlapping a sprite at the walk's start
+    // and the release say (CheckPlayerStep: a hostile one hits them). It stops them where they are,
+    // facing it, walking on the spot at the speed they had (_neTouch, _neFinish).
+    state.action &= ~PlayerAnimation::CLIMB;
+    SyncBody();
+    SpriteBox probe = Body().box;
+    if (along_y)
+    {
+        probe.y_start = static_cast<uint16_t>(probe.y_start + speed * dy);
+        probe.y_end = static_cast<uint16_t>(probe.y_end + speed * dy);
+    }
+    else
+    {
+        probe.x_start = static_cast<uint16_t>(probe.x_start + speed * dx);
+        probe.x_end = static_cast<uint16_t>(probe.x_end + speed * dx);
+    }
+    // (g_PlayerHurtTimer: nothing hurts the player yet)
+    constexpr bool hurt = false;
+    if (CheckPlayerStep(sprites, probe, hurt, state.collided, rules, hit) >= 0)
+    {
+        FinishWalk(direction);
+        return;
+    }
+    // Turn at once, and step along one axis: the player can stop anywhere within a cell. Shifts and
+    // masks rather than division, which would round negative positions the wrong way.
+    const bool new_cell = (new_cx >> 4) != position.x || (new_cy >> 4) != position.y;
+    position.x = new_cx >> 4;
+    position.sub_x = new_cx & 15;
+    position.y = new_cy >> 4;
+    position.sub_y = new_cy & 15;
+    FinishWalk(direction);
+    // Into another cell: remember the one left (playermovement.asm:341-346 etc.)
+    if (new_cell)
+    {
+        state.previous_ground = state.ground;
+        state.ground = GetCell();
+    }
+}
+
+void Player::FinishWalk(Facing direction)
+{
+    // _neFinish etc. (playermovement.asm:375-383): riding, ACTBH_RIDING is cleared, and that's all
+    if (riding)
+    {
+        riding = false;
+        return;
+    }
+    position.facing = direction;
+    state.action |= PlayerAnimation::GetWalkAction(direction);
+}
+
+void Player::Climb(Facing direction)
+{
+    // Nothing at all happens if there's no room above them (not even letting go)
+    if (Clearance() == 0)
+    {
+        return;
+    }
+    // Up a step, facing the wall. The first step starts the climb, and ends any jump; they stop
+    // falling, and don't walk.
+    ++position.z;
+    state.head = static_cast<uint16_t>(state.head + 1);
+    if (!(state.action & PlayerAnimation::CLIMB))
+    {
+        state.action |= PlayerAnimation::CLIMB;
+        animation.StartClimb();
+        state.jump_rate &= static_cast<uint8_t>(~RATE_COUNT_MASK);
+    }
+    position.facing = direction;
+    animation.ClimbStep();
+    state.fall_rate = 0;
+    state.climbed = true;
+}
+
+uint16_t Player::Clearance()
+{
+    SyncBody();
+    return GetClearanceAbove(sprites, 0);
+}
+
+void Player::JumpAndFall(const Joypad& pad)
+{
+    // Holding B jumps once: it has to be let go before it jumps again
+    if (!pad.b)
+    {
+        state.jump_latch = false;
+    }
+    // On a ladder, they neither fall nor jump: they hang there until they climb or let go
+    if (state.action & PlayerAnimation::CLIMB)
+    {
+        return;
+    }
+    if (Fall() != 0)
+    {
+        state.action |= PlayerAnimation::FALL;
+        return;
+    }
+    // On the floor, or rising. (The game plays a sound here a frame after landing.)
+    state.landed = (animation.GetPreviousAction() & PlayerAnimation::FALL) != 0;
+    int count = state.jump_rate & RATE_COUNT_MASK;
+    if (count == 0)
+    {
+        // A jump can only start from the floor (HandleJump, playerjump.asm), and goes the same
+        // height however long B is held
+        if (state.jump_latch || !pad.b)
+        {
+            return;
+        }
+        state.jump_latch = true;
+        state.jumped = true;
+    }
+    // Rising, with gravity off until the top of the jump (HandleJumpRise), which falling starts from
+    // next frame, from a standstill. A rise that the room above them can't take ends the jump there,
+    // without rising (_jumpApex): the heightmap has no ceilings, but a sprite above or the head's
+    // limit can do it.
+    SyncBody();
+    const JumpRise rise = HandleJumpRise(sprites, 0, static_cast<uint8_t>(count), rules);
+    ReadBody();
+    if (rise.rise != 0)
+    {
+        state.action |= PlayerAnimation::JUMP;
+    }
+}
+
+int Player::Fall()
+{
+    // Not while rising, nor on the room's lowest floor. Faster the longer they fall, landing exactly
+    // on the heightmap's floor or a sprite's top (as an unsigned word, as the game has it).
+    SyncBody();
+    const uint16_t fallen = ApplyGravity(sprites, 0, Cells(), static_cast<uint8_t>(min_z), rules);
+    ReadBody();
+    return fallen;
+}
+
+int Player::GetFloorUnder(int z)
+{
+    // Every cell the hitbox is over counts, whatever else is in it; cells higher than z don't
+    SyncBody();
+    return GetHighestFloorUnder(sprites, 0, Cells(), static_cast<uint16_t>(z)).floor;
+}
+
+const EntityPosition& Player::GetPosition() const
+{
+    return position;
+}
+
+PixelPosition Player::GetAnchor() const
+{
+    if (!map)
+    {
+        throw std::logic_error("The player isn't in a room");
+    }
+    return GetEntityAnchor(*map, position);
+}
+
+bool Player::IsHighPriority() const
+{
+    if (!map)
+    {
+        throw std::logic_error("The player isn't in a room");
+    }
+    return IsSpriteHighPriority(*map, position, rules.player_size);
+}
+
+const SpritePose& Player::GetPose() const
+{
+    return animation.GetPose();
+}
+
+const Player::State& Player::GetState() const
+{
+    return state;
+}
+
+SpriteList& Player::GetSprites()
+{
+    return sprites;
+}
+
+const SpriteList& Player::GetSprites() const
+{
+    return sprites;
+}
+
+PendingHit& Player::GetPendingHit()
+{
+    return hit;
+}
+
+const PendingHit& Player::GetPendingHit() const
+{
+    return hit;
+}
+
+const CollisionRules& Player::GetRules() const
+{
+    return rules;
+}

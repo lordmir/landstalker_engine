@@ -1,0 +1,21 @@
+# An entity blocked by another entity: S-BH4's bear (Room592, slot 3, b46, walking SE from
+# c(504,696) from frame 30) with a crate (type 22) injected in its path at c(568,696) and the player
+# away. From frame 79 the crate blocks it: MoveRelative waits (`cx` 553 and the param 31 constant,
+# action 0). The crate isn't pushed.
+id: S-BH12
+name: Room592's bear blocked by a crate
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+entities:
+  - {inject: {type: 22, x: 568, y: 696, z: 0, facing: NE, speed: 0}}
+player: {x: 600, y: 616, z: 0, facing: SW}
+frames: 100
+input:
+  - {frames: 100, buttons: []}
+expect:
+  - {field: slot3.cx, from: 30, values: [505, 506, 507]}
+  - {field: slot3.cx, from: 78, to: 99, equals: 553}
+  - {field: slot3.param, from: 78, to: 99, equals: 31}
+  - {field: slot3.action, from: 79, to: 99, equals: 0}
+  - {field: pending_hit, from: 0, to: 99, equals: none}
+  - {field: slot13.cx, from: 0, to: 99, equals: 568}

@@ -1,0 +1,21 @@
+# A-S1 in a room of 20 entities (no 15-entity cap): an archive (--archive LONG=...) whose Room022 has
+# its crate (slot 5) moved to slot 20, a filler (not solid, no gravity, in the map's corner) in its
+# place and in slots 11-19. The crate settles exactly as in A-S1; the model runs A-S1's snapshot, its
+# slot 5 compared with slot 20 (the fillers left out).
+id: A-S1-long
+name: A crate settles, as the 20th entity
+releases: [US]
+archive: LONG
+room: 22
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 616, y: 600, z: 16, facing: NE}
+frames: 15
+input:
+  - {frames: 15, buttons: []}
+model_snapshot: A-S1
+model_slots: {20: 5}
+expect:
+  - {field: slot20.z, from: 0, values: [47, 46, 45, 43, 41, 39, 37, 34, 31, 28, 24, 20, 16, 16, 16]}
+  - {field: slot20.action, mask: 0x10, from: 0, to: 12, equals: 0x10}
+  - {field: slot20.action, mask: 0x10, from: 13, to: 14, equals: 0}
+  - {field: slot4.z, from: 0, to: 14, equals: 48}

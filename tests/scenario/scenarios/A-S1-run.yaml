@@ -1,0 +1,20 @@
+# A-S1 with behaviours: run (challenge, minor): the crates run behaviour 0 (Pause 0) and stand, so
+# A-S1's expectations hold unchanged. Slot 5 (a crate, spawned at z 48 over floor 16) settles;
+# slot 4 (z 48 on a level-3 block) stays. The player is away, on cell (38,37) = $0100.
+id: A-S1-run
+name: A crate settles, with scripts running
+releases: [US, JP, BETA]
+room: 22
+behaviours: run
+player: {x: 616, y: 600, z: 16, facing: NE}
+frames: 15
+input:
+  - {frames: 15, buttons: []}
+expect:
+  - {field: slot5.z, from: 0, values: [47, 46, 45, 43, 41, 39, 37, 34, 31, 28, 24, 20, 16, 16, 16]}
+  - {field: slot5.action, mask: 0x10, from: 0, to: 12, equals: 0x10}
+  - {field: slot5.action, mask: 0x10, from: 13, to: 14, equals: 0}
+  # NO_ROTATE: the pose never changes
+  - {field: slot5.animation, from: 0, to: 14, equals: 0}
+  - {field: slot5.frame, from: 0, to: 14, equals: 0}
+  - {field: slot4.z, from: 0, to: 14, equals: 48}

@@ -1,0 +1,28 @@
+# MakeHostile in a real room: Room072's second knight (slot 3, b412: MoveNoClip 62,
+# TurnSWImmediate, UpdateSpriteFacing, MakeHostile, Pause 0; spritebehaviours.asm:1935-1940,
+# loadroomsprites.asm:468-512).
+# Frame 61 the walk ends; frame 62 it turns SW and MakeHostile sets IF_HOSTILE (InteractFlags $80) and
+# InitInteractFlags' bit 7, and loads Knight 1's enemy stats: attack 4, AttackStrength $0400. From the
+# next tick UpdateEntities hands it to enemy AI (the engine's stand: logged). The player then walks
+# NE into it: frame 77 their touch queues the hit (QueueContactDamage, $80) with its strength.
+id: S-BC6
+name: A knight turns hostile
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 72
+player: {x: 390, y: 400, z: 16, facing: NE}
+frames: 90
+input:
+  - {frames: 66, buttons: []}
+  - {frames: 24, buttons: [up]}
+expect:
+  - {field: slot3.script, from: 0, to: 89, equals: 412}
+  - {field: slot3.interact, from: 0, to: 61, equals: 0}
+  - {field: slot3.interact, from: 62, to: 89, equals: 128}
+  - {field: slot3.facing, from: 61, values: [64, 128]}
+  - {field: slot3.offset, from: 61, values: [2, 5, 5]}
+  - {field: slot3.cx, from: 61, to: 89, equals: 390}
+  - {field: pending_hit, from: 0, to: 76, equals: none}
+  - {field: pending_hit.strength, from: 77, to: 89, equals: 1024}
+  - {field: pending_hit.slot, from: 77, to: 89, equals: 3}
+  - {field: pending_hit.code, from: 77, to: 89, equals: 0x80}
+  - {field: player.cy, from: 76, values: [378, 378]}

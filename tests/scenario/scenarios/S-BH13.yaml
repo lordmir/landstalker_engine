@@ -1,0 +1,29 @@
+# A chain of gotos in one tick: Room005's b48 (slots 1 and 6) replaced by
+#   1 GoToInstruction 3, 2 TurnCCW, 3 GoToInstruction 5, 4 Pause 1, 5 MoveRelative 4,
+#   6 TurnCCWImmediate, 7 GoToInstruction 1
+# (byte offsets 0, 2, 3, 5, 7, 9, 10). Frame 0's tick runs 1 → 3 → 5 and steps: TurnCCW and the
+# Pause never run. Frame 3 ends the walk (offset 9); frame 4 runs TurnCCWImmediate, the goto back
+# to 1, 1 → 3 → 5 and a step NW, all in one tick. So slot 1 walks a 4-step square: NE, NW, SW,
+# SE, 16 frames round.
+id: S-BH13
+name: A chain of gotos
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+scripts:
+  48: [{GoToInstruction: {Command: 3}}, TurnCCW, {GoToInstruction: {Command: 5}}, {Pause: {Ticks: 1}}, {MoveRelative: {Steps: 4}}, TurnCCWImmediate, {GoToInstruction: {Command: 1}}]
+player: {x: 672, y: 552, z: 32, facing: SW}
+frames: 24
+input:
+  - {frames: 24, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 23, equals: 48}
+  - {field: slot1.stop, from: 0, to: 23, equals: none}
+  - {field: slot1.offset, from: 0, values: [7, 7, 7, 9, 7, 7, 7, 9]}
+  - {field: slot1.cy, from: 0, values: [676, 672, 668, 664, 664]}
+  - {field: slot1.facing, from: 0, values: [0, 0, 0, 0, 192]}
+  - {field: slot1.cx, from: 3, values: [568, 564, 560, 556, 552, 552]}
+  - {field: slot1.facing, from: 8, values: [128, 128, 128, 128, 64]}
+  - {field: slot1.cy, from: 8, values: [668, 672, 676, 680]}
+  - {field: slot1.cx, from: 12, values: [556, 560, 564, 568]}
+  - {field: slot1.cy, from: 16, values: [676, 672]}
+  - {field: slot1.facing, from: 16, equals: 0}

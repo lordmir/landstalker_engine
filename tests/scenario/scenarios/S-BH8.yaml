@@ -1,0 +1,25 @@
+# design §9 S-BH8. S-BH1's room with the scripts frozen for frames 0..29 (the rest of the frame
+# running as A-style scenarios have it), then running: the balls stand at their room positions until
+# frame 30, then slot 1 follows S-BH1's sequence 30 frames late (`cx` 272, 280, ... from frame 30).
+id: S-BH8
+name: Room240's spiked balls, frozen for 30 frames
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 240
+run_from: 30
+player: {x: 216, y: 224, z: 0, facing: SW}
+frames: 80
+input:
+  - {frames: 80, buttons: []}
+expect:
+  - {field: slot1.cx, from: 0, to: 29, equals: 264}
+  - {field: slot1.cy, from: 0, to: 29, equals: 392}
+  - {field: slot1.action, from: 0, to: 29, equals: 0}
+  - {field: slot1.offset, from: 0, to: 29, equals: 0}
+  - {field: slot1.param, from: 0, to: 29, equals: 42}
+  - {field: slot4.cy, from: 0, to: 29, equals: 360}
+  - {field: slot1.cx, from: 30, values: [272, 280, 288, 296, 304, 312]}
+  - {field: slot1.offset, from: 70, values: [0, 2, 3]}
+  - {field: slot1.cx, from: 71, to: 79, equals: 600}
+  - {field: slot1.cy, from: 72, values: [384, 376, 368]}
+  - {field: slot4.cy, from: 30, values: [356, 352, 348]}
+  - {field: rng, from: 0, values: [1, 2, 3]}

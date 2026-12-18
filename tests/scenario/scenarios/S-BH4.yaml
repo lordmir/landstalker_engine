@@ -1,0 +1,33 @@
+# design §9 S-BH4. Room592: slot 3 is a bear, b46 `Pause 30, MoveRelative 80, Turn180, Goto 0`,
+# speed 1, facing SE, at c(504,696). The player stands in its path at c(552,696). Frames 0..28
+# pause; frame 29 loads MoveRelative 80; frames 30..62 step `cx` +1. From frame 63 the player blocks
+# it: MoveRelative waits (action 0, `cx` and the param constant, no pending hit: the bear isn't
+# hostile). The player walks NE from frame 90 and is clear by frame 97, when the bear steps on;
+# frame 144 is Turn180, frame 145 the pause again.
+id: S-BH4
+name: Room592's bear blocked by the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+player: {x: 552, y: 696, z: 0, facing: NW}
+frames: 160
+input:
+  - {frames: 90, buttons: []}
+  - {frames: 20, buttons: [up, right]}
+  - {frames: 50, buttons: []}
+expect:
+  - {field: slot3.script, from: 0, to: 159, equals: 46}
+  - {field: slot3.cx, from: 0, to: 29, equals: 504}
+  - {field: slot3.param, from: 0, values: [29, 28, 27]}
+  - {field: slot3.offset, from: 28, values: [0, 2, 2]}
+  - {field: slot3.param, from: 29, values: [80, 79, 78]}
+  - {field: slot3.cx, from: 30, values: [505, 506, 507]}
+  - {field: slot3.cx, from: 62, to: 96, equals: 537}
+  - {field: slot3.param, from: 62, to: 96, equals: 47}
+  - {field: slot3.action, from: 63, to: 96, equals: 0}
+  - {field: slot3.cx, from: 97, values: [538, 539]}
+  - {field: slot3.action, from: 97, equals: 8}
+  - {field: slot3.cx, from: 143, to: 159, equals: 584}
+  - {field: slot3.facing, from: 143, values: [64, 192]}
+  - {field: slot3.offset, from: 144, values: [5, 0]}
+  - {field: slot3.cy, from: 0, to: 159, equals: 696}
+  - {field: pending_hit, from: 0, to: 159, equals: none}

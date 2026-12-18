@@ -1,0 +1,30 @@
+# design_v3 §9.5 A-S7, without behaviours. Slot 1 (type 60) falls from z 240 onto the player's head:
+# it can't be ridden (behaviour 0, not liftable), so no link and no hit, ever. A jump has no
+# clearance; walking SE out from under it starts its fall at cx 360.
+id: A-S7
+name: An enemy lands on the head
+releases: [US, JP, BETA]
+room: 4
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 344, y: 344, z: 32, facing: NE}
+frames: 54
+input:
+  - {frames: 40, buttons: []}
+  - {frames: 1, buttons: [b]}
+  - {frames: 13, buttons: [down, right]}
+expect:
+  - {field: slot1.action, mask: 0x10, from: 0, to: 31, equals: 0x10}
+  - {field: slot1.z, from: 31, equals: 63}
+  - {field: slot1.action, mask: 0x10, from: 32, to: 40, equals: 0}
+  - {field: pending_hit, from: 0, to: 53, equals: none}
+  - {field: slot1.underneath, from: 0, to: 53, equals: -1}
+  - {field: slot1.animation, from: 0, equals: 4}
+  - {field: slot1.frame, from: 0, equals: 0}
+  - {field: slot1.animation, from: 32, equals: 0}
+  - {field: slot1.frame, from: 32, equals: 0}
+  - {field: sounds, from: 40, equals: jump}
+  - {field: player.z, from: 40, to: 53, equals: 32}
+  - {field: player.cx, from: 41, values: [346, 348, 350, 352, 354, 356, 358, 360]}
+  - {field: slot1.z, from: 41, to: 47, equals: 63}
+  - {field: slot1.z, from: 48, values: [62, 61, 60, 58, 56, 54]}
+  - {field: slot1.animation, from: 48, equals: 4}

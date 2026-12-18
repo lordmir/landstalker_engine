@@ -1,0 +1,306 @@
+#ifndef _TESTS_SCENARIO_TRACE_H_
+#define _TESTS_SCENARIO_TRACE_H_
+
+// The per-frame trace of a scenario (design §9.4), the same for the engine's driver (through
+// RoomSession, scenario_test.cpp) and the reference model's (ModelDriver.h): one JSON object per
+// frame, one frame per line (JSONL), compared field by field.
+//
+//   {"frame": 0, "rng": 4660,
+//    "player": {"cx": 552, "cy": 616, "z": 16, "head": 46, "facing": 128, "action": 16,
+//               "fall_rate": 1, "jump_rate": 0, "speed": 2, "collided": false, "underneath": -1},
+//    "slots": [{"z": 47, "z_end": 62, "fall_rate": 1, "action": 16, "underneath": -1, "facing": 0,
+//               "pose": [4, 0, 0], "cx": 568, "cy": 676, "speed": 4, "no_rotate": false,
+//               "phase": 0, "jump_rate": 0, "state_flags": 0, "interact": 0, "x": 35, "y": 42,
+//               "bhv": {"script": 48, "offset": 0, "cmd": 17, "param": 63, "stop": ""}}, ...],
+//    "pending_hit": {"strength": 512, "slot": 2, "code": 64} | null,
+//    "floor_event": {"kind": "PIT", "riding": true, "fall_sound": false} | null,
+//    "sounds": ["jump", "land", "climb"]}
+//
+// - Values are the game's: cx/cy in sixteenths (CentreX/Y, so the sub-position is cx & 15), z and
+//   head (HitBoxZEnd) as words, facing as RotationAndSize & $C0 (NE 0, SE 64, SW 128, NW 192),
+//   action as QueuedAction (Player_Action for the player: its low nibble the walk bits, bit 4
+//   falling, bit 5 jumping, bit 11 riding), underneath as a list index (0 the player, 1 the room's
+//   first entity), -1 for none.
+// - rng: g_RNG after the frame (its VBlank included).
+// - slots[k] is the room's entity k (list index k + 1), in room order, every entity, parked or not.
+//   pose is [animation, frame, hflip] as SpritePose counts them (AnimationIndex / 4,
+//   AnimationFrame / 4, TS_HFLIP); speed the Speed byte; no_rotate InteractFlags bit 0; phase
+//   AnimPhase (the idle and walk cycles' count); jump_rate JumpRate (bit 7 a jump to start, bits
+//   0-4 frames risen); state_flags StateFlags (bit 0 SF_HIDDEN); interact InteractFlags (bit 6
+//   IF_NO_DRAW, bit 7 hostile).
+// - x, y and bhv come from engine hooks (EngineHooks.h); null when the engine has none:
+//   - x, y: the X and Y cell bytes (which a step's crossing moves, so not always cx >> 4);
+//   - bhv: the behaviour script (BehaviourLUTPtr as the script whose bytes hold it and the byte
+//     offset in it, BehavCmd, BehavParam), and stop: "unsupported" from the tick the entity reached
+//     a command the engine doesn't run (it stays on it for good), "loop" on a frame the same-tick
+//     guard ended its tick (a goto chain that never reaches a command that ends a tick), "end" once
+//     it ran past the last script, else "".
+// - pending_hit: the player's contact hit this frame, if pending (g_PlayerPendingHit): its strength
+//   (Player_AttackStrength), the sprite that queued it, and the g_PlayerPendingHit byte (code: $80
+//   from QueueContactDamage, $40 | facing >> 6 from a hostile mover; null when the engine has no
+//   hook). The slot is compared only when the strength isn't 0 (a later hit of strength 0 in the
+//   same frame leaves the hit pending at 0; the model only logs hits of non-zero strength).
+// - floor_event: what ProcessFloorType started at :24 (the trace ends there: a room change).
+// - sounds: the player's sounds this frame: "jump" (SND_Jump), "land" (the landing sound,
+//   playermovement.asm:820-823), "climb" (a ladder step's sound).
+// A field the engine has no hook for is compared only where the scenario runs behaviours (see
+// FirstDivergence): there, a missing hook is a difference.
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace trace
+{
+    struct Player
+    {
+        int cx = 0, cy = 0, z = 0, head = 0, facing = 0, action = 0, fall_rate = 0, jump_rate = 0, speed = 0;
+        bool collided = false;
+        int underneath = -1;
+        bool operator==(const Player&) const = default;
+    };
+
+    // A room entity's behaviour script (see the top)
+    struct Behaviour
+    {
+        int script = 0, offset = 0, cmd = 0, param = 0;
+        std::string stop;
+        bool operator==(const Behaviour&) const = default;
+    };
+
+    struct Slot
+    {
+        int z = 0, z_end = 0, fall_rate = 0, action = 0, underneath = -1, facing = 0;
+        std::array<int, 3> pose{};
+        int cx = 0, cy = 0, speed = 0;
+        bool no_rotate = false;
+        int phase = 0;
+        int jump_rate = 0, state_flags = 0, interact = 0;
+        std::optional<int> x, y;          // engine hook
+        std::optional<Behaviour> bhv;     // engine hook
+        bool operator==(const Slot&) const = default;
+    };
+
+    struct Hit
+    {
+        int strength = 0;
+        int slot = -1;
+        std::optional<int> code; // engine hook
+    };
+
+    struct FloorEvent
+    {
+        std::string kind; // PIT, ELEVATOR, CLIMB
+        bool riding = false;
+        bool fall_sound = false;
+    };
+
+    struct Frame
+    {
+        int frame = 0;
+        int rng = 0;
+        Player player;
+        std::vector<Slot> slots;
+        std::optional<Hit> pending_hit;
+        std::optional<FloorEvent> floor_event;
+        std::vector<std::string> sounds;
+    };
+
+    inline std::string Bool(bool value)
+    {
+        return value ? "true" : "false";
+    }
+
+    inline std::string Optional(const std::optional<int>& value)
+    {
+        return value ? std::to_string(*value) : "null";
+    }
+
+    inline std::string ToJson(const Frame& f)
+    {
+        const Player& p = f.player;
+        std::string s = "{\"frame\": " + std::to_string(f.frame) + ", \"rng\": " + std::to_string(f.rng) +
+                        ", \"player\": {\"cx\": " + std::to_string(p.cx) +
+                        ", \"cy\": " + std::to_string(p.cy) + ", \"z\": " + std::to_string(p.z) +
+                        ", \"head\": " + std::to_string(p.head) + ", \"facing\": " + std::to_string(p.facing) +
+                        ", \"action\": " + std::to_string(p.action) + ", \"fall_rate\": " + std::to_string(p.fall_rate) +
+                        ", \"jump_rate\": " + std::to_string(p.jump_rate) + ", \"speed\": " + std::to_string(p.speed) +
+                        ", \"collided\": " + Bool(p.collided) + ", \"underneath\": " + std::to_string(p.underneath) +
+                        "}, \"slots\": [";
+        for (std::size_t i = 0; i < f.slots.size(); ++i)
+        {
+            const Slot& t = f.slots[i];
+            s += (i ? ", " : "") + std::string("{\"z\": ") + std::to_string(t.z) + ", \"z_end\": " + std::to_string(t.z_end) +
+                 ", \"fall_rate\": " + std::to_string(t.fall_rate) + ", \"action\": " + std::to_string(t.action) +
+                 ", \"underneath\": " + std::to_string(t.underneath) + ", \"facing\": " + std::to_string(t.facing) +
+                 ", \"pose\": [" + std::to_string(t.pose[0]) + ", " + std::to_string(t.pose[1]) + ", " +
+                 std::to_string(t.pose[2]) + "], \"cx\": " + std::to_string(t.cx) + ", \"cy\": " + std::to_string(t.cy) +
+                 ", \"speed\": " + std::to_string(t.speed) + ", \"no_rotate\": " + Bool(t.no_rotate) +
+                 ", \"phase\": " + std::to_string(t.phase) + ", \"jump_rate\": " + std::to_string(t.jump_rate) +
+                 ", \"state_flags\": " + std::to_string(t.state_flags) + ", \"interact\": " + std::to_string(t.interact) +
+                 ", \"x\": " + Optional(t.x) + ", \"y\": " + Optional(t.y) +
+                 ", \"bhv\": " +
+                 (t.bhv ? "{\"script\": " + std::to_string(t.bhv->script) + ", \"offset\": " + std::to_string(t.bhv->offset) +
+                              ", \"cmd\": " + std::to_string(t.bhv->cmd) + ", \"param\": " + std::to_string(t.bhv->param) +
+                              ", \"stop\": \"" + t.bhv->stop + "\"}"
+                        : std::string("null")) +
+                 "}";
+        }
+        s += "], \"pending_hit\": ";
+        s += f.pending_hit ? "{\"strength\": " + std::to_string(f.pending_hit->strength) +
+                                 ", \"slot\": " + std::to_string(f.pending_hit->slot) +
+                                 ", \"code\": " + Optional(f.pending_hit->code) + "}"
+                           : std::string("null");
+        s += ", \"floor_event\": ";
+        s += f.floor_event ? "{\"kind\": \"" + f.floor_event->kind + "\", \"riding\": " + Bool(f.floor_event->riding) +
+                                 ", \"fall_sound\": " + Bool(f.floor_event->fall_sound) + "}"
+                           : std::string("null");
+        s += ", \"sounds\": [";
+        for (std::size_t i = 0; i < f.sounds.size(); ++i)
+        {
+            s += (i ? ", \"" : "\"") + f.sounds[i] + "\"";
+        }
+        return s + "]}";
+    }
+
+    // The first frame and field where two traces differ, with both values
+    struct Divergence
+    {
+        int frame = 0;
+        std::string field;
+        std::string engine;
+        std::string model;
+    };
+
+    // The text of an engine hook's missing value (see EngineHooks.h)
+    inline const std::string HOOK_MISSING = "(no engine hook)";
+
+    // hooks: whether a field the engine has no hook for (null in its trace) is a difference (where
+    // the scenario runs behaviours) or left out of the comparison (where it doesn't, or the model
+    // runs without them: what the engine can't show then can't differ)
+    inline std::optional<Divergence> FirstDivergence(const std::vector<Frame>& engine, const std::vector<Frame>& model,
+                                                     bool hooks)
+    {
+        const std::size_t frames = std::min(engine.size(), model.size());
+        for (std::size_t n = 0; n < frames; ++n)
+        {
+            const Frame& e = engine[n];
+            const Frame& m = model[n];
+            const auto differ = [&](const std::string& field, const std::string& a, const std::string& b)
+            { return std::optional<Divergence>(Divergence{e.frame, field, a, b}); };
+            const auto num = [](int v) { return std::to_string(v); };
+#define TRACE_FIELD(name, a, b)                                                                                        \
+    if ((a) != (b))                                                                                                    \
+    return differ(name, num(a), num(b))
+            // An engine hook's field: compared if the engine has it, else a difference only with hooks
+#define TRACE_HOOK(name, a, b)                                                                                         \
+    if ((a).has_value() || hooks)                                                                                      \
+    {                                                                                                                  \
+        if (!(a).has_value() && (b).has_value())                                                                       \
+            return differ(name, HOOK_MISSING, num(*(b)));                                                              \
+        if ((a) != (b))                                                                                                \
+            return differ(name, (a) ? num(*(a)) : "null", (b) ? num(*(b)) : "null");                                   \
+    }
+            TRACE_FIELD("rng", e.rng, m.rng);
+            TRACE_FIELD("player.cx", e.player.cx, m.player.cx);
+            TRACE_FIELD("player.cy", e.player.cy, m.player.cy);
+            TRACE_FIELD("player.z", e.player.z, m.player.z);
+            TRACE_FIELD("player.head", e.player.head, m.player.head);
+            TRACE_FIELD("player.facing", e.player.facing, m.player.facing);
+            TRACE_FIELD("player.action", e.player.action, m.player.action);
+            TRACE_FIELD("player.fall_rate", e.player.fall_rate, m.player.fall_rate);
+            TRACE_FIELD("player.jump_rate", e.player.jump_rate, m.player.jump_rate);
+            TRACE_FIELD("player.speed", e.player.speed, m.player.speed);
+            TRACE_FIELD("player.collided", e.player.collided, m.player.collided);
+            TRACE_FIELD("player.underneath", e.player.underneath, m.player.underneath);
+            TRACE_FIELD("slots", static_cast<int>(e.slots.size()), static_cast<int>(m.slots.size()));
+            for (std::size_t k = 0; k < e.slots.size(); ++k)
+            {
+                const Slot& a = e.slots[k];
+                const Slot& b = m.slots[k];
+                const std::string at = "slots[" + std::to_string(k) + "].";
+                TRACE_FIELD(at + "z", a.z, b.z);
+                TRACE_FIELD(at + "z_end", a.z_end, b.z_end);
+                TRACE_FIELD(at + "fall_rate", a.fall_rate, b.fall_rate);
+                TRACE_FIELD(at + "action", a.action, b.action);
+                TRACE_FIELD(at + "underneath", a.underneath, b.underneath);
+                TRACE_FIELD(at + "facing", a.facing, b.facing);
+                TRACE_FIELD(at + "pose.animation", a.pose[0], b.pose[0]);
+                TRACE_FIELD(at + "pose.frame", a.pose[1], b.pose[1]);
+                TRACE_FIELD(at + "pose.hflip", a.pose[2], b.pose[2]);
+                TRACE_FIELD(at + "cx", a.cx, b.cx);
+                TRACE_FIELD(at + "cy", a.cy, b.cy);
+                TRACE_FIELD(at + "speed", a.speed, b.speed);
+                TRACE_FIELD(at + "no_rotate", a.no_rotate, b.no_rotate);
+                TRACE_FIELD(at + "phase", a.phase, b.phase);
+                TRACE_FIELD(at + "jump_rate", a.jump_rate, b.jump_rate);
+                TRACE_FIELD(at + "state_flags", a.state_flags, b.state_flags);
+                TRACE_FIELD(at + "interact", a.interact, b.interact);
+                TRACE_HOOK(at + "x", a.x, b.x);
+                TRACE_HOOK(at + "y", a.y, b.y);
+                if (a.bhv || hooks)
+                {
+                    if (!a.bhv && b.bhv)
+                    {
+                        return differ(at + "bhv", HOOK_MISSING, "script " + num(b.bhv->script));
+                    }
+                    if (a.bhv && b.bhv)
+                    {
+                        TRACE_FIELD(at + "bhv.script", a.bhv->script, b.bhv->script);
+                        TRACE_FIELD(at + "bhv.offset", a.bhv->offset, b.bhv->offset);
+                        TRACE_FIELD(at + "bhv.cmd", a.bhv->cmd, b.bhv->cmd);
+                        TRACE_FIELD(at + "bhv.param", a.bhv->param, b.bhv->param);
+                        if (a.bhv->stop != b.bhv->stop)
+                        {
+                            return differ(at + "bhv.stop", a.bhv->stop, b.bhv->stop);
+                        }
+                    }
+                }
+            }
+            TRACE_FIELD("pending_hit", e.pending_hit.has_value(), m.pending_hit.has_value());
+            if (e.pending_hit)
+            {
+                TRACE_FIELD("pending_hit.strength", e.pending_hit->strength, m.pending_hit->strength);
+                if (e.pending_hit->strength != 0)
+                {
+                    TRACE_FIELD("pending_hit.slot", e.pending_hit->slot, m.pending_hit->slot);
+                }
+                TRACE_HOOK("pending_hit.code", e.pending_hit->code, m.pending_hit->code);
+            }
+            TRACE_FIELD("floor_event", e.floor_event.has_value(), m.floor_event.has_value());
+            if (e.floor_event)
+            {
+                if (e.floor_event->kind != m.floor_event->kind)
+                {
+                    return differ("floor_event.kind", e.floor_event->kind, m.floor_event->kind);
+                }
+                TRACE_FIELD("floor_event.riding", e.floor_event->riding, m.floor_event->riding);
+                TRACE_FIELD("floor_event.fall_sound", e.floor_event->fall_sound, m.floor_event->fall_sound);
+            }
+            if (e.sounds != m.sounds)
+            {
+                const auto join = [](const std::vector<std::string>& v)
+                {
+                    std::string s;
+                    for (const auto& x : v)
+                    {
+                        s += (s.empty() ? "" : " ") + x;
+                    }
+                    return s;
+                };
+                return differ("sounds", join(e.sounds), join(m.sounds));
+            }
+#undef TRACE_FIELD
+#undef TRACE_HOOK
+        }
+        if (engine.size() != model.size())
+        {
+            return Divergence{static_cast<int>(frames), "frames", std::to_string(engine.size()), std::to_string(model.size())};
+        }
+        return std::nullopt;
+    }
+}
+
+#endif // _TESTS_SCENARIO_TRACE_H_
