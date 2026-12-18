@@ -2,8 +2,10 @@
 #define _PLAYER_H_
 
 #include "EntityPlacement.h"
+#include "PhysicsRules.h"
 #include "PlayerAnimation.h"
 #include "RoomExits.h"
+#include "SpriteCollision.h"
 
 #include <cstdint>
 #include <optional>
@@ -35,8 +37,7 @@ struct FloorEvent
         WARP_PAD, // Type 8: ordinary, tree or Nole warp (see RoomSession)
         FALL,     // A pit (type 7, or next to a ladder) into the room below: sound $54, fades
         CLIMB,    // Up a ladder (types $0B and $0C) past the room's top, into the room above: fades
-        // Riding a platform past the room's top (type $0F, and a pit or ladder not stood on): as
-        // CLIMB. The game has it, but here nothing can be ridden, so it never happens.
+        // Riding a sprite past the room's top (type $0F, and a pit or ladder not stood on): as CLIMB
         ELEVATOR,
     };
     Kind kind = Kind::DOOR;
@@ -50,6 +51,9 @@ struct FloorEvent
     // The cell to arrive on, for a door, stairs or a warp pad: nothing to stay put. (A fall, climb
     // or ride always keeps the player where they are.)
     std::optional<EntityPosition> arrival;
+    // A FALL taken standing on a sprite (Player_SpriteUnderneath set): the game plays no sound for it
+    // (HandleFloorPit, floortypes.asm:298-301)
+    bool riding = false;
 };
 
 // The player moving about a room as the game moves them (HandleDirectionalInput and
@@ -57,12 +61,17 @@ struct FloorEvent
 // They walk, jump and fall over the room's heightmap: higher floors stop them, and they slide off
 // the corners of what stops them, or climb them where there's a ladder. The floors that lead to
 // other rooms (doors, stairs, warp pads, pits, and ladders past the room's top: ProcessFloorType,
-// floortypes.asm) take them there. For now nothing else gets in their way (other sprites, locked
-// doors, other special floors...).
+// floortypes.asm) take them there. The other sprites (GetSprites) stop them too, and they stand on
+// them, bump their heads on them and ride them up and down, as the game's collision routines have
+// it (SpriteCollision); touching a hostile one is a hit (GetPendingHit), which nothing applies yet.
+// Their size, height and gravity, and how they collide, are the release's (PhysicsRules). Not done
+// yet: locked doors, other special floors...
 //
-// A frame of the game is BeginTick, then EndTick. When BeginTick starts a room change, the game
-// does it all (the fades, and loading the room, see Arrive) before the rest of the frame, which
-// then runs in the new room: so EndTick waits until then.
+// A frame of the game is BeginTick, then EndTick; or, with the room's sprites moving between them,
+// BeginTick, RunControls, RunMovement, then the sprites' own steps, FollowSupportZ, FollowSupportXY
+// and Animate (see RoomSession). When BeginTick starts a room change, the game does it all (the
+// fades, and loading the room, see Arrive) before the rest of the frame, which then runs in the new
+// room: so the rest waits until then.
 class Player
 {
 public:
@@ -77,10 +86,11 @@ public:
         bool jumped = false;     // A jump began in the last frame (where the game plays a sound)
         bool landed = false;     // The last frame was the first on the floor after a fall (likewise)
         bool climbed = false;    // They went up a ladder in the last frame (likewise, every 4th frame)
-        // The top of their hitbox (Player_HitBoxZEnd): z + 30 as each room is loaded, worked out
-        // within a byte (so 226 or higher wraps round to the bottom of the next 256), then moved up
-        // and down with z as they jump, fall and climb. What's left above it, to 0xFFFE, is the
-        // room they have to rise into: a climb or a jump's rise can't go past that (see Clearance).
+        // The top of their hitbox (Player_HitBoxZEnd): z + their height - 1 as each room is loaded
+        // (the box CalcSpriteHitbox works out, InitSprites), then moved up and down with z as they
+        // jump, fall, climb and ride. What's left above it, to the base of a sprite over them or to
+        // 0xFFFE, is the room they have to rise into: a climb or a jump's rise can't go past that
+        // (see Clearance).
         uint16_t head = 0;
         int floor = 0;           // The floor under them when gravity last looked (Player_FloorHeight)
         // The heightmap word of the cell they're in (Player_GroundHeight), and of the one they
@@ -96,7 +106,13 @@ public:
         // A door turned them round in the room's other axis (STATUS_FLIP_DIR): until they next
         // walk by themselves, a single direction on the joypad turns them along the other axis
         bool flip = false;
+        // They overlapped a sprite as this frame's walk began (STATUS_COLLIDED): their steps are
+        // tested as the release has it (PhysicsRules::overlapping_player_moves)
+        bool collided = false;
     };
+
+    // Their size, height, gravity and collision are physics' (copied)
+    explicit Player(const PhysicsRules& physics);
 
     // Stand the player in a room (see FindPlayerStart), as if they'd arrived there: so not on a
     // stairway's cell, nor sent on by a warp pad they're on, and not being walked through a door
@@ -107,11 +123,38 @@ public:
     bool IsInRoom() const;
 
     // The first part of a frame (1/60s): what the floor they're on does (ProcessFloorType), which
-    // may be to start them walking through a doorway, or to change rooms
+    // may be to start them walking through a doorway, or to change rooms. A pit or a platform's floor
+    // depends on whether they stand on a sprite, as the last frame left it (none in a room's first).
     std::optional<FloorEvent> BeginTick();
-    // The rest of the frame: the game's movement for the joypad's buttons (or the ones held for
-    // them), then their animation
+    // The rest of the frame, the room's sprites standing still: RunControls, RunMovement,
+    // FollowSupportZ, FollowSupportXY, Animate
     void EndTick(const Joypad& pad);
+    // The frame's controls (GameLoop :25-:30, gameloop.asm): what they did is cleared (but
+    // climbing), the joypad read (or the buttons held for them), and they fall or jump. This frame's
+    // hit is cleared first. ReadControls, then JumpOrFall.
+    void RunControls(const Joypad& pad);
+    // Its first part, to ProcessControlScript (:25-:26): the buttons the frame reads, the joypad's
+    // or the ones held for them (where the game looks for Start: CheckForMenuOpen, :27)
+    const Joypad& ReadControls(const Joypad& pad);
+    // The frame reads no buttons after all (the menu was open: CheckForMenuOpen clears
+    // g_Controller1State as it closes)
+    void ClearControls();
+    // Its second part: they fall or jump for those buttons (ProcessJumpAndFall, :30)
+    void JumpOrFall();
+    // Their walk for those buttons (HandleDirectionalInput, :32): whether they overlap a sprite, then
+    // a step that the heightmap or a sprite may stop
+    void RunMovement();
+    // Up or down with the sprite they stand on, as it jumps or falls (MoveWithPlatformZ, :39), once
+    // the room's sprites have moved
+    void FollowSupportZ();
+    // Along with the sprite they stand on, as it walked this frame (MoveWithPlatform, :40): a step
+    // at its speed & $0F (which becomes theirs, g_PlayerSpeed, for the rest of the frame), the way
+    // its walk bits say, as their own walk takes it (walls, unless it rides a raft track north-east
+    // or south-east, and sprites may stop it, or turn it aside), but turning them nowhere, and not
+    // walking them (ACTBH_RIDING). Nothing if it has no speed, or didn't walk.
+    void FollowSupportXY();
+    // Their sprite's frame for what they did (UpdatePlayerSprite, :43)
+    void Animate();
     // A whole frame, in this room: any room change is left out (for tests of moving about a room)
     void OnTick(const Joypad& pad);
     // Into the room a FloorEvent leads to, as the game loads it (LoadRoom_0): through a doorway,
@@ -129,27 +172,22 @@ public:
     const SpritePose& GetPose() const;
     const State& GetState() const;
 
-    // Item ids persist through room loads. A default slot has id zero.
-    struct Equipment
-    {
-        uint8_t sword = 0, armour = 0, boots = 0, ring = 0;
-        bool operator==(const Equipment&) const = default;
-
-        // UpdatePlayerDefence stores a damage multiplier in units of 1/256.
-        int Defence() const
-        {
-            constexpr int defence[] = {0x100, 0xE6, 0xCC, 0xB3, 0x80};
-            return defence[armour >= 9 && armour <= 12 ? armour - 8 : 0];
-        }
-    };
-    const Equipment& GetEquipment() const { return equipment; }
-    void SetEquipment(Equipment value) { equipment = value; }
+    // The sprites the player moves among, as the game's sprite table has them (see SpriteCollision):
+    // element 0 is the player's body, which they keep in step with where they are and which they
+    // stand on (its underneath); the rest are the room's entities', which a room's loader puts there
+    // after Enter or Arrive (which leave the player's alone) and moves each frame
+    SpriteList& GetSprites();
+    const SpriteList& GetSprites() const;
+    // This frame's contact hit on them (g_PlayerPendingHit, Player_AttackStrength): queued by their
+    // steps into hostile sprites, and by the room's sprites' steps
+    PendingHit& GetPendingHit();
+    const PendingHit& GetPendingHit() const;
+    const CollisionRules& GetRules() const;
 
     // The game's walking speed, in sixteenths of a cell per frame (g_PlayerSpeed)
     static constexpr int WALK_SPEED = 2;
 
 private:
-    Equipment equipment;
     // Hold buttons for the player for timer frames, counting this one (PlaybackInput)
     void PlayBack(uint8_t buttons, uint8_t timer);
     // The joypad, or the buttons held for the player (ProcessControlScript)
@@ -160,28 +198,44 @@ private:
     FloorEvent MakeEvent(FloorEvent::Kind kind) const;
     // Whether they're on the floor of the cell they're in (_chkStandingOnFloor)
     bool IsStandingOnFloor() const;
-    // A pit's floor (HandleFloorPit) and a platform's (HandleFloorElevator, which a pit not stood
-    // on goes on to), floortypes.asm
-    std::optional<FloorEvent> Pit() const;
-    std::optional<FloorEvent> Elevator() const;
+    // The floors whose room change depends on the player's sprite: a pit's (HandleFloorPit), a
+    // platform's (HandleFloorElevator, which a pit not stood on goes on to) and a ladder's
+    // (HandleFloorLadder, a pit at the bottom of its shaft), floortypes.asm, as GetRidingFloor
+    // (SpriteCollision) has them for the player's body
+    std::optional<FloorEvent> RidingFloorEvent();
     // How far the player can rise before their head meets something (GetClearanceAbove,
-    // gravity.asm): only another sprite would stop them, and there are none, but the head's room
-    // runs out at 0xFFFE
-    uint16_t Clearance() const;
+    // gravity.asm): a sprite's base, or 0xFFFE
+    uint16_t Clearance();
     // A step up the ladder, walking towards direction into its wall (_neLadder, _nwLadder)
     void Climb(Facing direction);
     void SetRoom(const RoomGraphics& room);
     uint16_t GetCell() const;
     // Which way the player walks for these directions, if at all
     std::optional<Facing> GetWalkDirection(const Joypad& pad) const;
-    // A step of speed towards direction, unless the heightmap stops it (HandleUpRight etc.)
+    // A step of speed towards direction, unless the heightmap stops it (HandleUpRight etc.). While
+    // riding (FollowSupportXY), it ends without turning them or walking them (_xxFinish), and,
+    // north-east and south-east, a raft track under what carries them clears the walls
     void Walk(Facing direction, int speed);
+    // Walk's end (_xxFinish): facing direction, walking that way; nothing while riding, which ends it
+    void FinishWalk(Facing direction);
     // Gravity, then a jump's rise (ProcessJumpAndFall)
     void JumpAndFall(const Joypad& pad);
-    // How far the player falls this frame (ProcessGravity, gravity.asm)
+    // How far the player falls this frame (ApplyGravityPlayer, gravity.asm), onto the heightmap or a
+    // sprite
     int Fall();
-    // The highest floor under the player that isn't above z (GetHighestFloorUnder, gravity.asm)
-    int GetFloorUnder(int z) const;
+    // The highest heightmap floor under the player that isn't above z (GetHighestFloorUnder,
+    // gravity.asm)
+    int GetFloorUnder(int z);
+    // The player's body (GetSprites()[0]) as they are now: SyncBody writes it, ReadBody takes back
+    // what the collision routines moved (z, head, rates and the floor)
+    SpriteBody& Body();
+    void SyncBody();
+    void ReadBody();
+    // The room's heightmap, for the collision routines
+    HeightmapCells Cells() const;
+    // The new room's player body (InitPlayerForRoom and InitSprites, mapload.asm): the player's size
+    // and height, nothing underneath, the room's sprites gone, the head z + height - 1
+    void ResetBody();
 
     std::optional<RoomMap> map;
     std::vector<WarpEntry> warps; // The room's table of doorway cells
@@ -194,6 +248,14 @@ private:
     EntityPosition position;
     State state;
     PlayerAnimation animation;
+    CollisionRules rules;
+    SpriteList sprites;
+    PendingHit hit;
+    Joypad frame_pad; // The buttons RunControls read, for RunMovement
+    // FollowSupportXY's step (ACTBH_RIDING), and whether what carries them is on a raft track (its
+    // GroundHeight's bit 12)
+    bool riding = false;
+    bool riding_raft = false;
 };
 
 #endif // _PLAYER_H_

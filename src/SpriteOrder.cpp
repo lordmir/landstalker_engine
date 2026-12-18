@@ -1,5 +1,6 @@
 #include "SpriteOrder.h"
 
+#include <algorithm>
 #include <utility>
 
 SpriteHitbox GetSpriteHitbox(const EntityPosition& position, int size)
@@ -48,5 +49,35 @@ void SortSpritesByDepth(std::vector<std::size_t>& front_first, const std::vector
                 std::swap(front_first[i], front_first[j]);
             }
         }
+    }
+
+    // _riderOrderFix: p is a3's place, the platform the one there (d0)
+    const auto stands_on_something = [&](std::size_t index) { return boxes[index].underneath >= 0; };
+    std::size_t moves = count * count * count;
+    for (std::size_t p = 0; p + 1 < count;)
+    {
+        // The first after it that stands on it (_roScan)
+        const auto platform = static_cast<int>(front_first[p]);
+        std::size_t rider = p + 1;
+        while (rider < count && boxes[front_first[rider]].underneath != platform)
+        {
+            ++rider;
+        }
+        if (rider == count)
+        {
+            ++p; // _roNext
+            continue;
+        }
+        // _roShift: the one at p to the rider's place, those after it up one; again while the one
+        // come to p stands on nothing. The rider comes to p in time, so it ends.
+        do
+        {
+            std::rotate(front_first.begin() + p, front_first.begin() + p + 1, front_first.begin() + rider + 1);
+        } while (!stands_on_something(front_first[p]));
+        if (moves-- == 0)
+        {
+            break;
+        }
+        // _roBack: p again
     }
 }

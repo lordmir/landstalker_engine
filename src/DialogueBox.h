@@ -21,11 +21,12 @@
 // The in-game dialogue textbox: a port of the original text engine (code/text/stringprint.asm,
 // glyphrender.asm, textbox.asm and the textbox side of the script interpreter).
 //
-// As in the original, text is drawn glyph by glyph into a 288x48 pixel buffer (36 8px columns,
-// three 16px lines) in typewriter fashion, one character per frame, with proportional spacing
+// As in the original, text is drawn glyph by glyph into a pixel buffer of 36 8px columns by the
+// box's 16px lines in typewriter fashion, one character per frame, with proportional spacing
 // measured from the font, per-character wrapping, an animated scroll when the box is full, and the
-// control codes for speaker/item names, numbers, prompts and pauses. The box itself is drawn from
-// the ROM's TextBoxTilemap.
+// control codes for speaker/item names, numbers, prompts and pauses. The box is laid out by its
+// tilemap: in-game the 3-line TextBoxTilemap, drawn whole; with a menu open the 2-line text area of
+// InventoryTextBoxTilemap, printed into the menu's own textbox (Layout).
 //
 // Text is GameText - characters rather than a ROM's character codes - and glyphs are looked up by
 // character in the merged main font (TextFont), so the box prints the engine's own text and any
@@ -38,9 +39,25 @@
 class DialogueBox : public Drawable
 {
 public:
+    // The game's two textboxes (LoadTextboxTilemap, which picks by whether a menu is open)
+    enum class Layout
+    {
+        DIALOGUE, // TextBoxTilemap's 3 lines, with its frame
+        MENU,     // InventoryTextBoxTilemap's 2 lines: only the text and the continue prompt are
+                  // drawn, the frame being the menu's own textbox
+    };
+    // Where the text goes in the box (its tilemap's glyph-buffer tiles) and the continue prompt, in
+    // game pixels from the box's top left
+    struct TextArea
+    {
+        int x = 0, y = 0;
+        int columns = 0, lines = 0; // 8px columns, 16px lines
+        int arrow_x = 0, arrow_y = 0;
+    };
+
     DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<const AssetSource> assets,
         std::shared_ptr<const TextFont> font, std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette,
-        float x = 0.0f, float y = 0.0f, float scale = 2.0f);
+        float x = 0.0f, float y = 0.0f, float scale = 2.0f, Layout layout = Layout::DIALOGUE);
     ~DialogueBox() override;
 
     // Script actions, run in the order queued
@@ -65,8 +82,11 @@ public:
     // Called with the speaker's sound effect id for each voice blip
     void SetTalkBlipHandler(std::function<void(uint8_t)> handler) { talk_blip_handler = std::move(handler); }
 
+    // The box's tilemap's size, drawn or not, in view units
     float GetWidthPixels() const;
     float GetHeightPixels() const;
+    const TextArea& GetTextArea() const { return area; }
+    Layout GetLayout() const { return layout; }
     void SetPosition(float x, float y) { this->x = x; this->y = y; }
 
     void OnTick(unsigned int total_ticks) override;
@@ -129,13 +149,16 @@ private:
     std::shared_ptr<Texture> ui_tiles;
     std::shared_ptr<Palette> palette;
     std::unique_ptr<Texture> arrow;
+    Layout layout;
     TilemapData tilemap;
+    TextArea area;
     float x;
     float y;
     float scale;
 
-    // Glyph buffer (g_ScreenBuffer), one palette index per pixel
+    // Glyph buffer (g_ScreenBuffer), one palette index per pixel: 36 columns by the box's lines
     std::vector<uint8_t> buffer;
+    int buffer_height = 0;
     bool buffer_dirty = true;
     SDL_Texture* buffer_texture = nullptr;
 

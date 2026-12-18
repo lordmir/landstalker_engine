@@ -1,0 +1,24 @@
+# design_v3 §9.5 A-S10 (reconcile E27's setup), without behaviours. Room106 (fall_destination
+# Room093) with (34,35) a level-2 floor and (33,35) a level-2 pit; the player on an injected
+# no-gravity crate (z 16-31, slot 2) walks NW onto the pit: the pit takes them riding, so no SND_FALL.
+id: A-S10
+name: Pit while riding
+releases: [US, JP, BETA]
+room: 106
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {inject: {type: 22, x: 544, y: 568, z: 16, facing: NE, speed: 0, flags: {no_gravity: true}}}
+cells:
+  - {x: 34, y: 35, word: 0x0200}
+  - {x: 33, y: 35, word: 0x0207}
+player: {x: 546, y: 568, z: 32, facing: NW}
+frames: 6
+input:
+  - {frames: 6, buttons: [up, left]}
+expect:
+  - {field: frames, equals: 3}
+  - {field: player.cx, from: 0, values: [544, 542]}
+  - {field: player.underneath, from: 0, to: 1, equals: 2}
+  - {field: floor_event, from: 2, equals: PIT}
+  - {field: floor_event.riding, from: 2, equals: "true"}
+  - {field: floor_event.fall_sound, from: 2, equals: "false"}

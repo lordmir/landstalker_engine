@@ -1,0 +1,47 @@
+# design §9 S-BH3. Room068: the chef, b252, a 56-byte walk with pauses (10, 20), speed changes
+# (SetSpeed4/2/1) and Immediate turns, starting at c(344,232), speed 2, facing NW. Frames 0..43:
+# MoveRelative 44 steps `cx` −2 a tick (the walk phase += 2). Frame 44: TurnNEImmediate, then
+# Pause 10 starts (no step; the pose reset to NE). Frame 53 ends the pause; frame 54 runs
+# TurnSEImmediate, SetSpeed4 and MoveRelative's first step of 4 in one tick. Frame 109: SetSpeed2,
+# then TurnCCW (not Immediate) ends the tick without a step; frame 110 steps 2. Frame 183:
+# SetSpeed1, the steps are 1. Frame 271 is the Goto; frame 272 starts over.
+id: S-BH3
+name: Room068's chef
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 280
+input:
+  - {frames: 280, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 279, equals: 252}
+  - {field: slot1.stop, from: 0, to: 279, equals: none}
+  - {field: slot1.cx, from: 0, values: [342, 340, 338, 336]}
+  - {field: slot1.phase, from: 0, values: [0, 2, 4, 6, 8, 0]}
+  - {field: slot1.speed, from: 0, to: 53, equals: 2}
+  - {field: slot1.cx, from: 43, to: 53, equals: 256}
+  - {field: slot1.facing, from: 43, values: [192, 0]}
+  - {field: slot1.action, from: 44, to: 53, equals: 0}
+  - {field: slot1.offset, from: 44, to: 52, equals: 3}
+  - {field: slot1.param, from: 44, values: [9, 8, 7]}
+  - {field: slot1.animation, from: 44, to: 53, equals: 0}
+  - {field: slot1.frame, from: 44, to: 53, equals: 0}
+  - {field: slot1.hflip, from: 44, to: 53, equals: 0}
+  # TurnSEImmediate, SetSpeed4 and a step of 4 in one tick
+  - {field: slot1.facing, from: 54, equals: 64}
+  - {field: slot1.speed, from: 54, to: 108, equals: 4}
+  - {field: slot1.cx, from: 54, values: [260, 264, 268]}
+  - {field: slot1.offset, from: 54, equals: 7}
+  # SetSpeed2 and TurnCCW: no step on frame 109
+  - {field: slot1.speed, from: 109, equals: 2}
+  - {field: slot1.facing, from: 109, equals: 192}
+  - {field: slot1.action, from: 109, values: [0, 4]}
+  - {field: slot1.cx, from: 108, values: [376, 376, 374, 372]}
+  # SetSpeed1
+  - {field: slot1.speed, from: 183, to: 262, equals: 1}
+  - {field: slot1.cx, from: 182, values: [288, 289, 290, 291]}
+  - {field: slot1.phase, from: 183, values: [6, 7, 8, 0]}
+  # the loop
+  - {field: slot1.offset, from: 271, values: [55, 0]}
+  - {field: slot1.cx, from: 271, values: [344, 342]}
+  - {field: slot1.cy, from: 271, equals: 232}

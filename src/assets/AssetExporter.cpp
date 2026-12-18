@@ -1,4 +1,6 @@
 #include "AssetExporter.h"
+#include "ArchiveRules.h"
+#include "BehaviourScripts.h"
 #include "IndexedPng.h"
 #include "RomValidation.h"
 
@@ -10,6 +12,7 @@
 #include <landstalker/audio/InstrumentParamsYaml.h>
 #include <landstalker/audio/SoundEventYaml.h>
 #include <landstalker/audio/YmInstrumentYaml.h>
+#include <landstalker/behaviours/BehaviourYamlConverter.h>
 #include <landstalker/main/AudioData.h>
 #include <landstalker/main/GameData.h>
 #include <landstalker/main/GraphicsData.h>
@@ -609,6 +612,9 @@ void AssetExporter::Export(const FileSink& output) const
     ExportEntities(sink);
     ExportEntitySpawnRules(sink);
     ExportPhysicsRules(sink);
+    ExportEquipmentRules(sink);
+    ExportBehaviours(sink);
+    ExportEnemyAiTypes(sink);
 
     // Every map, whether a room uses it or not (from a ROM, every map is used)
     for (const auto& [name, entry] : rd->GetMaps())
@@ -621,9 +627,14 @@ void AssetExporter::Export(const FileSink& output) const
     }
     ExportRoomList(sink);
     ExportPaletteAnimation(sink);
+    ExportKazaltWarpPalette(sink);
     ExportRoomEffects(sink);
 
     ExportSound(sink);
+    ExportRoomMusic(sink);
+
+    ExportGameState(sink);
+    ExportFlagNames(sink);
 }
 
 bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
@@ -639,9 +650,25 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
         ExportStrings(sink, tolerate_damage);
         return true;
     }
+    // From the rooms' data, not the sound's
+    if (path == "sound/room_music.yaml")
+    {
+        ExportRoomMusic(sink);
+        return true;
+    }
     if (StartsWith(path, "sound/"))
     {
         ExportSound(sink);
+        return true;
+    }
+    if (path == "state/state.yaml" || path == "state/new_game.yaml")
+    {
+        ExportGameState(sink);
+        return true;
+    }
+    if (path == "state/flag_names.yaml")
+    {
+        ExportFlagNames(sink);
         return true;
     }
     if (StartsWith(path, "graphics/fonts/") || StartsWith(path, "graphics/tilemaps/"))
@@ -671,6 +698,11 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
         if (*name == RomLabels::Rooms::PALETTE_LAVA)
         {
             ExportPaletteAnimation(sink);
+            return true;
+        }
+        if (*name == RomLabels::Rooms::PALETTE_WARP)
+        {
+            ExportKazaltWarpPalette(sink);
             return true;
         }
         if (*name == RomLabels::Graphics::PLAYER_PAL || StartsWith(*name, RomLabels::Graphics::ARMOUR_PAL_SWAPS + "_") ||
@@ -804,6 +836,22 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
     if (path == "entities/physics.yaml")
     {
         ExportPhysicsRules(sink);
+        return true;
+    }
+    if (path == "entities/equipment.yaml")
+    {
+        ExportEquipmentRules(sink);
+        return true;
+    }
+    if (path == "entities/enemy_ai.yaml")
+    {
+        ExportEnemyAiTypes(sink);
+        return true;
+    }
+    // The scripts are made all at once: behaviours.yaml lists them, and each is small
+    if (StartsWith(path, "entities/behaviours/"))
+    {
+        ExportBehaviours(sink);
         return true;
     }
     if (const auto name = FolderIn(path, "graphics/sprites/"))
@@ -1083,9 +1131,21 @@ void AssetExporter::ExportRoomList(const FileSink& sink) const
 
 void AssetExporter::ExportRoomEffects(const FileSink& sink) const
 {
-    // An empty map when there are none (or the routines aren't the game's, so liblandstalker can't
-    // tell what they do)
-    std::string yaml = GetRoomData()->GetRoomEffectsYaml();
+    // liblandstalker reads the effects from the routines that hold them (the lava's palette
+    // animation, the tile animation's frame count, the warp pad's Nole warp room): without them (a
+    // game whose code isn't the original's there) nothing says which rooms have them
+    const auto rd = GetRoomData();
+    if (const auto routines = rd->GetUnrecognisedRoomEffectsRoutines(); !routines.empty())
+    {
+        std::string names;
+        for (const auto& routine : routines)
+        {
+            names += (names.empty() ? "" : ", ") + routine;
+        }
+        throw std::runtime_error("The room effects can't be read: the code of " + names + " isn't the code liblandstalker knows");
+    }
+    // An empty map when there are none
+    std::string yaml = rd->GetRoomEffectsYaml();
     if (YAML::Load(yaml).IsNull())
     {
         yaml = "{}";
@@ -1093,34 +1153,52 @@ void AssetExporter::ExportRoomEffects(const FileSink& sink) const
     sink("rooms/room_effects.yaml", ToBytes(WithNewline(yaml)));
 }
 
+namespace
+{
+    // A table of colours the game writes to a room's palette a step at a time (RoomData's misc
+    // palettes), as graphics/palettes/<name>.yaml: { steps: [ ["#B40000", "#FC9000"], ... ] }, each
+    // entry's colours that the game writes (its editable ones), in order
+    void ExportPaletteSteps(const AssetExporter::FileSink& sink, const std::vector<std::shared_ptr<PaletteEntry>>& entries,
+        const std::string& name)
+    {
+        if (entries.empty())
+        {
+            throw std::runtime_error("There is no " + name + " table");
+        }
+        YAML::Emitter out;
+        out << YAML::BeginMap;
+        out << YAML::Key << "steps" << YAML::Value << YAML::BeginSeq;
+        for (const auto& entry : entries)
+        {
+            const Palette& palette = *entry->GetData();
+            out << YAML::Flow << YAML::BeginSeq;
+            for (uint8_t slot = 0; slot < 16; ++slot)
+            {
+                if (palette.ColourEditable(slot))
+                {
+                    out << YAML::DoubleQuoted << HexColour(palette.GetColour(slot));
+                }
+            }
+            out << YAML::EndSeq;
+        }
+        out << YAML::EndSeq;
+        out << YAML::EndMap;
+        sink("graphics/palettes/" + name + ".yaml", ToBytes(EmitterText(out)));
+    }
+}
+
 void AssetExporter::ExportPaletteAnimation(const FileSink& sink) const
 {
     // The table's entries, in order, each the colours the animation writes, in its slots' order
     // (CheckAndDoLavaPaletteFx: an entry's first colour to its first slot, the second to the second)
-    const auto entries = GetRoomData()->GetMiscPalette(RoomData::MiscPaletteType::LAVA);
-    if (entries.empty())
-    {
-        throw std::runtime_error("There is no " + RomLabels::Rooms::PALETTE_LAVA + " table");
-    }
-    YAML::Emitter out;
-    out << YAML::BeginMap;
-    out << YAML::Key << "steps" << YAML::Value << YAML::BeginSeq;
-    for (const auto& entry : entries)
-    {
-        const Palette& palette = *entry->GetData();
-        out << YAML::Flow << YAML::BeginSeq;
-        for (uint8_t slot = 0; slot < 16; ++slot)
-        {
-            if (palette.ColourEditable(slot))
-            {
-                out << YAML::DoubleQuoted << HexColour(palette.GetColour(slot));
-            }
-        }
-        out << YAML::EndSeq;
-    }
-    out << YAML::EndSeq;
-    out << YAML::EndMap;
-    sink("graphics/palettes/" + RomLabels::Rooms::PALETTE_LAVA + ".yaml", ToBytes(EmitterText(out)));
+    ExportPaletteSteps(sink, GetRoomData()->GetMiscPalette(RoomData::MiscPaletteType::LAVA), RomLabels::Rooms::PALETTE_LAVA);
+}
+
+void AssetExporter::ExportKazaltWarpPalette(const FileSink& sink) const
+{
+    // Likewise: NoleWarpKazaltFlash (nolewarpfx.asm) writes an entry's two colours to the room's
+    // colours 13 and 14
+    ExportPaletteSteps(sink, GetRoomData()->GetMiscPalette(RoomData::MiscPaletteType::WARP), RomLabels::Rooms::PALETTE_WARP);
 }
 
 std::size_t AssetExporter::GetSpriteCount() const
@@ -1258,7 +1336,17 @@ void AssetExporter::ExportEntitySpawnRules(const FileSink& sink) const
             throw std::runtime_error("The entity spawn rules use sprite " + std::to_string(sprite) + ", which doesn't exist");
         }
     }
-    sink("entities/spawn_rules.yaml", ToBytes(WithNewline(spd->GetEntitySpawnRulesYaml())));
+    std::vector<std::string> room_names;
+    for (const auto& room : GetRoomData()->GetRoomlist())
+    {
+        room_names.push_back(room->name);
+    }
+    if (rules->item_limit_exempt_room >= room_names.size())
+    {
+        throw std::runtime_error("The entity spawn rules exempt room " + std::to_string(rules->item_limit_exempt_room) +
+            " from the item limit, which doesn't exist");
+    }
+    sink("entities/spawn_rules.yaml", ToBytes(WithNewline(spd->GetEntitySpawnRulesYaml(room_names))));
 }
 
 void AssetExporter::ExportPhysicsRules(const FileSink& sink) const
@@ -1278,6 +1366,200 @@ void AssetExporter::ExportPhysicsRules(const FileSink& sink) const
             ", which doesn't exist");
     }
     sink("entities/physics.yaml", ToBytes(WithNewline(spd->GetPhysicsRulesYaml())));
+}
+
+void AssetExporter::ExportRoomMusic(const FileSink& sink) const
+{
+    // liblandstalker reads the music from LoadRoomMusic's table and HandleFloorWarpPad's test:
+    // without them (a game whose code isn't the original's there) nothing says what a room plays
+    const auto rd = GetRoomData();
+    if (!rd->GetRoomMusic())
+    {
+        throw std::runtime_error("The room music can't be read: " + rd->GetRoomMusicError());
+    }
+    // Only what the engine can play (ArchiveRules), and each room's music index into the table
+    const auto& music = *rd->GetRoomMusic();
+    const auto check = [](uint8_t track, const std::string& what)
+    {
+        if (!ArchiveRules::IsRoomMusicTrack(track))
+        {
+            throw std::runtime_error("The room music can't be used: " + what + " is " + std::to_string(track) + ", which isn't " +
+                ArchiveRules::RoomMusicTrackRule());
+        }
+    };
+    for (std::size_t i = 0; i < music.tracks.size(); ++i)
+    {
+        check(music.tracks[i], RomLabels::Rooms::ROOM_MUSIC_TABLE + "'s entry " + std::to_string(i));
+    }
+    check(music.tree_warp_track, RomLabels::Rooms::WARP_PAD_ROUTINE + "'s tree warp track");
+    for (std::size_t i = 0; i < music.swaps.size(); ++i)
+    {
+        check(music.swaps[i].plays, RomLabels::Rooms::ROOM_MUSIC_ROUTINE + "'s swap " + std::to_string(i));
+    }
+    for (const auto& room : rd->GetRoomlist())
+    {
+        if (room->bgm >= music.tracks.size())
+        {
+            throw std::runtime_error("The room music can't be used: " + room->name + "'s music index, " + std::to_string(room->bgm) +
+                ", is past the " + std::to_string(music.tracks.size()) + " entries of " + RomLabels::Rooms::ROOM_MUSIC_TABLE);
+        }
+    }
+    sink("sound/room_music.yaml", ToBytes(WithNewline(rd->GetRoomMusicYaml())));
+}
+
+void AssetExporter::ExportGameState(const FileSink& sink) const
+{
+    // liblandstalker reads the state's sizes from SaveGameRamPtrs and the routines that use each
+    // block, and the new game from LoadGame, ClearGameData and the intro's last two cutscene
+    // actions: without them (a game whose code isn't the original's there, or a disassembly built
+    // without the intro) nothing says what the game keeps or how it starts
+    const auto rd = GetRoomData();
+    if (!rd->GetGameStateRules())
+    {
+        throw std::runtime_error("The game state's rules can't be read: " + rd->GetGameStateRulesError());
+    }
+    if (!rd->GetNewGameRules())
+    {
+        throw std::runtime_error("The new game can't be read: " + rd->GetNewGameRulesError());
+    }
+    // The flags every table names must be among the state's (the archive's readers refuse others)
+    const auto& state = *rd->GetGameStateRules();
+    const auto& music = rd->GetRoomMusic();
+    if (music)
+    {
+        for (const uint16_t flag : { music->silent_while_flag, music->swaps[0].flag, music->swaps[1].flag })
+        {
+            if (flag >= state.flags)
+            {
+                throw std::runtime_error("The room music tests flag " + std::to_string(flag) + ", past the game's " +
+                    std::to_string(state.flags) + " flags");
+            }
+        }
+    }
+    sink("state/state.yaml", ToBytes("# The game's saved state: its sizes (SaveGameRamPtrs, savegame.asm) and the values "
+        "its code keeps\n" + WithNewline(rd->GetGameStateRulesYaml())));
+    sink("state/new_game.yaml", ToBytes("# LoadGame's new game (mapload.asm) and ClearGameData; everything else saved "
+        "starts at 0\n" + WithNewline(rd->GetNewGameRulesYaml())));
+}
+
+void AssetExporter::ExportFlagNames(const FileSink& sink) const
+{
+    // The flags' names are labels (Labels "flags"; liblandstalker's defaults are flags.inc's): only
+    // those of the game's flags, each a name the archive's readers accept
+    const auto rd = GetRoomData();
+    if (!rd->GetGameStateRules())
+    {
+        throw std::runtime_error("The flag names can't be given: the game state's rules can't be read: " +
+            rd->GetGameStateRulesError());
+    }
+    const uint16_t flags = rd->GetGameStateRules()->flags;
+    std::string yaml = "# Flag names (Labels \"flags\"), from the disassembly's flags.inc\n";
+    std::size_t named = 0;
+    for (uint16_t flag = 0; flag < flags; ++flag)
+    {
+        const auto label = Labels::Get(Labels::C_FLAGS, flag);
+        if (!label)
+        {
+            continue;
+        }
+        const std::string name = wstr_to_utf8(*label);
+        if (!ArchiveRules::IsFlagName(name))
+        {
+            throw std::runtime_error("Flag " + std::to_string(flag) + "'s name, \"" + name + "\", isn't " + ArchiveRules::FlagNameRule());
+        }
+        yaml += StrPrintf("0x%03X: ", flag) + name + "\n";
+        ++named;
+    }
+    if (named == 0)
+    {
+        yaml += "{}\n";
+    }
+    sink("state/flag_names.yaml", ToBytes(yaml));
+}
+
+void AssetExporter::ExportEquipmentRules(const FileSink& sink) const
+{
+    // liblandstalker reads the rules from UpdatePlayerDefence and UpdateEquipPal, and the defences
+    // from damage.inc in a disassembly: without them nothing says what the equipment does
+    const auto spd = GetSpriteData();
+    if (!spd->GetEquipmentRules())
+    {
+        throw std::runtime_error("The equipment rules can't be read: " + spd->GetEquipmentRulesError());
+    }
+    // Each colour list holds the empty slot's item (ArchiveRules): the engine's colours for nothing
+    // worn (the game's scan for it would run on past the list)
+    const auto rules = *spd->GetEquipmentRules();
+    const auto check = [](const auto& items, const std::string& list)
+    {
+        if (std::find(items.begin(), items.end(), ArchiveRules::NOTHING_WORN) == items.end())
+        {
+            throw std::runtime_error("The equipment rules can't be used: " + list + " doesn't hold item " +
+                std::to_string(ArchiveRules::NOTHING_WORN) + ", for nothing worn");
+        }
+    };
+    check(rules.sword_palette_items, "sword_palette_items (UpdateEquipPal's SwordPalSwapIdx)");
+    check(rules.armour_palette_items, "armour_palette_items (UpdateEquipPal's ArmourPalSwapIdx)");
+    sink("entities/equipment.yaml", ToBytes(WithNewline(spd->GetEquipmentRulesYaml())));
+}
+
+void AssetExporter::ExportBehaviours(const FileSink& sink) const
+{
+    const auto spd = GetSpriteData();
+    if (!spd->GetScriptsError().empty())
+    {
+        throw std::runtime_error("The behaviour scripts can't be read: " + spd->GetScriptsError());
+    }
+    Behaviours::ScriptMap scripts;
+    for (const auto& [id, name] : spd->GetScriptNames())
+    {
+        scripts.emplace(id, spd->GetScript(id));
+    }
+    const std::size_t count = BehaviourScriptCount();
+    if (scripts.size() != count || scripts.cbegin()->first != 0 || scripts.crbegin()->first != static_cast<int>(count) - 1)
+    {
+        throw std::runtime_error("The behaviour scripts can't be written: there are " + std::to_string(scripts.size()) +
+            " of the game's " + std::to_string(count));
+    }
+    for (const auto& [id, script] : scripts)
+    {
+        for (std::size_t c = 0; c < script.second.size(); ++c)
+        {
+            const auto command = static_cast<int>(script.second[c].command);
+            if (!IsArchiveBehaviourCommand(command))
+            {
+                throw std::runtime_error("The behaviour scripts can't be used: " + script.first + "'s command " + std::to_string(c + 1) +
+                    ", " + Behaviours::GetCommandById(command).name + ", is one only the game's code puts an entity on");
+            }
+        }
+    }
+    // As the engine reads them: packed as the game's tables are (no script over 255 bytes, every
+    // goto in reach)
+    Behaviours::Pack(scripts);
+    const auto documents = BehaviourYamlConverter::AllToYaml(scripts);
+    YAML::Emitter list;
+    list << YAML::BeginMap;
+    list << YAML::Key << "behaviours" << YAML::Value << YAML::BeginSeq;
+    std::size_t i = 0;
+    for (const auto& [id, script] : scripts)
+    {
+        list << script.first;
+        sink("entities/behaviours/" + script.first + ".yaml", ToBytes(WithNewline(documents.at(i++))));
+    }
+    list << YAML::EndSeq;
+    list << YAML::EndMap;
+    sink("entities/behaviours/behaviours.yaml", ToBytes(EmitterText(list)));
+}
+
+void AssetExporter::ExportEnemyAiTypes(const FileSink& sink) const
+{
+    // liblandstalker reads the types from DispatchEnemyAI's table: without them nothing says which
+    // entities run enemy AI rather than their scripts
+    const auto spd = GetSpriteData();
+    if (!spd->GetEnemyAiTypes())
+    {
+        throw std::runtime_error("The enemy AI types can't be read: " + spd->GetEnemyAiTypesError());
+    }
+    sink("entities/enemy_ai.yaml", ToBytes(WithNewline(spd->GetEnemyAiTypesYaml())));
 }
 
 void AssetExporter::ExportPlayerPalettes(const FileSink& sink) const

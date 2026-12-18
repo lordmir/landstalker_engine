@@ -1,0 +1,24 @@
+# design_v3 §9.5 A-S7's variant, without behaviours running: slot 1 given behaviour 1 (BehavCmd 1,
+# BehavParam $10), so it can ride. Linked to the player from frame 32, with a contact hit from it
+# every frame; walking SE keeps it through cx 358; at cx 360 the link clears and it falls.
+id: A-S7b
+name: An enemy lands on the head (with a behaviour)
+releases: [US, JP, BETA]
+room: 4
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {slot: 1, behaviour: 1}
+player: {x: 344, y: 344, z: 32, facing: NE}
+frames: 44
+input:
+  - {frames: 34, buttons: []}
+  - {frames: 10, buttons: [down, right]}
+expect:
+  - {field: slot1.underneath, from: 0, to: 31, equals: -1}
+  - {field: slot1.underneath, from: 32, to: 40, equals: 0}
+  - {field: pending_hit, from: 0, to: 31, equals: none}
+  - {field: pending_hit, from: 32, to: 40, equals: 256/1}
+  - {field: player.cx, from: 34, values: [346, 348, 350, 352, 354, 356, 358, 360]}
+  - {field: slot1.underneath, from: 41, equals: -1}
+  - {field: pending_hit, from: 41, equals: none}
+  - {field: slot1.z, from: 41, values: [62, 61, 60]}

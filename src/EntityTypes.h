@@ -107,6 +107,14 @@ struct EntitySpawnRules
     // For each item drop probability (EntityType::EnemyStats::item_drop_probability), the chance an
     // enemy drops its item: 1 in that many, 0 never (ItemDropProbabilityLookup)
     std::array<uint16_t, 8> item_drop_chances{};
+
+    // As the room loads, an item entity of item id life_stock_item is moved off screen while the
+    // player's maximum health is at least life_stock_max_health, or once the room's Life Stock is
+    // sold (RoomInfo::lifestock_flag); any other item is when the room already places as many of it
+    // as the inventory has room for, but in room item_limit_exempt_room (InitialiseSprites)
+    uint16_t life_stock_item = 0;
+    uint16_t life_stock_max_health = 0;
+    uint16_t item_limit_exempt_room = 0;
 };
 
 #endif // _ENTITY_TYPES_H_

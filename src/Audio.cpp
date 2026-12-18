@@ -11,12 +11,6 @@ namespace
 {
     constexpr int RATE = 48000;
     constexpr int FRAME_BYTES = 2 * sizeof(int16_t);
-
-    // LoadRoomMusic, code/maps/mapload.asm. Use the initial story state.
-    constexpr std::array<uint8_t, 20> ROOM_MUSIC = {
-        0x25, 0x03, 0x13, 0x01, 0x02, 0x21, 0x23, 0x1D, 0x13, 0x26,
-        0x27, 0x0A, 0x14, 0x2B, 0x2A, 0x22, 0x15, 0x29, CUBE_FADE_OUT, CUBE_MUTE
-    };
 }
 
 #ifdef __EMSCRIPTEN__
@@ -244,9 +238,9 @@ void Audio::OnTick()
                 {
                     Start();
                 }
-                if (music != CUBE_STOP)
+                if (last_room_music < CUBE_PLAY_FIRST_SFX)
                 {
-                    Send(music);
+                    Send(last_room_music);
                 }
             }
             catch (const std::exception& e)
@@ -269,15 +263,23 @@ void Audio::OnTick()
     }
 }
 
-void Audio::PlayRoomMusic(uint8_t bgm)
+void Audio::PlayRoomMusic(uint8_t track)
 {
-    const uint8_t next = bgm < ROOM_MUSIC.size() ? ROOM_MUSIC[bgm] : static_cast<uint8_t>(CUBE_STOP);
-    if (next == music)
+    // The driver's commands are the game's sound commands (RoomMusic::tracks). As
+    // ProcessSoundQueue (interrupts.asm): a music track is dropped if it is the current one
+    // (g_BGMStack's top); fade out, stop and mute are always sent and leave the current track
+    // as it was, so a room that faded the music doesn't make the same track start again after it.
+    // Only tracks below the last one become current (cmpi.b #$40 / bge.s _sndDone).
+    if (track < CUBE_PLAY_FIRST_SFX - 1)
     {
-        return;
+        if (track == music)
+        {
+            return;
+        }
+        music = track;
     }
-    music = next;
-    Queue(next);
+    last_room_music = track;
+    Queue(track);
 }
 
 void Audio::PlayEffect(uint8_t id)

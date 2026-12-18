@@ -1,6 +1,7 @@
 #ifndef _ROOM_GRAPHICS_H_
 #define _ROOM_GRAPHICS_H_
 
+#include "Facing.h"
 #include "TileImages.h"
 
 #include <array>
@@ -29,7 +30,13 @@ struct RoomInfo
     // The highest (liblandstalker's room_z_end), 0-15: a ladder climbed above it leads to the room
     // above, and a fall from a pit arrives half a level under it (g_RoomMaxHeight, LoadRoomParams)
     int max_level = 15;
-    uint8_t bgm = 0xFF; // RoomMusicLUT index, or no music
+    // The sound command that starts the room's music: RoomMusic::tracks for the room's music index
+    // (its bgm), as LoadRoomMusic (mapload.asm) plays it at the start of the story (it changes two
+    // tracks as the story goes on, which the engine doesn't do yet)
+    uint8_t music = 0;
+    // Its warp pads take the Nole warp, out and in (HandleFloorWarpPad, floortypes.asm: rooms/
+    // room_effects.yaml's warp_pad: nole_warp), whatever music plays
+    bool nole_warp_pad = false;
     // The room this one stands in for as the story goes on (a variant of it), or index if it isn't
     // one: the last entry of the game's RoomTransitionLookup naming this room as the variant,
     // whatever its flag (GetOriginalRoomNum, roomwarps.asm)
@@ -39,6 +46,41 @@ struct RoomInfo
     // the original room (LoadFallClimbDests), so a variant's own are never used.
     std::optional<uint16_t> fall_destination;
     std::optional<uint16_t> climb_destination;
+    // The bit of the rooms-visited flags (GameState::rooms_visited) the room sets as it loads
+    // (SetRoomVisited, mapload.asm: RoomVisitedFlagLookup), if any: the room YAML's room_visit_flag.
+    // Rooms that stand in for each other often share one.
+    std::optional<uint16_t> visit_flag;
+    // The flag (GameState::flags) that says the Life Stock sold here has been bought
+    // (LifestockSoldFlags, lifestockflags.asm), if the room has an entry: the room YAML's
+    // lifestock_flag. The game looks it up by the room loaded (g_CurrentRoom), variant or not.
+    std::optional<uint16_t> lifestock_flag;
+};
+
+// What the rooms play (sound/room_music.yaml, liblandstalker's RoomData::GetRoomMusicYaml), which the
+// game keeps in its code: LoadRoomMusic's table (RoomMusicLUT, mapload.asm) and HandleFloorWarpPad's
+// test of the music playing (floortypes.asm)
+struct RoomMusic
+{
+    // The sound command each room music index (a room's bgm) plays: a music track, or one of the
+    // sound driver's commands (fade out, stop, mute)
+    std::vector<uint8_t> tracks;
+    // While this track plays, warp pads take the tree warp, out and in (cmpi.b #SND_MusicTreeWarp,(g_BGM))
+    uint8_t tree_warp_track = 0;
+    // The story's part in LoadRoomMusic: while this flag is set, a room's load starts no music and
+    // leaves the track playing as it was (TestFlag FLAG_INTRO_IN_PROGRESS; bne _musicDone)
+    uint16_t silent_while_flag = 0;
+    // Then, in order, each applied to the track the one before left: the track, if it is this one
+    // and the flag is set, becomes plays (cmpi.b #track,d0; bne; TestFlag flag; beq; move.b #plays,d0).
+    // The game has these two (village and overworld), fixed in its code. SelectRoomMusic
+    // (RoomMusic.h) applies them.
+    struct Swap
+    {
+        uint8_t track = 0;
+        uint16_t flag = 0;
+        uint8_t plays = 0;
+        bool operator==(const Swap&) const = default;
+    };
+    std::array<Swap, 2> swaps{};
 };
 
 // A block is 2x2 tiles, as 16-bit tile words in the order top-left, top-right, bottom-left,
@@ -92,15 +134,6 @@ struct RoomMap
     static int GetCellHeight(uint16_t cell) { return (cell >> 8) & 0x0F; }
 };
 
-// Which way an entity faces, as the game numbers them (RotationAndSize bits 6-7)
-enum class Facing
-{
-    NORTH_EAST, // Towards -y
-    SOUTH_EAST, // Towards +x
-    SOUTH_WEST, // Towards +y
-    NORTH_WEST, // Towards -x
-};
-
 // Where an entity is in a room, in the game's units (the player's X, Y, SubX, SubY and Z)
 struct EntityPosition
 {
@@ -110,6 +143,7 @@ struct EntityPosition
     int sub_y = 8;
     int z = 0;      // Height: 16 per heightmap level, and 16 pixels up on screen
     Facing facing = Facing::SOUTH_WEST;
+    bool operator==(const EntityPosition&) const = default;
 };
 
 // One of a room's entities (characters, enemies, items, chests, doors...), as the room's YAML

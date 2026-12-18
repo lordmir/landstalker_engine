@@ -1,32 +1,171 @@
 #!/usr/bin/env python3
 # snapshot.py: writes a room's snapshot for model_trace (ModelDriver.h): its sprites as
-# InitialiseSprites leaves them (loadroomsprites.asm) and its heightmap, from the user's asset
-# archive and the disassembly's behaviour tables. Derived from the asm, not from engine code (the
-# reconcile's snap.py, with paths as arguments). The archive is the user's: snapshots are written
-# where asked and belong outside the repository.
+# InitialiseSprites leaves them (loadroomsprites.asm), its heightmap, and what the model's behaviour
+# scripts need: the release's behaviour tables (SpriteBehaviourOffsets ++ SpriteBehaviourTable) and
+# its EnemyTable, read from the release's ROM at the addresses its listing gives. Derived from the
+# asm, not from engine code (the reconcile's snap.py, with paths as arguments), and independent of
+# liblandstalker. The archive and the ROMs are the user's: snapshots are written where asked and
+# belong outside the repository.
 #
-#   snapshot.py ARCHIVE.zip SPRITEDATA_DIR OUT_DIR ROOM [ROOM...]
+#   snapshot.py ARCHIVE.zip DISASM_DIR RELEASE OUT_DIR ROOM|SCENARIO.yaml [...]
 #
-# SPRITEDATA_DIR: the disassembly's assets_packed/spritedata (behaviouroffsets.bin, behaviourtable.bin).
-# Writes OUT_DIR/<ROOM>.txt in the format ModelDriver.h's comment gives.
+# DISASM_DIR: the disassembly, with each release's ROM and listing (landstalker_us.bin and
+# landstalker_us.lst for US; EUR, DE, FR, JP and BETA alike). RELEASE: US, EUR, DE, FR, JP or BETA.
+# Writes OUT_DIR/<ROOM>.txt in the format ModelDriver.h's comment gives. For a scenario (scenarios/,
+# the format Scenario.h's comment gives), its room with the scenario's entity and heightmap changes,
+# and its scripts (scripts:) in place of the release's, as OUT_DIR/<id>.txt; a scenario the model
+# doesn't run (model: false), that runs another's snapshot (model_snapshot), or that isn't for
+# RELEASE is skipped.
+import copy
 import csv
 import io
 import os
+import re
 import sys
 import zipfile
 
 import yaml
 
+FLAG_NAMES = ('hostile', 'no_rotate', 'no_pickup', 'has_dialogue', 'invisible', 'not_solid', 'no_gravity',
+              'no_friction', 'reserved', 'tile_copy')
+
+
+def patch_entity(entity, patch):
+    """A scenario's entity fields (x, y, z in sixteenths) applied to a room YAML entity"""
+    position = entity['position']
+    for axis in ('x', 'y', 'z'):
+        if axis in patch:
+            position[axis] = patch[axis] / 16
+    if 'facing' in patch:
+        entity['orientation'] = patch['facing']
+    for key in ('type', 'speed', 'behaviour', 'dialogue', 'palette'):
+        if key in patch:
+            entity[key] = patch[key]
+    entity['flags'].update(patch.get('flags') or {})
+
+
+def scenario_room(scenario, room):
+    """The room as the scenario changes it, and its heightmap changes {(x, y): word}"""
+    room = copy.deepcopy(room)
+    entities = room.get('entities') or []
+    for change in scenario.get('entities') or []:
+        if 'inject' in change:
+            entity = {'type': 0, 'position': {'x': 0, 'y': 0, 'z': 0}, 'orientation': 'NE', 'palette': 0,
+                      'speed': 0, 'behaviour': 0, 'dialogue': 0, 'flags': {name: False for name in FLAG_NAMES}}
+            patch_entity(entity, change['inject'])
+            entities.append(entity)
+        else:
+            patch_entity(entities[change['slot'] - 1], change)
+    room['entities'] = entities
+    cells = {(c['x'], c['y']): c['word'] for c in scenario.get('cells') or []}
+    return room, cells
+
 FACING = {'NE': 0, 'SE': 0x40, 'SW': 0x80, 'NW': 0xC0}
 BHVS_SHOP_ITEM = 2  # behaviours.inc
+# g_BehavPhaseStagger (loadroomsprites.asm:432-441): each entity loading behaviour 1 has the stagger
+# taken off its BehavParam, which then steps on by 3, masked by $0F; cleared per room (:51)
+STAGGER_BEHAVIOUR, STAGGER_STEP, STAGGER_MASK = 1, 3, 0x0F
+
+# A scenario's scripts (scripts:), written as the archive writes them (entities/behaviours/), as bytes:
+# each command's byte (its _cmdTable index, spritebehaviourjumptable.asm) and its parameters' bytes in
+# record order (the handlers' reads and LoadNextCmd sizes, spritebehaviours.asm). Only the commands
+# scenarios use; GoToInstruction's Command is the 1-based command it goes to, its byte the offset from
+# the goto's own byte (EB_GoToInstruction, :796-801).
+COMMANDS = {
+    'Pause': (0x00, ['Ticks']), 'MoveTimed': (0x01, ['Ticks']),
+    'TurnCW': (0x02, []), 'TurnCCW': (0x03, []), 'TurnNE': (0x04, []), 'TurnSE': (0x05, []),
+    'TurnSW': (0x06, []), 'TurnNW': (0x07, []),
+    'SetDirCW': (0x08, []), 'SetDirCCW': (0x09, []), 'SetDirNE': (0x0A, []), 'SetDirSE': (0x0B, []),
+    'SetDirSW': (0x0C, []), 'SetDirNW': (0x0D, []),
+    'MoveRelative': (0x11, ['Steps']), 'GoToInstruction': (0x12, ['Command']), 'MoveUntilCollision': (0x13, []),
+    'TurnRandom': (0x14, []), 'SetDirRandom': (0x15, []), 'TurnRandomImmediate': (0x17, []),
+    'TurnCWImmediate': (0x18, []), 'TurnCCWImmediate': (0x19, []), 'TurnNEImmediate': (0x1A, []),
+    'TurnSEImmediate': (0x1B, []), 'TurnSWImmediate': (0x1C, []), 'TurnNWImmediate': (0x1D, []),
+    'Freeze': (0x1E, []), 'SetSpeed1': (0x1F, []), 'SetSpeed2': (0x20, []), 'SetSpeed4': (0x21, []),
+    'SetSpeed8': (0x22, []), 'Turn180': (0x23, []), 'SetDir180': (0x24, []), 'Turn180Immediate': (0x25, []),
+    'Jump': (0x27, []), 'EnableRotation': (0x28, []), 'DisableRotation': (0x29, []),
+    'MoveRandomTime': (0x2A, ['Range', 'BaseTicks']), 'MoveNoClip': (0x4F, ['Steps']),
+    'UpdateSpriteFacing': (0x58, []),
+}
+
+
+def encode_script(commands, where):
+    """A script (a list of commands as the archive writes them) as its bytes"""
+    parsed = []
+    for n, item in enumerate(commands or [], 1):
+        at = '%s: command %d' % (where, n)
+        if isinstance(item, str):
+            name, params = item, {}
+        elif isinstance(item, dict) and len(item) == 1:
+            (name, params), = item.items()
+            params = params or {}
+        else:
+            raise ValueError(at + ': a command is a name or a one-key map')
+        if name not in COMMANDS:
+            raise ValueError(at + ': unknown command ' + str(name))
+        byte, names = COMMANDS[name]
+        if sorted(params) != sorted(names):
+            raise ValueError(at + ': %s takes %s' % (name, names))
+        parsed.append((byte, [params[k] for k in names], names))
+    starts, size = [], 0
+    for byte, values, names in parsed:
+        starts.append(size)
+        size += 1 + len(values)
+    out = []
+    for n, (byte, values, names) in enumerate(parsed):
+        out.append(byte)
+        for name, value in zip(names, values):
+            if name == 'Command':
+                if not 1 <= value <= len(parsed):
+                    raise ValueError('%s: command %d: no command %d' % (where, n + 1, value))
+                value = (starts[value - 1] - starts[n]) & 0xFF
+            if not 0 <= value <= 0xFF:
+                raise ValueError('%s: command %d: %s %d is not a byte' % (where, n + 1, name, value))
+            out.append(value)
+    return out
+
+
+def rom_tables(disasm, release):
+    """The release's SpriteBehaviourOffsets ++ SpriteBehaviourTable, their address, and its EnemyTable"""
+    stem = os.path.join(disasm, 'landstalker_' + release.lower())
+    labels = {}
+    with open(stem + '.lst', errors='replace') as listing:
+        for line in listing:
+            match = re.match(r'([0-9A-F]{8}) .*?\b(SpriteBehaviourOffsets|SpriteBehaviourTable|EnemyTable):', line)
+            if match and match.group(2) not in labels:
+                labels[match.group(2)] = int(match.group(1), 16)
+    rom = open(stem + '.bin', 'rb').read()
+    offsets_at, table_at = labels['SpriteBehaviourOffsets'], labels['SpriteBehaviourTable']
+    if table_at != offsets_at + 0x400:
+        raise ValueError(stem + '.lst: SpriteBehaviourTable does not follow SpriteBehaviourOffsets')
+    offsets = list(rom[offsets_at:table_at])
+    table = list(rom[table_at:table_at + sum(offsets)])
+    enemies, at = [], labels['EnemyTable']
+    while (rom[at] << 8 | rom[at + 1]) != 0xFFFF:
+        enemies.append(rom[at] << 8 | rom[at + 1])
+        at += 2
+    return offsets_at, offsets, table, enemies
+
+
+def replace_scripts(offsets, table, scripts, where):
+    """The tables with each of scripts ({index: commands}) in place of the release's"""
+    offsets, table = list(offsets), list(table)
+    for index, commands in sorted((scripts or {}).items()):
+        code = encode_script(commands, '%s: script %d' % (where, index))
+        if not 0 <= index < len(offsets) or len(code) > 0xFF:
+            raise ValueError('%s: script %d is out of the table or too long' % (where, index))
+        at = sum(offsets[:index])
+        table[at:at + offsets[index]] = code
+        offsets[index] = len(code)
+    return offsets, table
 
 
 def main(argv):
-    if len(argv) < 5:
-        sys.stderr.write(__doc__ if __doc__ else 'usage: snapshot.py ARCHIVE.zip SPRITEDATA_DIR OUT_DIR ROOM...\n')
+    if len(argv) < 6:
+        sys.stderr.write('usage: snapshot.py ARCHIVE.zip DISASM_DIR RELEASE OUT_DIR ROOM|SCENARIO.yaml...\n')
         return 2
     archive = zipfile.ZipFile(argv[1])
-    spritedata, out_dir, rooms = argv[2], argv[3], argv[4:]
+    disasm, release, out_dir, rooms = argv[2], argv[3], argv[4], argv[5:]
     read = lambda path: archive.read(path).decode()
     types = {}
     for entry in yaml.safe_load(read('entities/entities.yaml'))['entities']:
@@ -48,12 +187,7 @@ def main(argv):
             sheets[sid] = (round(hitbox['base'] * 8), round(hitbox['height'] * 16), flags)
         return sheets[sid]
 
-    offsets = open(os.path.join(spritedata, 'behaviouroffsets.bin'), 'rb').read()
-    table = open(os.path.join(spritedata, 'behaviourtable.bin'), 'rb').read()
-
-    def behaviour(index):  # LoadSpriteBehaviour: (BehavCmd, BehavParam)
-        at = sum(offsets[:index])
-        return table[at], table[at + 1]
+    base, rom_offsets, rom_table, enemies = rom_tables(disasm, release)
 
     speeds = rules['speeds']
     chest = sprite_id(rules['chest']['sprite'])
@@ -62,15 +196,43 @@ def main(argv):
     drop_chances = rules['item_drop_chances']
     os.makedirs(out_dir, exist_ok=True)
     for name in rooms:
-        room = yaml.safe_load(read('rooms/%s.yaml' % name))[name]
+        patches = {}
+        out_name = name
+        offsets, table = rom_offsets, rom_table
+        if name.endswith('.yaml'):
+            with open(name) as file:
+                scenario = yaml.safe_load(file)
+            if scenario.get('model', True) is False or 'model_snapshot' in scenario or \
+                    release not in scenario['releases']:
+                continue
+            offsets, table = replace_scripts(offsets, table, scenario.get('scripts'), name)
+            room_name = 'Room%03d' % scenario['room']
+            room, patches = scenario_room(scenario, yaml.safe_load(read('rooms/%s.yaml' % room_name))[room_name])
+            out_name = scenario['id']
+        else:
+            room = yaml.safe_load(read('rooms/%s.yaml' % name))[name]
         cells = list(csv.reader(io.StringIO(read('rooms/maps/%s/heightmap.csv' % room['map']))))
         out = ['R %d %d %d %d' % (room['room_z_begin'] * 16, room['room_z_end'] * 16,
                                   0 if room['fall_destination'] == 'none' else 1,
                                   0 if room['climb_destination'] == 'none' else 1)]
         for hy, row in enumerate(cells[1:]):
             for hx, cell in enumerate(row):
-                word = int(cell, 16)
+                if not cell:
+                    continue
+                word = patches.get((hx + 12, hy + 12), int(cell, 16))
                 out.append('H %d %d %d %d' % (hx + 12, hy + 12, word >> 8, word & 0xFF))
+        # The tables (P: their address; B: their bytes, 32 a line) and EnemyTable's sprite ids (E)
+        out.append('P %d' % base)
+        blob = offsets + table
+        for at in range(0, len(blob), 32):
+            out.append('B ' + bytes(blob[at:at + 32]).hex())
+        out.append('E ' + ' '.join('%d' % enemy for enemy in enemies))
+
+        def behaviour(index):  # LoadSpriteBehaviour: (BehavCmd, BehavParam)
+            at = sum(offsets[:index])
+            return table[at], table[at + 1]
+
+        stagger = 0
         chests = list(room.get('chests') or [])
         next_chest = 0
         for i, e in enumerate(room.get('entities') or []):
@@ -92,6 +254,9 @@ def main(argv):
                 gold = t - first_item
                 if (behav & 0xFF) == 0:
                     behav = BHVS_SHOP_ITEM
+            # SetSpriteRotationAnimFlags (_npcSprite) sees the room's flags: _chkChest overrides a
+            # chest's InteractFlags only after it (loadroomsprites.asm:248, :258)
+            pose_interact = interact
             if graphic == chest:
                 interact = 0x01
                 gold = chests[next_chest] if next_chest < len(chests) else 0
@@ -100,10 +265,13 @@ def main(argv):
                 x16 += 8
                 y16 += 8
             fall = 0x80 if f['no_gravity'] else 0
-            if speed == 0 and not liftable:
-                fall |= 0x80  # _chkStatic (BehavParam still 0)
+            if speed == 0 and not interact & 0x20:
+                fall |= 0x80  # _chkStatic (BehavParam still 0; a chest's InteractFlags are $01 by then)
             state = (1 if f['invisible'] else 0) | (0x10 if f['not_solid'] else 0)
             cmd, param = behaviour(behav)
+            if behav == STAGGER_BEHAVIOUR:
+                param = (param - stagger) & 0xFF
+                stagger = (stagger + STAGGER_STEP) & STAGGER_MASK
             attack = drop = 0
             if interact & 0x80 and 'enemy_stats' in types.get(t, {}):
                 stats = types[t]['enemy_stats']
@@ -114,22 +282,27 @@ def main(argv):
             facing = FACING[e['orientation']]
             # the spawn pose (SetSpriteRotationAnimFlags), AnimationIndex in bytes
             anim = 0
-            if ((facing + 0x40) & 0x80) and not (interact & 1):
+            if ((facing + 0x40) & 0x80) and not (pose_interact & 1):
                 anim = 4
             if anim_flags == 3:
                 anim += 8
             frame = 0
             hflip = 0 if (anim_flags & 0x10) else (1 if facing & 0x40 else 0)
+            # The mimic's and the mushroom's ambush pose (_initAmbush) leaves TileSource as :79 set it:
+            # the palette alone, so no flip
             if graphic == 27:
-                anim, frame = 0x18, 0
+                anim, frame, hflip = 0x18, 0, 0
             if graphic == 28:
-                anim, frame = 0x18, 0xC
+                anim, frame, hflip = 0x18, 0xC, 0
+            # An item's own frame of the item sprite, flipped by its facing (_setItemAnim)
             if t >= first_item:
-                anim = frame = hflip = 0
-            out.append('S %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d' % (
+                item_id = t - first_item
+                anim, frame, hflip = (item_id & 0x38) >> 1, (item_id & 7) << 2, 1 if facing & 0x40 else 0
+            out.append('S %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d' % (
                 i + 1, x16 >> 4, y16 >> 4, x16 & 15, y16 & 15, facing | size, height, z, state, speed, graphic, interact,
-                fall, cmd, param, attack, drop, gold, e['dialogue'] << 2, combat, t, anim_flags, anim, frame, hflip))
-        with open(os.path.join(out_dir, name + '.txt'), 'w') as file:
+                fall, cmd, param, attack, drop, gold, e['dialogue'] << 2, combat, t, anim_flags, anim, frame, hflip,
+                behav))
+        with open(os.path.join(out_dir, out_name + '.txt'), 'w') as file:
             file.write('\n'.join(out) + '\n')
     return 0
 

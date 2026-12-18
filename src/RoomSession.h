@@ -1,6 +1,9 @@
 #ifndef _ROOM_SESSION_H_
 #define _ROOM_SESSION_H_
 
+#include "EntityBehaviours.h"
+#include "GameRandom.h"
+#include "PhysicsRules.h"
 #include "Player.h"
 #include "VisualEffect.h"
 #include "RoomEntities.h"
@@ -24,18 +27,28 @@
 // stops the game for its frames, as in the game: a door's graphic opening (7 frames), the fade to
 // black (21), loading (LOAD_FRAMES), then the fade in (21). Pads replace the first fade
 // with a sweep, or both fades with tree or Nole effects. The rest of the frame that started it
-// then runs in the new room. The entities, tiles and colours don't animate while the game is
-// stopped, and a fade or warp pad sweep puts the room's own colours back. Nothing here draws or
-// plays: each tick says what to show and play (GetEvents, GetSprites, GetDarkness...), so it can be
-// tested without a window.
+// then runs in the new room. The inventory menu stops the game likewise (CheckForMenuOpen): the
+// fade to black, the menu for as long as it's open (see InMenu), then the fade in, and the rest of
+// the frame. So does an effect shown on its own (PlayEffect). The entities, tiles and colours don't
+// animate while the game is stopped (the frame counter and the random numbers go on), and a fade or
+// an effect puts the room's own colours back. Nothing here draws or plays: each tick says what to
+// show and play (GetEvents, GetSprites, GetDarkness...), so it can be tested without a window.
+//
+// The room's entities stand, fall, walk, carry what stands on them and get in the player's way as
+// the game's sprites do (see SpriteCollision), running their behaviour scripts (see
+// EntityBehaviours: so far their moves and turns): each game frame runs the game's steps for the
+// player and the sprites in GameLoop's order (gameloop.asm), and records the player's contact hit
+// without applying it (Events::pending_hit).
 class RoomSession
 {
 public:
     // Load a room by index; throws if it can't
     using RoomLoader = std::function<RoomGraphics(uint16_t)>;
     // Each room's entities spawn from entities (with none, a room has none), with the story as it
-    // is at the start of a game
-    explicit RoomSession(RoomLoader loader, RoomEntities::Data entities = {});
+    // is at the start of a game. The player and the entities move by physics (copied), the release's
+    // (AssetSource::GetPhysicsRules): there's no player without it. Warp pads take the tree warp
+    // while music's tree_warp_track plays (AssetSource::GetRoomMusic).
+    RoomSession(RoomLoader loader, const PhysicsRules& physics, const RoomMusic& music, RoomEntities::Data entities = {});
 
     // Show this room, with the player standing in it (see Player::Enter), ending any room change
     void Enter(RoomGraphics room);
@@ -46,6 +59,11 @@ public:
 
     // One frame (1/60s): of the game, or of a room change
     void OnTick(const Joypad& pad);
+    // One frame in which nothing of the game's runs, as when the game waits for its dialogue: the
+    // frame is counted, and the random numbers move on, as the VBlank interrupt does (see OnTick).
+    // The buttons held are seen, so that one held through it isn't pressed afresh after it (Start
+    // opens the menu only for a fresh press).
+    void Hold(const Joypad& pad);
 
     // What the last tick did, besides moving the player
     struct Events
@@ -57,6 +75,18 @@ public:
         bool palette_changed = false; // A colour of the room's palette changed: see GetPalette
         // The room to go to couldn't be loaded (why): the player is in no room now
         std::optional<std::string> error;
+        // The player touched a hostile sprite this frame, or stands on one, or one stands on them
+        // (g_PlayerPendingHit with Player_AttackStrength, which the game's ProcessPlayerDamage takes
+        // in the same frame): the last hit's strength and sprite (GetBodies' index). Recorded, not
+        // applied: nothing hurts the player yet.
+        std::optional<PendingHit> pending_hit;
+        // The floor started a room change this frame (Player::BeginTick): the rest of the game's
+        // frame waits for the new room
+        std::optional<FloorEvent> room_change;
+        // Start opened the inventory menu this frame (CheckForMenuOpen): the screen fades to black,
+        // then the menu shows (InMenu) until CloseMenu, then the room fades in and the rest of this
+        // frame runs, its buttons let go. Open the menu now, so it's ready as the fade ends.
+        bool menu_requested = false;
     };
     const Events& GetEvents() const;
 
@@ -70,15 +100,26 @@ public:
     // The room's palette line as the screen shows it now (its palette animations'), undarkened:
     // its own colours as it is entered or loaded
     const std::array<uint16_t, 16>& GetPalette() const;
-    // How dark the room should be shown (see RoomView::SetBrightness): 0 but in a room change
+    // How dark the room should be shown (see RoomView::SetColourState): 0 but in a fade
     int GetDarkness() const;
+    // The visual effect showing (a warp's, or one PlayEffect started), if Active: what it does to
+    // the colours, and what it draws
     const VisualEffect& GetTransition() const { return transition; }
+    // Whether the game is stopped: for a room change, the menu, or an effect PlayEffect started
+    bool IsBusy() const;
     bool IsChangingRoom() const;
     const Player& GetPlayer() const;
-    void SetEquipment(Player::Equipment value) { player.SetEquipment(value); }
     // The room's entities: their sprites and their own palettes (RoomEntities::GetPalettes), set
     // as the room is entered or loaded
     const RoomEntities& GetEntities() const;
+    // The sprites' bodies, as the game's sprite table has them (Player::GetSprites): the player's,
+    // then each of the room's entities' in room order, GetEntities()' index + 1
+    const SpriteList& GetBodies() const;
+    // The room's entities' behaviour scripts, in the same order as GetEntities()
+    const EntityBehaviours& GetBehaviours() const { return behaviours; }
+    // For debugging: no entity's script runs (the rest of each frame does)
+    void SetBehavioursFrozen(bool frozen) { behaviours.SetFrozen(frozen); }
+    bool AreBehavioursFrozen() const { return behaviours.IsFrozen(); }
 
     // A sprite to show: the player, or one of the room's entities
     struct ShownSprite
@@ -120,6 +161,10 @@ public:
     // where it's a multiple of 4, so where it starts decides which.
     uint16_t GetFrameCounter() const;
     void SetFrameCounter(uint16_t value);
+    // The game's random numbers (g_RNG), which every tick moves on (see GameRandom), the frozen ones
+    // too
+    const GameRandom& GetRandom() const { return random; }
+    GameRandom& GetRandom() { return random; }
 
     // Frames the screen stays black while the next room loads. The game spends 17 frames at least
     // (waiting for the display to take the new room's graphics), plus however long its CPU takes to
@@ -132,10 +177,27 @@ public:
     static constexpr int FADE_FRAMES = 21;       // 7 steps of 3 frames
     static constexpr int WARP_PAD_FRAMES = VisualEffect::Duration(VisualEffect::Id::PAD);   // WarpPadFx
 
-    // How dark the warp pad's sweep makes the room on a frame of it, 0 to 80: an average over the
-    // screen, as the game darkens it in bands from the top down
-    static int GetWarpPadDarkness(int frame);
+    // Stop the game to show a visual effect from the next tick, for its Duration, or for frames
+    // (at least 1) if given (a flash has none of its own: it holds the colours until it's over), with
+    // its sounds; then the game goes on as it was. As the game's DoVisualEffect, called between game
+    // frames: e.g. by the scripts (the Nole warp, the Mir's red flash), the Goddess Statue's white
+    // flash, or the effects' preview. Nothing happens if the game is already stopped (IsBusy).
+    void PlayEffect(VisualEffect::Id id, int frames = 0);
 
+    // Whether Start would open the menu now (CheckForMenuOpen's tests): in a room, the game not
+    // stopped. Not done yet, as nothing sets them: the game also won't while the player swings
+    // their sword (g_SwordSwingFrame), while a lift is under way (g_CarryPhase other than 0 or
+    // $17), or while a script forbids it (LPA_NO_MENU in g_LockPlayerActions).
+    bool CanOpenMenu() const;
+    // Whether the menu shows: the game stopped for it, the screen faded out, until CloseMenu. The
+    // joypad is the menu's meanwhile (InventoryModel::Tick), and this session's ticks only count.
+    bool InMenu() const;
+    // The menu has closed (its own fade out ended): from the next tick the room fades in (21
+    // frames), then the rest of the frame that opened it runs with no buttons (CheckForMenuOpen's
+    // clr.b g_Controller1State). Any of A, B, C and Start still held are then ignored until let go
+    // (an engine choice: a B held through the menu's close doesn't jump, nor a Start reopen it).
+    // The game reloads the room as the menu closes (LoadRoom); here it stays as it was.
+    void CloseMenu();
 private:
     // A step of a room change, which lasts some frames
     struct Step
@@ -144,9 +206,11 @@ private:
         {
             OPEN_DOOR,
             FADE_OUT,
-            WARP_EFFECT,
+            WARP_EFFECT, // A warp pad's effect, the room changing
             LOAD,
             FADE_IN,
+            EFFECT,      // An effect on its own (PlayEffect)
+            MENU,        // The menu shows, until CloseMenu
         };
         Kind kind;
         int frames;
@@ -155,16 +219,27 @@ private:
     VisualEffect transition;
     // The frame, but for counting it
     void Tick(const Joypad& pad);
+    // The buttons as the frame takes them (the menu's masks, Start pressed afresh), as OnTick and
+    // Hold read them
+    Joypad ReadButtons(const Joypad& pad);
+    // The frame's VBlank
+    void EndFrame();
     // Show the next frame of the room change
     void RunStep();
     // Load the room the player is going to, and put them in it
     void Load();
     void QueueSoundsOfTick();
-    // The rest of a game frame, once the player has moved: the entities' idle cycles (UpdateFrames),
-    // the sprites listed (LoadSprites), the room's tiles animate (UpdateAnimTiles, GameLoop), then
-    // the frame's sounds
+    // A game frame after ProcessFloorType (GameLoop, gameloop.asm:25-49): the player's controls,
+    // Start opening the menu, then ContinueGameFrame
+    void RunGameFrame(const Joypad& pad);
+    // The rest of it, from ProcessJumpAndFall (:30): the player's jump or fall and walk, the
+    // sprites' steps, the player's ride and animation, then FinishGameFrame
+    void ContinueGameFrame();
+    // The rest of a game frame, once the player and the sprites have moved: the entities' poses
+    // (UpdateFrames), the sprites listed (LoadSprites), the room's tiles animate (UpdateAnimTiles,
+    // GameLoop), then the frame's sounds
     void FinishGameFrame();
-    // The room's entities spawn
+    // The room's entities spawn, with their bodies
     void ResetEntities();
     // List the sprites to show (see GetSprites)
     void ListSprites();
@@ -175,10 +250,12 @@ private:
     bool IsInView(int dx, int dy, const SpriteSheet& sheet) const;
 
     RoomLoader loader;
+    uint8_t tree_warp_track = 0; // RoomMusic::tree_warp_track
     Player player;
     TileAnimator tiles;
     PaletteAnimator palettes;
     RoomEntities entities;
+    EntityBehaviours behaviours;
     StoryFlags story; // All clear: a new game's
     std::vector<ShownSprite> sprites;
     int view_width = GAME_SCREEN_WIDTH;
@@ -191,11 +268,30 @@ private:
     std::deque<Step> steps;
     int step_frame = 0;
     FloorEvent change;
-    // The room change is over, but the rest of the frame that started it still has to run
-    bool finish_tick = false;
+    // What the steps are for: a room change or the menu, after which the rest of the frame that
+    // started it runs; or an effect on its own, between frames
+    enum class Pause
+    {
+        NONE,
+        ROOM_CHANGE,
+        MENU,
+        EFFECT,
+    };
+    Pause pause = Pause::NONE;
+    // The room change or the menu is over, but the rest of the frame that started it still has to
+    // run (ROOM_CHANGE, MENU), or nothing (NONE)
+    Pause resume = Pause::NONE;
+    // CloseMenu was called: the menu's step ends with this tick
+    bool menu_closed = false;
+    // The buttons ignored until they're let go (see CloseMenu), and whether Start was held on the
+    // last tick (the menu opens on a press of it)
+    Joypad masked;
+    bool start_held = false;
+    bool start_pressed = false; // Pressed on this tick, not the last
     int darkness = 0;
     int load_frames = LOAD_FRAMES;
     uint16_t frame_counter = 0;
+    GameRandom random;
 };
 
 #endif // _ROOM_SESSION_H_

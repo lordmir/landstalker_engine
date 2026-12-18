@@ -13,7 +13,6 @@ public:
     virtual void OnTick(unsigned int total_ticks) override
     {
         double factor = GetMagicSwordCharge();
-        static bool direction = true;
 
         SetGold((GetGold() + 7) % (GOLD_CAP + 1));
         SetCurrentEkeeke(static_cast<unsigned int>(total_ticks / 60.0) % (EKEEKE_CAP + 1));
@@ -44,6 +43,10 @@ public:
 
         SetMagicSwordCharge(factor);
     }
+
+private:
+    // Which way the demo's sword charge is going (each HUD its own, so a new one starts filling)
+    bool direction = true;
 };
 
 #endif // _HUD_DEMO_H_

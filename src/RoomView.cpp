@@ -9,6 +9,16 @@
 #include <utility>
 #include <vector>
 
+namespace
+{
+    // The room palette line's colours the Nole warp writes KazaltWarpPalette's pairs to, and draws
+    // its stars in: 13 and 14 (NoleWarpKazaltFlash, _nwStarTile: nolewarpfx.asm)
+    constexpr std::size_t KAZALT_FIRST_COLOUR = 13;
+    // The Nole warp's stars rise from the middle of the game's screen, (160, 112), which is 8 pixels
+    // below the player's anchor, where the camera keeps it (160, 104)
+    constexpr int STAR_CENTRE_BELOW_ANCHOR = 8;
+}
+
 RoomView::RoomView(std::shared_ptr<Graphics> graphics, float scale)
     : graphics(std::move(graphics))
     , scale(scale)
@@ -16,6 +26,7 @@ RoomView::RoomView(std::shared_ptr<Graphics> graphics, float scale)
     // 256 entries, though a room uses 16: SDL keeps a palette's colours in a 256-entry texture on
     // some renderers, and setting only part of it makes WebGL warn about a partial upload
     room_palette.palette = SDL_CreatePalette(static_cast<int>(Colours().size()));
+    room_palette.line = VisualEffect::Line::ROOM;
     player_palette.palette = SDL_CreatePalette(static_cast<int>(Colours().size()));
     if (!room_palette.palette || !player_palette.palette)
     {
@@ -66,6 +77,7 @@ void RoomView::DestroyFrameTextures(std::vector<FrameTexture>& textures)
 
 void RoomView::DestroySpriteTextures()
 {
+    DestroyMaskedTextures();
     for (auto& [key, sheet] : sprite_sheets)
     {
         for (auto& [palette, textures] : sheet.frames)
@@ -76,7 +88,8 @@ void RoomView::DestroySpriteTextures()
     }
 }
 
-RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, int level, uint16_t undarkened)
+RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, int level, uint16_t undarkened,
+    VisualEffect::Line line) const
 {
     // Colour 0 is transparent, as are the entries after the 16: what's behind shows through
     Colours colours{};
@@ -94,15 +107,22 @@ RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, i
                 colour |= static_cast<uint16_t>(std::max(component - level, 0) << (shift + 1));
             }
         }
-        colours[i] = Palette::GenesisToSdlColour(effect.Colour(colour));
+        colours[i] = Palette::GenesisToSdlColour(effect.Colour(colour, line));
+    }
+    // The Nole warp writes its colours over whatever else it does (NoleWarpKazaltFlash)
+    const auto kazalt = effect.KazaltIndex();
+    if (line == VisualEffect::Line::ROOM && kazalt && static_cast<std::size_t>(*kazalt) < kazalt_pairs.size())
+    {
+        colours[KAZALT_FIRST_COLOUR] = Palette::GenesisToSdlColour(kazalt_pairs[*kazalt][0]);
+        colours[KAZALT_FIRST_COLOUR + 1] = Palette::GenesisToSdlColour(kazalt_pairs[*kazalt][1]);
     }
     colours[0].a = 0;
     return colours;
 }
 
-RoomView::Colours RoomView::ToColours(const PaletteColours& palette, int level)
+RoomView::Colours RoomView::ToColours(const PaletteColours& palette, int level) const
 {
-    return ToColours(palette.genesis, level, palette.undarkened);
+    return ToColours(palette.genesis, level, palette.undarkened, palette.line);
 }
 
 void RoomView::SetPaletteColours(PaletteColours& palette, const std::array<uint16_t, 16>& genesis, uint16_t undarkened)
@@ -185,7 +205,7 @@ SDL_Texture* RoomView::CreateRgbaTexture(const RoomLayerImage& image, const Colo
 
 void RoomView::SetRoom(const RoomGraphics& room)
 {
-    const Colours colours = ToColours(room.palette, darkness);
+    const Colours colours = ToColours(room.palette, darkness, 0, VisualEffect::Line::ROOM);
 
     // Make every part before replacing any, so a failure leaves the old room showing in its own
     // colours
@@ -450,6 +470,7 @@ void RoomView::SetSpriteSheet(int key, std::shared_ptr<const SpriteSheet> sheet)
             DestroyFrameTextures(textures);
         }
         sprite_sheets.erase(found);
+        DestroyMaskedTextures(); // Some may have been made from it
     }
     if (sheet)
     {
@@ -471,6 +492,7 @@ void RoomView::KeepSpriteSheets(const std::set<int>& keys)
             DestroyFrameTextures(textures);
         }
         it = sprite_sheets.erase(it);
+        DestroyMaskedTextures();
     }
 }
 
@@ -514,6 +536,7 @@ void RoomView::KeepSpritePalettes(const std::set<int>& keys)
                 sheet.frames.erase(textures);
             }
         }
+        DestroyMaskedTextures();
         SDL_DestroyPalette(it->second.palette);
         it = sprite_palettes.erase(it);
     }
@@ -562,41 +585,25 @@ void RoomView::LogOnce(const std::string& message)
     }
 }
 
-void RoomView::SetBrightness(int level)
+void RoomView::SetColourState(const VisualEffect& state, int level)
 {
     level = std::clamp(level, 0, BLACK);
-    if (level == darkness)
-    {
-        return;
-    }
+    const bool changed = level != darkness || state.PaletteKey() != effect.PaletteKey();
+    effect = state;
     darkness = level;
-    RefreshColours();
-}
-
-void RoomView::SetTransition(const VisualEffect& transition)
-{
-    if (!effect.Active() && !transition.Active())
-    {
-        return;
-    }
-    const int before = effect.PaletteKey();
-    effect = transition;
-    if (before != effect.PaletteKey())
+    if (changed)
     {
         RefreshColours();
     }
 }
 
-int RoomView::TickEffect()
+void RoomView::SetKazaltWarpPalette(std::vector<std::array<uint16_t, 2>> pairs)
 {
-    const int before = effect.PaletteKey();
-    const int sound = effect.Tick();
-    preview = effect.Active();
-    if (before != effect.PaletteKey())
+    kazalt_pairs = std::move(pairs);
+    if (effect.KazaltIndex())
     {
         RefreshColours();
     }
-    return sound;
 }
 
 void RoomView::RefreshColours()
@@ -792,23 +799,7 @@ SDL_Texture* RoomView::GetSpriteTexture(const SpriteDraw& sprite)
         {
             pixel &= 0x0F;
         }
-        CheckImageSize(image);
-        // Made again if it's 32-bit and its palette has changed since. (One that can't be 8-bit is
-        // made 32-bit, leaving the rest as they are: they may be.)
-        SDL_Texture* texture = use_indexed ? CreateIndexedTexture(image, colours->palette) : nullptr;
-        const bool indexed = texture != nullptr;
-        if (!texture)
-        {
-            if (use_indexed)
-            {
-                LogOnce("No 8-bit texture for a sprite (" + std::string(SDL_GetError()) + "): using a 32-bit one");
-            }
-            texture = CreateRgbaTexture(image, ToColours(*colours, darkness));
-        }
-        SDL_DestroyTexture(made.texture);
-        made.texture = texture;
-        made.indexed = indexed;
-        made.version = colours->version;
+        MakeSpriteTexture(made, image, *colours);
     }
     catch (const std::exception& e)
     {
@@ -819,39 +810,188 @@ SDL_Texture* RoomView::GetSpriteTexture(const SpriteDraw& sprite)
     return made.texture;
 }
 
-void RoomView::DrawSprites(SDL_Renderer* renderer, bool high_priority)
+void RoomView::MakeSpriteTexture(FrameTexture& made, const RoomLayerImage& image, const PaletteColours& colours)
 {
-    // Back to front, so the first is drawn over the rest
-    for (auto sprite = sprites.rbegin(); sprite != sprites.rend(); ++sprite)
+    CheckImageSize(image);
+    // Made again if it's 32-bit and its palette has changed since. (One that can't be 8-bit is made
+    // 32-bit, leaving the rest as they are: they may be.)
+    SDL_Texture* texture = use_indexed ? CreateIndexedTexture(image, colours.palette) : nullptr;
+    const bool indexed = texture != nullptr;
+    if (!texture)
     {
-        if (sprite->high_priority != high_priority)
+        if (use_indexed)
+        {
+            LogOnce("No 8-bit texture for a sprite (" + std::string(SDL_GetError()) + "): using a 32-bit one");
+        }
+        texture = CreateRgbaTexture(image, ToColours(colours, darkness));
+    }
+    SDL_DestroyTexture(made.texture);
+    made.texture = texture;
+    made.indexed = indexed;
+    made.version = colours.version;
+}
+
+SDL_Rect RoomView::GetSpriteRect(const SpriteDraw& sprite, const SpriteSheet& sheet)
+{
+    // Mirrored, the frame turns about the anchor's column, so its origin moves to the other side
+    const int x = sprite.hflip ? sprite.anchor.x + sheet.origin_x - sheet.frame_width : sprite.anchor.x - sheet.origin_x;
+    return SDL_Rect{x, sprite.anchor.y - sheet.origin_y, sheet.frame_width, sheet.frame_height};
+}
+
+SDL_Texture* RoomView::GetHighSpriteTexture(std::size_t index)
+{
+    const SpriteDraw& sprite = sprites[index];
+    SDL_Texture* whole = GetSpriteTexture(sprite);
+    if (!whole)
+    {
+        return nullptr;
+    }
+    // The low-priority sprites in front of it that reach over it, and so its key
+    const SpriteSheet& sheet = *sprite_sheets.at(sprite.sheet).sheet;
+    const SDL_Rect rect = GetSpriteRect(sprite, sheet);
+    std::vector<int> key{sprite.sheet, static_cast<int>(sprite.frame), sprite.hflip ? 1 : 0};
+    std::vector<std::pair<const SpriteDraw*, SDL_Rect>> covering;
+    for (std::size_t i = 0; i < index; ++i)
+    {
+        const SpriteDraw& front = sprites[i];
+        if (front.high_priority || !GetSpriteTexture(front))
+        {
+            continue; // A high-priority one is drawn over it anyway; one that can't be drawn covers nothing
+        }
+        const SDL_Rect front_rect = GetSpriteRect(front, *sprite_sheets.at(front.sheet).sheet);
+        if (!SDL_HasRectIntersection(&rect, &front_rect))
         {
             continue;
         }
-        SDL_Texture* texture = GetSpriteTexture(*sprite);
+        covering.emplace_back(&front, front_rect);
+        key.insert(key.end(), {front.sheet, static_cast<int>(front.frame), front.hflip ? 1 : 0, front_rect.x - rect.x, front_rect.y - rect.y});
+    }
+    if (covering.empty())
+    {
+        return whole;
+    }
+    auto found = std::find_if(masked_textures.begin(), masked_textures.end(),
+        [&](const MaskedTexture& masked) { return masked.palette == sprite.palette && masked.key == key; });
+    if (found == masked_textures.end())
+    {
+        found = masked_textures.insert(masked_textures.end(), MaskedTexture{sprite.palette, std::move(key), {}, false});
+    }
+    found->used = true;
+    FrameTexture& made = found->made;
+    const PaletteColours& colours = *FindPalette(sprite.palette); // GetSpriteTexture found it
+    if (made.failed)
+    {
+        return whole;
+    }
+    if (made.texture && (made.indexed || made.version == colours.version))
+    {
+        return made.texture;
+    }
+    // Its frame's pixels (GetSpriteTexture checked their size), clear wherever one of those covers it
+    RoomLayerImage image;
+    image.width = rect.w;
+    image.height = rect.h;
+    image.pixels = sheet.frames[sprite.frame];
+    for (int v = 0; v < rect.h; ++v)
+    {
+        for (int u = 0; u < rect.w; ++u)
+        {
+            uint8_t& pixel = image.pixels[static_cast<std::size_t>(v) * rect.w + u];
+            pixel &= 0x0F;
+            // Where it is in the room's pixels: the frame's column u is drawn mirrored if it is
+            const int x = rect.x + (sprite.hflip ? rect.w - 1 - u : u);
+            const int y = rect.y + v;
+            for (const auto& [front, front_rect] : covering)
+            {
+                const int fx = x - front_rect.x;
+                const int fy = y - front_rect.y;
+                if (pixel == 0 || fx < 0 || fy < 0 || fx >= front_rect.w || fy >= front_rect.h)
+                {
+                    continue;
+                }
+                const auto& front_pixels = sprite_sheets.at(front->sheet).sheet->frames[front->frame];
+                const int fu = front->hflip ? front_rect.w - 1 - fx : fx;
+                if ((front_pixels[static_cast<std::size_t>(fy) * front_rect.w + fu] & 0x0F) != 0)
+                {
+                    pixel = 0;
+                }
+            }
+        }
+    }
+    try
+    {
+        MakeSpriteTexture(made, image, colours);
+    }
+    catch (const std::exception& e)
+    {
+        made.failed = true;
+        LogOnce(std::string("Unable to show a sprite behind another: ") + e.what());
+        return whole;
+    }
+    return made.texture;
+}
+
+void RoomView::DestroyMaskedTextures()
+{
+    for (const MaskedTexture& masked : masked_textures)
+    {
+        SDL_DestroyTexture(masked.made.texture);
+    }
+    masked_textures.clear();
+}
+
+void RoomView::DrawSprites(SDL_Renderer* renderer, bool high_priority)
+{
+    if (high_priority)
+    {
+        for (MaskedTexture& masked : masked_textures)
+        {
+            masked.used = false;
+        }
+    }
+    // Back to front, so the first is drawn over the rest
+    for (std::size_t index = sprites.size(); index-- > 0;)
+    {
+        const SpriteDraw& sprite = sprites[index];
+        if (sprite.high_priority != high_priority)
+        {
+            continue;
+        }
+        SDL_Texture* texture = high_priority ? GetHighSpriteTexture(index) : GetSpriteTexture(sprite);
         if (!texture)
         {
             continue;
         }
-        const SpriteSheet& sheet = *sprite_sheets.at(sprite->sheet).sheet;
-        // Mirrored, the frame turns about the anchor's column, so its origin moves to the other side
-        const int x = sprite->hflip ? sprite->anchor.x + sheet.origin_x - sheet.frame_width : sprite->anchor.x - sheet.origin_x;
-        const int y = sprite->anchor.y - sheet.origin_y;
+        const SDL_Rect rect = GetSpriteRect(sprite, *sprite_sheets.at(sprite.sheet).sheet);
         // The same whole-pixel camera as the layers, so the sprite stays put on the floor as it
         // scrolls. The renderer clips whatever is off screen.
-        const SDL_FRect dst{(x - GetCameraX()) * scale, (y - GetCameraY()) * scale, sheet.frame_width * scale, sheet.frame_height * scale};
-        SDL_RenderTextureRotated(renderer, texture, nullptr, &dst, 0.0, nullptr, sprite->hflip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+        const SDL_FRect dst{(rect.x - GetCameraX()) * scale, (rect.y - GetCameraY()) * scale, rect.w * scale, rect.h * scale};
+        SDL_RenderTextureRotated(renderer, texture, nullptr, &dst, 0.0, nullptr, sprite.hflip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+    }
+    if (high_priority)
+    {
+        // Those no longer drawn go
+        for (auto masked = masked_textures.begin(); masked != masked_textures.end();)
+        {
+            if (masked->used)
+            {
+                ++masked;
+                continue;
+            }
+            SDL_DestroyTexture(masked->made.texture);
+            masked = masked_textures.erase(masked);
+        }
     }
 }
 
 void RoomView::Draw(SDL_Renderer* renderer)
 {
     // The backdrop is palette entry zero, including during a whiteout.
-    if (effect.Colour(0))
+    if (effect.Colour(0, VisualEffect::Line::ROOM))
     {
         SDL_Color saved{};
         SDL_GetRenderDrawColor(renderer, &saved.r, &saved.g, &saved.b, &saved.a);
-        const auto c = Palette::GenesisToSdlColour(effect.Colour(0));
+        const auto c = Palette::GenesisToSdlColour(effect.Colour(0, VisualEffect::Line::ROOM));
         SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
         SDL_RenderFillRect(renderer, nullptr);
         SDL_SetRenderDrawColor(renderer, saved.r, saved.g, saved.b, saved.a);
@@ -906,26 +1046,29 @@ void RoomView::DrawEffect(SDL_Renderer* renderer) const
     }
     else
     {
-        constexpr uint16_t colours[][2] = {{8,0x24C},{10,0x24E},{12,0x24E},{14,0x24E},
-                                            {12,0x24E},{10,0x24C},{8,0x24C},{6,0x028}};
+        // The star sprite (_nwStarTile: a small diamond, colour 13 round colour 14), in the room's
+        // palette line as the effect shows it, centred where the game centres the fountain
+        const Colours room_colours = ToColours(room_palette, darkness);
+        const SDL_Color outer = room_colours[KAZALT_FIRST_COLOUR];
+        const SDL_Color inner = room_colours[KAZALT_FIRST_COLOUR + 1];
+        const float centre_left = centre_x - GetCameraX();
+        const float centre_top = centre_y + STAR_CENTRE_BELOW_ANCHOR - GetCameraY();
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         for (int i = 0; i < effect.Count(); ++i)
         {
             const auto& star = effect.Stars()[i];
-            const float x = std::floor(GetViewWidth() / 2) + star.x;
-            const float y = std::floor(GetViewHeight() / 2) + star.y;
-            for (int part = 0; part < 2; ++part)
-            {
-                const auto c = Palette::GenesisToSdlColour(effect.StarColour(colours[effect.Cycle()][part]));
-                SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
-                SDL_FRect rect{(x + 1) * scale, (y + part) * scale, 3 * scale, (3 - 2 * part) * scale};
-                SDL_RenderFillRect(renderer, &rect);
-                if (!part)
-                {
-                    SDL_FRect middle{x * scale, (y + 1) * scale, 5 * scale, scale};
-                    SDL_RenderFillRect(renderer, &middle);
-                }
-            }
+            const float x = centre_left + star.x;
+            const float y = centre_top + star.y;
+            // Rows 0-2 of colour 13, 3 wide from x + 1, and row 1 5 wide from x; then colour 14 in
+            // row 1's middle 3
+            SDL_SetRenderDrawColor(renderer, outer.r, outer.g, outer.b, 255);
+            const SDL_FRect column{(x + 1) * scale, y * scale, 3 * scale, 3 * scale};
+            SDL_RenderFillRect(renderer, &column);
+            const SDL_FRect middle{x * scale, (y + 1) * scale, 5 * scale, scale};
+            SDL_RenderFillRect(renderer, &middle);
+            SDL_SetRenderDrawColor(renderer, inner.r, inner.g, inner.b, 255);
+            const SDL_FRect centre{(x + 1) * scale, (y + 1) * scale, 3 * scale, scale};
+            SDL_RenderFillRect(renderer, &centre);
         }
     }
     SDL_SetRenderDrawBlendMode(renderer, blend);

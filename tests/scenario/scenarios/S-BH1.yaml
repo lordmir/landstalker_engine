@@ -1,0 +1,48 @@
+# design §9 S-BH1, as challenge M1 corrects it. Room240 (DEMO_ROOM): slot 1 is a hostile spiked ball,
+# b548 `MoveRelative 42, TurnCCWImmediate, MoveRelative 22, TurnCCWImmediate, Goto 0`, speed index 4
+# → 8, facing SE, starting at c(264,392). Every tick steps 8: SE on frames 0..41 (`cx` 272..600),
+# frame 41 ends the walk (offset 2), frame 42 turns NE and steps −8 in `cy` the same tick, frame 63
+# ends that walk at `cy` 216, frame 64 turns NW, and so on; the loop is 128 frames. All four balls
+# are no_rotate (InteractFlags bit 0): UpdateSpriteFrame returns before the walk path on a step tick
+# (spriteanimation.asm:61-62) and RefreshFacingIfRotatable skips the Immediate turns' refresh
+# (SB:464-466), so the pose never changes. Nothing uses the RNG: it counts VBlanks. The player is
+# away from the loops.
+id: S-BH1
+name: Room240's spiked balls
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 240
+player: {x: 216, y: 224, z: 0, facing: SW}
+frames: 140
+input:
+  - {frames: 140, buttons: []}
+expect:
+  - {field: rng, from: 0, values: [1, 2, 3, 4]}
+  - {field: slot1.script, from: 0, to: 139, equals: 548}
+  - {field: slot1.stop, from: 0, to: 139, equals: none}
+  - {field: slot1.speed, from: 0, to: 139, equals: 8}
+  - {field: slot1.cx, from: 0, values: [272, 280, 288, 296, 304, 312]}
+  - {field: slot1.cy, from: 0, to: 41, equals: 392}
+  - {field: slot1.facing, from: 0, to: 41, equals: 64}
+  - {field: slot1.offset, from: 40, values: [0, 2, 3]}
+  - {field: slot1.cx, from: 41, to: 63, equals: 600}
+  - {field: slot1.facing, from: 42, to: 63, equals: 0}
+  - {field: slot1.cy, from: 42, values: [384, 376, 368]}
+  - {field: slot1.cy, from: 63, to: 105, equals: 216}
+  - {field: slot1.facing, from: 64, to: 105, equals: 192}
+  - {field: slot1.cx, from: 104, values: [272, 264]}
+  - {field: slot1.facing, from: 106, to: 127, equals: 128}
+  - {field: slot1.cy, from: 127, equals: 392}
+  - {field: slot1.facing, from: 128, to: 139, equals: 64}
+  - {field: slot1.cx, from: 128, values: [272, 280, 288]}
+  # no_rotate: a frozen pose on every step tick and turn
+  - {field: slot1.animation, from: 0, to: 139, equals: 0}
+  - {field: slot1.frame, from: 0, to: 139, equals: 0}
+  - {field: slot1.hflip, from: 0, to: 139, equals: 1}
+  - {field: slot1.phase, from: 0, to: 139, equals: 0}
+  # slot 4, b550 (speed 4, NE, then SE): its first walk, 28 steps of 4, ends on frame 27
+  - {field: slot4.script, from: 0, equals: 550}
+  - {field: slot4.cy, from: 0, values: [356, 352, 348]}
+  - {field: slot4.cy, from: 27, values: [248, 248]}
+  - {field: slot4.facing, from: 27, values: [0, 64]}
+  - {field: slot4.cx, from: 27, values: [344, 348, 352]}
+  - {field: pending_hit, from: 0, to: 139, equals: none}

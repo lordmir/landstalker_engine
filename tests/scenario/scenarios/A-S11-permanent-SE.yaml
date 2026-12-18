@@ -1,0 +1,34 @@
+# design_v3 §9.5 A-S11, without behaviours: the overlap rules per release. Room001, the player at
+# (392,392,32) (cell (24,24) is level 2) inside an injected no-gravity entity at its z, so the boxes
+# overlap by more than a step every way; walk SE. The entity is a permanent hostile (type 19: drop
+# chance 1, gold 0): US, EUR, DE and FR are stuck (FIX_COLL_1) with a contact hit from it (slot 8,
+# attack $0100) every frame; JP and beta walk out (beta: FIX_COLL_2 = 0, no test).
+id: A-S11-permanent-SE
+name: Overlap rules, permanent, walking SE
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {inject: {type: 19, x: 392, y: 392, z: 32, facing: NE, speed: 0, flags: {hostile: true, no_pickup: true, no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 6
+input:
+  - {frames: 6, buttons: [down, right]}
+expect:
+  - {field: player.collided, from: 0, to: 5, equals: "true"}
+  - {release: US, field: player.cx, from: 0, to: 5, equals: 392}
+  - {release: US, field: player.speed, from: 0, to: 5, equals: 2}
+  - {release: US, field: pending_hit, from: 0, to: 5, equals: 256/8}
+  - {release: EUR, field: player.cx, from: 0, to: 5, equals: 392}
+  - {release: EUR, field: player.speed, from: 0, to: 5, equals: 2}
+  - {release: EUR, field: pending_hit, from: 0, to: 5, equals: 256/8}
+  - {release: DE, field: player.cx, from: 0, to: 5, equals: 392}
+  - {release: DE, field: player.speed, from: 0, to: 5, equals: 2}
+  - {release: DE, field: pending_hit, from: 0, to: 5, equals: 256/8}
+  - {release: FR, field: player.cx, from: 0, to: 5, equals: 392}
+  - {release: FR, field: player.speed, from: 0, to: 5, equals: 2}
+  - {release: FR, field: pending_hit, from: 0, to: 5, equals: 256/8}
+  - {release: JP, field: player.cx, from: 0, values: [394, 396, 398, 400, 402, 404]}
+  - {release: JP, field: pending_hit, from: 0, to: 5, equals: none}
+  - {release: BETA, field: player.cx, from: 0, values: [394, 396, 398, 400, 402, 404]}
+  - {release: BETA, field: pending_hit, from: 0, to: 5, equals: none}

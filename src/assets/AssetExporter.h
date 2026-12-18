@@ -84,6 +84,9 @@ private:
     void ExportRoomEffects(const FileSink& sink) const;
     // The lava's colour steps (LavaPaletteRotation), which the room effects' palette animation names
     void ExportPaletteAnimation(const FileSink& sink) const;
+    // The Nole warp's colour steps (KazaltWarpPalette), which the effect writes to the room's colours
+    // 13 and 14
+    void ExportKazaltWarpPalette(const FileSink& sink) const;
 
     // Sprites, one by one
     void ExportSprite(const FileSink& sink, uint8_t id) const;
@@ -101,6 +104,28 @@ private:
     // entities/physics.yaml: how the game's collision and gravity code works, which it keeps as its
     // code's operands, a table in its code and build-time code variants (SpriteData::GetPhysicsRulesYaml)
     void ExportPhysicsRules(const FileSink& sink) const;
+    // sound/room_music.yaml: the sound command LoadRoomMusic plays for each room music index, and
+    // the track during which warp pads play the tree warp, which the game keeps as a table in its
+    // code and an operand (RoomData::GetRoomMusicYaml)
+    void ExportRoomMusic(const FileSink& sink) const;
+    // state/state.yaml and state/new_game.yaml: the saved state's sizes and the values its code
+    // keeps, and how a new game starts, which the game keeps as its code's operands
+    // (RoomData::GetGameStateRulesYaml and GetNewGameRulesYaml)
+    void ExportGameState(const FileSink& sink) const;
+    // state/flag_names.yaml: the game's flags' names, from the "flags" labels
+    void ExportFlagNames(const FileSink& sink) const;
+    // entities/equipment.yaml: the armour defences by armour item, and the items that select the
+    // player's sword and armour colours, which the game keeps as an operand and tables in its code
+    // (SpriteData::GetEquipmentRulesYaml)
+    void ExportEquipmentRules(const FileSink& sink) const;
+    // entities/behaviours/: behaviours.yaml, listing the scripts in id order, and each script's
+    // BehaviourNNN.yaml (BehaviourYamlConverter::AllToYaml), all of them at once. Throws if there
+    // aren't the game's 1024, or one holds a command only the game's code sets (IsArchiveBehaviourCommand),
+    // or they don't pack as the game's tables do.
+    void ExportBehaviours(const FileSink& sink) const;
+    // entities/enemy_ai.yaml: the entity types with enemy AI, which the game keeps as a table in its
+    // code (SpriteData::GetEnemyAiTypesYaml)
+    void ExportEnemyAiTypes(const FileSink& sink) const;
 
     // The loaded parts the files are made from: throw, saying what went wrong, if one couldn't be loaded
     std::shared_ptr<Landstalker::RoomData> GetRoomData() const;

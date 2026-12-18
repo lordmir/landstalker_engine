@@ -29,10 +29,6 @@ class Graphics;
 class RoomView : public Drawable
 {
 public:
-    void StartEffect(VisualEffect::Id id) { effect.Start(id); preview = true; }
-    bool PreviewingEffect() const { return preview; }
-    int TickEffect();
-    void SetTransition(const VisualEffect& transition);
     explicit RoomView(std::shared_ptr<Graphics> graphics, float scale = 2.0f);
     ~RoomView() override;
     RoomView(const RoomView&) = delete;
@@ -83,9 +79,11 @@ public:
     };
     // Show these sprites, replacing those shown: the first drawn over all the others, and so on (see
     // SortSpritesByDepth). Low-priority sprites go behind the room's high-priority tiles; high-
-    // priority ones over all its tiles. Cheap, so it can be done every frame. One whose sheet, frame
-    // or palette the view hasn't got, or whose texture can't be made, isn't drawn (and is logged,
-    // once).
+    // priority ones over all its tiles. As on the Mega Drive, a sprite's priority is only against
+    // the tiles: where sprites cover each other, the one in front shows (or the high-priority tiles
+    // over it, if it's a low-priority one), whatever the priority of those behind. Cheap, so it can
+    // be done every frame. One whose sheet, frame or palette the view hasn't got, or whose texture
+    // can't be made, isn't drawn (and is logged, once).
     void ShowSprites(std::vector<SpriteDraw> front_first);
     void HideSprites();
 
@@ -101,11 +99,17 @@ public:
     void SetLayerVisible(RoomLayer layer, bool visible);
     bool IsLayerVisible(RoomLayer layer) const;
 
-    // Darken the room and the sprites as the game fades them (DarkenPalette, palette.asm): each of
-    // a colour's three components down by level (of 7), 0 being as they are and 7 black. Rooms,
-    // sprites and palettes set later are darkened likewise. Cheap with 8-bit textures (a palette
-    // change); otherwise each change makes the textures again.
-    void SetBrightness(int level);
+    // Show the room and the sprites as a visual effect (RoomSession::GetTransition) and a fade have
+    // them now. The fade darkens them as the game does (DarkenPalette, palette.asm): each of a
+    // colour's three components down by darkness (of 7), 0 being as they are and 7 black. The effect
+    // changes the colours its way (VisualEffect::Colour: the Nole warp darkens the room's palette
+    // line alone, and puts KazaltWarpPalette's colours in its colours 13 and 14), and draws its
+    // sweep, waves or stars. Rooms, sprites and palettes set later are coloured likewise. Cheap with
+    // 8-bit textures when the colours change (a palette change); otherwise each change makes the
+    // textures again. To be called once a frame, with the state the session has then.
+    void SetColourState(const VisualEffect& effect, int darkness);
+    // The Nole warp's colours (AssetSource::GetKazaltWarpPalette): a pair for each of its steps
+    void SetKazaltWarpPalette(std::vector<std::array<uint16_t, 2>> pairs);
     // The room's palette line as it is now (RoomSession::GetPalette: its palette animations'),
     // shown at the room's brightness, and by the sprites in the room's palette. Cheap when nothing
     // changed, and with 8-bit textures; otherwise the parts of the layers in the animations' colours
@@ -120,8 +124,9 @@ public:
     void Draw(SDL_Renderer* renderer) override;
 
 private:
+    // The effect showing (see SetColourState), and the Nole warp's colours
     VisualEffect effect;
-    bool preview = false;
+    std::vector<std::array<uint16_t, 2>> kazalt_pairs;
     void RefreshColours();
     void DrawEffect(SDL_Renderer* renderer) const;
     // Colours as SDL draws them: a palette, padded to 256 entries
@@ -144,6 +149,7 @@ private:
         uint16_t undarkened = 0;            // See SetSpritePalette
         SDL_Palette* palette = nullptr;     // As shown (darkened): the 8-bit textures' colours
         uint64_t version = 0;               // Changed whenever the colours shown do
+        VisualEffect::Line line = VisualEffect::Line::OTHER;
     };
     // A sprite frame's texture in one palette
     struct FrameTexture
@@ -158,6 +164,16 @@ private:
         std::shared_ptr<const SpriteSheet> sheet;
         std::map<SpritePaletteRef, std::vector<FrameTexture>> frames; // Indexed by frame, made as shown
     };
+    // A high-priority sprite's frame with holes where low-priority sprites in front of it cover it
+    // (see DrawSprites), in its palette: made when it's first drawn so, kept while it's drawn so
+    struct MaskedTexture
+    {
+        SpritePaletteRef palette;
+        // Its sheet, frame and flip, then each covering sprite's and where it is from it
+        std::vector<int> key;
+        FrameTexture made;
+        bool used = false; // In the last high-priority sprites drawn
+    };
 
     // One of the room's tile animations, and where its tiles are drawn
     struct AnimatedTiles
@@ -167,8 +183,11 @@ private:
         int frame = 0; // The frame drawn
     };
 
-    Colours ToColours(const std::array<uint16_t, 16>& palette, int darkness = 0, uint16_t undarkened = 0);
-    Colours ToColours(const PaletteColours& palette, int darkness);
+    // A palette's colours as shown (see SetColourState); the room's palette line also has the Nole
+    // warp's colours
+    Colours ToColours(const std::array<uint16_t, 16>& palette, int darkness = 0, uint16_t undarkened = 0,
+        VisualEffect::Line line = VisualEffect::Line::OTHER) const;
+    Colours ToColours(const PaletteColours& palette, int darkness) const;
     // Send the part of a layer part's image in rect to its texture again
     void UpdateLayerPart(LayerPart part, const SDL_Rect& rect);
     // Make the textures again from the images kept for them (32-bit textures, after a fade step)
@@ -189,11 +208,24 @@ private:
     PaletteColours* FindPalette(const SpritePaletteRef& ref);
     // The texture to draw a sprite with, made or coloured again if need be; nullptr if it can't be
     SDL_Texture* GetSpriteTexture(const SpriteDraw& sprite);
+    // Make made a texture of image (a frame's pixels, colour 0 transparent) in colours: 8-bit if it
+    // can be. Throws if it can't be made.
+    void MakeSpriteTexture(FrameTexture& made, const RoomLayerImage& image, const PaletteColours& colours);
+    // Where a sprite's frame is drawn, in the room's layer image pixels (unmirrored or not)
+    static SDL_Rect GetSpriteRect(const SpriteDraw& sprite, const SpriteSheet& sheet);
+    // The texture to draw sprites[index], a high-priority one, with: GetSpriteTexture's, less what
+    // the low-priority sprites in front of it cover (see DrawSprites); nullptr if it can't be drawn
+    SDL_Texture* GetHighSpriteTexture(std::size_t index);
+    void DestroyMaskedTextures();
     void LogOnce(const std::string& message);
     float GetCameraX() const;
     float GetCameraY() const;
     void DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const;
-    // Draw the sprites of this priority, back to front
+    // Draw the sprites of this priority, back to front. The high-priority ones are drawn after the
+    // high-priority tiles, each less what the low-priority sprites in front of it cover: the VDP
+    // shows a pixel's front sprite (the first in the list that isn't transparent there), and only
+    // then puts that sprite's pixel behind or over the tiles by its priority, so a high-priority
+    // sprite never shows through a low-priority one in front of it.
     void DrawSprites(SDL_Renderer* renderer, bool high_priority);
 
     std::shared_ptr<Graphics> graphics;
@@ -208,8 +240,9 @@ private:
     std::array<bool, 2> layer_visible{true, true}; // Indexed by RoomLayer
     std::map<int, SheetTextures> sprite_sheets;
     std::vector<SpriteDraw> sprites; // Front first
+    std::vector<MaskedTexture> masked_textures; // See GetHighSpriteTexture
     std::set<std::string> logged;    // See LogOnce
-    int darkness = 0; // See SetBrightness
+    int darkness = 0; // See SetColourState
     // The images the textures were made from: with 32-bit textures, to colour them again for a
     // fade; and in a room with animated tiles, to draw those again
     std::array<RoomLayerImage, LAYER_PART_COUNT> layer_images;

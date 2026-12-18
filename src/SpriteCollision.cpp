@@ -17,10 +17,10 @@ namespace
     constexpr uint16_t ACT_DAMAGE = 0x2000;
     constexpr uint16_t ACT_ATTACK_MASK = 0x0700;
     // QueuedAction's ACTBH_RIDING, which MoveSpritesWithPlatforms sets and clears round each sprite
-    constexpr uint16_t ACT_RIDING = 0x0800;
+    constexpr uint16_t ACT_RIDING = SpriteBody::ACT_RIDING;
     // FallRate bit 7: no gravity (and set while rising); bits 0-4: frames fallen, which index
     // FallAcceleration up to 16
-    constexpr uint8_t FALL_RATE_NO_GRAVITY = 0x80;
+    constexpr uint8_t FALL_RATE_NO_GRAVITY = SpriteBody::FALL_RATE_NO_GRAVITY;
     constexpr uint8_t RATE_COUNT_MASK = 0x1F;
     constexpr uint8_t FALL_COUNT_MAX = 0x10;
     // JumpRate bit 7: a jump to start (ProcessSpriteJump)
@@ -38,7 +38,16 @@ namespace
     constexpr uint8_t BARRIER_PLAYER = 0x40;
     constexpr uint8_t BARRIER_SPRITE = 0x60;
     // MoveSpriteOffscreen's X, Y and high bytes (enemyaicommon.asm:9-16)
+    constexpr uint8_t OFFSCREEN_CELL = 0x7F;
     constexpr uint16_t OFFSCREEN_HIGH = 0x7F00;
+    // A step's size: the StateFlags:Speed word & $000F (spritebehaviours.asm:124-125 etc.)
+    constexpr uint16_t STEP_MASK = 0x000F;
+    // The bit of a box's edge, or of a centre, whose change says it crossed into the next cell
+    // (cmp.b after andi.b #8, spritebehaviours.asm:134-137, :171-174 etc.)
+    constexpr uint8_t CELL_HALF = 0x08;
+    // A heightmap cell's high byte & $6F: its level and the NPC and player barriers, which stop a
+    // sprite's step if above its z >> 4 (CheckSpriteWall*, collision.asm:279, :320)
+    constexpr uint8_t SPRITE_WALL_MASK = 0x6F;
     // Floor types (floors.inc) and their mask
     constexpr uint8_t FLOOR_TYPE_MASK = 0x3F;
     constexpr uint8_t FLOOR_PIT = 0x07;
@@ -98,6 +107,8 @@ void CalcSpriteHitbox(SpriteBody& body, int x, int y, int sub_x, int sub_y, cons
     // The centre: X << 4, add.b SubX (:606-615)
     const auto centre_x = static_cast<uint16_t>(x * 16 + sub_x);
     const auto centre_y = static_cast<uint16_t>(y * 16 + sub_y);
+    body.cell_x = x;
+    body.cell_y = y;
     // GroundHeight, the word of the cell under the centre (:616-622)
     body.ground = heightmap(x, y);
     const uint16_t size = body.size & SIZE_MASK; // :623-624
@@ -117,18 +128,25 @@ void CalcSpriteHitbox(SpriteBody& body, int x, int y, int sub_x, int sub_y, cons
     body.box.y_end = static_cast<uint16_t>(body.box.y_start + size + size - 2);
 }
 
-void HideSprite(SpriteBody& body)
+void MoveSpriteOffscreen(SpriteBody& body)
 {
-    // SF_HIDDEN (enemyaicommon.asm:20-22), then MoveSpriteOffscreen (:9-16): X, Y, and the high
-    // bytes of CentreX, CentreY, HitBoxXStart and HitBoxXEnd, at $7F. The box's y range, z and top
-    // are left as they were.
-    body.state_flags |= SpriteBody::SF_HIDDEN;
+    // X, Y, and the high bytes of CentreX, CentreY, HitBoxXStart and HitBoxXEnd, at $7F
+    // (enemyaicommon.asm:9-16). The box's y range, z and top are left as they were.
     body.parked = SpriteBody::Parked::XY;
+    body.cell_x = OFFSCREEN_CELL;
+    body.cell_y = OFFSCREEN_CELL;
     const auto offscreen = [](uint16_t value) { return static_cast<uint16_t>(OFFSCREEN_HIGH | (value & 0xFF)); };
     body.centre_x = offscreen(body.centre_x);
     body.centre_y = offscreen(body.centre_y);
     body.box.x_start = offscreen(body.box.x_start);
     body.box.x_end = offscreen(body.box.x_end);
+}
+
+void HideSprite(SpriteBody& body)
+{
+    // SF_HIDDEN (enemyaicommon.asm:20-22), then MoveSpriteOffscreen
+    body.state_flags |= SpriteBody::SF_HIDDEN;
+    MoveSpriteOffscreen(body);
 }
 
 void InitPlayerBody(SpriteBody& player, const CollisionRules& rules)
@@ -202,6 +220,7 @@ void QueueContactDamage(PendingHit& hit, const SpriteList& list, int attacker)
 {
     // move.w AttackStrength(a0),Player_AttackStrength; beq; move.b #$80,g_PlayerPendingHit. The
     // player's own AttackStrength is Player_AttackStrength, which hit holds.
+    constexpr uint8_t CONTACT_HIT = 0x80;
     const uint16_t strength =
         attacker == 0 ? hit.strength : list.at(static_cast<std::size_t>(attacker)).attack_strength;
     hit.strength = strength;
@@ -209,6 +228,7 @@ void QueueContactDamage(PendingHit& hit, const SpriteList& list, int attacker)
     if (strength != 0)
     {
         hit.pending = true;
+        hit.code = CONTACT_HIT;
     }
 }
 
@@ -631,6 +651,82 @@ int MoveWithPlatformZ(SpriteList& list, const HeightmapCells& heightmap)
     return static_cast<int16_t>(static_cast<uint16_t>(list[0].box.z - z));
 }
 
+namespace
+{
+    // MoveSpriteWithPlatformZ (:2407-2422): standing on something, not carried, that is jumping: to
+    // just over its top
+    void MoveSpriteWithPlatformZ(SpriteList& list, int self)
+    {
+        SpriteBody& body = list[static_cast<std::size_t>(self)];
+        if (body.underneath < 0 || (body.state_flags & SpriteBody::SF_CARRIED))
+        {
+            return;
+        }
+        const SpriteBody& support = list.at(static_cast<std::size_t>(body.underneath));
+        if (!(support.action & SpriteBody::ACT_JUMP))
+        {
+            return;
+        }
+        const auto move = static_cast<uint16_t>(support.box.z_end - body.box.z + 1);
+        if (move == 0)
+        {
+            return;
+        }
+        body.box.z = static_cast<uint16_t>(body.box.z + move);
+        body.box.z_end = static_cast<uint16_t>(body.box.z_end + move);
+    }
+
+    // MoveSpriteWithPlatform (:2363-2405), its x/y step: what self stands on carries it, unless it is
+    // frictionless (:2367-2368), at what it stands on's speed & $0F (:2371-2373), put in self's Speed
+    // for the step and put back after (:2374-2381), the way that walked (MoveSpriteInCarrierDir: its
+    // walk bits, NE, SW, NW, then SE first, :2383-2396). (UpdateCarriedSpritePos, :2364, which comes
+    // first, moves only a sprite the player carries or grabs: nothing does yet.)
+    void MoveSpriteWithPlatform(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit,
+                                int passes_player_command)
+    {
+        SpriteBody& body = list[static_cast<std::size_t>(self)];
+        if (body.underneath < 0 || (body.interact & SpriteBody::IF_FRICTIONLESS))
+        {
+            return;
+        }
+        const SpriteBody& support = list.at(static_cast<std::size_t>(body.underneath));
+        const auto speed = static_cast<uint8_t>(support.speed & STEP_MASK);
+        const uint16_t walk = support.action;
+        if (speed == 0)
+        {
+            return;
+        }
+        uint8_t direction = 0;
+        if (walk & SpriteBody::ACT_WALK_NE)
+        {
+            direction = SpriteBody::FACING_NE;
+        }
+        else if (walk & SpriteBody::ACT_WALK_SW)
+        {
+            direction = SpriteBody::FACING_SW;
+        }
+        else if (walk & SpriteBody::ACT_WALK_NW)
+        {
+            direction = SpriteBody::FACING_NW;
+        }
+        else if (walk & SpriteBody::ACT_WALK_SE)
+        {
+            direction = SpriteBody::FACING_SE;
+        }
+        else
+        {
+            return;
+        }
+        // ApplyContactDamage reads the rider's own command, whatever moves it (:232-238)
+        SpriteStepOptions options;
+        options.passes_player = passes_player_command >= 0 && (body.behaviour_param & 0xFF) == passes_player_command;
+        const uint8_t saved = body.speed;
+        body.speed = speed;
+        MoveSprite(list, self, direction, heightmap, hit, options);
+        list[static_cast<std::size_t>(self)].speed = saved;
+    }
+}
+
 void MoveSpritesWithPlatformsZ(SpriteList& list)
 {
     for (int i = 1; i < Count(list); ++i)
@@ -643,25 +739,201 @@ void MoveSpritesWithPlatformsZ(SpriteList& list)
         }
         // bset/bclr #ACTBH_RIDING round the sprite's move (:2346, :2353): it ends clear
         body.action &= static_cast<uint16_t>(~ACT_RIDING);
-        // MoveSpriteWithPlatformZ (:2407-2422): standing on something, not carried, that is jumping:
-        // to just over its top
-        if (body.underneath < 0 || (body.state_flags & SpriteBody::SF_CARRIED))
-        {
-            continue;
-        }
-        const SpriteBody& support = list.at(static_cast<std::size_t>(body.underneath));
-        if (!(support.action & SpriteBody::ACT_JUMP))
-        {
-            continue;
-        }
-        const auto move = static_cast<uint16_t>(support.box.z_end - body.box.z + 1);
-        if (move == 0)
-        {
-            continue;
-        }
-        body.box.z = static_cast<uint16_t>(body.box.z + move);
-        body.box.z_end = static_cast<uint16_t>(body.box.z_end + move);
+        MoveSpriteWithPlatformZ(list, i);
     }
+}
+
+void MoveSpritesWithPlatforms(SpriteList& list, const HeightmapCells& heightmap, PendingHit& hit, int passes_player_command)
+{
+    for (int i = 1; i < Count(list); ++i)
+    {
+        // Parked by X: nothing (:2344-2345)
+        if (list[static_cast<std::size_t>(i)].parked != SpriteBody::Parked::NO)
+        {
+            continue;
+        }
+        // ACTBH_RIDING round the sprite's moves (:2346, :2353): its step walks it nowhere
+        list[static_cast<std::size_t>(i)].action |= ACT_RIDING;
+        MoveSpriteWithPlatform(list, i, heightmap, hit, passes_player_command);
+        MoveSpriteWithPlatformZ(list, i);
+        list[static_cast<std::size_t>(i)].action &= static_cast<uint16_t>(~ACT_RIDING);
+    }
+}
+
+bool CheckSpriteWall(const SpriteList& list, int self, uint8_t direction, const HeightmapCells& heightmap)
+{
+    const SpriteBody& body = list.at(static_cast<std::size_t>(self));
+    // No wall on a raft track (btst #4,GroundHeight: :262-263, :305-306)
+    if (body.ground & GROUND_RAFT_TRACK)
+    {
+        return false;
+    }
+    // Along the box's edge that way: north-east and south-west a row of cells, from the box's first
+    // column to its last (_swallProbeY, :264-290); south-east and north-west a column, from its first
+    // row to its last (_swallProbeX, :307-329). The counts are words, as dbf takes them: a box that
+    // wraps round 0 (no sprite in a room can) looks at its first cell alone, as the reference model has it.
+    const bool along_x = direction == SpriteBody::FACING_SE || direction == SpriteBody::FACING_NW;
+    const SpriteBox& box = body.box;
+    int column = 0;
+    int row = 0;
+    uint16_t count = 0;
+    if (along_x)
+    {
+        column = (direction == SpriteBody::FACING_NW ? box.x_start : box.x_end) >> 4;
+        row = box.y_start >> 4;
+        count = static_cast<uint16_t>((box.y_end >> 4) - (box.y_start >> 4));
+    }
+    else
+    {
+        row = (direction == SpriteBody::FACING_NE ? box.y_start : box.y_end) >> 4;
+        column = box.x_start >> 4;
+        count = static_cast<uint16_t>((box.x_end >> 4) - (box.x_start >> 4));
+    }
+    constexpr uint16_t WRAPPED = 0x100;
+    if (count > WRAPPED)
+    {
+        count = 0;
+    }
+    // z >> 4 in a byte, against each cell's high byte & $6F (cmp.b d0,d3; bcs: :284-285, :325-326)
+    const auto level = static_cast<uint8_t>(box.z >> 4);
+    for (int n = 0; n <= count; ++n)
+    {
+        const uint16_t cell = along_x ? heightmap(column, row + n) : heightmap(column + n, row);
+        const auto high = static_cast<uint8_t>((cell >> 8) & SPRITE_WALL_MASK);
+        if (level < high)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ApplyContactDamage(const SpriteList& list, int mover, int other, PendingHit& hit, const SpriteStepOptions& options)
+{
+    const SpriteBody& body = list.at(static_cast<std::size_t>(mover));
+    if (body.interact & SpriteBody::IF_HOSTILE) // :198-199
+    {
+        if (other == 0 && !options.player_hurt) // :200-203
+        {
+            // g_PlayerPendingHit = $40 | the mover's direction, Player_AttackStrength its strength, even
+            // 0 (:204-208)
+            constexpr uint8_t STEP_HIT = 0x40;
+            hit.code = static_cast<uint8_t>(STEP_HIT | (body.facing >> 6));
+            hit.strength = body.attack_strength;
+            hit.attacker = mover;
+            hit.pending = true;
+        }
+        return false; // _cdSolid (:219-222)
+    }
+    // Passive: through the player alone, on MoveToTargetPosition (:232-238)
+    return other == 0 && options.passes_player;
+}
+
+SpriteStep MoveSprite(SpriteList& list, int self, uint8_t direction, const HeightmapCells& heightmap, PendingHit& hit,
+                      const SpriteStepOptions& options)
+{
+    SpriteBody& body = list.at(static_cast<std::size_t>(self));
+    // North-east (-y, :122-186), south-east (+x, :238-302), south-west (+y, :304-368), north-west
+    // (-x, :370-436): the same code for each axis and way
+    const bool along_x = direction == SpriteBody::FACING_SE || direction == SpriteBody::FACING_NW;
+    const bool decreasing = direction == SpriteBody::FACING_NE || direction == SpriteBody::FACING_NW;
+    uint16_t& start = along_x ? body.box.x_start : body.box.y_start;
+    uint16_t& end = along_x ? body.box.x_end : body.box.y_end;
+    uint16_t& lead = decreasing ? start : end;
+    const uint16_t step = body.speed & STEP_MASK;
+    const auto move_box = [&](bool forward)
+    {
+        const bool down = decreasing == forward;
+        start = static_cast<uint16_t>(down ? start - step : start + step);
+        end = static_cast<uint16_t>(down ? end - step : end + step);
+    };
+    // Bit 3 of a value before and after it moved: whether it crossed the way it moved (decreasing:
+    // cmp.b d0,d1; bcc, set after clear; increasing: bls / bcc, clear after set)
+    const auto crossed = [decreasing](uint16_t before, uint16_t after)
+    {
+        const auto was = static_cast<uint8_t>(before & CELL_HALF);
+        const auto now = static_cast<uint8_t>(after & CELL_HALF);
+        return decreasing ? was < now : now < was;
+    };
+    SpriteStep result;
+    const uint16_t lead_before = lead;
+    move_box(true);
+    if (!options.no_clip)
+    {
+        // The wall where the leading edge crossed (:133-143), else the first sprite the box touches,
+        // which may let it through (_xxCollide, _xxContact: :145-161)
+        if (crossed(lead_before, lead) && CheckSpriteWall(list, self, direction, heightmap))
+        {
+            result.blocked = true;
+        }
+        else
+        {
+            const int other = CollisionDetect(list, self, body.box);
+            if (other >= 0)
+            {
+                result.blocker = other;
+                if (!ApplyContactDamage(list, self, other, hit, options))
+                {
+                    result.blocked = true;
+                    result.by_sprite = true;
+                }
+            }
+        }
+        if (result.blocked) // _xxRevert (:149-155)
+        {
+            move_box(false);
+            return result;
+        }
+    }
+    // _xxApply (:163-179): the centre, and its cell and ground word as it crosses
+    uint16_t& centre = along_x ? body.centre_x : body.centre_y;
+    const uint16_t centre_before = centre;
+    centre = static_cast<uint16_t>(decreasing ? centre - step : centre + step);
+    if (crossed(centre_before, centre))
+    {
+        int& cell = along_x ? body.cell_x : body.cell_y;
+        cell = decreasing ? cell - 1 : cell + 1;
+        // HeightmapOffset moved by a cell (±2, ±$94), its word read again, at the cells
+        // CalcSpriteHitbox reads it at
+        body.ground = heightmap(body.cell_x, body.cell_y);
+    }
+    // _xxFlags (:181-185): the walk bit, unless riding
+    if (!(body.action & ACT_RIDING))
+    {
+        const uint16_t bit = direction == SpriteBody::FACING_NE   ? SpriteBody::ACT_WALK_NE
+                             : direction == SpriteBody::FACING_SE ? SpriteBody::ACT_WALK_SE
+                             : direction == SpriteBody::FACING_SW ? SpriteBody::ACT_WALK_SW
+                                                                  : SpriteBody::ACT_WALK_NW;
+        body.action |= bit;
+        body.moved_dir_flags |= static_cast<uint8_t>(bit);
+    }
+    return result;
+}
+
+SpriteStep MoveSpriteForward(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit,
+                             const SpriteStepOptions& options)
+{
+    // _moveFwd (:116-121): its facing's part
+    const uint8_t direction = list.at(static_cast<std::size_t>(self)).facing & SpriteBody::FACING_MASK;
+    return MoveSprite(list, self, direction, heightmap, hit, options);
+}
+
+bool DespawnSpriteInPit(SpriteList& list, int self)
+{
+    SpriteBody& body = list.at(static_cast<std::size_t>(self));
+    // The floor type (GroundType, the word's low byte) a pit (:2430-2433), gravity (:2434-2435), and z
+    // the level of its cell, as a byte (move.b GroundHeight,d0; lsl.b #4: :2436-2440)
+    if ((body.ground & FLOOR_TYPE_MASK) != FLOOR_PIT || (body.fall_rate & FALL_RATE_NO_GRAVITY))
+    {
+        return false;
+    }
+    const auto level = static_cast<uint16_t>(static_cast<uint8_t>((body.ground >> 8) << 4));
+    if (level != body.box.z)
+    {
+        return false;
+    }
+    MoveSpriteOffscreen(body); // :2446
+    return true;
 }
 
 bool IsRiding(const SpriteList& list)

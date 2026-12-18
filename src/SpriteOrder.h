@@ -17,20 +17,30 @@ struct SpriteHitbox
     uint16_t y_start = 0;
     uint16_t y_end = 0;
     uint16_t z = 0;
+    // What the sprite stands on (SpriteUnderneath): that sprite's index in boxes, or -1 for nothing.
+    // A sprite that stands on one with no box among them has an index past their end (the game
+    // tells the two apart: see SortSpritesByDepth).
+    int underneath = -1;
 };
 
-// A sprite's box: size is its hitbox half-size, the game's RotationAndSize & 0x3E (8 for the
-// player). It spans the sprite's centre less size - 1 to its centre plus size - 1 each way.
+// A sprite's box: size is its hitbox half-size, the game's RotationAndSize & 0x3E (the player's is
+// physics.yaml's player.size). It spans the sprite's centre less size - 1 to its centre plus size - 1 each way.
 SpriteHitbox GetSpriteHitbox(const EntityPosition& position, int size);
 
 // Put the sprites in the order the game draws them: front_first lists them (indices into boxes),
 // the one drawn over all the others first, and is reordered where two sprites' boxes say the order
-// is wrong. This is the game's own pass (_overlapOrderFix, spriterender.asm), step for step: each
-// place in the list is compared with every later one, and the two are swapped when the later one's
-// box is wholly nearer the camera (along x or y; unless the earlier one's is, which is checked
-// first) or, the boxes overlapping, the earlier one is lower down. It is not a sort in the usual
-// sense (three sprites can each be in front of the next), so the result depends on the order given
-// and on which sprites are in the list, not only on the boxes.
+// is wrong, then where one stands on another. These are the game's own passes (SortSpritesByDepth,
+// spriterender.asm), step for step. First _overlapOrderFix: each place in the list is compared
+// with every later one, and the two are swapped when the later one's box is wholly nearer the
+// camera (along x or y; unless the earlier one's is, which is checked first) or, the boxes
+// overlapping, the earlier one is lower down. It is not a sort in the usual sense (three sprites
+// can each be in front of the next), so the result depends on the order given and on which
+// sprites are in the list, not only on the boxes. Then _riderOrderFix puts what's stood on behind
+// whatever stands on it: from the front, each sprite that a later one in the list stands on
+// (the first such) moves back to that one's place, those between moving up one; and while the
+// sprite that has come to its place stands on nothing, that one goes back there too, and so on.
+// Then that place is looked at again. (Sprites that stand on each other in a ring would have the
+// game go round for ever; here it gives up after count * count * count moves.)
 // To match the game, build front_first afresh every frame as the game builds g_SpriteDrawList
 // (cleared each frame, then filled by ProjectAllSprites, spriterender.asm): the player first, then
 // the room's sprites in slot order, keeping only those ProjectSpriteToScreen lists. Those are the

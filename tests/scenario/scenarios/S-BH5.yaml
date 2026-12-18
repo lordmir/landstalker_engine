@@ -1,0 +1,23 @@
+# design §9 S-BH5. Room005: the player stands in slot 1's path (the b48 ball of S-BH2, walking NE
+# from c(568,680)) at c(568,600). Frames 0..15 step `cy` −4; from frame 16 the ball is blocked by
+# the player: being hostile, each blocked tick queues a contact hit (pending_hit, code $40 | its
+# facing's direction, NE = 0, from slot 1), its `cy` stays at 616 and its MoveRelative param at 48.
+# The hit isn't applied (hit step 2), so the player stands and the ball keeps pushing.
+id: S-BH5
+name: Room005's ball blocked by the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+player: {x: 568, y: 600, z: 32, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot1.cy, from: 0, values: [676, 672, 668]}
+  - {field: slot1.cy, from: 15, to: 39, equals: 616}
+  - {field: slot1.param, from: 15, to: 39, equals: 48}
+  - {field: slot1.action, from: 16, to: 39, equals: 0}
+  - {field: pending_hit, from: 0, to: 15, equals: none}
+  - {field: pending_hit.slot, from: 16, to: 39, equals: 1}
+  - {field: pending_hit.code, from: 16, to: 39, equals: 0x40}
+  - {field: pending_hit.strength, from: 16, to: 39, equals: 256}
+  - {field: player.cy, from: 0, to: 39, equals: 600}

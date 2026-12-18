@@ -1,0 +1,33 @@
+#include "GameState.h"
+
+#include <stdexcept>
+#include <utility>
+
+namespace
+{
+    const GameStateRules& Checked(const std::shared_ptr<const GameStateRules>& rules)
+    {
+        if (!rules)
+        {
+            throw std::invalid_argument("A game state needs its rules");
+        }
+        return *rules;
+    }
+}
+
+GameState::GameState(std::shared_ptr<const GameStateRules> rules, std::function<uint8_t(uint16_t item)> max_quantity)
+    : rules(rules),
+      flags(Checked(rules).flags),
+      chests(rules->chests),
+      rooms_visited(rules->rooms_visited),
+      inventory(rules->inventory_items, std::move(max_quantity))
+{
+}
+
+bool GameState::operator==(const GameState& other) const
+{
+    return *rules == *other.rules && flags == other.flags && chests == other.chests &&
+           rooms_visited == other.rooms_visited && inventory == other.inventory && equipped == other.equipped &&
+           gold == other.gold && health == other.health && max_health == other.max_health && status == other.status &&
+           location == other.location && play_frames == other.play_frames && transient == other.transient;
+}

@@ -40,14 +40,14 @@ namespace
         CTRL_PAUSE_1_5S_OR_INPUT, CTRL_PAUSE_2S_OR_INPUT, 0x17, CTRL_TEXT_COLOUR
     };
 
-    // Glyph buffer: 36 8px columns by 3 16px lines
+    // Glyph buffer: 36 8px columns ($40-byte cells, $900 bytes a line) by the box's 16px lines -
+    // three at most (_lineCellOffsets). The cursor scrolls the box once it moves below its last line
+    // ($30 in-game, $20 in menus: _newLine).
     constexpr int TEXT_COLUMNS = 36;
-    constexpr int TEXT_LINES = 3;
+    constexpr int MAX_TEXT_LINES = 3;
     constexpr int LINE_HEIGHT = 16;
     constexpr int BUFFER_WIDTH = TEXT_COLUMNS * 8;
-    constexpr int BUFFER_HEIGHT = TEXT_LINES * LINE_HEIGHT;
     constexpr int WRAP_X = 0x114;      // New line before any character past this
-    constexpr int LAST_LINE_Y = 0x30;  // Scroll when the cursor moves below this
     constexpr int SCROLL_STEPS = 8;    // 2px per frame
     constexpr int SCROLL_STEP_ROWS = 2;
     constexpr uint16_t TEXT_TILE_BASE = 0x528; // VRAM tile the glyph buffer is copied to
@@ -60,25 +60,67 @@ namespace
     constexpr int GLYPH_COLUMNS = 12;
     constexpr int OVERLAY_ROWS = 4;    // An accent's rows (_dgOverlay)
 
-    // Continue prompt: 16x16 sprite at VDP ($1A0, $148) = screen (288, 200), box at screen line 160
+    // Continue prompt: a 16x16 sprite at VDP ($1A0, $148) = screen (288, 200) (_updateContinueArrow),
+    // in either box: the text area's last 16x16, as the in-game box's top is at screen line 160 and
+    // the menus' at 176 (SetTextboxHInt), each with its text 8px down
     constexpr int ARROW_SIZE = 16;
-    constexpr int ARROW_X = 288;
-    constexpr int ARROW_Y = 40;
 
     // Pause lengths in frames (Sleep and the pause loops run d0+1 times)
     constexpr int FRAMES_1S = 60;
     constexpr int FRAMES_1_5S = 90;
     constexpr int FRAMES_2S = 120;
+
+    const char* TilemapName(DialogueBox::Layout layout)
+    {
+        return layout == DialogueBox::Layout::MENU ? "InventoryTextBoxTilemap" : "TextBoxTilemap";
+    }
+
+    // The text area: where the tilemap has the glyph buffer's tiles (each 8px column of a line a top
+    // and bottom tile pair, from TEXT_TILE_BASE), and the continue prompt in its last 16x16
+    DialogueBox::TextArea FindTextArea(const TilemapData& map, const char* name)
+    {
+        DialogueBox::TextArea area;
+        bool found = false;
+        for (std::size_t ty = 0; ty < map.height; ++ty)
+        {
+            for (std::size_t tx = 0; tx < map.width; ++tx)
+            {
+                const int n = (map.tiles[ty * map.width + tx] & TilemapData::INDEX_MASK) - TEXT_TILE_BASE;
+                if (n < 0 || n >= TEXT_COLUMNS * MAX_TEXT_LINES * 2)
+                {
+                    continue;
+                }
+                const int cell = n / 2;
+                if (n == 0)
+                {
+                    area.x = static_cast<int>(tx) * 8;
+                    area.y = static_cast<int>(ty) * 8;
+                    found = true;
+                }
+                area.columns = std::max(area.columns, cell % TEXT_COLUMNS + 1);
+                area.lines = std::max(area.lines, cell / TEXT_COLUMNS + 1);
+            }
+        }
+        if (!found)
+        {
+            throw std::runtime_error(std::string("graphics/tilemaps/") + name +
+                ".csv has no text area: none of its tiles is the glyph buffer's first");
+        }
+        area.arrow_x = area.x + BUFFER_WIDTH - ARROW_SIZE;
+        area.arrow_y = area.y + area.lines * LINE_HEIGHT - ARROW_SIZE;
+        return area;
+    }
 }
 
 DialogueBox::DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<const AssetSource> assets,
     std::shared_ptr<const TextFont> font, std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette,
-    float x, float y, float scale)
+    float x, float y, float scale, Layout layout)
     : graphics(graphics)
     , assets(assets)
     , font(font)
     , ui_tiles(ui_tiles)
     , palette(palette)
+    , layout(layout)
     , x(x)
     , y(y)
     , scale(scale)
@@ -88,7 +130,9 @@ DialogueBox::DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<con
     {
         throw std::runtime_error("The dialogue needs a 16x15 font");
     }
-    tilemap = assets->GetTextboxTilemap("TextBoxTilemap");
+    tilemap = assets->GetTextboxTilemap(TilemapName(layout));
+    area = FindTextArea(tilemap, TilemapName(layout));
+    buffer_height = area.lines * LINE_HEIGHT;
     // One 16x16 image (four 8x8 hardware tiles)
     TileImages arrow_image = assets->GetTileImages("DownArrowGfx");
     if (arrow_image.width != ARROW_SIZE || arrow_image.height != ARROW_SIZE || arrow_image.bpp != 4 || arrow_image.tiles.empty())
@@ -98,7 +142,7 @@ DialogueBox::DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<con
     arrow_image.tiles.resize(1);
     arrow = std::make_unique<Texture>(graphics, arrow_image.Pack(), ARROW_SIZE, ARROW_SIZE, 4);
     arrow->SetColours(palette->GetSdlColours());
-    buffer.assign(BUFFER_WIDTH * BUFFER_HEIGHT, BACKGROUND_COLOUR);
+    buffer.assign(static_cast<std::size_t>(BUFFER_WIDTH * buffer_height), BACKGROUND_COLOUR);
 }
 
 DialogueBox::~DialogueBox()
@@ -443,7 +487,7 @@ void DialogueBox::NewLine()
 {
     cursor_x = GetLineHome();
     cursor_y += LINE_HEIGHT;
-    if (cursor_y > LAST_LINE_Y)
+    if (cursor_y > buffer_height)
     {
         for (int i = 0; i < SCROLL_STEPS; ++i)
         {
@@ -602,7 +646,7 @@ void DialogueBox::RenderGlyph(const FrameOp& op)
         for (int col = 0; col < GLYPH_COLUMNS; ++col)
         {
             const int px = op.x + col;
-            if (pixels[row * GLYPH_WIDTH + col] && px >= 0 && px < BUFFER_WIDTH && py >= 0 && py < BUFFER_HEIGHT)
+            if (pixels[row * GLYPH_WIDTH + col] && px >= 0 && px < BUFFER_WIDTH && py >= 0 && py < buffer_height)
             {
                 buffer[py * BUFFER_WIDTH + px] = op.colour;
             }
@@ -685,7 +729,7 @@ void DialogueBox::UpdateBufferTexture(SDL_Renderer* renderer)
 {
     if (!buffer_texture)
     {
-        buffer_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, BUFFER_WIDTH, BUFFER_HEIGHT);
+        buffer_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, BUFFER_WIDTH, buffer_height);
         if (!buffer_texture)
         {
             throw std::runtime_error(std::string("Unable to create textbox texture: ") + SDL_GetError());
@@ -720,9 +764,10 @@ void DialogueBox::Draw(SDL_Renderer* renderer)
     UpdateBufferTexture(renderer);
 
     // Draw the box from its tilemap: glyph buffer tiles map onto the buffer (each 8px column of
-    // a line is a top and bottom tile pair), the frame comes from the HUD tileset
+    // a line is a top and bottom tile pair), the frame comes from the HUD tileset - in-game only:
+    // in a menu, the menu's textbox is the frame
     const float tile_size = 8 * scale;
-    const uint16_t text_tile_count = TEXT_COLUMNS * TEXT_LINES * 2;
+    const uint16_t text_tile_count = static_cast<uint16_t>(TEXT_COLUMNS * area.lines * 2);
     for (std::size_t ty = 0; ty < tilemap.height; ++ty)
     {
         for (std::size_t tx = 0; tx < tilemap.width; ++tx)
@@ -742,7 +787,7 @@ void DialogueBox::Draw(SDL_Renderer* renderer)
                 const SDL_FRect dst{dx, dy, tile_size, tile_size};
                 SDL_RenderTexture(renderer, buffer_texture, &src, &dst);
             }
-            else
+            else if (layout == Layout::DIALOGUE)
             {
                 const Texture::Tile tile((index - tilemap.base) & TilemapData::INDEX_MASK,
                     (value & TilemapData::VFLIP) != 0, (value & TilemapData::HFLIP) != 0);
@@ -753,6 +798,6 @@ void DialogueBox::Draw(SDL_Renderer* renderer)
 
     if (arrow_visible)
     {
-        arrow->DrawTile(renderer, Texture::Tile(0), x + ARROW_X * scale, y + ARROW_Y * scale, scale, scale);
+        arrow->DrawTile(renderer, Texture::Tile(0), x + area.arrow_x * scale, y + area.arrow_y * scale, scale, scale);
     }
 }

@@ -1,0 +1,17 @@
+# design_v3 §9.5 A-S4, without behaviours. Walking SW into the hostile slot 2 (type 4, attack 2):
+# commits to cy 488, then is blocked, recording a contact hit from slot 2 every blocked frame;
+# collided stays false (the box is reverted). The same in every release.
+id: A-S4
+name: Hostile contact
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 408, y: 486, z: 32, facing: SW}
+frames: 6
+input:
+  - {frames: 6, buttons: [down, left]}
+expect:
+  - {field: player.cy, from: 0, to: 5, equals: 488}
+  - {field: pending_hit, from: 0, equals: none}
+  - {field: pending_hit, from: 1, to: 5, equals: 512/2}
+  - {field: player.collided, from: 0, to: 5, equals: "false"}

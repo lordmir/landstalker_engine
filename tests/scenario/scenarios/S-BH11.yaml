@@ -1,0 +1,25 @@
+# An entity riding a moving entity (step 1c, gameloop.asm:41 MoveSpritesWithPlatforms, its XY half:
+# MoveSpriteWithPlatform, SB:2363-2405). S-BH10's platform with a crate (type 22, with gravity, no
+# script) on it in place of the player: the crate stands on slot 10 and is carried as S-BH10's
+# player is: NW on frames 0..47, NE from 49, SE from 98. Its own facing doesn't change.
+id: S-BH11
+name: A crate rides Room126's platform
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 126
+entities:
+  - {inject: {type: 22, x: 424, y: 424, z: 144, facing: NE, speed: 0}}
+player: {x: 488, y: 488, z: 16, facing: SW}
+frames: 110
+input:
+  - {frames: 110, buttons: []}
+expect:
+  - {field: slot14.underneath, from: 0, to: 109, equals: 10}
+  - {field: slot14.z, from: 0, to: 109, equals: 144}
+  - {field: slot14.cx, from: 0, values: [423, 422, 421]}
+  - {field: slot14.cx, from: 47, to: 97, equals: 376}
+  - {field: slot14.cy, from: 0, to: 48, equals: 424}
+  - {field: slot14.cy, from: 49, values: [423, 422]}
+  - {field: slot14.cy, from: 96, to: 109, equals: 376}
+  - {field: slot14.cx, from: 98, values: [377, 378]}
+  - {field: slot14.facing, from: 0, to: 109, equals: 0}
+  - {field: player.cx, from: 0, to: 109, equals: 488}

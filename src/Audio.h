@@ -29,7 +29,10 @@ public:
 
     // Start playing: sounds queued before then wait (the room and its music are set up first)
     bool Start();
-    void PlayRoomMusic(uint8_t bgm);
+    // Play a room's music (RoomInfo::music: a track, or the driver's fade out, stop or mute). A track
+    // that is already the current one is dropped, as the game does; fade out, stop and mute are
+    // always sent. CUBE_STOP for none.
+    void PlayRoomMusic(uint8_t track);
     void PlayEffect(uint8_t id);
     // Once a game frame (60 a second): send the next queued sound on to the driver
     void OnTick();
@@ -41,7 +44,8 @@ private:
     bool CommandSdl(uint8_t id);
     static void SDLCALL Fill(void* userdata, SDL_AudioStream* stream, int needed, int total);
 
-    uint8_t music = CUBE_STOP;
+    uint8_t music = CUBE_STOP;           // The current track (the game's g_BGMStack top)
+    uint8_t last_room_music = CUBE_STOP; // The last room music command, to restart after a fallback
     bool started = false;
     std::array<uint8_t, 4> queue{}; // 0: free
     std::unique_ptr<CubeDriver, decltype(&Cube_Destroy)> driver{nullptr, Cube_Destroy};

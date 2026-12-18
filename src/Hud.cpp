@@ -34,6 +34,22 @@ static constexpr unsigned int GetHealthLargeHeartsFilled(unsigned int health)
     return health == 0U ? 0U : (health - 1) / Hud::HP_PER_LARGE_HEART;
 }
 
+void Hud::ShowEffect(const VisualEffect& effect)
+{
+    std::vector<SDL_Color> colours = palette->GetSdlColours();
+    // Colour 0 is transparent
+    for (std::size_t i = 1; i < colours.size(); ++i)
+    {
+        const uint16_t colour = palette->GetGenesisColour(static_cast<unsigned int>(i));
+        const uint16_t shown = effect.Colour(colour, VisualEffect::Line::STATUS_BAR);
+        if (shown != colour)
+        {
+            colours[i] = Palette::GenesisToSdlColour(shown);
+        }
+    }
+    ui_tiles->SetColours(colours);
+}
+
 Hud::Hud(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, unsigned int x, unsigned int y, unsigned int width, unsigned int height, float x_scale, float y_scale)
     : UIBox(ui_tiles, palette, x, y, width, height, x_scale, y_scale),
       current_ekeeke(0),

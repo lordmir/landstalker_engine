@@ -1,0 +1,1037 @@
+// tests/reference/behav_model.h: the independent reference model of the game's behaviour-script
+// interpreter, the test oracle for the engine's behaviour scripts (tests/scenario runs it with
+// game_model.h's frame, ModelDriver.h). It was written straight from the disassembly, separately
+// from the engine, and is kept here as it was written, below this comment (only its include of
+// game_model.h, which sits beside it here, was simplified): no engine code reads it, and it holds
+// no ROM data (the scripts come in as bytes: BehavRom). It models more commands than the engine
+// runs in its first step; the scenario driver, not this model, decides which run (ModelDriver.h).
+// Its self-test is behav_model_test.cpp (reference_behaviour_test). Do not "fix" it to agree with
+// the engine: a disagreement is either an engine bug or a model bug to be settled against the asm.
+//
+// behav_model.h - independent reference model of the Landstalker behaviour-script
+// interpreter (OnTick / ProcessNextCmd) and the step-1 commands: pause, goto,
+// rotation, horizontal and vertical movement, speed, and the small flow/flag
+// commands they chain with.
+//
+// Transliterated line by line from the disassembly (/home/hase/landstalker_disasm,
+// paths below are relative to code/ unless stated). Struct offsets and constants
+// come from include/structs/entity.inc and include/constants/*.inc.
+//
+// Builds on game_model.h (hit2/model): the sprite RAM (lsgm::Ram, 17 * $80 bytes,
+// address = offset from Player_X), CollisionDetect, CalcSpriteHitbox,
+// GetHighestFloorUnder, DespawnSpriteInPit, MoveSpriteOffscreen are reused from
+// there and NOT re-derived.
+//
+// ROM model: SpriteBehaviourOffsets ($400 bytes of script lengths) is immediately
+// followed by SpriteBehaviourTable (the script bytes) - both at the same address in
+// every build (US/EUR/FR/DE/JP/BETA .lst: $9B058 / $9B458, verified). BehaviourLUTPtr
+// in sprite RAM holds the real 68000 address, exactly as the game does; reads are
+// served from the blob [offsets ++ table]. A read outside the blob (the game would
+// read unrelated ROM) sets Ram::anomaly and returns 0.
+//
+// The code modelled here is identical in every build: the span EB_NULL ..
+// InitSpawnedSprite is $17FE bytes in the US, JP and BETA listings (verified), and
+// the only REGION conditional in spritebehaviours.asm is inside EB_Loot (not
+// modelled). The per-release inputs are therefore data: the two ROM tables (JP's
+// table is 8 bytes shorter: behaviourtable_jp.bin = 13054 bytes vs 13062).
+//
+// Header-only, C++20, standard library only (plus game_model.h).
+#pragma once
+
+#include "game_model.h"
+
+#include <cstdint>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <string>
+#include <vector>
+
+namespace lsbm {
+using namespace lsgm;
+
+// ---------------------------------------------------------------------------
+// Offsets / constants not already in game_model.h (include/structs/entity.inc)
+// ---------------------------------------------------------------------------
+namespace boff {
+constexpr uint32_t BehaviourLUTIndex = 0x34, CurrentHealth = 0x3E;
+constexpr uint32_t RenderFlags = 0x48, InitInteractFlags = 0x4C;
+constexpr uint32_t TargetX = 0x5A, TargetY = 0x5C, RepeatPtr = 0x62, RepeatCount = 0x66;
+constexpr uint32_t InitBehavParam = 0x6A, AnimFlags = 0x6F, InitBehaviourLUTPtr = 0x72;
+}  // namespace boff
+
+constexpr uint8_t RF_HIT_MAGIC = 0, RF_NOCLIP = 6, RF_LAYOUT_DIRTY = 7;  // RenderFlags bits
+constexpr uint8_t AC_FRAME_DIRTY = 7;                                     // AnimCtrl bit
+constexpr uint8_t IF_NO_DRAW = 6;                                         // InteractFlags bit
+constexpr uint8_t FALLR_NO_GRAVITY = 7;                                   // FallRate bit
+constexpr uint8_t TS_HFLIP = 3;                                           // TileSource bit
+constexpr uint8_t AF_SINGLE_ORIENT = 4;                                   // AnimFlags bit
+constexpr uint8_t SpriteB_Mimic = 0x1B;                                   // constants/sprites.inc:28
+constexpr uint8_t SPR_SMLFIREBALL = 0x87, SPR_IFRITFIREBALL = 0xA1, SPR_GOLAFIREBALL = 0xAC;  // entities.inc
+
+// Behaviour command ids (constants/behaviours.inc)
+enum : uint8_t {
+    BHV_PAUSE = 0x00, BHV_MOVE_TIMED = 0x01, BHV_TURN_CW = 0x02, BHV_TURN_CCW = 0x03,
+    BHV_TURN_NE = 0x04, BHV_TURN_SE = 0x05, BHV_TURN_SW = 0x06, BHV_TURN_NW = 0x07,
+    BHV_SET_DIR_CW = 0x08, BHV_SET_DIR_CCW = 0x09, BHV_SET_DIR_NE = 0x0A, BHV_SET_DIR_SE = 0x0B,
+    BHV_SET_DIR_SW = 0x0C, BHV_SET_DIR_NW = 0x0D, BHV_MAKE_VISIBLE = 0x0E, BHV_MAKE_INVISIBLE = 0x0F,
+    BHV_MOVE_RELATIVE = 0x11, BHV_GOTO_INSTRUCTION = 0x12, BHV_MOVE_UNTIL_COLLISION = 0x13,
+    BHV_TURN_RANDOM = 0x14, BHV_SET_DIR_RANDOM = 0x15, BHV_TURN_RANDOM_IMM = 0x17,
+    BHV_TURN_CW_IMM = 0x18, BHV_TURN_CCW_IMM = 0x19, BHV_TURN_NE_IMM = 0x1A, BHV_TURN_SE_IMM = 0x1B,
+    BHV_TURN_SW_IMM = 0x1C, BHV_TURN_NW_IMM = 0x1D, BHV_FREEZE = 0x1E, BHV_SET_SPEED_1 = 0x1F,
+    BHV_SET_SPEED_2 = 0x20, BHV_SET_SPEED_4 = 0x21, BHV_SET_SPEED_8 = 0x22, BHV_TURN_180 = 0x23,
+    BHV_SET_DIR_180 = 0x24, BHV_TURN_180_IMM = 0x25, BHV_FOLLOW_PLAYER_JUMP = 0x26, BHV_JUMP = 0x27,
+    BHV_ENABLE_ROTATION = 0x28, BHV_DISABLE_ROTATION = 0x29, BHV_MOVE_RANDOM_TIME = 0x2A,
+    BHV_FOLLOW_PLAYER_NO_JUMP = 0x2C, BHV_MOVE_UP_RELATIVE = 0x30, BHV_MOVE_DOWN_RELATIVE = 0x31,
+    BHV_FLEE_PLAYER = 0x33, BHV_PAUSE_4S = 0x37, BHV_ENABLE_GRAVITY = 0x38, BHV_DISABLE_GRAVITY = 0x39,
+    BHV_MOVE_UP_TIMED = 0x3A, BHV_MOVE_DOWN_TIMED = 0x3B, BHV_MOVE_UP_ABSOLUTE = 0x3C,
+    BHV_MOVE_DOWN_ABSOLUTE = 0x3D, BHV_MOVE_UP_UNTIL_COLLISION = 0x3F,
+    BHV_MOVE_DOWN_UNTIL_COLLISION = 0x40, BHV_MOVE_TO_XY_POS_IMM = 0x4B, BHV_MOVE_TO_Z_POS_IMM = 0x4C,
+    BHV_MOVE_NO_CLIP = 0x4F, BHV_UPDATE_SPRITE_FACING = 0x58, BHV_SET_TARGET_POSITION = 0x5B,
+    BHV_MOVE_TO_TARGET_POSITION = 0x5C, BHV_REPEAT_BEGIN = 0x5D, BHV_REPEAT_END = 0x5E,
+    BHV_LAST = 0x67,  // last entry of _cmdTable (spritebehaviourjumptable.asm:121)
+};
+
+constexpr uint32_t kSpriteBehaviourOffsets = 0x0009B058;  // every build's .lst
+constexpr uint32_t kSpriteBehaviourTable = 0x0009B458;    // = Offsets + $400
+
+// ---------------------------------------------------------------------------
+// ROM: SpriteBehaviourOffsets ++ SpriteBehaviourTable
+// ---------------------------------------------------------------------------
+struct BehavRom {
+    uint32_t base = kSpriteBehaviourOffsets;
+    std::vector<uint8_t> bytes;  // $400 length bytes, then the script table
+
+    static BehavRom FromParts(std::vector<uint8_t> offsets, const std::vector<uint8_t>& table) {
+        offsets.resize(0x400, 0);
+        BehavRom r;
+        r.bytes = std::move(offsets);
+        r.bytes.insert(r.bytes.end(), table.begin(), table.end());
+        return r;
+    }
+    // Test helper: scripts[i] becomes behaviour i (its length goes to offsets[i]).
+    static BehavRom FromScripts(const std::vector<std::vector<uint8_t>>& scripts) {
+        std::vector<uint8_t> offs, table;
+        for (const auto& s : scripts) {
+            offs.push_back(uint8_t(s.size()));
+            table.insert(table.end(), s.begin(), s.end());
+        }
+        return FromParts(offs, table);
+    }
+    static bool Load(const std::string& offsetsPath, const std::string& tablePath, BehavRom& out) {
+        std::ifstream fo(offsetsPath, std::ios::binary), ft(tablePath, std::ios::binary);
+        if (!fo || !ft) return false;
+        std::vector<uint8_t> o((std::istreambuf_iterator<char>(fo)), {});
+        std::vector<uint8_t> t((std::istreambuf_iterator<char>(ft)), {});
+        if (o.size() != 0x400) return false;
+        out = FromParts(o, t);
+        return true;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// RAM: lsgm::Ram plus the globals the behaviour code touches
+// ---------------------------------------------------------------------------
+struct BRam : Ram {
+    BehavRom rom;
+    uint16_t rng = 0;               // g_RNG $FF0FAA
+    uint8_t behavPhaseStagger = 0;  // g_BehavPhaseStagger $FF1838
+    // Routines outside this model's scope, as hooks (default: recorded in log).
+    std::function<void(BRam&, uint32_t a5)> runEnemyAI;     // j_RunEnemyAI (UpdateEntities)
+    std::function<void(BRam&, uint8_t d0)> playbackInput;   // PlaybackInput (EB_Pause4s)
+    // Unmodelled command: return true to continue the chain (bra ProcessNextCmd).
+    std::function<bool(BRam&, uint32_t a5, uint8_t cmd)> unmodelled;
+    int chainLimit = 4096;  // the game would hang past this (e.g. "12 00" = goto self)
+    int lastChain = 0;      // handlers dispatched in the last ProcessNextCmd
+
+    uint8_t romB(uint32_t addr) {
+        uint32_t i = addr - rom.base;
+        if (addr < rom.base || i >= rom.bytes.size()) { anomaly = true; return 0; }
+        return rom.bytes[i];
+    }
+};
+
+inline uint32_t rl(const Ram& r, uint32_t a) { return (uint32_t(r.w(a)) << 16) | r.w(a + 2); }
+inline void wl(Ram& r, uint32_t a, uint32_t v) { r.sw(a, uint16_t(v >> 16)); r.sw(a + 2, uint16_t(v)); }
+inline void bset(Ram& r, uint32_t a, int bit) { r.sb(a, uint8_t(r.b(a) | (1u << bit))); }
+inline void bclr(Ram& r, uint32_t a, int bit) { r.sb(a, uint8_t(r.b(a) & ~(1u << bit))); }
+inline void bchg(Ram& r, uint32_t a, int bit) { r.sb(a, uint8_t(r.b(a) ^ (1u << bit))); }
+
+// ---------------------------------------------------------------------------
+// GenerateRandomNumber, system/systemutil.asm:171-179
+// returns d7 (long, after swap): low word = (seed' * d6.w) >> 16
+// ---------------------------------------------------------------------------
+inline uint32_t GenerateRandomNumber(BRam& m, uint16_t d6) {
+    uint32_t d7 = m.rng;                               // :172
+    d7 = d7 * 13u;                                     // :173 mulu.w #$D
+    d7 = (d7 & 0xFFFF0000u) | uint16_t(d7 + 7);        // :174 addi.w #7 (word)
+    d7 &= 0xFFFFu;                                     // :175
+    m.rng = uint16_t(d7);                              // :176
+    d7 = uint32_t(uint16_t(d7)) * uint32_t(d6);        // :177 mulu.w d6,d7
+    return (d7 >> 16) | (d7 << 16);                    // :178 swap
+}
+
+// ---------------------------------------------------------------------------
+// LoadSpriteBehaviour, sprites/loadspritebehaviour.asm:38-57
+// ---------------------------------------------------------------------------
+inline void LoadSpriteBehaviour(BRam& m, uint32_t a5) {
+    uint32_t a1 = m.rom.base;                              // :39 lea SpriteBehaviourOffsets
+    uint32_t d1 = 0;                                       // :40
+    uint16_t d0 = m.w(a5 + boff::BehaviourLUTIndex);       // :41
+    if (d0 != 0) {                                         // :42
+        d0 = uint16_t(d0 - 1);                             // :43
+        for (;;) {                                         // :45-49 dbf
+            d1 += m.romB(a1++);
+            if (d0-- == 0) break;
+        }
+    }
+    a1 = kSpriteBehaviourTable + d1;                       // :52-53
+    wl(m, a5 + off::BehaviourLUTPtr, a1);                  // :54
+    m.sb(a5 + off::BehavCmd, m.romB(a1));                  // :55
+    m.sb(a5 + off::BehavParam, m.romB(a1 + 1));            // :56
+}
+
+// LoadNextCmd, spritebehaviours.asm:31-37 (d0 = signed long advance)
+inline void LoadNextCmd(BRam& m, uint32_t a5, int32_t d0) {
+    uint32_t a6 = rl(m, a5 + off::BehaviourLUTPtr) + uint32_t(d0);  // :32-33
+    wl(m, a5 + off::BehaviourLUTPtr, a6);                            // :34
+    m.sb(a5 + off::BehavCmd, m.romB(a6));                            // :35
+    m.sb(a5 + off::BehavParam, m.romB(a6 + 1));                      // :36
+}
+
+// ---------------------------------------------------------------------------
+// SetSpriteRotationAnimFlags, maps/loadroomsprites.asm:283-326 (a1, d1 = facing)
+// ---------------------------------------------------------------------------
+inline void SetSpriteRotationAnimFlags(BRam& m, uint32_t a1, uint8_t d1) {
+    uint8_t d2 = 0;                                                    // :284
+    uint8_t d0 = d1;                                                   // :285
+    d1 = uint8_t((d1 + 0x40) & 0x80);                                  // :286-287
+    if (d1 != 0 && !btstb(m.b(a1 + off::InteractFlags), IF_NO_ROTATE))  // :288-290
+        d2 = 4;                                                        // :291
+    if (m.b(a1 + boff::AnimFlags) == 0x03) d2 = uint8_t(d2 + 8);       // :294-296
+    uint8_t g = m.b(a1 + off::SpriteGraphic);
+    if (g == SpriteB_Mimic || g == SpriteB_Mushroom) {                 // :299-300, :310-311
+        m.sw(a1 + off::AnimationFrame, g == SpriteB_Mimic ? 0x0000 : 0x000C);  // :301 / :312
+        m.sw(a1 + off::AnimationIndex, 0x0018);                        // :304 _initAmbush
+        m.sb(a1 + off::AIState, 0x10);                                 // :305
+        m.sb(a1 + off::CombatFlags, 0x40);                             // :306
+        return;
+    }
+    m.sw(a1 + off::AnimationIndex, sext8(d2));                         // :316-317
+    m.sw(a1 + off::AnimationFrame, 0);                                 // :318
+    if (!btstb(m.b(a1 + boff::AnimFlags), AF_SINGLE_ORIENT)) {         // :319-320
+        d0 = uint8_t((d0 & 0x40) >> 3);                                // :321-322
+        m.sb(a1 + off::TileSource, uint8_t((m.b(a1 + off::TileSource) & ~(1u << TS_HFLIP)) | d0));  // :323-324
+    }
+}
+
+// RefreshSpriteFacing, spritebehaviours.asm:479-485
+inline void RefreshSpriteFacing(BRam& m, uint32_t a5) {
+    uint8_t d1 = m.b(a5 + off::RotationAndSize) & DIR_MASK;            // :480-481
+    SetSpriteRotationAnimFlags(m, a5, d1);                             // :482-483
+    bset(m, a5 + off::AnimCtrl, AC_FRAME_DIRTY);                       // :484
+    bset(m, a5 + boff::RenderFlags, RF_LAYOUT_DIRTY);                  // :485
+}
+// RefreshFacingIfRotatable, spritebehaviours.asm:464-469
+inline void RefreshFacingIfRotatable(BRam& m, uint32_t a5) {
+    if (btstb(m.b(a5 + off::InteractFlags), IF_NO_ROTATE)) return;    // :465-466
+    RefreshSpriteFacing(m, a5);                                        // :467
+}
+
+// ---------------------------------------------------------------------------
+// CheckSpriteWallSW/NE/NW/SE, gamelogic/collision.asm:253-333 (a0 = a5 = entity)
+// ---------------------------------------------------------------------------
+struct SpriteWallResult {
+    bool carry = false;  // blocked
+    uint8_t d0 = 0;      // the blocking cell & $6F (valid when carry)
+};
+namespace detail {
+inline SpriteWallResult SWallProbeY(BRam& m, uint32_t a5, uint16_t d2, uint8_t d0in) {
+    SpriteWallResult o;
+    o.d0 = d0in;
+    if (btstb(m.b(a5 + off::GroundHeight), 4)) return o;            // :262-263 raft track -> _swallPass
+    uint16_t d1 = m.w(a5 + off::HitBoxXStart);                      // :264
+    uint16_t d4 = m.w(a5 + off::HitBoxXEnd);                        // :265
+    d1 >>= 3; d4 >>= 3;                                             // :266-267
+    d1 = uint16_t((d1 & 0xFF00) | (d1 & 0xFE));                     // :268
+    d4 = uint16_t((d4 & 0xFF00) | (d4 & 0xFE));                     // :269
+    d4 = uint16_t(d4 - d1);                                         // :270
+    d4 >>= 1;                                                       // :271
+    uint16_t d3 = uint16_t(m.w(a5 + off::Z) >> 4);                  // :272-273
+    d2 >>= 4;                                                       // :275
+    d2 = Mul148(m, d2);                                             // :276
+    uint16_t a6 = uint16_t(kHeightMapLo + d2 + d1);                 // :274,277-278
+    const uint8_t mask = 0x6F;                                      // :279
+    if (d4 > 0x100) { m.anomaly = true; d4 = 0; }                   // dbf on a wrapped count
+    for (int n = d4; n >= 0; --n) {                                 // :281-287
+        o.d0 = m.hm(a6) & mask;                                     // :282-283
+        if (uint8_t(d3) < o.d0) { o.carry = true; return o; }       // :284-285 cmp.b d0,d3; bcs
+        a6 = uint16_t(a6 + 2);                                      // :286
+    }
+    return o;                                                       // :289-290 tst.b d0 (carry clear)
+}
+inline SpriteWallResult SWallProbeX(BRam& m, uint32_t a5, uint16_t d2, uint8_t d0in) {
+    SpriteWallResult o;
+    o.d0 = d0in;
+    if (btstb(m.b(a5 + off::GroundHeight), 4)) return o;            // :305-306
+    uint16_t d1 = m.w(a5 + off::HitBoxYStart);                      // :307
+    uint16_t d4 = m.w(a5 + off::HitBoxYEnd);                        // :308
+    d1 >>= 4; d4 >>= 4;                                             // :309-310
+    d4 = uint16_t(d4 - d1);                                         // :311
+    uint16_t d3 = uint16_t(m.w(a5 + off::Z) >> 4);                  // :312-313
+    d1 = Mul148(m, d1);                                             // :315
+    uint16_t a6 = uint16_t(kHeightMapLo + d1);                      // :314,316
+    d2 >>= 3;                                                       // :317
+    d2 = uint16_t((d2 & 0xFF00) | (d2 & 0xFE));                     // :318
+    a6 = uint16_t(a6 + d2);                                         // :319
+    const uint8_t mask = 0x6F;                                      // :320
+    if (d4 > 0x100) { m.anomaly = true; d4 = 0; }
+    for (int n = d4; n >= 0; --n) {                                 // :322-328
+        o.d0 = m.hm(a6) & mask;                                     // :323-324
+        if (uint8_t(d3) < o.d0) { o.carry = true; return o; }       // :325-326
+        a6 = uint16_t(a6 + 0x94);                                   // :327
+    }
+    return o;                                                       // :329
+}
+}  // namespace detail
+inline SpriteWallResult CheckSpriteWallSW(BRam& m, uint32_t a5, uint8_t d0 = 0) { return detail::SWallProbeY(m, a5, m.w(a5 + off::HitBoxYEnd), d0); }    // :253-255
+inline SpriteWallResult CheckSpriteWallNE(BRam& m, uint32_t a5, uint8_t d0 = 0) { return detail::SWallProbeY(m, a5, m.w(a5 + off::HitBoxYStart), d0); }  // :258-259
+inline SpriteWallResult CheckSpriteWallNW(BRam& m, uint32_t a5, uint8_t d0 = 0) { return detail::SWallProbeX(m, a5, m.w(a5 + off::HitBoxXStart), d0); }  // :296-298
+inline SpriteWallResult CheckSpriteWallSE(BRam& m, uint32_t a5, uint8_t d0 = 0) { return detail::SWallProbeX(m, a5, m.w(a5 + off::HitBoxXEnd), d0); }    // :301-302
+
+// ---------------------------------------------------------------------------
+// ApplyContactDamage, spritebehaviours.asm:197-238 (a5 mover, a0 = touched sprite)
+// returns true = carry set = pass through; false = solid (d7 = $FF)
+// ---------------------------------------------------------------------------
+inline bool ApplyContactDamage(BRam& m, uint32_t a5, uint32_t a0) {
+    if (m.b(a5 + off::InteractFlags) & 0x80) {                          // :198-199
+        if (a0 == kPlayer) {                                            // :200-201
+            if (m.playerHurtTimer != 0) return false;                   // :202-203
+            uint8_t d7 = uint8_t((m.b(a5 + off::RotationAndSize) >> 6) | 0x40);  // :204-206
+            m.playerPendingHit = d7;                                    // :207
+            m.sw(kPlayer + off::AttackStrength, m.w(a5 + off::AttackStrength));  // :208
+            uint8_t t = m.b(a5 + off::SpriteType);
+            if (t == SPR_SMLFIREBALL || t == SPR_IFRITFIREBALL || t == SPR_GOLAFIREBALL)  // :209-214
+                bset(m, kPlayer + boff::RenderFlags, RF_HIT_MAGIC);     // :217
+            return false;                                               // :219-222 _cdSolid
+        }
+        if (m.b(a5 + off::SpriteType) == SPR_GOLAFIREBALL &&            // :225-226
+            m.b(a0 + off::SpriteType) == SPR_GOLAFIREBALL)              // :227-228
+            return true;                                                // :229 -> _cdPass
+        return false;
+    }
+    if (a0 != kPlayer) return false;                                    // :232-233 _cdPassive
+    if (m.b(a5 + off::BehavCmd) != BHV_MOVE_TO_TARGET_POSITION) return false;  // :234-235
+    return true;                                                        // :237-238
+}
+
+// ---------------------------------------------------------------------------
+// MoveSpriteForward / MoveSpriteForwardNoClip, spritebehaviours.asm:100-437
+// ---------------------------------------------------------------------------
+struct MoveResult {
+    bool carry = false;  // blocked (the step was reverted)
+    uint8_t d7 = 0;      // when blocked: $00 = wall, $FF = sprite
+    uint8_t d1 = 0;      // when wall-blocked: the blocking cell & $6F (low byte of d1)
+    uint32_t a0 = 0;     // when sprite-blocked: the sprite touched; when wall-blocked: a5
+};
+
+namespace detail {
+// One direction of _moveFwd. axisX: X (SE/NW) else Y (NE/SW); neg: decreasing (NE/NW).
+inline MoveResult MoveDir(BRam& m, uint32_t a5, bool axisX, bool neg) {
+    MoveResult o;
+    const uint32_t lead = axisX ? (neg ? off::HitBoxXStart : off::HitBoxXEnd)
+                                : (neg ? off::HitBoxYStart : off::HitBoxYEnd);
+    const uint32_t s0 = axisX ? off::HitBoxXStart : off::HitBoxYStart;
+    const uint32_t s1 = axisX ? off::HitBoxXEnd : off::HitBoxYEnd;
+    const uint32_t centre = axisX ? off::CentreX : off::CentreY;
+    const uint32_t sub = axisX ? off::SubX : off::SubY;
+    const uint32_t cell = axisX ? off::X : off::Y;
+    const int bit = axisX ? (neg ? ACTB_WALK_NW : ACTB_WALK_SE) : (neg ? ACTB_WALK_NE : ACTB_WALK_SW);
+    auto speed = [&] { return uint16_t(m.w(a5 + off::StateFlags) & 0x000F); };  // move.w StateFlags; andi.w #$F
+    auto step = [&](uint32_t f, bool fwd) {
+        uint16_t d = speed();
+        bool sub_ = (neg == fwd);
+        m.sw(a5 + f, uint16_t(sub_ ? m.w(a5 + f) - d : m.w(a5 + f) + d));
+    };
+
+    uint16_t d1 = m.w(a5 + lead);                                 // NE :126, SE :242, SW :308, NW :374
+    step(s0, true); step(s1, true);                               // :127-130 etc.
+    bool apply = btstb(m.b(a5 + boff::RenderFlags), RF_NOCLIP);   // :131-132 -> _xxApply
+    if (!apply) {
+        uint16_t d0 = m.w(a5 + lead);                             // :133
+        uint8_t n = uint8_t(d0) & 0x08, p = uint8_t(d1) & 0x08;   // :134-135
+        // NE/NW: cmp.b d0,d1; bcc _collide (:136-137, :382-383) -> probe when old < new
+        // SE/SW: cmp.b d0,d1; bls _collide (:248-249, :314-315) -> probe when old > new
+        bool probe = neg ? (p < n) : (p > n);
+        bool blockedByWall = false;
+        if (probe) {
+            SpriteWallResult w;                                   // :138-140 movea.l a5,a0; jsr
+            if (axisX) w = neg ? CheckSpriteWallNW(m, a5, n) : CheckSpriteWallSE(m, a5, n);
+            else w = neg ? CheckSpriteWallNE(m, a5, n) : CheckSpriteWallSW(m, a5, n);
+            if (w.carry) {
+                o.d7 = 0;                                         // :141 clr.b d7
+                o.d1 = w.d0;                                      // :142 move.b d0,d1
+                o.a0 = a5;
+                blockedByWall = true;                             // :143 bra _xxRevert
+            }
+        }
+        if (!blockedByWall) {
+            CollResult c = CollisionDetect(m, uint16_t(a5));      // _xxCollide :157-161
+            o.a0 = c.a0;
+            if (c.carry) {
+                if (ApplyContactDamage(m, a5, c.a0)) apply = true;  // _xxContact :145-147
+                else o.d7 = 0xFF;                                   // :219-220
+            } else {
+                apply = true;
+            }
+        }
+        if (!apply) {                                             // _xxRevert :149-155
+            step(s0, false); step(s1, false);
+            o.carry = true;
+            return o;
+        }
+    }
+    // _xxApply (:163-179 NE, :279-295 SE, :345-361 SW, :411-427 NW)
+    uint16_t d0 = m.w(a5 + centre);
+    d1 = d0;
+    uint16_t d2 = speed();
+    d0 = uint16_t(neg ? d0 - d2 : d0 + d2);
+    m.sw(a5 + centre, d0);
+    m.sb(a5 + sub, uint8_t(d0) & 0x0F);
+    uint8_t n = uint8_t(d0) & 0x08, p = uint8_t(d1) & 0x08;
+    // NE/NW: cmp.b d0,d1; bcc _flags  -> cross when old < new
+    // SE/SW: cmp.b d1,d0; bcc _flags  -> cross when new < old
+    bool cross = neg ? (p < n) : (n < p);
+    if (cross) {
+        m.sb(a5 + cell, uint8_t(neg ? m.b(a5 + cell) - 1 : m.b(a5 + cell) + 1));
+        int16_t dh = axisX ? 2 : 0x94;
+        m.sw(a5 + off::HeightmapOffset, uint16_t(m.w(a5 + off::HeightmapOffset) + (neg ? -dh : dh)));
+        m.sw(a5 + off::GroundHeight, m.hmWord(m.w(a5 + off::HeightmapOffset)));  // movea.w; move.w (a6)
+    }
+    if (!btstb(m.b(a5 + off::QueuedAction), ACTBH_RIDING)) {      // _xxFlags
+        bset(m, a5 + off::Action1, bit);
+        bset(m, a5 + off::MovedDirFlags, bit);
+    }
+    o.carry = false;                                              // _xxDone: tst.b d0
+    return o;
+}
+}  // namespace detail
+
+// _moveFwd dispatch, spritebehaviours.asm:116-123
+inline MoveResult MoveFwd(BRam& m, uint32_t a5) {
+    uint8_t d0 = m.b(a5 + off::RotationAndSize) & DIR_MASK;
+    if (d0 == DIR_NE) return detail::MoveDir(m, a5, false, true);
+    if (d0 > DIR_SW) return detail::MoveDir(m, a5, true, true);   // NW
+    if (d0 == DIR_SW) return detail::MoveDir(m, a5, false, false);
+    return detail::MoveDir(m, a5, true, false);                   // SE
+}
+// MoveSpriteForward, spritebehaviours.asm:113-114
+inline MoveResult MoveSpriteForward(BRam& m, uint32_t a5) {
+    bclr(m, a5 + boff::RenderFlags, RF_NOCLIP);
+    return MoveFwd(m, a5);
+}
+// MoveSpriteForwardNoClip, spritebehaviours.asm:100-104 (bclr leaves carry)
+inline MoveResult MoveSpriteForwardNoClip(BRam& m, uint32_t a5) {
+    bset(m, a5 + boff::RenderFlags, RF_NOCLIP);
+    MoveResult r = MoveFwd(m, a5);
+    bclr(m, a5 + boff::RenderFlags, RF_NOCLIP);
+    return r;
+}
+
+// ---------------------------------------------------------------------------
+// Vertical movement helpers, spritebehaviours.asm:1518-1714
+// ---------------------------------------------------------------------------
+// RaiseSpriteZ :1529-1544; returns false when Speed == 0 (_rzAbort pops the caller)
+inline bool RaiseSpriteZ(BRam& m, uint32_t a5) {
+    uint16_t d0 = m.b(a5 + off::Speed);                          // :1530-1531
+    if (d0 == 0) return false;                                   // :1532
+    m.sw(a5 + off::HitBoxZEnd, uint16_t(m.w(a5 + off::HitBoxZEnd) + d0));  // :1533
+    uint32_t z = uint32_t(m.w(a5 + off::Z)) + d0;                // :1534
+    m.sw(a5 + off::Z, uint16_t(z));
+    if (z > 0xFFFF) bchg(m, a5 + off::InteractFlags, IF_NO_DRAW);  // :1535-1536 bcc; bchg
+    return true;
+}
+// UndoRaiseSpriteZ :1518-1522
+inline void UndoRaiseSpriteZ(BRam& m, uint32_t a5) {
+    uint16_t d0 = m.b(a5 + off::Speed);
+    m.sw(a5 + off::Z, uint16_t(m.w(a5 + off::Z) - d0));
+    m.sw(a5 + off::HitBoxZEnd, uint16_t(m.w(a5 + off::HitBoxZEnd) - d0));
+}
+// LowerSpriteZ :1609-1624
+inline bool LowerSpriteZ(BRam& m, uint32_t a5) {
+    uint16_t d0 = m.b(a5 + off::Speed);                          // :1610-1611
+    if (d0 == 0) return false;                                   // :1612
+    m.sw(a5 + off::HitBoxZEnd, uint16_t(m.w(a5 + off::HitBoxZEnd) - d0));  // :1613
+    uint16_t z = m.w(a5 + off::Z);
+    m.sw(a5 + off::Z, uint16_t(z - d0));                         // :1614
+    if (z < d0) bchg(m, a5 + off::InteractFlags, IF_NO_DRAW);    // :1615-1616 (borrow)
+    return true;
+}
+// UndoLowerSpriteZ :1570-1574
+inline void UndoLowerSpriteZ(BRam& m, uint32_t a5) {
+    uint16_t d0 = m.b(a5 + off::Speed);
+    m.sw(a5 + off::Z, uint16_t(m.w(a5 + off::Z) + d0));
+    m.sw(a5 + off::HitBoxZEnd, uint16_t(m.w(a5 + off::HitBoxZEnd) + d0));
+}
+// CheckZMoveCollision :1582-1605; true = carry = blocked
+inline bool CheckZMoveCollision(BRam& m, uint32_t a5) {
+    CollResult c = CollisionDetect(m, uint16_t(a5));             // :1583-1585
+    if (!c.carry) return false;                                  // :1586 -> _zcClear
+    if (!(m.b(a5 + off::InteractFlags) & 0x80)) return true;     // :1587-1588 -> _zcBlocked
+    if (c.a0 == kPlayer) {                                       // :1589-1590
+        m.playerPendingHit = 0x80;                               // :1591
+        m.sw(kPlayer + off::AttackStrength, m.w(a5 + off::AttackStrength));  // :1592
+        return true;
+    }
+    if (m.b(a5 + off::SpriteType) == SPR_GOLAFIREBALL &&         // :1599-1602
+        m.b(c.a0 + off::SpriteType) == SPR_GOLAFIREBALL)
+        return false;
+    return true;
+}
+// MoveSpriteDownToFloor :1688-1714; true = carry = landed/blocked (step undone)
+inline bool MoveSpriteDownToFloor(BRam& m, uint32_t a5) {
+    uint16_t d7 = m.w(a5 + off::Z);                              // :1689-1690
+    uint16_t d4 = GetHighestFloorUnder(m, a5, d7).d4;            // :1691
+    uint16_t d0 = m.b(a5 + off::Speed);                          // :1692-1693
+    m.sw(a5 + off::HitBoxZEnd, uint16_t(m.w(a5 + off::HitBoxZEnd) - d0));  // :1694
+    uint16_t z = m.w(a5 + off::Z);
+    m.sw(a5 + off::Z, uint16_t(z - d0));                         // :1695
+    bool landed = z < d0;                                        // :1696 bcs
+    if (!landed) landed = CheckZMoveCollision(m, a5);            // :1697-1700
+    if (!landed) landed = d4 > m.w(a5 + off::Z);                 // :1708-1710 cmp.w Z,d4; bhi
+    if (landed) { UndoLowerSpriteZ(m, a5); return true; }        // :1702-1705
+    bset(m, a5 + off::Action1, ACTB_FALL);                       // :1711
+    return false;                                                // :1712-1713
+}
+
+// ---------------------------------------------------------------------------
+// Steering shared by FollowPlayerStep / FleePlayer / MoveToTargetPosition,
+// spritebehaviours.asm:1006-1302. d2/d3 = wanted X/Y directions ($FF = none).
+// ---------------------------------------------------------------------------
+namespace detail {
+inline void SetDir(BRam& m, uint32_t a5, uint8_t v) {  // andi.b #$3F,RotSize; or.b v,RotSize
+    m.sb(a5 + off::RotationAndSize, uint8_t((m.b(a5 + off::RotationAndSize) & 0x3F) | v));
+}
+inline void FlipDir(BRam& m, uint32_t a5) {            // eori.b #DIR_FLIP,RotSize
+    m.sb(a5 + off::RotationAndSize, uint8_t(m.b(a5 + off::RotationAndSize) ^ DIR_FLIP));
+}
+inline uint8_t Ror2(uint8_t v) { return uint8_t((v >> 2) | (v << 6)); }
+// The ledge/jump test after a blocked step (_xmLedgeChk/_xmJumpChk :1031-1055 and
+// its copies _ty* :1080-1106, _ym* :1170-1194, _tx* :1219-1245).
+// true = rts (jumping or jump started); false = take the fallback.
+inline bool BlockedJump(BRam& m, uint32_t a5, const MoveResult& mv) {
+    if (mv.d7 != 0) {                                                   // tst.b d7
+        uint16_t d7 = uint16_t(m.w(mv.a0 + off::HitBoxZEnd) - m.w(a5 + off::Z));
+        if (d7 > 0x0010) return false;                                  // cmpi.w #$10; bhi
+    } else {
+        uint16_t d1 = mv.d1 & 0x004F;                                   // andi.w #$4F,d1
+        uint16_t d0 = uint16_t((m.w(a5 + off::Z) >> 4) + 1);            // lsr.w #4; addq.w #1
+        if (uint16_t(d1 - d0) != 0) return false;
+    }
+    if (btstb(m.b(a5 + off::Action1), ACTB_FALL)) return false;
+    if (btstb(m.b(a5 + off::Action1), ACTB_JUMP)) return true;
+    bset(m, a5 + off::JumpRate, 7);
+    return true;
+}
+}  // namespace detail
+
+// _steerToTarget :1006-1295 (also _mttDispatch :923-930, same dispatch)
+inline void SteerToTarget(BRam& m, uint32_t a5, uint8_t d2, uint8_t d3) {
+    using namespace detail;
+    uint8_t d4 = m.b(a5 + off::RotationAndSize) & DIR_MASK;             // :1007-1008
+    auto Try = [&] { return MoveSpriteForward(m, a5); };                // TryStepForward :1299-1302
+
+    auto fwdXMatch = [&] {                                              // :1028-1073
+        MoveResult mv = Try();
+        if (!mv.carry) return;
+        if (BlockedJump(m, a5, mv)) return;
+        d3 &= 0x80; SetDir(m, a5, d3);                                  // _xmSideStep :1058-1060
+        if (!Try().carry) return;
+        d3 ^= DIR_FLIP; d3 &= 0xC0; SetDir(m, a5, d3);                  // :1063-1066
+        if (!Try().carry) return;
+        d2 ^= DIR_FLIP; d2 &= 0xC0; SetDir(m, a5, d2);                  // :1069-1073
+        Try();
+    };
+    auto turnToY = [&] {                                                // :1075-1123
+        if (d3 == 0xFF) { LoadNextCmd(m, a5, 2); return; }              // :1076-1077 _loadNext2
+        SetDir(m, a5, d3);                                              // :1078-1079
+        MoveResult mv = Try();
+        if (!mv.carry) return;
+        if (BlockedJump(m, a5, mv)) return;
+        SetDir(m, a5, d4);                                              // _tyFallback :1109-1110
+        if (!Try().carry) return;
+        d3 &= 0xC0; SetDir(m, a5, d3); FlipDir(m, a5);                  // :1113-1116
+        if (!Try().carry) return;
+        d4 &= 0xC0; SetDir(m, a5, d4); FlipDir(m, a5);                  // :1119-1123
+        Try();
+    };
+    auto xOpposed = [&] {                                               // :1125-1151
+        if (d3 == 0xFF) d3 = uint8_t(Ror2(m.vblankCounterLow) & 0xC0);  // :1126-1130
+        d3 &= 0x80; SetDir(m, a5, d3);                                  // _xoTryY :1133-1135
+        if (!Try().carry) return;
+        d4 &= 0xC0; SetDir(m, a5, d4);                                  // :1138-1140
+        if (!Try().carry) return;
+        SetDir(m, a5, d4); FlipDir(m, a5);                              // :1143-1145
+        if (!Try().carry) return;
+        SetDir(m, a5, d3); FlipDir(m, a5);                              // :1148-1151
+        Try();
+    };
+    auto fwdYMatch = [&] {                                              // :1167-1212
+        MoveResult mv = Try();
+        if (!mv.carry) return;
+        if (BlockedJump(m, a5, mv)) return;
+        d2 |= 0x40; d2 &= 0xC0; SetDir(m, a5, d2);                      // _ymSideStep :1197-1200
+        if (!Try().carry) return;
+        d2 ^= DIR_FLIP; SetDir(m, a5, d2);                              // :1203-1205
+        if (!Try().carry) return;
+        d3 ^= DIR_FLIP; d3 &= 0xC0; SetDir(m, a5, d3);                  // :1208-1212
+        Try();
+    };
+    auto turnToX = [&] {                                                // :1214-1262
+        if (d2 == 0xFF) { LoadNextCmd(m, a5, 2); return; }              // :1215-1216
+        SetDir(m, a5, d2);                                              // :1217-1218
+        MoveResult mv = Try();
+        if (!mv.carry) return;
+        if (BlockedJump(m, a5, mv)) return;
+        SetDir(m, a5, d4);                                              // _txFallback :1248-1249
+        if (!Try().carry) return;
+        d2 &= 0xC0; SetDir(m, a5, d2); FlipDir(m, a5);                  // :1252-1255
+        if (!Try().carry) return;
+        d4 &= 0xC0; SetDir(m, a5, d4); FlipDir(m, a5);                  // :1258-1262
+        Try();
+    };
+    auto yOpposed = [&] {                                               // :1264-1293
+        if (d2 == 0xFF) d2 = uint8_t(Ror2(m.vblankCounterLow) & 0xC0);  // :1265-1269
+        d2 |= 0x40; d2 &= 0xC0; SetDir(m, a5, d2);                      // _yoTryX :1272-1275
+        if (!Try().carry) return;
+        d4 &= 0xC0; SetDir(m, a5, d4);                                  // :1278-1280
+        if (!Try().carry) return;
+        d4 &= 0xC0; SetDir(m, a5, d4); FlipDir(m, a5);                  // :1283-1286
+        if (!Try().carry) return;
+        d2 &= 0xC0; SetDir(m, a5, d2); FlipDir(m, a5);                  // :1289-1293
+        Try();
+    };
+
+    if (d4 == DIR_NE) {                                                 // _steerNE :1153-1158
+        if (d3 == 0x00) return fwdYMatch();
+        if (d3 == 0x80) return yOpposed();
+        return turnToX();
+    }
+    if (d4 < DIR_SW) {                                                  // _steerSE :1021-1026
+        if (d2 == 0x40) return fwdXMatch();
+        if (d2 == 0xC0) return xOpposed();
+        return turnToY();
+    }
+    if (d4 == DIR_SW) {                                                 // _steerSW :1160-1165
+        if (d3 == 0x80) return fwdYMatch();
+        if (d3 == 0x00) return yOpposed();
+        return turnToX();
+    }
+    if (d2 == 0xC0) return fwdXMatch();                                 // _steerNW :1014-1019
+    if (d2 == 0x40) return xOpposed();
+    return turnToY();
+}
+
+// FollowPlayerStep, spritebehaviours.asm:958-1004
+inline void FollowPlayerStep(BRam& m, uint32_t a5) {
+    uint16_t px = m.w(kPlayer + off::CentreX), py = m.w(kPlayer + off::CentreY);  // :959-960
+    uint16_t d0 = m.w(a5 + off::CentreX), d1 = m.w(a5 + off::CentreY);           // :961-962
+    uint8_t d2, d3;
+    d0 = uint16_t(d0 - px);                                             // :963
+    if (d0 == 0) d2 = 0xFF;                                             // :964, :975
+    else if (!(d0 & 0x8000)) d2 = DIR_NW;                               // :965, :971
+    else { d0 = uint16_t(-d0); d2 = DIR_SE; }                           // :966-968
+    d1 = uint16_t(d1 - py);                                             // :978
+    if (d1 == 0) d3 = 0xFF;                                             // :979, :990
+    else if (!(d1 & 0x8000)) d3 = 0x00;                                 // :980, :986
+    else { d1 = uint16_t(-d1); d3 = DIR_SW; }                           // :981-983
+    if (!(uint8_t(d0) > 0x0F) && !(uint8_t(d1) > 0x0F)) {               // _fpNearChk :993-996 (byte compares)
+        if (d2 != 0xFF) d2 ^= DIR_FLIP;                                 // :997-999
+        if (d3 != 0xFF) d3 ^= DIR_FLIP;                                 // :1002-1004
+    }
+    SteerToTarget(m, a5, d2, d3);
+}
+
+// ---------------------------------------------------------------------------
+// Command handlers. Return true = the handler branches back to ProcessNextCmd
+// (same tick); false = rts (tick ends for this entity).
+// ---------------------------------------------------------------------------
+inline bool Next1(BRam& m, uint32_t a5) { LoadNextCmd(m, a5, 1); return true; }  // ProcessNextCmdImmediately_1 :17-20
+inline bool Next2(BRam& m, uint32_t a5) { LoadNextCmd(m, a5, 2); return true; }  // ProcessNextCmdImmediately_2 :24-27
+inline uint8_t Param(const BRam& m, uint32_t a5) { return m.b(a5 + off::BehavParam); }
+inline uint8_t DecParam(BRam& m, uint32_t a5) {  // subq.b #1,BehavParam(a5)
+    uint8_t v = uint8_t(Param(m, a5) - 1);
+    m.sb(a5 + off::BehavParam, v);
+    return v;
+}
+
+// $00 EB_Pause :40-47
+inline bool EB_Pause(BRam& m, uint32_t a5) {
+    if (DecParam(m, a5) == 0) LoadNextCmd(m, a5, 2);
+    return false;
+}
+// $01 EB_MoveTimed :65-72
+inline bool EB_MoveTimed(BRam& m, uint32_t a5) {
+    MoveSpriteForward(m, a5);
+    if (DecParam(m, a5) != 0) return false;
+    return Next2(m, a5);
+}
+// $2A EB_MoveRandomTime :51-62, then falls into EB_MoveTimed
+inline bool EB_MoveRandomTime(BRam& m, uint32_t a5) {
+    uint16_t d6 = Param(m, a5);                                         // :52-53
+    uint32_t d7 = GenerateRandomNumber(m, d6);                          // :54
+    uint32_t a6 = rl(m, a5 + off::BehaviourLUTPtr);                     // :55
+    d6 = m.romB(a6 + 2);                                                // :56-57
+    d6 = uint16_t(d6 - uint16_t(d7));                                   // :58
+    d6 = uint16_t((d6 & 0xFF00) | uint8_t(d6 + 1));                     // :59 addq.b
+    m.sb(a5 + off::BehavParam, uint8_t(d6));                            // :60
+    wl(m, a5 + off::BehaviourLUTPtr, a6 + 1);                           // :61
+    m.sb(a5 + off::BehavCmd, BHV_MOVE_TIMED);                           // :62
+    return EB_MoveTimed(m, a5);
+}
+// $11 EB_MoveRelative :75-84
+inline bool EB_MoveRelative(BRam& m, uint32_t a5) {
+    if (MoveSpriteForward(m, a5).carry) return false;
+    if (DecParam(m, a5) == 0) LoadNextCmd(m, a5, 2);
+    return false;
+}
+// $4F EB_MoveNoClip :87-96
+inline bool EB_MoveNoClip(BRam& m, uint32_t a5) {
+    if (MoveSpriteForwardNoClip(m, a5).carry) return false;
+    if (DecParam(m, a5) == 0) LoadNextCmd(m, a5, 2);
+    return false;
+}
+// $13 EB_MoveUntilCollision :787-793
+inline bool EB_MoveUntilCollision(BRam& m, uint32_t a5) {
+    if (!MoveSpriteForward(m, a5).carry) return false;
+    return Next1(m, a5);
+}
+// $12 EB_GoToInstruction :796-801
+inline bool EB_GoToInstruction(BRam& m, uint32_t a5) {
+    int32_t d0 = int8_t(Param(m, a5));                                  // :797-799 ext.w; ext.l
+    LoadNextCmd(m, a5, d0);                                             // :800
+    return true;                                                        // :801
+}
+
+// Set-direction primitives :512-550 (each consumes a 1-byte record, no refresh)
+inline void EB_SetDirCW(BRam& m, uint32_t a5) {                         // $08 :512-519
+    uint8_t d0 = m.b(a5 + off::RotationAndSize);
+    m.sb(a5 + off::RotationAndSize, uint8_t(d0 & ~DIR_MASK));
+    d0 = uint8_t((d0 + 0x40) & 0xC0);
+    m.sb(a5 + off::RotationAndSize, uint8_t(m.b(a5 + off::RotationAndSize) | d0));
+    LoadNextCmd(m, a5, 1);
+}
+inline void EB_SetDirCCW(BRam& m, uint32_t a5) {                        // $09 :521-528
+    uint8_t d0 = m.b(a5 + off::RotationAndSize);
+    m.sb(a5 + off::RotationAndSize, uint8_t(d0 & ~DIR_MASK));
+    d0 = uint8_t((d0 - 0x40) & 0xC0);
+    m.sb(a5 + off::RotationAndSize, uint8_t(m.b(a5 + off::RotationAndSize) | d0));
+    LoadNextCmd(m, a5, 1);
+}
+inline void EB_SetDirAbs(BRam& m, uint32_t a5, uint8_t dir) {           // $0A-$0D :530-550
+    if (dir == DIR_NW) {                                                // $0D :547-549 ori.b only
+        m.sb(a5 + off::RotationAndSize, uint8_t(m.b(a5 + off::RotationAndSize) | DIR_NW));
+    } else {
+        m.sb(a5 + off::RotationAndSize, uint8_t(m.b(a5 + off::RotationAndSize) & ~DIR_MASK));
+        if (dir) m.sb(a5 + off::RotationAndSize, uint8_t(m.b(a5 + off::RotationAndSize) | dir));
+    }
+    LoadNextCmd(m, a5, 1);
+}
+inline void EB_SetDirRandom(BRam& m, uint32_t a5) {                     // $15 :560-567
+    uint8_t d7 = uint8_t(GenerateRandomNumber(m, 0x0100)) & 0xC0;       // :561-563
+    m.sb(a5 + off::RotationAndSize, uint8_t((m.b(a5 + off::RotationAndSize) & ~DIR_MASK) | d7));  // :564-565
+    LoadNextCmd(m, a5, 1);
+}
+inline void EB_SetDir180(BRam& m, uint32_t a5) {                        // $24 :578-581
+    m.sb(a5 + off::RotationAndSize, uint8_t(m.b(a5 + off::RotationAndSize) ^ DIR_FLIP));
+    LoadNextCmd(m, a5, 1);
+}
+
+// $5B EB_SetTargetPosition :866-875
+inline bool EB_SetTargetPosition(BRam& m, uint32_t a5) {
+    uint32_t a6 = rl(m, a5 + off::BehaviourLUTPtr);
+    m.sb(a5 + boff::TargetX, m.romB(a6 + 1));
+    m.sb(a5 + boff::TargetX + 1, m.romB(a6 + 2));
+    m.sb(a5 + boff::TargetY, m.romB(a6 + 3));
+    m.sb(a5 + boff::TargetY + 1, m.romB(a6 + 4));
+    LoadNextCmd(m, a5, 5);
+    return true;
+}
+// $5C EB_MoveToTargetPosition :879-930
+inline bool EB_MoveToTargetPosition(BRam& m, uint32_t a5) {
+    uint16_t d2 = m.w(a5 + boff::TargetX), d3 = m.w(a5 + boff::TargetY);   // :880-881
+    uint16_t d0 = m.w(a5 + off::CentreX), d1 = m.w(a5 + off::CentreY);     // :882-883
+    d0 &= 0xFFFC; d1 &= 0xFFFC; d2 &= 0xFFFC; d3 &= 0xFFFC;                 // :884-887
+    if (d0 == d2 && d1 == d3) return Next1(m, a5);                          // :888-891
+    uint8_t x, y;
+    d0 = uint16_t(d0 - d2);                                                 // _mttDeltas :894
+    if (d0 == 0) x = 0xFF;                                                  // :895, :906
+    else if (!(d0 & 0x8000)) x = DIR_NW;                                    // :896, :902
+    else x = DIR_SE;                                                        // :897-899
+    d1 = uint16_t(d1 - d3);                                                 // :909
+    if (d1 == 0) y = 0xFF;                                                  // :910, :921
+    else if (!(d1 & 0x8000)) y = 0x00;                                      // :911, :917
+    else y = DIR_SW;                                                        // :912-914
+    SteerToTarget(m, a5, x, y);                                             // _mttDispatch :924-930
+    return false;
+}
+// $2C EB_FollowPlayerNoJump :933-938
+inline bool EB_FollowPlayerNoJump(BRam& m, uint32_t a5) {
+    if (DecParam(m, a5) == 0) return Next2(m, a5);                          // :934-935 -> _nextCmd2
+    FollowPlayerStep(m, a5);                                                // :936
+    bclr(m, a5 + off::JumpRate, 7);                                         // :937
+    return false;
+}
+// $26 EB_FollowPlayerWithJump :941-946
+inline bool EB_FollowPlayerWithJump(BRam& m, uint32_t a5) {
+    if (DecParam(m, a5) != 0) { FollowPlayerStep(m, a5); return false; }   // :942-943
+    return Next2(m, a5);                                                    // :945-946
+}
+// $33 EB_FleePlayer :827-862
+inline bool EB_FleePlayer(BRam& m, uint32_t a5) {
+    if (DecParam(m, a5) == 0) return Next2(m, a5);                          // :828-829
+    uint16_t d0 = uint16_t(m.w(a5 + off::CentreX) - m.w(kPlayer + off::CentreX));  // :830, :832
+    uint16_t d1 = uint16_t(m.w(a5 + off::CentreY) - m.w(kPlayer + off::CentreY));  // :831, :847
+    uint8_t x = d0 == 0 ? 0xFF : (!(d0 & 0x8000) ? DIR_SE : DIR_NW);        // :833-844
+    uint8_t y = d1 == 0 ? 0xFF : (!(d1 & 0x8000) ? DIR_SW : 0x00);          // :848-859
+    SteerToTarget(m, a5, x, y);                                             // :862
+    return false;
+}
+
+// $30/$3A/$31/$3B/$3C/$3D/$3F/$40 vertical movement :1503-1686
+inline bool EB_MoveUpRelative(BRam& m, uint32_t a5) {                       // $30 :1503-1515
+    if (!RaiseSpriteZ(m, a5)) return false;
+    if (CheckZMoveCollision(m, a5)) { UndoRaiseSpriteZ(m, a5); return false; }
+    bset(m, a5 + off::Action1, ACTB_JUMP);
+    if (DecParam(m, a5) == 0) LoadNextCmd(m, a5, 2);
+    return false;
+}
+inline bool EB_MoveUpTimed(BRam& m, uint32_t a5) {                          // $3A :1546-1551
+    if (!RaiseSpriteZ(m, a5)) return false;
+    if (!CheckZMoveCollision(m, a5)) bset(m, a5 + off::Action1, ACTB_JUMP);
+    else UndoRaiseSpriteZ(m, a5);
+    if (DecParam(m, a5) == 0) LoadNextCmd(m, a5, 2);
+    return false;
+}
+inline bool EB_MoveDownRelative(BRam& m, uint32_t a5) {                     // $31 :1555-1567
+    if (!LowerSpriteZ(m, a5)) return false;
+    if (CheckZMoveCollision(m, a5)) { UndoLowerSpriteZ(m, a5); return false; }
+    bset(m, a5 + off::Action1, ACTB_FALL);
+    if (DecParam(m, a5) == 0) LoadNextCmd(m, a5, 2);
+    return false;
+}
+inline bool EB_MoveDownTimed(BRam& m, uint32_t a5) {                        // $3B :1626-1631
+    if (!LowerSpriteZ(m, a5)) return false;
+    if (!CheckZMoveCollision(m, a5)) bset(m, a5 + off::Action1, ACTB_FALL);
+    else UndoLowerSpriteZ(m, a5);
+    if (DecParam(m, a5) == 0) LoadNextCmd(m, a5, 2);
+    return false;
+}
+inline bool EB_MoveUpAbsolute(BRam& m, uint32_t a5) {                       // $3C :1634-1645
+    if (!RaiseSpriteZ(m, a5)) return false;
+    if (CheckZMoveCollision(m, a5)) { UndoRaiseSpriteZ(m, a5); return false; }
+    bset(m, a5 + off::Action1, ACTB_JUMP);
+    if (m.w(a5 + off::Z) < uint16_t(Param(m, a5))) return false;            // cmp.w d1,d0; bcs
+    LoadNextCmd(m, a5, 2);
+    return false;
+}
+inline bool EB_MoveDownAbsolute(BRam& m, uint32_t a5) {                     // $3D :1648-1659
+    if (!LowerSpriteZ(m, a5)) return false;
+    if (CheckZMoveCollision(m, a5)) { UndoLowerSpriteZ(m, a5); return false; }
+    bset(m, a5 + off::Action1, ACTB_FALL);
+    if (m.w(a5 + off::Z) > uint16_t(Param(m, a5))) return false;            // cmp.w d1,d0; bhi
+    LoadNextCmd(m, a5, 2);
+    return false;
+}
+inline bool EB_MoveUpUntilCollision(BRam& m, uint32_t a5) {                 // $3F :1663-1673
+    if (!RaiseSpriteZ(m, a5)) return false;
+    if (!CheckZMoveCollision(m, a5)) { bset(m, a5 + off::Action1, ACTB_JUMP); return false; }
+    UndoRaiseSpriteZ(m, a5);
+    LoadNextCmd(m, a5, 1);
+    return false;
+}
+inline bool EB_MoveDownUntilCollision(BRam& m, uint32_t a5) {               // $40 :1676-1683
+    if (MoveSpriteDownToFloor(m, a5)) LoadNextCmd(m, a5, 1);
+    return false;
+}
+// $4B EB_MoveToXYPosImmediate :1850-1858
+inline bool EB_MoveToXYPosImmediate(BRam& m, uint32_t a5) {
+    m.sb(a5 + off::X, Param(m, a5));
+    m.sb(a5 + off::Y, m.romB(rl(m, a5 + off::BehaviourLUTPtr) + 2));
+    CalcSpriteHitbox(m, a5);
+    LoadNextCmd(m, a5, 3);
+    return true;
+}
+// $4C EB_MoveToZPosImmediate :1861-1867
+inline bool EB_MoveToZPosImmediate(BRam& m, uint32_t a5) {
+    m.sw(a5 + off::Z, Param(m, a5));
+    CalcSpriteHitbox(m, a5);
+    return Next2(m, a5);
+}
+// $5D EB_RepeatBegin :2239-2248
+inline bool EB_RepeatBegin(BRam& m, uint32_t a5) {
+    uint8_t d0 = Param(m, a5);
+    if (d0 != 0) m.sb(a5 + boff::RepeatCount, d0);
+    wl(m, a5 + boff::RepeatPtr, rl(m, a5 + off::BehaviourLUTPtr) + 2);
+    return Next2(m, a5);
+}
+// $5E EB_RepeatEnd :2251-2258
+inline bool EB_RepeatEnd(BRam& m, uint32_t a5) {
+    uint8_t c = uint8_t(m.b(a5 + boff::RepeatCount) - 1);
+    m.sb(a5 + boff::RepeatCount, c);
+    if (c == 0) return Next1(m, a5);
+    wl(m, a5 + off::BehaviourLUTPtr, rl(m, a5 + boff::RepeatPtr));
+    LoadNextCmd(m, a5, 0);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// ProcessNextCmd, sprites/spritebehaviourjumptable.asm:10-121
+// ---------------------------------------------------------------------------
+inline bool Dispatch(BRam& m, uint32_t a5, uint8_t cmd) {
+    switch (cmd) {
+    case BHV_PAUSE: return EB_Pause(m, a5);
+    case BHV_MOVE_TIMED: return EB_MoveTimed(m, a5);
+    // $02-$07 EB_TurnXX :488-510: set-dir then RefreshFacingIfRotatable, rts
+    case BHV_TURN_CW: EB_SetDirCW(m, a5); RefreshFacingIfRotatable(m, a5); return false;
+    case BHV_TURN_CCW: EB_SetDirCCW(m, a5); RefreshFacingIfRotatable(m, a5); return false;
+    case BHV_TURN_NE: case BHV_TURN_SE: case BHV_TURN_SW: case BHV_TURN_NW:
+        EB_SetDirAbs(m, a5, uint8_t((cmd - BHV_TURN_NE) << 6)); RefreshFacingIfRotatable(m, a5); return false;
+    case BHV_SET_DIR_CW: EB_SetDirCW(m, a5); return false;
+    case BHV_SET_DIR_CCW: EB_SetDirCCW(m, a5); return false;
+    case BHV_SET_DIR_NE: case BHV_SET_DIR_SE: case BHV_SET_DIR_SW: case BHV_SET_DIR_NW:
+        EB_SetDirAbs(m, a5, uint8_t((cmd - BHV_SET_DIR_NE) << 6)); return false;
+    case BHV_MAKE_VISIBLE: bclr(m, a5 + off::InteractFlags, IF_NO_DRAW); return Next1(m, a5);   // :583-585
+    case BHV_MAKE_INVISIBLE: bset(m, a5 + off::InteractFlags, IF_NO_DRAW); return Next1(m, a5); // :587-589
+    case BHV_MOVE_RELATIVE: return EB_MoveRelative(m, a5);
+    case BHV_GOTO_INSTRUCTION: return EB_GoToInstruction(m, a5);
+    case BHV_MOVE_UNTIL_COLLISION: return EB_MoveUntilCollision(m, a5);
+    case BHV_TURN_RANDOM: EB_SetDirRandom(m, a5); RefreshFacingIfRotatable(m, a5); return false;  // :556-558
+    case BHV_SET_DIR_RANDOM: EB_SetDirRandom(m, a5); return false;
+    case BHV_TURN_RANDOM_IMM: EB_SetDirRandom(m, a5); RefreshFacingIfRotatable(m, a5); return true;  // :552-554
+    // $18-$1D EB_TurnXXImmediate :439-461: bsr EB_TurnXX; bra ProcessNextCmd
+    case BHV_TURN_CW_IMM: EB_SetDirCW(m, a5); RefreshFacingIfRotatable(m, a5); return true;
+    case BHV_TURN_CCW_IMM: EB_SetDirCCW(m, a5); RefreshFacingIfRotatable(m, a5); return true;
+    case BHV_TURN_NE_IMM: case BHV_TURN_SE_IMM: case BHV_TURN_SW_IMM: case BHV_TURN_NW_IMM:
+        EB_SetDirAbs(m, a5, uint8_t((cmd - BHV_TURN_NE_IMM) << 6)); RefreshFacingIfRotatable(m, a5); return true;
+    case BHV_FREEZE: m.sb(a5 + off::Speed, 0); return Next1(m, a5);        // :804-806
+    case BHV_SET_SPEED_1: m.sb(a5 + off::Speed, 1); return Next1(m, a5);   // :808-810
+    case BHV_SET_SPEED_2: m.sb(a5 + off::Speed, 2); return Next1(m, a5);   // :812-814
+    case BHV_SET_SPEED_4: m.sb(a5 + off::Speed, 4); return Next1(m, a5);   // :816-818
+    case BHV_SET_SPEED_8: m.sb(a5 + off::Speed, 8); return Next1(m, a5);   // :820-822
+    case BHV_TURN_180: EB_SetDir180(m, a5); RefreshFacingIfRotatable(m, a5); return false;    // :573-576
+    case BHV_SET_DIR_180: EB_SetDir180(m, a5); return false;
+    case BHV_TURN_180_IMM: EB_SetDir180(m, a5); RefreshFacingIfRotatable(m, a5); return true; // :569-571
+    case BHV_FOLLOW_PLAYER_JUMP: return EB_FollowPlayerWithJump(m, a5);
+    case BHV_JUMP: bset(m, a5 + off::JumpRate, 7); return Next1(m, a5);    // :1306-1308
+    case BHV_ENABLE_ROTATION: bclr(m, a5 + off::InteractFlags, IF_NO_ROTATE); return Next1(m, a5);  // :1310-1312
+    case BHV_DISABLE_ROTATION: bset(m, a5 + off::InteractFlags, IF_NO_ROTATE); return Next1(m, a5); // :1314-1316
+    case BHV_MOVE_RANDOM_TIME: return EB_MoveRandomTime(m, a5);
+    case BHV_FOLLOW_PLAYER_NO_JUMP: return EB_FollowPlayerNoJump(m, a5);
+    case BHV_MOVE_UP_RELATIVE: return EB_MoveUpRelative(m, a5);
+    case BHV_MOVE_DOWN_RELATIVE: return EB_MoveDownRelative(m, a5);
+    case BHV_FLEE_PLAYER: return EB_FleePlayer(m, a5);
+    case BHV_PAUSE_4S:                                                     // :1727-1731
+        if (m.playbackInput) m.playbackInput(m, 0x09);
+        else m.log.push_back("PlaybackInput:9");
+        m.sw(kPlayer + off::QueuedAction, 0);                              // clr.w Player_Action
+        return Next1(m, a5);
+    case BHV_ENABLE_GRAVITY: bclr(m, a5 + off::FallRate, FALLR_NO_GRAVITY); return Next1(m, a5);   // :1744-1746
+    case BHV_DISABLE_GRAVITY: bset(m, a5 + off::FallRate, FALLR_NO_GRAVITY); return Next1(m, a5);  // :1748-1750
+    case BHV_MOVE_UP_TIMED: return EB_MoveUpTimed(m, a5);
+    case BHV_MOVE_DOWN_TIMED: return EB_MoveDownTimed(m, a5);
+    case BHV_MOVE_UP_ABSOLUTE: return EB_MoveUpAbsolute(m, a5);
+    case BHV_MOVE_DOWN_ABSOLUTE: return EB_MoveDownAbsolute(m, a5);
+    case BHV_MOVE_UP_UNTIL_COLLISION: return EB_MoveUpUntilCollision(m, a5);
+    case BHV_MOVE_DOWN_UNTIL_COLLISION: return EB_MoveDownUntilCollision(m, a5);
+    case BHV_MOVE_TO_XY_POS_IMM: return EB_MoveToXYPosImmediate(m, a5);
+    case BHV_MOVE_TO_Z_POS_IMM: return EB_MoveToZPosImmediate(m, a5);
+    case BHV_MOVE_NO_CLIP: return EB_MoveNoClip(m, a5);
+    case BHV_UPDATE_SPRITE_FACING: RefreshSpriteFacing(m, a5); return Next1(m, a5);  // :473-475
+    case BHV_SET_TARGET_POSITION: return EB_SetTargetPosition(m, a5);
+    case BHV_MOVE_TO_TARGET_POSITION: return EB_MoveToTargetPosition(m, a5);
+    case BHV_REPEAT_BEGIN: return EB_RepeatBegin(m, a5);
+    case BHV_REPEAT_END: return EB_RepeatEnd(m, a5);
+    default:
+        if (cmd > BHV_LAST) m.anomaly = true;  // jmp past _cmdTable
+        m.log.push_back("Unmodelled:" + std::to_string(cmd));
+        return m.unmodelled ? m.unmodelled(m, a5, cmd) : false;
+    }
+}
+
+inline void ProcessNextCmd(BRam& m, uint32_t a5) {
+    m.lastChain = 0;
+    for (;;) {
+        uint16_t d0 = m.w(a5 + off::BehavParam);                 // :11
+        if (d0 == 0) return;                                     // :12 beq EB_NULL
+        if (++m.lastChain > m.chainLimit) { m.anomaly = true; return; }  // the game would hang
+        if (!Dispatch(m, a5, uint8_t(d0))) return;               // :13-15 andi.w #$FF; jmp table
+    }
+}
+
+// UpdateCarriedSpritePos, spritebehaviours.asm:2471-2507
+inline void UpdateCarriedSpritePos(BRam& m, uint32_t a5) {
+    if (btstb(m.b(a5 + off::StateFlags), SF_CARRIED)) {                      // :2472-2473
+        uint16_t d0 = m.w(kPlayer + off::HitBoxZEnd);                        // :2474
+        m.sw(a5 + off::HitBoxZEnd, d0);                                      // :2475
+        uint16_t d1 = m.b(a5 + off::Height);                                 // :2476-2477
+        d0 = uint16_t(d0 - d1 + 1);                                          // :2478-2479
+        m.sw(a5 + off::Z, d0);                                               // :2480
+        if (m.b(a5 + off::SpriteGraphic) != 0x61) {                          // :2481-2482
+            uint8_t f = m.b(kPlayer + off::RotationAndSize) & 0xC0;          // :2483-2484
+            m.sb(a5 + off::RotationAndSize, uint8_t((m.b(a5 + off::RotationAndSize) & ~DIR_MASK) | f));  // :2485-2486
+        }
+        for (uint32_t i = 0; i < 4; ++i) m.sb(a5 + off::X + i, m.b(kPlayer + off::X + i));             // :2489
+        for (uint32_t i = 0; i < 4; ++i) m.sb(a5 + off::CentreX + i, m.b(kPlayer + off::CentreX + i)); // :2490
+        for (uint32_t i = 0; i < 4; ++i) m.sb(a5 + off::HitBoxXStart + i, m.b(kPlayer + off::HitBoxXStart + i));  // :2491
+        for (uint32_t i = 0; i < 4; ++i) m.sb(a5 + off::HitBoxYStart + i, m.b(kPlayer + off::HitBoxYStart + i));  // :2492
+        m.sw(a5 + off::GroundHeight, m.w(kPlayer + off::GroundHeight));      // :2493
+        m.sw(a5 + off::HeightmapOffset, m.w(kPlayer + off::HeightmapOffset));  // :2494
+        m.sw(a5 + off::SpriteUnderneath, 0);                                 // :2495
+        return;
+    }
+    if (btstb(m.b(a5 + off::StateFlags), SF_GRABBED))                        // :2499-2500
+        m.sw(a5 + off::SpriteUnderneath, m.w(kPlayer + off::SpriteUnderneath));  // :2501
+}
+
+// OnTick, sprites/spritebehaviourjumptable.asm:7-9
+inline void OnTick(BRam& m, uint32_t a5) {
+    if (DespawnSpriteInPit(m, a5)) return;  // :8 (pops OnTick's return, spritebehaviours.asm:2446-2447)
+    UpdateCarriedSpritePos(m, a5);          // :9
+    ProcessNextCmd(m, a5);                  // falls into :10
+}
+
+// UpdateEntities, gamelogic/playerstats.asm:176-198 (slots 1..15)
+inline void UpdateEntities(BRam& m) {
+    uint32_t a5 = kSprite1;                                         // :177
+    for (int d7 = 0xE; d7 >= 0; --d7, a5 += SPRITE_SIZE) {          // :178, :192-193
+        uint8_t d0 = m.b(a5 + off::X);                              // :181
+        if (d0 & 0x80) return;                                      // :182
+        if (m.b(a5 + boff::InitInteractFlags) & 0x80) {             // :184-185 -> _entEnemy
+            if (m.runEnemyAI) m.runEnemyAI(m, a5);
+            else m.log.push_back("RunEnemyAI:" + std::to_string(a5 / SPRITE_SIZE));
+            continue;
+        }
+        if (d0 == 0x7F) continue;                                   // :186-187
+        OnTick(m, a5);                                              // :188
+    }
+}
+
+// Spawn-time behaviour set-up, maps/loadroomsprites.asm:421-440 (InitialiseSprites
+// _chkStatic.._loadBehaviour: static-sprite gravity flag, script load, and the
+// g_BehavPhaseStagger offset for behaviour 1). BehaviourLUTIndex must already be set
+// (:405-409). g_BehavPhaseStagger is cleared per room at :51.
+inline void SpawnLoadBehaviour(BRam& m, uint32_t a1) {
+    if (m.b(a1 + off::Speed) == 0 && m.w(a1 + off::BehavParam) == 0 &&       // :421-424
+        !btstb(m.b(a1 + off::InteractFlags), IF_LIFTABLE))                   // :425-426
+        bset(m, a1 + off::FallRate, FALLR_NO_GRAVITY);                       // :427
+    m.sw(a1 + off::SpriteUnderneath, 0xFFFF);                                // :430
+    uint16_t d0 = m.w(a1 + boff::BehaviourLUTIndex);                         // :432
+    LoadSpriteBehaviour(m, a1);                                              // :434
+    if (d0 == 0x0001) {                                                      // :436-437
+        m.sb(a1 + off::BehavParam, uint8_t(m.b(a1 + off::BehavParam) - m.behavPhaseStagger));  // :438-439
+        m.behavPhaseStagger = uint8_t((m.behavPhaseStagger + 3) & 0x0F);     // :440-441
+    }
+}
+
+}  // namespace lsbm

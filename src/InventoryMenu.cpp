@@ -1,5 +1,6 @@
 #include "InventoryMenu.h"
 #include "AssetSource.h"
+#include "DialogueBox.h"
 #include "Palette.h"
 #include "TextFont.h"
 #include "UIBox.h"
@@ -30,10 +31,15 @@ namespace
         return Utf32ToUtf8(name);
     }
 
-    constexpr int TEXT_HEIGHT = 48;
+    // A slot of the Use screen's grid (GetInvCursorPos: $88 across, $20 down) and its sub-rows
+    // (InvScrollUp/Down: 8 pixels)
     constexpr int SLOT_WIDTH = 136;
     constexpr int SLOT_HEIGHT = 32;
+    constexpr int SUB_ROW_HEIGHT = 8;
     constexpr int SCALE = Graphics::UNITS_PER_GAME_PIXEL;
+    // A step of DarkenPalette takes 2 off each of a colour's components, which
+    // Palette::GenesisToSdlColour makes 15 apiece
+    constexpr int DARKEN_STEP = 30;
 
     std::shared_ptr<Texture> FontTexture(std::shared_ptr<Graphics> graphics, const TextFont& glyphs)
     {
@@ -41,14 +47,64 @@ namespace
     }
 }
 
-InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, const AssetSource& assets, const TextFont& glyphs,
-                             const TextFont& main, std::shared_ptr<Texture> tiles)
-    : graphics(std::move(view)), ui(std::move(tiles)),
-      textbox(assets.GetTextboxTilemap("InventoryTextBoxTilemap")),
-      prompt(FontTexture(graphics, main), main.GetCharacters(), {}, 4, 2, 0),
+namespace
+{
+    // The game's tables for the menu's logic: the Use screen's items in order (without the table's
+    // empty slots), and the Equip screen's grid
+    InventoryModel::Tables MakeTables(const AssetSource& assets)
+    {
+        InventoryModel::Tables tables;
+        for (const uint8_t id : assets.GetInventoryItems())
+        {
+            tables.use_order.push_back(id);
+        }
+        tables.equip_layout = assets.GetEquipInventoryLayout();
+        // Each sword and armour the Equip screen offers has the player's colours for it
+        // (UpdateEquipPal's lists, entities/equipment.yaml), so that wearing it can't fail
+        const EquipmentRules& rules = assets.GetEquipmentRules();
+        const auto offered = [&](int row, const std::vector<uint16_t>& list, const char* gear, const char* key)
+        {
+            std::vector<uint16_t> items;
+            for (int col = 0; col < InventoryModel::EQUIP_COLUMNS; ++col)
+            {
+                const uint8_t cell = tables.equip_layout[static_cast<std::size_t>(row * InventoryModel::EQUIP_COLUMNS + col)];
+                // The slot's "nothing" cell: item 0, which the lists hold
+                const uint16_t item = (cell & InventoryModel::EQUIP_NOTHING) ? 0 : cell;
+                if (std::find(list.begin(), list.end(), item) == list.end())
+                {
+                    throw std::runtime_error("entities/equip_inventory.bin offers item " + std::to_string(item) + " as " + gear +
+                        ", which entities/equipment.yaml's " + key + " doesn't hold: it has no colours");
+                }
+                items.push_back(item);
+            }
+            return items;
+        };
+        constexpr int SWORD_ROW = 0;
+        constexpr int ARMOUR_ROW = 1;
+        const auto swords = offered(SWORD_ROW, rules.sword_palette_items, "a sword", "sword_palette_items");
+        const auto armours = offered(ARMOUR_ROW, rules.armour_palette_items, "an armour", "armour_palette_items");
+        for (const uint16_t sword : swords)
+        {
+            for (const uint16_t armour : armours)
+            {
+                assets.GetPlayerPalette(sword, armour); // Throws, naming the file, if its colours can't be read
+            }
+        }
+        return tables;
+    }
+}
+
+InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, std::shared_ptr<const AssetSource> source, const TextFont& glyphs,
+                             std::shared_ptr<const TextFont> main, std::shared_ptr<Texture> tiles, std::shared_ptr<Palette> text_colours)
+    : graphics(std::move(view)), assets(std::move(source)), main_font(std::move(main)), ui(std::move(tiles)),
+      text_palette(std::move(text_colours)),
+      model(MakeTables(*assets)),
+      textbox(assets->GetTextboxTilemap("InventoryTextBoxTilemap")),
+      prompt(FontTexture(graphics, *main_font), main_font->GetCharacters(), {}, 4, 2, 0),
       font(FontTexture(graphics, glyphs), glyphs.GetCharacters(), {{U'\n', Font::CONTROL_CHAR::NEWLINE}}),
       depleted_font(FontTexture(graphics, glyphs), glyphs.GetCharacters(), {{U'\n', Font::CONTROL_CHAR::NEWLINE}})
 {
+    const AssetSource& assets = *this->assets;
     japanese = assets.GetLanguage() == "jp";
     german = assets.GetLanguage() == "de";
     const auto status_palette = assets.GetStatusBarPalette();
@@ -63,10 +119,11 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, const AssetSource& 
     const auto sprite = [&](const char* name, int size, const std::vector<SDL_Color>& pal, std::vector<int> slots)
     {
         const auto image = assets.GetTileImages(name);
-        if (image.tiles.empty() || image.width != size || image.height != size ||
-            image.bpp != (slots.empty() ? 4 : 2))
+        const int bpp = slots.empty() ? 4 : 2;
+        if (image.tiles.empty() || image.width != size || image.height != size || image.bpp != bpp)
         {
-            throw std::runtime_error(std::string("Invalid inventory sprite: ") + name);
+            throw std::runtime_error(std::string("graphics/tilesets/") + name + " must be a " + std::to_string(size) + "x" +
+                std::to_string(size) + " tile of " + std::to_string(bpp) + " bits a pixel, for the inventory menu");
         }
         auto texture = std::make_unique<Texture>(graphics, image.Pack(), size, size, image.bpp);
         texture->SetColours(pal, slots);
@@ -81,66 +138,48 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, const AssetSource& 
         pixels.insert(pixels.end(), frame.begin(), frame.end());
     }
     icons = std::make_unique<Texture>(graphics, std::move(pixels), sheet.frame_width, sheet.frame_height, 8);
-    std::vector<SDL_Color> palette;
-    try
+    // The items' colours (InvItemPal), and the menu's window and the graphics drawn on it, which
+    // the menu can't be shown without: each read throws, naming its file, if it can't be
+    const auto read_colours = [&](const char* name, std::size_t count)
     {
-        const auto colours = assets.GetPalette("InvItemPal");
-        for (auto colour : colours)
+        const auto words = assets.GetPalette(name);
+        if (words.size() != count)
         {
-            palette.push_back(Palette::GenesisToSdlColour(colour));
+            throw std::runtime_error(std::string("graphics/palettes/") + name + ".yaml has " + std::to_string(words.size()) +
+                " colours: the inventory menu takes " + std::to_string(count));
         }
-    }
-    catch (const std::exception&)
-    {
-        // Old archives only have the sprite palettes.
-        for (auto colour : assets.GetPlayerPalette())
-        {
-            palette.push_back(Palette::GenesisToSdlColour(colour));
-        }
-    }
-    palette.resize(16);
-    palette[0].a = 0;
+        std::vector<SDL_Color> out(count);
+        std::transform(words.begin(), words.end(), out.begin(), Palette::GenesisToSdlColour);
+        out[0].a = 0;
+        return out;
+    };
+    auto palette = read_colours("InvItemPal", 16);
     icons->SetColours(palette);
     font.SetColours(palette, {0, 1});
-    try
+    window = assets.GetTextboxTilemap("InvScreenTilemap");
+    // The menu's line: InvPalette1 in colours 1-7 (InitInv copies it to line 0), with the status bar's
+    const auto low = read_colours("InvPalette1", 8);
+    std::copy(low.begin() + 1, low.end(), colours.begin() + 1);
+    cursor = sprite("MenuCursor2BPP", 32, palette, {0, 5, 10, 15});
+    arrow = sprite("ArrowGraphic2BPP", 16, colours, {0, 11, 14, 15});
+    pointer = sprite("RightArrowGfx", 16, colours, {});
+    // DrawFrame keeps the two columns at either side and the rows at the top and bottom, and
+    // repeats the rest
+    for (const auto& [map, name] : {std::pair{&window, "InvScreenTilemap"}, std::pair{&textbox, "InventoryTextBoxTilemap"}})
     {
-        window = assets.GetTextboxTilemap("InvScreenTilemap");
-        const auto low = assets.GetPalette("InvPalette1");
-        for (std::size_t i = 1; i < std::min<std::size_t>(8, low.size()); ++i)
+        if (map->width < 5 || map->height < 3)
         {
-            colours[i] = Palette::GenesisToSdlColour(low[i]);
+            throw std::runtime_error(std::string("graphics/tilemaps/") + name +
+                ".csv is too small for the inventory menu's frame: it needs at least 5 x 3 tiles");
         }
-        cursor = sprite("MenuCursor2BPP", 32, palette, {0, 5, 10, 15});
-        arrow = sprite("ArrowGraphic2BPP", 16, colours, {0, 11, 14, 15});
-        pointer = sprite("RightArrowGfx", 16, colours, {});
     }
-    catch (const std::exception& e)
-    {
-        // Older archives still have the two-line textbox and HUD tiles.
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Using inventory fallback graphics: %s", e.what());
-    }
-    if (window.width < 5 || window.height < 3) window = textbox;
-    if (textbox.width < 5 || textbox.height < 3) throw std::runtime_error("Invalid inventory textbox");
-
+    text_height = static_cast<int>(textbox.height) * 8;
+    // The use messages' text area in it (refused, naming the file, if the tilemap has none)
+    DialogueBox(graphics, this->assets, main_font, ui, text_palette, 0.0f, 0.0f, static_cast<float>(SCALE),
+                DialogueBox::Layout::MENU);
 
     // PopulateItemSlot uses a separate palette for the icon, name and count at zero.
-    auto grey = palette;
-    try
-    {
-        const auto words = assets.GetPalette("InvPalette2_GreyedOut");
-        if (words.size() != grey.size()) throw std::runtime_error("Expected 16 depleted item colours");
-        std::transform(words.begin(), words.end(), grey.begin(), Palette::GenesisToSdlColour);
-    }
-    catch (const std::exception& e)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Using fallback grey item colours: %s", e.what());
-        for (auto& c : grey)
-        {
-            c.r = c.g = c.b = (c.r + c.g + c.b) / 3;
-        }
-        grey[1] = {0, 0, 0, 255};
-    }
-    grey[0].a = 0;
+    const auto grey = read_colours("InvPalette2_GreyedOut", 16);
     depleted_icons = std::make_unique<Texture>(*icons);
     depleted_icons->SetColours(grey);
     depleted_font.SetColours(grey, {0, 1});
@@ -160,206 +199,100 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, const AssetSource& 
     {
         const uint8_t id = entry & 0x7F;
         const auto type = types.find(rules.first_item_type + id);
-        const bool available = (entry & 0x80) || (type != types.end() && type->second.item_properties);
-        const int max = available && !(entry & 0x80) ? type->second.item_properties->max_quantity : 1;
+        const bool item = !(entry & InventoryModel::EQUIP_NOTHING) && type != types.end() && type->second.item_properties;
         SpritePose pose;
         pose.animation = (id & rules.item_animation_mask) >> rules.item_animation_shift;
         pose.frame = id & rules.item_frame_mask;
         const auto frame = ChooseSheetFrame(sheet, pose);
-        // Demo stock until the player owns an inventory.
-        return Item{entry, MenuText(assets.GetItemOrMenuString(id), german), frame ? int(frame->index) : -1,
-                    available ? std::clamp(max, 1, 3) : -1, max > 1};
+        return ItemArt{MenuText(assets.GetItemOrMenuString(id), german), frame ? int(frame->index) : -1,
+                       item && type->second.item_properties->max_quantity > 1,
+                       item ? type->second.item_properties->use_verb : uint16_t{0}};
     };
-    std::map<uint8_t, int> demo;
     for (uint8_t id : assets.GetInventoryItems())
     {
-        auto item = load_item(id);
-        if (item.quantity < 0) continue;
-        demo[id] = id == 18 ? 0 : item.quantity; // Show Detox Grass as depleted in the demo.
-        use_order.push_back(std::move(item));
+        use_art[id] = load_item(id);
     }
-    SetUseStock(demo);
     const auto layout = assets.GetEquipInventoryLayout();
     std::transform(layout.begin(), layout.end(), gear.begin(), load_item);
 }
 
-void InventoryMenu::SetUseStock(const std::map<uint8_t, int>& quantities)
+InventoryMenu::~InventoryMenu() = default;
+
+void InventoryMenu::Open(const MenuState& state)
 {
-    // BuildOwnedItemList preserves the layout table's order, including exhausted stacks.
-    items.clear();
-    for (const auto& entry : use_order)
-    {
-        const auto it = quantities.find(entry.id);
-        if (it == quantities.end() || it->second < 0) continue;
-        items.push_back(entry);
-        items.back().quantity = it->second;
-    }
-    selected = std::min(selected, std::max(0, int(items.size()) - 1));
-    slide_ticks = scroll_offset = 0;
-    message.clear();
+    message.reset();
+    model.Open(state);
     Layout();
 }
 
-Player::Equipment InventoryMenu::GetEquipment() const
+const InventoryMenu::ItemArt& InventoryMenu::GetArt(uint16_t id) const
 {
-    const auto slot = [&](int row) -> uint8_t
-    {
-        const auto entry = gear[row * 5 + equipped[row]].id;
-        return entry & 0x80 ? 0 : entry;
-    };
-    return {slot(0), slot(1), slot(2), slot(3)};
+    static const ItemArt none;
+    const auto found = use_art.find(id);
+    return found != use_art.end() ? found->second : none;
 }
 
 void InventoryMenu::SetTop(unsigned int view_units)
 {
-    const int next = (view_units + SCALE - 1) / SCALE;
-    if (top != next)
-    {
-        top = next;
-        slide_ticks = scroll_offset = 0;
-    }
+    top = static_cast<int>((view_units + SCALE - 1) / SCALE);
 }
 
 void InventoryMenu::Layout()
 {
-    const int w = graphics->GetWholeWidth() / SCALE;
-    const int h = graphics->GetWholeHeight() / SCALE;
-    if (w != width || h != height) slide_ticks = scroll_offset = 0;
-    width = w;
-    height = h;
-    // GetInvCursorPos starts at (32,32), stepping 17 tiles across and four down.
-    columns = std::max(1, (width - 48) / SLOT_WIDTH);
-    rows = std::max(1, (height - top - TEXT_HEIGHT - 16) / SLOT_HEIGHT);
-    const int last = std::max(0, int(items.size()) - 1) / columns;
-    first_row = std::clamp(first_row, std::max(0, selected / columns - rows + 1),
-                           std::min(selected / columns, std::max(0, last + 1 - rows)));
+    width = graphics->GetWholeWidth() / SCALE;
+    height = graphics->GetWholeHeight() / SCALE;
+    // GetInvCursorPos starts at (32,32), stepping 17 tiles across and four down: as many columns
+    // and rows as the view holds (an engine choice: the game's are 2 and 4)
+    model.SetUseGrid(std::max(1, (width - 48) / SLOT_WIDTH), std::max(1, (height - top - text_height - 16) / SLOT_HEIGHT));
 }
 
-void InventoryMenu::UseItem(const Item& item)
+void InventoryMenu::ShowUseMessage(uint16_t id)
 {
-    // Stub for the game's item handlers. Keep both the player and inventory unchanged.
-    message = item.name;
-    std::replace(message.begin(), message.end(), '\n', ' ');
+    // ItemMenuSelect: the textbox cleared (_clearTextbox: the Use/Equip prompt's text and pointer
+    // gone), then the item's use string, its name in place of the item code (g_CurrentTextItem),
+    // printed as the dialogue prints but into the menu's own textbox - its 2-line text area, with
+    // the continue prompt at its end (the menus' layout: see DialogueBox::Layout). (The Oracle
+    // Stone's, the Blue Ribbon's and the Spell Book's own messages after it wait for the game's
+    // state.) The game's item handlers (UseItem, RunItemPostUse) run once the menu has closed: not yet.
+    message = std::make_unique<DialogueBox>(graphics, assets, main_font, ui, text_palette, 0.0f, 0.0f,
+                                            static_cast<float>(SCALE), DialogueBox::Layout::MENU);
+    message->SetAdvanceKeys({});
+    message->SetAdvanceInput([this]() { return pad.a || pad.b || pad.c; });
+    message->SetTextItem(0, id);
+    message->DisplayText(GetArt(id).use_verb);
+    SDL_Log("Used item %u (the game's item handlers aren't done yet)", id);
 }
 
-int InventoryMenu::Tick(const Joypad& pad, bool can_open)
+std::vector<int> InventoryMenu::Tick(const Joypad& joypad)
 {
-    const Joypad last = previous;
-    previous = pad;
-    const bool start = pad.start && !last.start;
-    if (!open)
-    {
-        if (!start || !can_open) return 0;
-        open = true;
-        show_equip = in_grid = wait_for_release = false;
-        ticks = direction = repeat = slide_ticks = scroll_offset = 0;
-        message.clear();
-        Layout();
-        return 0x68; // SND_MenuOpen
-    }
-    if (start || (pad.b && !last.b))
-    {
-        open = false;
-        return 0x43;
-    }
+    pad = joypad;
     Layout();
-    ++ticks;
-    if (slide_ticks) --slide_ticks;
-    // InvScrollUp/Down advances one 8-pixel sub-row at a time.
-    if (scroll_offset) scroll_offset += scroll_offset > 0 ? -8 : 8;
-    const bool confirm = (pad.a && !last.a) || (pad.c && !last.c);
-    if (!in_grid)
+    const bool was_message = model.GetPhase() == InventoryModel::Phase::MESSAGE;
+    auto sounds = model.Tick(joypad);
+    if (model.GetPhase() == InventoryModel::Phase::MESSAGE)
     {
-        // RunUseEquipPrompt previews the highlighted screen before enabling its cursor.
-        if (confirm)
+        if (!was_message)
         {
-            in_grid = wait_for_release = true;
-            ticks = 0;
-            return 0x68;
+            ShowUseMessage(*model.GetUsedItem());
         }
-        if (pad.right || pad.left)
+        message->OnTick(0);
+        if (message->IsIdle())
         {
-            if (show_equip != pad.right) ticks = 0;
-            show_equip = pad.right;
+            model.FinishMessage();
         }
-        return 0;
     }
-    // WaitMenuButtonsRelease prevents a held confirm from choosing an item.
-    if (wait_for_release)
-    {
-        if (pad.a || pad.c) return 0;
-        wait_for_release = false;
-    }
-    if (!show_equip && items.empty()) return 0;
-    if (confirm)
-    {
-        slide_ticks = scroll_offset = ticks = 0;
-        if (show_equip)
-        {
-            wait_for_release = true;
-            if (gear[gear_cursor].quantity < 0) return 0;
-            equipped[gear_cursor / 5] = gear_cursor % 5;
-        }
-        else
-        {
-            if (items[selected].quantity == 0) return 0x44; // SND_ErrorBuzz
-            UseItem(items[selected]);
-        }
-        return 0x43;
-    }
-
-    const int move = pad.up ? -2 : pad.down ? 2 : pad.left ? -1 : pad.right ? 1 : 0;
-    const bool changed = move != direction;
-    if (changed)
-    {
-        direction = move;
-        repeat = 0;
-    }
-    if (!move) return 0;
-    if (repeat > 0)
-    {
-        --repeat;
-        return 0;
-    }
-    if (scroll_offset || (slide_ticks && !changed)) return 0;
-    repeat = changed ? (show_equip ? 6 : 15) : 0;
-    if (show_equip) return MoveEquip(move);
-    const int old_first = first_row;
-    const int old = selected;
-    const int old_x = IconX(old);
-    const int old_y = IconY(old);
-    if (move == -2 && selected >= columns) selected -= columns;
-    if (move == 2 && (selected / columns + 1) * columns < int(items.size()))
-        selected = std::min(selected + columns, int(items.size()) - 1);
-    if (move == -1 && selected % columns) --selected;
-    if (move == 1 && selected % columns < columns - 1 && selected + 1 < int(items.size())) ++selected;
-    if (selected == old) return 0;
-    message.clear();
-    // ItemMenuLoop scrolls before the cursor reaches the last visible row.
-    // Keep one row in reserve at either edge of taller windows, too.
-    if (rows >= 4)
-    {
-        const int row = selected / columns - first_row;
-        if (move == 2 && row >= rows - 1) ++first_row;
-        if (move == -2 && row <= 0) --first_row;
-    }
-    Layout();
-    scroll_offset = (first_row - old_first) * SLOT_HEIGHT;
-    slide_x = old_x - IconX(selected);
-    slide_y = old_y - IconY(selected);
-    slide_duration = slide_x ? 12 : 8;
-    slide_ticks = scroll_offset ? 0 : slide_duration;
-    return 0x42; // SND_CursorMove
+    return sounds;
 }
 
 int InventoryMenu::IconX(int index) const
 {
+    const int columns = model.GetUseColumns();
     return 32 + (width - 48 - columns * SLOT_WIDTH) / 2 + index % columns * SLOT_WIDTH;
 }
 
 int InventoryMenu::IconY(int index) const
 {
-    return top + 8 + (index / columns - first_row) * SLOT_HEIGHT;
+    return top + 8 + (index / model.GetUseColumns() - model.GetFirstRow()) * SLOT_HEIGHT;
 }
 
 // Keep the first and last two columns and the top and bottom rows of the original
@@ -391,39 +324,72 @@ void InventoryMenu::DrawFrame(SDL_Renderer* renderer, const TilemapData& map, in
 void InventoryMenu::Draw(SDL_Renderer* renderer)
 {
     Layout();
-    const int bottom = height - TEXT_HEIGHT;
+    const int bottom = height - text_height;
     DrawFrame(renderer, window, top, bottom - top, false);
-    DrawFrame(renderer, textbox, bottom, TEXT_HEIGHT, true);
+    DrawFrame(renderer, textbox, bottom, text_height, true);
 
-    if (show_equip) DrawEquip(renderer);
+    if (model.IsEquipScreen()) DrawEquip(renderer);
     else DrawUse(renderer);
 
-    // LoadUseEquipPrompt: the pointer blinks while choosing and stays on the active option.
+    // LoadUseEquipPrompt: the pointer blinks while choosing and stays on the active option. An item
+    // used shows its message there instead, until the menu has closed: its text and continue prompt
+    // only, over the textbox drawn above, laid out as the textbox's tilemap (centred, as the prompt)
     const int left = std::max(0, (width - 320) / 2);
     const int line = (bottom + 9) * SCALE;
-    if (message.empty())
+    if (message)
     {
-        if (in_grid || ticks % 32 < 16)
+        message->SetPosition(static_cast<float>(std::max(0, (width - static_cast<int>(message->GetWidthPixels()) / SCALE) / 2) * SCALE),
+                             static_cast<float>(bottom * SCALE));
+        message->Draw(renderer);
+    }
+    else if (model.IsPromptShown())
+    {
+        if (model.IsPromptArrowShown())
         {
-            const int x = left + (show_equip ? (german ? 168 : 160) : 80);
-            if (pointer)
-                pointer->DrawTile(renderer, 0, x * SCALE, (bottom + (japanese ? 9 : 5)) * SCALE, SCALE, SCALE);
-            else
-                font.PrintString(renderer, x * SCALE, line, ">", SCALE);
+            const int x = left + (model.IsEquipScreen() ? (german ? 168 : 160) : 80);
+            pointer->DrawTile(renderer, 0, x * SCALE, (bottom + (japanese ? 9 : 5)) * SCALE, SCALE, SCALE);
         }
         prompt.PrintString(renderer, (left + 96) * SCALE, line, use, SCALE);
         prompt.PrintString(renderer, (left + (german ? 184 : 176)) * SCALE, line, equip, SCALE);
     }
-    else
-    {
-        prompt.PrintString(renderer, (left + 24) * SCALE, line, message, SCALE);
-    }
+    DrawDarkness(renderer);
 }
 
-void InventoryMenu::DrawIcon(SDL_Renderer* renderer, const Item& item, int x, int y, int size, bool dim)
+void InventoryMenu::DrawDarkness(SDL_Renderer* renderer)
 {
-    if (item.icon < 0 || item.quantity < 0) return;
-    Texture& texture = dim ? *dim_icons : item.quantity == 0 ? *depleted_icons : *icons;
+    // The fades darken all but the HUD's colours (FadeInFromDarkness, FadeOutToDarkness: DarkenPalette
+    // over $3A colours): a step's worth off each component, under the HUD. Exact where the renderer
+    // can subtract; otherwise blended towards black.
+    const int level = model.GetDarkness();
+    if (level <= 0)
+    {
+        return;
+    }
+    SDL_Color saved{};
+    SDL_BlendMode blend;
+    SDL_GetRenderDrawColor(renderer, &saved.r, &saved.g, &saved.b, &saved.a);
+    SDL_GetRenderDrawBlendMode(renderer, &blend);
+    const auto subtract = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE,
+        SDL_BLENDOPERATION_REV_SUBTRACT, SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+    const bool exact = SDL_SetRenderDrawBlendMode(renderer, subtract);
+    if (!exact)
+    {
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    }
+    const Uint8 amount = static_cast<Uint8>(std::min(level, InventoryModel::BLACK) * 255 / InventoryModel::BLACK);
+    const Uint8 c = exact ? static_cast<Uint8>(std::min(level * DARKEN_STEP, 255)) : 0;
+    SDL_SetRenderDrawColor(renderer, c, c, c, amount);
+    const SDL_FRect area{0, static_cast<float>(top * SCALE), static_cast<float>(width * SCALE),
+                         static_cast<float>((height - top) * SCALE)};
+    SDL_RenderFillRect(renderer, &area);
+    SDL_SetRenderDrawBlendMode(renderer, blend);
+    SDL_SetRenderDrawColor(renderer, saved.r, saved.g, saved.b, saved.a);
+}
+
+void InventoryMenu::DrawIcon(SDL_Renderer* renderer, const ItemArt& item, int x, int y, int size, IconStyle style)
+{
+    if (item.icon < 0) return;
+    Texture& texture = style == IconStyle::UNEQUIPPED ? *dim_icons : style == IconStyle::USED_UP ? *depleted_icons : *icons;
     const float scale = std::min({1.f, float(size) / texture.GetTileWidth(), float(size) / texture.GetTileHeight()});
     const int iw = int(texture.GetTileWidth() * scale);
     const int ih = int(texture.GetTileHeight() * scale);
@@ -431,9 +397,9 @@ void InventoryMenu::DrawIcon(SDL_Renderer* renderer, const Item& item, int x, in
                      SCALE * scale, SCALE * scale);
 }
 
-void InventoryMenu::DrawName(SDL_Renderer* renderer, const Item& item, int x, int y, int size)
+void InventoryMenu::DrawName(SDL_Renderer* renderer, const ItemArt& item, int x, int y, int size, bool used_up)
 {
-    const Font& label = item.quantity == 0 ? depleted_font : font;
+    const Font& label = used_up ? depleted_font : font;
     if (japanese)
     {
         int pen = x;
@@ -452,59 +418,66 @@ void InventoryMenu::DrawName(SDL_Renderer* renderer, const Item& item, int x, in
     }
 }
 
-void InventoryMenu::DrawCursor(SDL_Renderer* renderer, int x, int y, int size)
+void InventoryMenu::DrawCursor(SDL_Renderer* renderer, int x, int y, int from_x, int from_y, int size)
 {
-    if (!in_grid || (!slide_ticks && !scroll_offset && ticks % 32 >= 16)) return;
-    x += slide_x * slide_ticks / slide_duration;
-    y += slide_y * slide_ticks / slide_duration;
-    if (cursor)
+    if (!model.IsCursorShown()) return;
+    // Sliding from the cell it left
+    if (const int duration = model.GetSlideDuration(); duration > 0 && model.GetSlideTicks() > 0)
     {
-        const float scale = size * SCALE / 32.f;
-        cursor->DrawTile(renderer, 0, x * SCALE, y * SCALE, scale, scale);
+        x += (from_x - x) * model.GetSlideTicks() / duration;
+        y += (from_y - y) * model.GetSlideTicks() / duration;
     }
-    else
-    {
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        SDL_FRect rect{float(x * SCALE), float(y * SCALE), float(size * SCALE), float(size * SCALE)};
-        SDL_RenderRect(renderer, &rect);
-    }
+    const float scale = size * SCALE / 32.f;
+    cursor->DrawTile(renderer, 0, x * SCALE, y * SCALE, scale, scale);
 }
 
 void InventoryMenu::DrawUse(SDL_Renderer* renderer)
 {
-    const int bottom = height - TEXT_HEIGHT;
+    const int bottom = height - text_height;
+    const int columns = model.GetUseColumns();
+    const int rows = model.GetUseRows();
+    const int first_row = model.GetFirstRow();
+    const auto& items = model.GetUseItems();
+    // The list's scroll still to come: the rows it leaves show meanwhile
+    const int scroll = model.GetScrollSubRows() * SUB_ROW_HEIGHT;
     const SDL_Rect grid{0, (top + 8) * SCALE, width * SCALE, rows * SLOT_HEIGHT * SCALE};
     SDL_SetRenderClipRect(renderer, &grid);
-    const int begin = (first_row - (scroll_offset > 0)) * columns;
-    const int end = (first_row + rows + (scroll_offset < 0)) * columns;
+    const int begin = std::max(0, (first_row - (scroll > 0)) * columns);
+    const int end = (first_row + rows + (scroll < 0)) * columns;
     for (int index = begin; index < std::min(int(items.size()), end); ++index)
     {
         const auto& item = items[index];
-        const int x = IconX(index), y = IconY(index) + scroll_offset;
-        DrawIcon(renderer, item, x, y, 32, false);
-        DrawName(renderer, item, x + 40, y, 32);
-        if (item.stackable)
+        const ItemArt& art = GetArt(item.id);
+        const bool used_up = item.quantity == 0;
+        const int x = IconX(index), y = IconY(index) + scroll;
+        DrawIcon(renderer, art, x, y, 32, used_up ? IconStyle::USED_UP : IconStyle::NORMAL);
+        DrawName(renderer, art, x + 40, y, 32, used_up);
+        if (art.stackable)
         {
             const auto times = font.IsValid(U'×') ? "×" : "x";
-            const Font& count = item.quantity == 0 ? depleted_font : font;
+            const Font& count = used_up ? depleted_font : font;
             count.PrintString(renderer, (x + 112) * SCALE, (y + 16) * SCALE,
                              times + std::to_string(item.quantity), SCALE);
         }
     }
     SDL_SetRenderClipRect(renderer, nullptr);
-    if (!items.empty()) DrawCursor(renderer, IconX(selected), IconY(selected), 32);
-    if (arrow && ticks % 64 < 32)
+    if (!items.empty())
+    {
+        const int selected = model.GetSelected();
+        const int from = model.GetSlideFrom();
+        DrawCursor(renderer, IconX(selected), IconY(selected), IconX(from), IconY(from), 32);
+    }
+    if (model.AreScrollArrowsShown())
     {
         if (first_row) arrow->DrawTile(renderer, 0, 14 * SCALE, top * SCALE, SCALE, SCALE);
         if ((first_row + rows) * columns < int(items.size()))
             arrow->DrawTile(renderer, {0, true}, 14 * SCALE, (bottom - 16) * SCALE, SCALE, SCALE);
     }
-
 }
 
 InventoryMenu::EquipLayout InventoryMenu::GetEquipLayout() const
 {
-    const int window_height = height - TEXT_HEIGHT - top;
+    const int window_height = height - text_height - top;
     const int size = std::clamp((window_height - 16) / 4, 1, SLOT_HEIGHT);
 
     // Keep the original spacing on compact screens. On larger ones, distribute
@@ -519,35 +492,29 @@ InventoryMenu::EquipLayout InventoryMenu::GetEquipLayout() const
     return {size, label_x, first_x, first_y, 40 + extra_x, size + extra_y};
 }
 
-int InventoryMenu::MoveEquip(int move)
-{
-    const int row = gear_cursor / 5, col = gear_cursor % 5;
-    const int next_row = std::clamp(row + (move == 2) - (move == -2), 0, 3);
-    const int next_col = std::clamp(col + (move == 1) - (move == -1), 0, 4);
-    const int next = next_row * 5 + next_col;
-    if (next == gear_cursor) return 0;
-    gear_cursor = next;
-    const auto grid = GetEquipLayout();
-    slide_x = (col - next_col) * grid.column_step;
-    slide_y = (row - next_row) * grid.row_step;
-    slide_ticks = slide_duration = 8;
-    ticks = 0;
-    return 0x42;
-}
-
 void InventoryMenu::DrawEquip(SDL_Renderer* renderer)
 {
+    constexpr int ROWS = InventoryModel::EQUIP_ROWS;
+    constexpr int COLUMNS = InventoryModel::EQUIP_COLUMNS;
     const auto grid = GetEquipLayout();
-    for (int row = 0; row < 4; ++row)
+    for (int row = 0; row < ROWS; ++row)
     {
         const int y = grid.first_y + row * grid.row_step;
-        DrawName(renderer, gear[row * 5 + equipped[row]], grid.label_x, y, grid.size);
-        for (int col = 0; col < 5; ++col)
+        const int equipped = model.GetEquippedColumn(row);
+        DrawName(renderer, gear[row * COLUMNS + equipped], grid.label_x, y, grid.size, false);
+        for (int col = 0; col < COLUMNS; ++col)
         {
-            DrawIcon(renderer, gear[row * 5 + col], grid.first_x + col * grid.column_step, y,
-                     grid.size, col != equipped[row]);
+            // An item never carried isn't shown (_drawSlotIcon)
+            if (model.IsEquipCellAvailable(row * COLUMNS + col))
+            {
+                DrawIcon(renderer, gear[row * COLUMNS + col], grid.first_x + col * grid.column_step, y, grid.size,
+                         col == equipped ? IconStyle::NORMAL : IconStyle::UNEQUIPPED);
+            }
         }
     }
-    DrawCursor(renderer, grid.first_x + gear_cursor % 5 * grid.column_step,
-               grid.first_y + gear_cursor / 5 * grid.row_step, grid.size);
+    const auto cell_x = [&](int cell) { return grid.first_x + cell % COLUMNS * grid.column_step; };
+    const auto cell_y = [&](int cell) { return grid.first_y + cell / COLUMNS * grid.row_step; };
+    const int cursor_cell = model.GetEquipCursor();
+    const int from = model.GetSlideFrom();
+    DrawCursor(renderer, cell_x(cursor_cell), cell_y(cursor_cell), cell_x(from), cell_y(from), grid.size);
 }

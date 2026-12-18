@@ -2,6 +2,7 @@
 #define _HUD_H_
 
 #include "UIBox.h"
+#include "VisualEffect.h"
 #include <algorithm>
 
 class Hud : public UIBox
@@ -28,6 +29,9 @@ public:
     static constexpr unsigned int HP_PER_SMALL_HEART = 1;
     static constexpr unsigned int HP_PER_MEDIUM_HEART = 10;
     static constexpr unsigned int HP_PER_LARGE_HEART = 50;
+    // Show its colours as an effect has them (the Nole warp's whitening covers the status bar too:
+    // see VisualEffect::Line::STATUS_BAR)
+    void ShowEffect(const VisualEffect& effect);
     // The narrowest the HUD can be and still fit everything (at the caps), without the gaps between
     // its parts: it widens itself to this. (It fits the narrowest view, the Mega Drive's 320 pixels.)
     unsigned int GetMinimumInternalWidthTiles() const;

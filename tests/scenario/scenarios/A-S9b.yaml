@@ -1,0 +1,18 @@
+# design_v3 §9.5 A-S9's control: the player 32 subcells away in x, not on the platform: no link, no
+# transition, and the player falls.
+id: A-S9b
+name: Elevator (off the platform)
+releases: [US, JP, BETA]
+room: 797
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {slot: 1, z: 96}
+player: {x: 424, y: 376, z: 104, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: frames, equals: 4}
+  - {field: floor_event, from: 0, to: 3, equals: none}
+  - {field: player.underneath, from: 0, to: 3, equals: -1}
+  - {field: player.action, mask: 0x10, from: 0, to: 3, equals: 0x10}

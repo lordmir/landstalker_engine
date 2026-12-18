@@ -1,0 +1,22 @@
+# S-BH2 with slot 1's ball as the 20th entity (make_long_archive.py's Room005): its script runs as
+# any slot's does, with no 15-entity cap. The model runs S-BH2's snapshot, its slot 1 standing for
+# the engine's sprite 20.
+id: S-BH15-long
+name: Room005's grey ball as the 20th entity
+releases: [US]
+archive: LONG
+room: 5
+player: {x: 672, y: 552, z: 32, facing: SW}
+frames: 210
+input:
+  - {frames: 210, buttons: []}
+model_snapshot: S-BH2
+model_slots: {20: 1}
+expect:
+  - {field: slot20.script, from: 0, to: 209, equals: 48}
+  - {field: slot20.cy, from: 0, values: [676, 672, 668, 664, 660]}
+  - {field: slot20.phase, from: 0, values: [0, 4, 8, 0, 4, 8, 0]}
+  - {field: slot20.facing, from: 64, to: 100, equals: 192}
+  - {field: slot20.action, from: 64, values: [0, 4]}
+  - {field: slot20.cx, from: 100, to: 101, equals: 424}
+  - {field: slot20.cy, from: 204, values: [676, 672]}

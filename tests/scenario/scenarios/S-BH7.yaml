@@ -1,0 +1,29 @@
+# design §9 S-BH7, as challenge M2 corrects it: Room005's balls have no gravity (FallRate bit 7), so
+# DespawnSpriteInPit (SB:2434-2435) never parks them; this uses an entity with gravity. Room630:
+# slot 1 is an old man, b46 `Pause 30, MoveRelative 80, Turn180, Goto 0`, speed 1, facing NE, at
+# c(856,952) z 16. The cell (53,57) on his path becomes a pit at his floor level (word $0107:
+# height 1, type 7). He pauses for frames 0..28, steps `cy` −1 from frame 30 and his centre enters
+# the pit cell (cy 927) on frame 54. The tick after (frame 55), before running a command, he is
+# parked: X and Y bytes $7F (spritebehaviours.asm DespawnSpriteInPit), and never runs again (the
+# param stays 55).
+id: S-BH7
+name: Room630's old man walks into a pit
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 630
+cells:
+  - {x: 53, y: 57, word: 0x0107}
+player: {x: 760, y: 936, z: 16, facing: SW}
+frames: 80
+input:
+  - {frames: 80, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 79, equals: 46}
+  - {field: slot1.cy, from: 0, to: 29, equals: 952}
+  - {field: slot1.cy, from: 30, values: [951, 950, 949]}
+  - {field: slot1.cy, from: 53, values: [928, 927]}
+  - {field: slot1.y, from: 53, values: [58, 57]}
+  - {field: slot1.x, from: 55, to: 79, equals: 127}
+  - {field: slot1.y, from: 55, to: 79, equals: 127}
+  - {field: slot1.action, from: 55, to: 79, equals: 0}
+  - {field: slot1.offset, from: 54, to: 79, equals: 2}
+  - {field: slot1.param, from: 54, to: 79, equals: 55}

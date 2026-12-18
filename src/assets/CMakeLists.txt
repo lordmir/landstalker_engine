@@ -7,11 +7,13 @@ add_library(dds520_assets STATIC
     AssetFiles.cpp
     AssetSource.cpp
     AssetExporter.cpp
+    BehaviourScripts.cpp
     IndexedPng.cpp
     RomFiles.cpp
     RomValidation.cpp
     ZipWriter.cpp
     # The data model the loader returns
+    ../BehaviourProgram.cpp
     ../GameText.cpp
     ../TextEncoding.cpp
     ../TextFont.cpp

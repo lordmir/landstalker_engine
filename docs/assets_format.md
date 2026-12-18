@@ -40,6 +40,10 @@ entities/
     equip_inventory.bin
     spawn_rules.yaml
     physics.yaml
+    equipment.yaml
+    enemy_ai.yaml
+    behaviours/behaviours.yaml
+    behaviours/Behaviour<NNN>.yaml
 rooms/
     rooms.yaml
     room_effects.yaml
@@ -48,7 +52,6 @@ rooms/
 script/
     script.yaml
     tables/<Name>.yaml
-    behaviours/<Name>.yaml
     flags.yaml
 sound/
     pcm/pcmbank0.bin, pcmbank1.bin
@@ -57,6 +60,7 @@ sound/
     music/music<XX>.yaml
     sfx/sfx<NN>.yaml
     bank_mapping.yaml
+    room_music.yaml
 ```
 
 The top-level folders follow the grouping used by the disassembly's `assets_packed/`.
@@ -210,7 +214,7 @@ Every `frame_delay` frames the next frame is drawn over those tiles, back to the
 The player is drawn with palette line 2, which the game builds from three palettes (`LoadPlayerPalette`, then `UpdateEquipPal`):
 
 - `palettes/DefaultPlayerPal.yaml`: the whole line, slots 0-15 (11-14 are black until equipment fills them).
-- `palettes/ArmourPalSwaps_<N>.yaml` (slots 11-12) and `palettes/SwordPalSwaps_<N>.yaml` (slots 13-14): the colours of each armour and sword, `N` counting from 0 for nothing equipped. liblandstalker names them `ArmourPalSwaps:<N>` and `SwordPalSwaps:<N>`; `:` can't be used in a file name.
+- `palettes/ArmourPalSwaps_<N>.yaml` (slots 11-12) and `palettes/SwordPalSwaps_<N>.yaml` (slots 13-14): the colour pairs of the armours and swords, `N` counting from 0. Which pair an item selects is in [`entities/equipment.yaml`](#equipmentyaml): the `N`th entry of its lists. liblandstalker names them `ArmourPalSwaps:<N>` and `SwordPalSwaps:<N>`; `:` can't be used in a file name.
 
 ### Sprite palettes
 
@@ -230,7 +234,7 @@ colours: ["#FCD8B4", "#4824B4", "#486C6C", "#FC6C90", "#904800", "#D89000"]
 
 ## entities/
 
-What the game keeps about each type of entity, how it spawns a room's entities, and how its sprites collide and fall. The engine reads `entities.yaml`, `spawn_rules.yaml` and the palettes `entities.yaml` names when it opens the archive. If any of them is missing or malformed, or the sprites can't be read, it loads without entities (rooms and the player still show) and logs why. It reads `physics.yaml` then too, on its own: the player needs it even where the entities can't be read.
+What the game keeps about each type of entity, how it spawns a room's entities, how its sprites collide and fall, what the player's equipment does, the inventory menu's tables, and the entities' behaviour scripts. The engine reads `entities.yaml`, `spawn_rules.yaml` and the palettes `entities.yaml` names when it opens the archive. If any of them is missing or malformed, or the sprites can't be read, it loads without entities (rooms and the player still show) and logs why. It reads `physics.yaml` and `equipment.yaml` then too, each on its own: the player needs them even where the entities can't be read, and without either the rooms show with neither the player nor the entities. It reads `inventory.bin` and `equip_inventory.bin` when it makes the inventory menu, which needs the entity types: without them, or with one of those files missing or malformed, there is no menu (the engine logs why). It reads [`behaviours/`](#behaviours), `spawn_rules.yaml`'s `behaviours` and [`enemy_ai.yaml`](#enemy_aiyaml) when it opens the archive, all together and apart from the rest: if any of them is missing, malformed or holds what the game's code can't run, the archive loads without behaviours, and `AssetSource::GetBehavioursError` says why, naming the file. Without behaviours the engine shows no entities (a script is part of what an entity is), and logs why; rooms and the player still show.
 
 ### entities.yaml
 
@@ -269,11 +273,29 @@ entities:
 
 ### inventory.bin
 
-The Use menu reads one unsigned item id per byte, in display order. The original table has 40 entries. The engine skips empty slots (0xFF) and ids outside 0–63. The item sprite comes from the spawn rules, with colours from `graphics/palettes/InvItemPal.yaml`. Older archives without these files use the standard menu order and player palette.
+The Use menu's items in its order (`InventoryItems`, `BuildOwnedItemList`): one item id per byte, `0xFF` for an empty slot, which the menu skips. The game's table has 40 entries; the engine takes any number. Every other byte must be an item of `entities.yaml` (a type `first_item_type` + id with `item_properties`), or the menu is refused, naming the file and the entry. The item sprite comes from the spawn rules, with colours from `graphics/palettes/InvItemPal.yaml`.
 
 ### equip_inventory.bin
 
-The unmodified `EquipInventoryLayout` table. Each of the four equipment categories has five one-byte entries. Rows are swords, armour, boots and rings. Bits 0–6 give the item id for the name and icon. Bit 7 marks an always-available default that equips item id zero. Unequipped icons use the dim colours derived from `InvItemPal` by `InitEquipGreyedOutPal`.
+The unmodified `EquipInventoryLayout` table: exactly 20 one-byte entries, five for each of the four rows, swords, armour, boots and rings. Bits 0–6 give the item for the name and icon, which must be an item of `entities.yaml`. Bit 7 marks the row's always-available default, which equips nothing. Unequipped icons use the dim colours derived from `InvItemPal` by `InitEquipGreyedOutPal`.
+
+### equipment.yaml
+
+What the sword and armour the player wears do, which the game keeps as an operand and two tables in its code: liblandstalker's `SpriteData::GetEquipmentRulesYaml`, read from the code of each release and of the disassembly (`UpdatePlayerDefence` and `ArmourDefence`, `inventorymenu.asm`, with the defences from `damage.inc`; `UpdateEquipPal`, `equipmentpaletteswap.asm`). Every key is required and no other is allowed. Items are item ids, 0-255; nothing worn is item 0, as the game holds an empty slot.
+
+```yaml
+armour_defence:
+  default: 0x100  # damage taken x value / 256
+  items: {9: 0xE6, 10: 0xCC, 11: 0xB3, 12: 0x80}  # by armour item, consecutive
+sword_palette_items: [0, 1, 3, 2, 4, 5]  # the first entry holding the item selects that colour pair
+armour_palette_items: [0, 9, 10, 11, 12, 0]  # the first entry holding the item selects that colour pair
+```
+
+- **`armour_defence`:** the damage the player takes is multiplied by an armour's value / 256 (0-65535); `default` is for any armour `items` doesn't list, nothing worn included. The engine reads it (`AssetSource::GetEquipmentRules`) but doesn't hurt the player yet.
+- **`sword_palette_items`, `armour_palette_items`:** the player's colours for the sword and the armour worn: the first entry holding the item selects its pair, `graphics/palettes/SwordPalSwaps_<entry>.yaml` or `ArmourPalSwaps_<entry>.yaml`. Each list must hold item 0 (the exporter refuses a game whose lists don't, rather than write an archive the engine refuses), and each pair an entry selects (the first entry of each item) must be in the archive. An item a list doesn't hold has no colours: the inventory menu refuses an `equip_inventory.bin` that offers such a sword or armour (there is then no menu, and the engine logs why, naming both files). The game's lists hold an item that is never worn (sword entry 5, the Fireproof, whose pair the end credits' coin drop uses) and an entry that is never selected (armour entry 5, item 0 again: `ArmourPalSwaps` has five pairs).
+- **Limits:** the game's code takes four consecutive breastplates and lists of six items, and liblandstalker refuses other values when it writes them back into a ROM or the disassembly. The engine reads any: any armours, lists of any length.
+
+Every release has the same rules. A missing or malformed file leaves the archive without the player (rooms still show), and the engine logs why.
 
 ### Inventory graphics
 
@@ -285,7 +307,7 @@ The inventory window uses `graphics/tilemaps/InvScreenTilemap.csv` (40 × 19 til
 | `ArrowGraphic2BPP` | 16 × 16 | Slots 0, 11, 14, 15 of the menu palette, flipped vertically for down |
 | `RightArrowGfx` | 16 × 16 | Menu palette |
 
-The menu palette combines `InvPalette1` slots 0–7 with `StatusBarPal` slots 10–14 and black at 15. Slot 0 is transparent. `InvPalette2_GreyedOut` contains the alternate item colours for depleted items. Older archives without the inventory graphics use the two-line textbox frame and a plain selection outline.
+The menu palette combines `InvPalette1` (8 colours, slots 0–7) with `StatusBarPal` slots 10–14 and black at 15. Slot 0 is transparent. `InvItemPal` (16 colours) colours the items, and `InvPalette2_GreyedOut` (16 colours) the depleted ones. The menu requires every file of this section: without one, or with a palette of another size, a tile of another size or depth, or a tilemap smaller than 5 × 3 tiles, there is no menu, and the engine logs why, naming the file.
 
 ### spawn_rules.yaml
 
@@ -311,7 +333,13 @@ spawn_poses:                        # A pose for every entity drawn with the spr
   SpriteGfx027: {animation: 6, frame: 0, flip_with_facing: false}
   SpriteGfx028: {animation: 6, frame: 3, flip_with_facing: false}
 item_drop_chances: [64, 128, 256, 512, 1024, 2048, 0, 1]  # For each item_drop_probability: the enemy drops its item 1 time in N; 0 never
+behaviours:                         # What the spawn code does with the behaviour scripts (a script is its number, 0-1023):
+  item: 2                           #   an item whose behaviour's low byte is 0 runs this script in place of its own
+  stagger: {behaviour: 1, step: 3, mask: 0xf}  # each entity running script behaviour has the stagger taken off the byte after its
+                                    #   first command byte, then the stagger becomes (stagger + step) & mask; step 1-8, mask 0-255
 ```
+
+`behaviours` belongs to the [behaviour scripts](#behaviours): the engine reads it with them, and without it, or with it malformed, there are no behaviours, and so no entities. `item` tests only the low byte of an item's 10-bit `behaviour` (`move.b 1(a2),d2`): an item whose behaviour is 256 runs script 2 too. An `item` of 0 is the game's "none" (it then tests `tst.w BehaviourLUTIndex` and loads the entity's own `behaviour`): such an item runs its own script, 256 for 256. The stagger is 0 as a room starts loading (`clr.b (g_BehavPhaseStagger).l`) and goes over the room's entities in order, all of them, whatever their type: so entities on the same looping script start at different points of it. Next to these, liblandstalker checks the rest of the code around the script's loading is the game's: an entity of speed 0 that can't be lifted has no gravity (`_chkStatic`; the `BehavParam` it also tests is always 0 there, before the script loads), a rule the engine keeps as its own.
 
 Every release has the same rules. liblandstalker can't read them from a game whose `InitialiseSprites` isn't the original's (a hack that changed it): `extract_assets` then stops with an error, and the engine reading such a ROM has no entities.
 
@@ -341,7 +369,56 @@ collision:
 | US beta | `true` | `untested` |
 | US, European, French, German | `true` | `test_non_hostile` |
 
-liblandstalker reads the code's shape for `flat_top_sprite` and `collision`, which a game's data can't change: it refuses to write other values back into a ROM or the disassembly. From the disassembly it takes the build options from `build.yaml`'s build whose `Source` is the entry point, or else from the entry point's `;; BUILDOPTS = ... /e NAME=value;...` header. It can't read the rules from a game whose code there isn't the original's, or from a disassembly that gives neither: `extract_assets` then stops with an error saying which, and the engine reading such a ROM has no physics rules (`AssetSource::GetPhysicsError` says why; its rooms and entities still load).
+liblandstalker reads the code's shape for `flat_top_sprite` and `collision`, which a game's data can't change: it refuses to write other values back into a ROM or the disassembly. From the disassembly it takes the build options from `build.yaml`'s build whose `Source` is the entry point, or else from the entry point's `;; BUILDOPTS = ... /e NAME=value;...` header. It can't read the rules from a game whose code there isn't the original's, or from a disassembly that gives neither: `extract_assets` then stops with an error saying which, and the engine reading such a ROM has no physics rules (`AssetSource::GetPhysicsError` says why) and shows its rooms without the player or their entities: the entity data still loads, but the entities spawn and move with the player.
+
+### behaviours/
+
+The entities' behaviour scripts: what each entity does on each frame, unless it is a hostile with enemy AI ([`enemy_ai.yaml`](#enemy_aiyaml)). A room entity's `behaviour` (0-1023) is the number of the script it runs. The game keeps them as a byte program (`SpriteBehaviourTable`, with a length byte per script in `SpriteBehaviourOffsets`); the archive keeps one file per script, as liblandstalker's `BehaviourYamlConverter` writes it, and the engine packs them back into the game's program (liblandstalker's `Behaviours::Pack`).
+
+`behaviours.yaml` lists the scripts, by file name, in their order:
+
+```yaml
+behaviours:
+  - Behaviour000
+  - Behaviour001
+  # ... every one to Behaviour1023
+```
+
+and `Behaviour<NNN>.yaml` is script `NNN` (three digits, four for 1000 up):
+
+```yaml
+Index: 1                        # The script's number: the file's
+Name: "Behaviour001"            # A label for messages (the disassembly's, where it has one); any string
+Script:
+- MoveTimed:                    # <Command #1>
+    Ticks:          16
+- Pause:                        # <Command #2>
+    Ticks:          64
+- TurnRandom                    # <Command #3>
+- GoToInstruction:              # <Command #4>
+    Command:        1           # The number of a command of this script, from 1
+```
+
+A command is liblandstalker's name for it (the 104 of `Behaviours`, `$00`-`$67`), with its parameters by name; one without parameters is its name alone. Counts are the game's own: `Steps` count steps of the entity's speed, `Ticks` the entity's updates. A `Slot` (`SetEntitySpeed`, `WaitSpriteNotHostile`) names one of the room's entities by its place in the room's `entities`, from 0, and may be 0-255: the game's sprite table has 15, so liblandstalker refuses a slot over 14 only when it writes the scripts back into a ROM or the disassembly. An empty script is `Script: []`. A script whose last command moves on to the next one (no `GoToInstruction` back, no command that never ends) has a comment saying so: the game runs on into the next script's commands, and so does the engine, since it packs them as the game does. Past the last script's end, and before the first script's start (a goto that goes there), the game runs whatever bytes are there (the code after the table, the table of the scripts' lengths): the engine stops that entity's script there instead, and logs it. The engine:
+
+- packs the scripts back to back, in order: script `N` starts at the sum of the sizes of the scripts before it (`LoadSpriteBehaviour`), an empty one where the next one starts, and a goto is a byte offset from its own command, as in the game;
+- requires `behaviours.yaml` to list exactly `Behaviour000` to `Behaviour1023`, in order, each file to be there with its own `Index`, and reads each as liblandstalker does, strictly: an unknown command, parameter or key, a value out of its range or a goto past the script's commands is refused;
+- refuses a script over 255 bytes, which the game's length byte can't hold, and the five commands only the game's code puts an entity on, for an object thrown, put down or dropped (`ThrownObject` `$10`, `PutDownObject` `$16`, `Loot` `$2D`, `ThrownShopItem` `$2F`, `PutDownShopItem` `$32`): no release's scripts hold them.
+
+Anything refused leaves the archive without behaviours, saying which file and command; it never runs part of them. The exporter refuses the same, rather than write an archive the engine refuses. Every release has 1024 scripts; the Japanese release's program is 13054 bytes, the others' 13062.
+
+### enemy_ai.yaml
+
+The entity types with enemy AI, in the order of the game's `EnemyTable` (`DispatchEnemyAI`, `enemyaidispatch.asm`), which it keeps inside its code: liblandstalker's `SpriteData::GetEnemyAiTypesYaml`, read from the code of each release and of the disassembly.
+
+```yaml
+types:
+  - 4  # Orc 1
+  - 5  # Orc King
+  # ...
+```
+
+An entity that starts hostile and whose type (0-255) is the `N`th listed runs the `N`th pair of the game's AI routines in place of its script; one whose type isn't listed runs its script. Every release has the same 70 types, among them 0 (`SPR_NIGEL`, paired with Miro's routines). `types` is required, and no other key is allowed; a type may be listed once (the game's search would never reach a second). The engine reads any number of types; liblandstalker checks the code around the table is the game's (the type is `Dialogue & $3FF`, the table ends in `$FFFF`, and `EnemyAIHandlers`, right after it, has a pair of `bra.w` for each type), and writes back as many types as the table holds.
 
 ## rooms/
 
@@ -354,9 +431,9 @@ liblandstalker reads the code's shape for `flat_top_sprite` and `collision`, whi
     - Room002
   ```
 
-  An archive whose rooms can't be read (no `rooms.yaml`, or one that can't be read, or a missing `room_effects.yaml`) loads without rooms, and the engine logs why: its text and graphics still work.
+  An archive whose rooms can't be read (no `rooms.yaml`, or one that can't be read, or a missing or malformed `room_effects.yaml`, `sound/room_music.yaml` or `graphics/palettes/KazaltWarpPalette.yaml`) loads without rooms, and the engine logs why: its text and graphics still work.
 
-- **`<RoomName>.yaml`:** a room's properties, entities, warps, chests and flags, in liblandstalker's `RoomToYaml` format. Drawing the room uses its `map`, `tileset`, `pri_blockset`, `sec_blockset` and `room_palette`, which name the files below. The engine shows its `display_name` (the Landstalker Editor's room label, e.g. `Verla Mine/B1F/240 Revolving Spiked Ball Room`) in the window title. For moving between rooms it reads:
+- **`<RoomName>.yaml`:** a room's properties, entities, warps, chests and flags, in liblandstalker's `RoomToYaml` format. Drawing the room uses its `map`, `tileset`, `pri_blockset`, `sec_blockset` and `room_palette`, which name the files below. The engine shows its `display_name` (the Landstalker Editor's room label, e.g. `Verla Mine/B1F/240 Revolving Spiked Ball Room`) in the window title. Its `bgm`, required, is its music index: an index into [`sound/room_music.yaml`](#room_musicyaml)'s `tracks`, whose entry the room plays (and which chooses its warp pads' effect). For moving between rooms it reads:
   - `warps`, in the order the game's table holds them: each `{type, direction, size: {width, height}, target, source: {x, y}, destination: {x, y}}`, with `source` this room's doorway cell and `destination` the target room's (both in the game's `Player_X`/`Player_Y` cells, the heightmap's cell + 12). Each warp is an entry of the ROM's warp table, which joins a first room (`room1`) to a second: `direction` is `forward` if this room is the entry's first room, `reverse` if the target is. Stairs (`type` 1 and 2) put the player a cell past the other room's stairs, never on them: the arrival cell moves back a cell along the stairs (−1) going from the warp's first room, and on a cell (+1) going from its second.
   - `doors`: each `{x, y, size}`, a door the game draws in the room (heightmap cell; `size` 0-3). Going through its doorway clears it from the foreground layer first.
   - `room_z_begin` and `room_z_end`: the room's lowest and highest floor levels (0-15). Gravity stops at the lowest (if it's missing, 0). Climbing a ladder past the highest takes the player to the room above, and falling down a pit into a room starts them half a level under its highest (if it's missing, 15).
@@ -389,13 +466,15 @@ liblandstalker reads the code's shape for `flat_top_sprite` and `collision`, whi
   - `foreground.csv`, `background.csv`: one row per map row, each cell a block index (bare hex; a `0x` prefix is also accepted) into the room's primary blockset followed by its secondary blockset. Every index must be a block those blocksets have, and every tile those blocks use must be in the room's tileset: the engine refuses to draw a room that breaks this (no release does).
   - `heightmap.csv`: a first row holding the map's `left,top` position, then one row per heightmap row, each cell bare hex: the properties nibble, the height nibble and the cell type byte.
 
-- **`room_effects.yaml`:** what the game does in particular rooms, which it keeps in its code rather than in a table: liblandstalker's `RoomData::GetRoomEffectsYaml` format, read from the code's operands (`CheckAndDoLavaPaletteFx`, `lavapalette.asm`; `LoadAnimTiles`, `animtilesets.asm`) for each release and the disassembly. See [Room effects](#room-effects).
+- **`room_effects.yaml`:** what the game does in particular rooms, which it keeps in its code rather than in a table: liblandstalker's `RoomData::GetRoomEffectsYaml` format, read from the code's operands (`CheckAndDoLavaPaletteFx`, `lavapalette.asm`; `LoadAnimTiles`, `animtilesets.asm`; `HandleFloorWarpPad`, `floortypes.asm`) for each release and the disassembly. See [Room effects](#room-effects).
 
 ### Room effects
 
 `rooms/room_effects.yaml` maps a room name (from `rooms.yaml`) to its effects:
 
 ```yaml
+Room170:
+  warp_pad: nole_warp             # Its warp pads take the Nole warp, out and in, whatever music plays
 Room493:
   tile_animation_frame_count: 2   # Each of its tile animations runs with this many frames, whatever its own count
 Room524:
@@ -405,6 +484,8 @@ Room524:
     frame_delay: 16               # Game frames between steps
 ```
 
+- **Read from the code:** liblandstalker reads the effects from the routines that hold them (`CheckAndDoLavaPaletteFx`, `LoadAnimTiles`, `HandleFloorWarpPad`), from a ROM or the disassembly; in the disassembly, an operand may be a `rooms.inc` constant, a number, or any value the disassembly's defines give. If one of the routines isn't the code liblandstalker knows, the exporter writes no archive and says which: nothing would say which rooms have that effect.
+- **Warp pads:** a warp pad takes the player to the next room with an effect chosen in the room being left (`HandleFloorWarpPad`): the Nole warp out and in, in a room whose `warp_pad` is `nole_warp` (the only value); else the tree warp out and in, while `sound/room_music.yaml`'s `tree_warp_track` plays; else the pad's sweep of darkness out and the fade in.
 - **Palette animation:** on each game frame whose count is a multiple of `frame_delay`, step `(count / frame_delay) mod steps` is written, its first colour to the first slot and so on. The count is the game's frame counter, which runs on whatever the player does (so the lava can be on any step when the room is entered); until the first step, and again from the first frame of a fade or a warp pad's sweep, the room's own colours show. While a room change stops the game, it doesn't step. The engine draws the room with palette line 0 alone, so slots 16-63 don't show yet.
 - **`graphics/palettes/<palette>.yaml`:** a palette animation's steps, each a list of colours, one for each slot (`"#RRGGBB"`, rounded to the Mega Drive's colours): the lava's is `LavaPaletteRotation`, liblandstalker's `RoomData::GetMiscPalette(LAVA)`, the game's 8-step table.
 
@@ -414,7 +495,8 @@ Room524:
     - ["#900000", "#FC6C00"]
   ```
 
-- **Limits:** the game's routines test one room each, and liblandstalker refuses values they can't hold when it writes them back into a ROM (one room per effect, the lava's table, `frame_delay` 8, 16 or 32, two slots). The engine reads any: any rooms, any number of slots (1 or more, different), `frame_delay` 1-65535, 1-256 steps, frame counts 1-255. It refuses an unknown room or key (then it loads without rooms, saying why), and a room whose palette animation's steps don't have a colour for each slot.
+- **`graphics/palettes/KazaltWarpPalette.yaml`:** the Nole (Kazalt) warp's colours, in the same format, two colours a step: liblandstalker's `RoomData::GetMiscPalette(WARP)` (9 steps in every release). On each frame of the warp out's strobe and of the whole warp in, the effect writes step `(timer >> 2) & 7` to the room's colours 13 and 14 (`NoleWarpKazaltFlash`, `nolewarpfx.asm`), whatever else it does to the palette; its stars are drawn in those two colours. The engine reads it with the rooms and requires it, with at least 8 steps: without it, or with fewer, the archive loads without rooms, and the engine logs why.
+- **Limits:** the game's routines test one room each, and liblandstalker refuses values they can't hold when it writes them back into a ROM (one room per effect, the lava's table, `frame_delay` 8, 16 or 32, two slots). The engine reads any: any rooms, any number of slots (1 or more, different), `frame_delay` 1-65535, 1-256 steps, frame counts 1-255. It refuses an unknown room or key, a room or a key given twice (then it loads without rooms, saying why), and a room whose palette animation's steps don't have a colour for each slot.
 
 ## script/
 
@@ -422,7 +504,6 @@ Room524:
 |---|---|
 | `script.yaml` | The main script (`Script::ToYaml`) |
 | `tables/<Name>.yaml` | Script tables: actions, shops, items (`ScriptTable`) |
-| `behaviours/<Name>.yaml` | Sprite behaviours (`BehaviourYamlConverter`) |
 | `flags.yaml` | Progress flags (`ProgressFlags::ToYaml`) |
 
 ## sound/
@@ -456,6 +537,22 @@ These use the YAML formats in liblandstalker's `landstalker/audio/` (moved there
 | `sfx/sfx<NN>.yaml` | One sound effect (`EmitSfxEntryYaml`). `NN` is the first SFX slot that plays it, counting from `01` for slot 41h, as in the disassembly's `code/audio/sfx/` (`MusicData::GetSfxFileName`) |
 | `bank_mapping.yaml` | Which track or sound effect each music and SFX slot plays (`EmitBankMappingYaml`). It refers to each track or effect by its file name without the extension, e.g. `0x16: music16`. |
 
+The engine requires every file above (both keys of `bank_mapping.yaml`, each file it names, the samples and both banks): without one, it plays no sound at all, and logs why, rather than leave a slot silent.
+
+### room_music.yaml
+
+What the rooms play, which the game keeps as a table and an operand in its code: liblandstalker's `RoomData::GetRoomMusicYaml`, read from the code of each release and of the disassembly (`LoadRoomMusic` and `RoomMusicLUT`, `mapload.asm`; `HandleFloorWarpPad`, `floortypes.asm`). Both keys are required and no other is allowed.
+
+```yaml
+tracks: [0x25, 0x03, 0x13, 0x01, 0x02, 0x21, 0x23, 0x1D, 0x13, 0x26, 0x27, 0x0A, 0x14, 0x2B, 0x2A, 0x22, 0x15, 0x29, 0xFD, 0xFF]  # the sound command for each room music index
+tree_warp_track: 0x1D  # warp pads play the tree warp while this plays
+```
+
+- **`tracks`:** for each room music index (a room's `bgm`, counting from 0), the sound command the room plays as it loads: a music track (`0x01`-`0x40`, the music slots of `bank_mapping.yaml`) or one of the sound driver's commands (`0xFD` fade out, `0xFE` stop, `0xFF` mute). The game's table has 20; the engine takes any number (1 or more), and refuses a room whose `bgm` has no entry. A room whose track is already playing keeps it playing. The game changes two tracks as the story goes on (the Massan theme after the Swamp Shrine's boss, the overworld after sailing to Verla); the engine plays the start of the story's.
+- **`tree_warp_track`:** while this track plays, warp pads take the tree warp, out and in (see [Room effects](#room-effects)). Any of the commands `tracks` may hold.
+
+Every release has the same table and track. Without the file, or with one that is malformed, the archive loads without rooms, and the engine logs why. The exporter refuses, saying why, a game whose table or tree warp track holds anything else than the commands above, or a room whose `bgm` is past the table (the game would read the bytes after it), rather than write an archive the engine refuses.
+
 ## First version
 
 The first exporter and loader cover only what the engine uses so far:
@@ -466,17 +563,20 @@ The first exporter and loader cover only what the engine uses so far:
 | Status bar and textbox graphics | `graphics/tilesets/StatusBarGfx.png` |
 | Continue arrow | `graphics/tilesets/DownArrowGfx.png` |
 | Status bar palette | `graphics/palettes/StatusBarPal.yaml` |
-| Equip inventory | `entities/equip_inventory.bin`, item sprites and names, sword and armour palette swaps |
+| Equip inventory | `entities/equip_inventory.bin`, item sprites and names, sword and armour palette swaps, `entities/equipment.yaml` |
 | Use inventory | `entities/inventory.bin`, [inventory graphics](#inventory-graphics), item names, entity types and item sprite |
 | Textbox layouts | `graphics/tilemaps/TextBoxTilemap.csv`, `graphics/tilemaps/InventoryTextBoxTilemap.csv` |
-| Player sprite | `graphics/sprites/sprites.yaml`, `graphics/sprites/<Name>/sheet.*` (every sprite is exported), `graphics/palettes/DefaultPlayerPal.yaml`, `ArmourPalSwaps_0.yaml`, `SwordPalSwaps_0.yaml`, and each room's `warps` and `heightmap.csv` to place it |
+| Player sprite | `graphics/sprites/sprites.yaml`, `graphics/sprites/<Name>/sheet.*` (every sprite is exported), `graphics/palettes/DefaultPlayerPal.yaml`, `ArmourPalSwaps_<N>.yaml`, `SwordPalSwaps_<N>.yaml`, `entities/equipment.yaml` (read when the archive opens), and each room's `warps` and `heightmap.csv` to place it |
 | Room maps | `rooms/rooms.yaml`, `rooms/<RoomName>.yaml`, `rooms/maps/<MapName>/*.csv`, `graphics/tilesets/Tileset<NN>.*`, `graphics/blocksets/<Name>.csv`, `graphics/palettes/RoomPal<NN>.yaml` |
 | Animated room tiles | Each room tileset's `animations`, and `graphics/tilesets/<Name>.*` for each animation |
 | Room effects: lava colours, the docked ship's animations | `rooms/room_effects.yaml`, `graphics/palettes/LavaPaletteRotation.yaml` |
+| The Nole warp's colours | `graphics/palettes/KazaltWarpPalette.yaml` |
+| Room music, and the warp pads' effects | `sound/room_music.yaml`, each room's `bgm`, `rooms/room_effects.yaml`'s `warp_pad` |
 | Moving between rooms | Each room's `warps`, `doors`, `flags.room_transitions`, `room_z_begin`, `room_z_end`, `fall_destination` and `climb_destination`, and `heightmap.csv` for the stairs, pits and ladders |
 | Text | Everything in `strings/` |
 | Character voices | `strings/talk_sfx.yaml` (the special characters'; `entities/entities.yaml`'s `talk_sfx` has the others', which the engine doesn't use yet) |
 | Entities | `entities/entities.yaml`, `entities/spawn_rules.yaml`, `graphics/palettes/LowSpritePal<NNN>.yaml`, `HiSpritePal<NNN>.yaml`, each room's `entities` and the entity tables in its `flags`, and each sprite's `hitbox` and `animation_flags` |
 | Collision and gravity rules | `entities/physics.yaml` (read when the archive opens) |
+| Entity behaviour scripts | `entities/behaviours/`, `entities/spawn_rules.yaml`'s `behaviours`, `entities/enemy_ai.yaml` (read when the archive opens) |
 
 The rest of the layout is filled in as the engine starts using it.

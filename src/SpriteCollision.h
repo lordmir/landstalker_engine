@@ -56,20 +56,41 @@ struct SpriteBody
     // entity's not_solid); SF_CARRIED also out of GetClearanceAbove and MoveSpritesWithPlatforms
     static constexpr uint8_t SF_HIDDEN = 0x01;
     static constexpr uint8_t SF_CARRIED = 0x40;
-    // InteractFlags bits
+    // InteractFlags bits: IF_NO_ROTATE keeps it to one orientation (the turns don't reset its pose,
+    // and a step doesn't walk it); IF_FRICTIONLESS isn't carried along by what it stands on
+    static constexpr uint8_t IF_NO_ROTATE = 0x01;
+    static constexpr uint8_t IF_FRICTIONLESS = 0x04;
     static constexpr uint8_t IF_LIFTABLE = 0x20;
     static constexpr uint8_t IF_HOSTILE = 0x80;
-    // QueuedAction bits (actions.inc; the same as PlayerAnimation's)
+    // QueuedAction bits (actions.inc; the same as PlayerAnimation's): the walk bits (Action1 bits
+    // 0-3, also MovedDirFlags' bits) for a step north-east, south-west, north-west and south-east;
+    // falling, jumping; and ACTBH_RIDING, set while a sprite is carried by what it stands on (its
+    // steps then walk it nowhere: no walk bits)
+    static constexpr uint16_t ACT_WALK_NE = 0x0001;
+    static constexpr uint16_t ACT_WALK_SW = 0x0002;
+    static constexpr uint16_t ACT_WALK_NW = 0x0004;
+    static constexpr uint16_t ACT_WALK_SE = 0x0008;
+    static constexpr uint16_t ACT_WALK_MASK = 0x000F;
     static constexpr uint16_t ACT_FALL = 0x0010;
     static constexpr uint16_t ACT_JUMP = 0x0020;
+    static constexpr uint16_t ACT_RIDING = 0x0800;
+    // FallRate bit 7: no gravity (and set while rising)
+    static constexpr uint8_t FALL_RATE_NO_GRAVITY = 0x80;
+    // The facing bytes (RotationAndSize & $C0, directions.inc): north-east (-y), south-east (+x),
+    // south-west (+y), north-west (-x); a turn round flips bit 7
+    static constexpr uint8_t FACING_NE = 0x00;
+    static constexpr uint8_t FACING_SE = 0x40;
+    static constexpr uint8_t FACING_SW = 0x80;
+    static constexpr uint8_t FACING_NW = 0xC0;
+    static constexpr uint8_t FACING_MASK = 0xC0;
 
     // Where the game parks a sprite that isn't in the room: its X cell byte $7F (an item hidden as it
     // loads: a lifestock sold or at the maximum, or too many of an item, loadroomsprites.asm:162,
     // :189), or X and Y (HideSprite: the room's flag tables, enemyaicommon.asm:9-22). Gravity,
     // UpdateFrames and MoveSpritesWithPlatforms skip either (they test X); FindSpritesUnderneath and
     // ValidateSpritesUnderneath skip only XY (they test Y). The box stays whatever the game leaves
-    // (see HideSprite); a load-hidden item's is never computed (InitSpritePositions skips X $7F,
-    // :559-560), so it is ClearSpriteTable's zeros.
+    // (see HideSprite); one parked as the room loads, by the flag tables or as an item, never has
+    // it computed (InitSpritePositions skips X $7F, :559-560), so it is ClearSpriteTable's zeros.
     enum class Parked : uint8_t
     {
         NO,
@@ -79,15 +100,27 @@ struct SpriteBody
     Parked parked = Parked::NO;
     uint16_t centre_x = 0; // CentreX: cell * 16 + sub
     uint16_t centre_y = 0;
+    // X and Y, the cell bytes: CalcSpriteHitbox's, then moved by one whenever a step takes the centre
+    // across bit 3 (MoveSpriteForward), so not always the centre's cell for a step of over 8; $7F
+    // where the sprite is parked. Not bytes here, for rooms bigger than the game's (in the game's,
+    // whose cells are under 128, the same cells: the game reads the heightmap with them signed).
+    int cell_x = 0;
+    int cell_y = 0;
     SpriteBox box;
     // GroundHeight: the heightmap word of its centre's cell, as CalcSpriteHitbox read it (the player's
     // is kept up to date as they walk). Bit 12 is the raft track, which lifts the floor's barriers.
     uint16_t ground = 0;
-    uint8_t size = 8;    // RotationAndSize & $3E
-    uint8_t height = 16; // Height
+    // RotationAndSize & $3E, and Height: none until given (the player's are physics.yaml's, see
+    // InitPlayerBody; an entity's its sheet's)
+    uint8_t size = 0;
+    uint8_t height = 0;
     uint8_t graphic = 0; // SpriteGraphic
     uint8_t state_flags = 0;
     uint8_t interact = 0;    // InteractFlags
+    uint8_t facing = 0;      // RotationAndSize & $C0 (FACING_*)
+    // Speed: a step moves speed & $0F sixteenths (MoveSpriteForward); the whole byte paces the walk
+    // and idle cycles. The player's is 0: g_PlayerSpeed is theirs.
+    uint8_t speed = 0;
     uint8_t fall_rate = 0;   // FallRate: bit 7 no gravity (or rising), bits 0-4 frames fallen
     uint8_t jump_rate = 0;   // JumpRate: bits 0-4 frames risen, bit 7 a jump to start
     // FloorHeight, the heightmap floor last found under it, which GetDropDistance uses as it is unless
@@ -95,8 +128,9 @@ struct SpriteBody
     // look again). The player's bits are set by every step and never cleared.
     uint8_t floor_height = 0;
     uint8_t moved_dir_flags = 0xFF;
-    // BehavParam: non-zero while a behaviour is loaded. Without behaviour scripts, set it for an
-    // entity with a behaviour or an item, which the game always gives one (design §1.2 minor 2).
+    // The BehavParam:BehavCmd word: the script's current command and the byte after it, 0 once the
+    // script has stopped for good (Pause 0) or has none (behaviour 0). Kept by the behaviour scripts
+    // (EntityBehaviours); FindSpritesUnderneath reads it.
     uint16_t behaviour_param = 0;
     uint16_t action = 0;          // QueuedAction (the player's is Player_Action)
     uint16_t attack_strength = 0; // AttackStrength: what touching it costs the player
@@ -115,9 +149,15 @@ using SpriteList = std::vector<SpriteBody>;
 // start of each frame
 struct PendingHit
 {
-    bool pending = false;  // A hit with non-zero strength was queued
+    // A hit was queued: by touching or standing on a hostile sprite with non-zero strength
+    // (QueueContactDamage), or by a hostile sprite's step into the player, whatever its strength
+    // (ApplyContactDamage)
+    bool pending = false;
     uint16_t strength = 0; // The last queued hit's strength, even 0
     int attacker = -1;     // The last queued hit's sprite
+    // g_PlayerPendingHit: $80 from QueueContactDamage, $40 | facing >> 6 from a hostile sprite's step
+    // (the direction it came from)
+    uint8_t code = 0;
 };
 
 // The heightmap word at cell (x, y) of the room's map space (RoomMap::GetHeightmapCell): bits 8-11
@@ -129,8 +169,11 @@ using HeightmapCells = std::function<uint16_t(int x, int y)>;
 // centre and ground word
 void CalcSpriteHitbox(SpriteBody& body, int x, int y, int sub_x, int sub_y, const HeightmapCells& heightmap,
                       const CollisionRules& rules);
-// Parks a sprite as the room's flag tables hide it (HideSprite, enemyaicommon.asm:9-22): SF_HIDDEN,
-// and X, Y and the high bytes of its centre and its box's x range at $7F
+// Parks a sprite out of the room (MoveSpriteOffscreen, enemyaicommon.asm:9-16): X, Y and the high
+// bytes of its centre and its box's x range at $7F
+void MoveSpriteOffscreen(SpriteBody& body);
+// Parks a sprite as the room's flag tables hide it (HideSprite, enemyaicommon.asm:20-22): SF_HIDDEN,
+// then MoveSpriteOffscreen
 void HideSprite(SpriteBody& body);
 // The fields InitPlayerForRoom (mapload.asm:355-395) sets that these routines read: the player's size
 // and height, no state flags, nothing underneath. Then CalcSpriteHitbox with their position.
@@ -186,7 +229,7 @@ struct JumpRise
 };
 JumpRise HandleJumpRise(SpriteList& list, int self, uint8_t frame, const CollisionRules& rules);
 // A sprite's jump, if one is under way (ProcessSpriteJump, spritebehaviours.asm:2452-2465). No room
-// entity jumps without behaviours (JumpRate 0).
+// entity jumps yet (JumpRate 0): the behaviour scripts' Jump isn't run yet.
 void ProcessSpriteJump(SpriteList& list, int self, const CollisionRules& rules);
 // The sprite self stands on: one whose box's top is just under self's z, overlapping self's box
 // along x and y; the first in list order (self included) that overlaps it by at least self's size
@@ -211,10 +254,61 @@ void ValidateSpritesUnderneath(SpriteList& list, PendingHit& hit);
 // :39 The player follows what they stand on up as it jumps, or down as it falls, as far as they can
 // drop (MoveWithPlatformZ, :42-73). How far they moved (up positive).
 int MoveWithPlatformZ(SpriteList& list, const HeightmapCells& heightmap);
-// :41, z half: each sprite standing on a jumping sprite (the player) rises with it
-// (MoveSpritesWithPlatforms, MoveSpriteWithPlatformZ, spritebehaviours.asm:2338-2361, :2407-2422).
-// The x/y half moves nothing without behaviours (design §5.6).
+// :41, z half alone: each sprite standing on a jumping sprite rises with it (MoveSpritesWithPlatforms'
+// MoveSpriteWithPlatformZ, spritebehaviours.asm:2338-2361, :2407-2422); for tests of it
 void MoveSpritesWithPlatformsZ(SpriteList& list);
+// :41 Each sprite but the player, in list order, carried by what it stands on (MoveSpritesWithPlatforms,
+// spritebehaviours.asm:2338-2422): a step the way the sprite under it walked this frame (its walk
+// bits), at its speed & $0F, as MoveSprite takes it (walls and sprites may stop it; riding, it walks
+// nowhere), unless it is frictionless or that speed is 0; then up with it if it is jumping, unless
+// carried. passes_player_command: MoveToTargetPosition's command byte, if the program has it: a rider
+// that isn't hostile and whose script is on it (its behaviour_param's low byte, the live BehavCmd)
+// passes the player, as any step of it does (ApplyContactDamage, :232-238)
+void MoveSpritesWithPlatforms(SpriteList& list, const HeightmapCells& heightmap, PendingHit& hit,
+                              int passes_player_command = -1);
+
+// A room's sprites' steps (spritebehaviours.asm), which their behaviour scripts take
+// How a step may go (MoveSpriteForward's flags)
+struct SpriteStepOptions
+{
+    bool no_clip = false;       // RF_NOCLIP (MoveSpriteForwardNoClip): through walls and sprites
+    bool passes_player = false; // Its command is MoveToTargetPosition: a sprite that isn't hostile passes the player
+    bool player_hurt = false;   // g_PlayerHurtTimer is running: a hostile sprite is stopped by the player, but doesn't hit
+};
+// What stopped a step, if anything (MoveSpriteForward's carry, d7 and a0)
+struct SpriteStep
+{
+    bool blocked = false;
+    bool by_sprite = false; // A sprite stopped it (d7 $FF), else a wall
+    int blocker = -1;       // The sprite it touched, if one did (stopped by it or not)
+};
+// A step of self's speed & $0F sixteenths towards direction (a FACING_* byte), as MoveSpriteForward's
+// part for it moves a sprite (spritebehaviours.asm:122-437): its box's edge that way moves first,
+// and the wall that way is looked at if that edge's bit 3 changes the way it moves (so a step of more
+// than 8 can miss a cell, as in the game); then the first sprite in list order its box overlaps
+// (CollisionDetect), which ApplyContactDamage lets it through or not. Stopped, the box goes back.
+// Else its centre moves, its cell byte and ground word with it when the centre's bit 3 changes, and,
+// unless it is riding, its walk bit for that way is set in its action and moved_dir_flags.
+SpriteStep MoveSprite(SpriteList& list, int self, uint8_t direction, const HeightmapCells& heightmap, PendingHit& hit,
+                      const SpriteStepOptions& options = {});
+// A step the way self faces (MoveSpriteForward and MoveSpriteForwardNoClip, :100-121)
+SpriteStep MoveSpriteForward(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit,
+                             const SpriteStepOptions& options = {});
+// Whether the heightmap stops self's box at its edge towards direction (CheckSpriteWallNE, SE, SW and
+// NW, collision.asm:253-333): a cell along that edge whose high byte & $6F (its level, and the NPC
+// and player barriers) is above z >> 4, never where self's ground is a raft track
+bool CheckSpriteWall(const SpriteList& list, int self, uint8_t direction, const HeightmapCells& heightmap);
+// Whether mover's step passes through other, which it touches (ApplyContactDamage,
+// spritebehaviours.asm:197-238): a hostile mover never does, and one that touches the player hits
+// them (unless they're hurt: options.player_hurt), the hit's code its direction; any other passes
+// only the player, and only with options.passes_player. (Not done yet, both for projectiles, which
+// only enemy AI spawns: Gola's fireballs passing each other, and a fireball's hit being magic,
+// RF_HIT_MAGIC. Both need the entity types the game's code names.)
+bool ApplyContactDamage(const SpriteList& list, int mover, int other, PendingHit& hit, const SpriteStepOptions& options);
+// A sprite standing on a pit's floor, with gravity, is parked out of the room (DespawnSpriteInPit,
+// spritebehaviours.asm:2429-2448: the floor type under its centre a pit, FallRate's no-gravity bit
+// clear, and z at its cell's level): whether it was
+bool DespawnSpriteInPit(SpriteList& list, int self);
 
 // Whether the player stands on a sprite (Player_SpriteUnderneath set), as ProcessFloorType (:24)
 // sees it: the link the last frame's :35 and :38 left, none on a room's first frame

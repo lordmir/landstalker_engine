@@ -1,0 +1,25 @@
+# A-S2 with the crate as the 20th entity (A-S1-long's archive): it lands on the player's head (link 0
+# from frame 1) and falls when the player walks out from under it.
+id: A-S2-long
+name: A crate on the head, as the 20th entity
+releases: [US]
+archive: LONG
+room: 22
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 552, y: 616, z: 16, facing: SW}
+frames: 16
+input:
+  - {frames: 3, buttons: []}
+  - {frames: 1, buttons: [b]}
+  - {frames: 12, buttons: [down, right]}
+model_snapshot: A-S2
+model_slots: {20: 5}
+expect:
+  - {field: slot20.z, from: 0, to: 10, equals: 47}
+  - {field: slot20.underneath, from: 0, equals: -1}
+  - {field: slot20.underneath, from: 1, to: 10, equals: 0}
+  - {field: sounds, from: 3, equals: jump}
+  - {field: player.z, from: 0, to: 15, equals: 16}
+  - {field: player.cx, from: 11, equals: 568}
+  - {field: slot20.underneath, from: 11, equals: -1}
+  - {field: slot20.z, from: 11, values: [46, 45, 44, 42, 40]}

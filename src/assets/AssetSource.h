@@ -1,13 +1,16 @@
 #ifndef _ASSET_SOURCE_H_
 #define _ASSET_SOURCE_H_
 
+#include "BehaviourProgram.h"
 #include "EntityTypes.h"
+#include "EquipmentRules.h"
 #include "GameText.h"
 #include "PhysicsRules.h"
 #include "RoomGraphics.h"
 #include "SpriteGraphics.h"
 #include "TextEncoding.h"
 #include "TileImages.h"
+#include "state/StateRules.h"
 
 #include <array>
 #include <cstdint>
@@ -93,19 +96,29 @@ public:
     // character, EntityType::talk_sfx; see GetSpeakerSfx, scriptfuncs_interpreter.asm.)
     uint8_t GetTalkSoundEffect(uint16_t id) const;
 
-    // Item ids in Use menu order, skipping empty slots.
+    // The Use menu's items, in its order (entities/inventory.bin, InventoryItems), skipping the
+    // table's empty slots ($FF). Throws std::runtime_error, naming the file, if it is missing or
+    // lists anything else that isn't an item of GetEntityTypes() (or those can't be read).
     std::vector<uint8_t> GetInventoryItems() const;
-    // Sword, armour, boots, ring. Bit 7 marks the always available default.
+    // The Equip menu's grid (entities/equip_inventory.bin, EquipInventoryLayout): a row of five
+    // each for the swords, armours, boots and rings. An entry's bits 0-6 are an item (for its name
+    // and icon), and bit 7 marks the row's default, which is always there and equips nothing.
+    // Throws std::runtime_error, naming the file, if it is missing, isn't that size, or names
+    // something that isn't an item of GetEntityTypes() (or those can't be read).
     std::array<uint8_t, 20> GetEquipInventoryLayout() const;
 
     // Rooms, by index (0 to GetRoomCount() - 1). A source whose rooms can't be read (e.g. a
-    // damaged ROM, or an archive without rooms/rooms.yaml) has none: the rest of it still works,
-    // and GetRoomsError() says what went wrong.
+    // damaged ROM, or an archive without rooms/rooms.yaml, rooms/room_effects.yaml,
+    // sound/room_music.yaml or graphics/palettes/KazaltWarpPalette.yaml) has none: the rest of it
+    // still works, and GetRoomsError() says what went wrong.
     std::size_t GetRoomCount() const { return room_names.size(); }
     const std::string& GetRoomsError() const { return rooms_error; }
     // Throws std::out_of_range for a bad index, or std::runtime_error, naming the file, if the
     // room's data can't be read (its entities included)
     RoomGraphics GetRoom(uint16_t index) const;
+    // What the rooms play (sound/room_music.yaml), read with the rooms: throws std::runtime_error
+    // saying why if they couldn't be read
+    const RoomMusic& GetRoomMusic() const;
 
     // Sprite id's graphics (0 is Nigel), with its size and animation flags. Throws
     // std::out_of_range for an id the source doesn't have, or std::runtime_error, naming the file,
@@ -127,12 +140,50 @@ public:
     // std::runtime_error saying it.
     const PhysicsRules& GetPhysicsRules() const;
     const std::string& GetPhysicsError() const { return physics_error; }
-    // UpdateEquipPal takes item ids (zero for the slot's default).
-    std::array<uint16_t, 16> GetPlayerPalette(uint8_t sword = 0, uint8_t armour = 0) const;
+    // What the sword and armour do (entities/equipment.yaml), read when the source is opened, on
+    // its own: the player's colours need it even where the entities can't be read. A source whose
+    // rules can't be read has none: GetEquipmentError() says why, and GetEquipmentRules and
+    // GetPlayerPalette throw std::runtime_error saying it.
+    const EquipmentRules& GetEquipmentRules() const;
+    const std::string& GetEquipmentError() const { return equipment_error; }
+    // What runs the entities' behaviour scripts, read when the source is opened, all together: the
+    // scripts (entities/behaviours/: behaviours.yaml listing Behaviour000 to Behaviour1023, then
+    // each one's file, packed as the game packs them), what the spawn code does with them
+    // (entities/spawn_rules.yaml's behaviours) and the entity types with enemy AI
+    // (entities/enemy_ai.yaml). nullptr for a source where any of it can't be read, or holds what
+    // the game's code can't (a goto off its script, a script over 255 bytes, a command only the
+    // game's code sets...): GetBehavioursError() says why, naming the file, and the entities run no
+    // scripts. The rest of the source still works, the entities included.
+    std::shared_ptr<const BehaviourData> GetBehaviours() const { return behaviours; }
+    const std::string& GetBehavioursError() const { return behaviours_error; }
+    // The player's palette line wearing a sword and an armour (item ids; 0 for none), as
+    // LoadPlayerPalette and UpdateEquipPal build it: DefaultPlayerPal, with the colour pairs
+    // GetEquipmentRules() selects. Throws std::runtime_error, naming the file, if the colours can't
+    // be read, or if the rules list no colours for the item.
+    std::array<uint16_t, 16> GetPlayerPalette(uint16_t sword = 0, uint16_t armour = 0) const;
     // Palette line 3's colours that its sprites don't load, as InitPalettes sets them: StatusBarPal
     // (the status bar's colours) in its slots, 10-14; the rest 0. Throws std::runtime_error, naming
     // the file, if they can't be read.
     std::array<uint16_t, 16> GetStatusBarPalette() const;
+    // The Nole warp's colours (graphics/palettes/KazaltWarpPalette.yaml), read with the rooms: the
+    // steps it writes to the room's colours 13 and 14, a pair each, indexed 0-7
+    // (NoleWarpKazaltFlash: (timer >> 2) & 7). Throws std::runtime_error saying why if the rooms
+    // couldn't be read (as when the file can't be, or has fewer than 8 steps).
+    const std::vector<std::array<uint16_t, 2>>& GetKazaltWarpPalette() const;
+    // The steps NoleWarpKazaltFlash indexes
+    static constexpr std::size_t KAZALT_WARP_STEPS = 8;
+
+    // The game state's data, read when the source is opened, all together: its sizes and the values
+    // its code keeps (state/state.yaml), how a new game starts (state/new_game.yaml, whose rooms are
+    // rooms.yaml's) and the flags' names (state/flag_names.yaml). A source where any of it can't be
+    // read, or names a flag, item or room the state doesn't have (the room music's flags included),
+    // has none: GetGameStateError() says why, naming the file, and these throw std::runtime_error
+    // saying it. The rest of the source still works; its rooms' flags are then not checked against
+    // the state's sizes.
+    const GameStateRules& GetGameStateRules() const;
+    const NewGameRules& GetNewGameRules() const;
+    const FlagNames& GetFlagNames() const;
+    const std::string& GetGameStateError() const { return state_error; }
 
     // The most animations a room's tileset can have: the game's slots (LoadAnimTiles). Any more
     // are never loaded.
@@ -171,6 +222,15 @@ private:
     // rooms/room_effects.yaml (liblandstalker's RoomData::GetRoomEffectsYaml): what the game does
     // in particular rooms. Required alongside rooms.yaml.
     void ReadRoomEffects();
+    // sound/room_music.yaml (RoomData::GetRoomMusicYaml). Required alongside rooms.yaml.
+    RoomMusic ReadRoomMusic() const;
+    // graphics/palettes/KazaltWarpPalette.yaml. Required alongside rooms.yaml (the warp pads' rooms).
+    std::vector<std::array<uint16_t, 2>> ReadKazaltWarpPalette() const;
+    // entities/equipment.yaml (SpriteData::GetEquipmentRulesYaml), with the colour pairs its lists select
+    EquipmentRules ReadEquipmentRules() const;
+    // Whether id is an item: an entity type first_item_type + id with item properties. Throws
+    // std::runtime_error (what, then why) if the entity types can't be read.
+    bool IsItem(uint16_t id, const std::string& what) const;
     // graphics/palettes/<name>.yaml: a palette animation's steps, each a colour for each of slots
     std::vector<std::vector<uint16_t>> ReadPaletteAnimationSteps(const std::string& name, std::size_t slots) const;
     // The room a variant room stands in for, or the room's own index if it isn't one
@@ -185,6 +245,14 @@ private:
     EntityTypes ReadEntityTypes(const EntitySpawnRules& rules) const;
     // entities/physics.yaml
     PhysicsRules ReadPhysicsRules() const;
+    // state/state.yaml, state/new_game.yaml and state/flag_names.yaml, into state_rules, new_game and
+    // flag_names (after the rooms, whose names new_game.yaml uses)
+    void ReadGameState();
+    // Throws "<where>: ..." if the room's visit flag is past the game state's rooms visited, or its
+    // Life Stock's or its flag tables' flags past its flags (if the state could be read)
+    void CheckRoomFlags(const RoomGraphics& room, const std::string& where) const;
+    // entities/behaviours/, spawn_rules.yaml's behaviours and entities/enemy_ai.yaml
+    BehaviourData ReadBehaviours() const;
 
     std::unique_ptr<AssetFiles> files;
     std::unique_ptr<TextEncoding> encoding;
@@ -200,8 +268,11 @@ private:
     {
         std::optional<RoomPaletteAnimation> palette_animation; // Without its steps, read with the room
         std::optional<int> tile_animation_frame_count;          // In place of each animation's own
+        bool nole_warp_pad = false;                             // warp_pad: nole_warp
     };
     std::map<uint16_t, RoomEffects> room_effects;
+    std::optional<RoomMusic> room_music; // Read with the rooms
+    std::vector<std::array<uint16_t, 2>> kazalt_warp_palette; // Likewise
     std::string rooms_error;   // Why rooms.yaml couldn't be read
     std::string sprites_error; // Why sprites.yaml couldn't be read
     // From entities/: nullopt if they can't be read (entities_error says why)
@@ -211,6 +282,17 @@ private:
     // From entities/physics.yaml: nullopt if it can't be read (physics_error says why)
     std::optional<PhysicsRules> physics_rules;
     std::string physics_error;
+    // From entities/equipment.yaml: nullopt if it can't be read (equipment_error says why)
+    std::optional<EquipmentRules> equipment_rules;
+    std::string equipment_error;
+    // From entities/behaviours/ and the rest: nullptr if they can't be read (behaviours_error says why)
+    std::shared_ptr<const BehaviourData> behaviours;
+    std::string behaviours_error;
+    // From state/: nullopt if it can't be read (state_error says why)
+    std::optional<GameStateRules> state_rules;
+    std::optional<NewGameRules> new_game;
+    FlagNames flag_names;
+    std::string state_error;
 };
 
 // Open a ROM or an assets archive, telling them apart by their contents. Throws, with a message for
