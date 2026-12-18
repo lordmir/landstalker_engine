@@ -592,6 +592,175 @@ static void test_Vertical() {
     }
 }
 
+// The init copies _saveInitState makes (loadroomsprites.asm:524-537), as the sprite stands now
+static void SaveInitState(World& w, uint32_t a) {
+    w.r.sw(a + boff::InitX, w.w(a + off::X));
+    w.r.sw(a + boff::InitSubX, w.w(a + off::SubX));
+    w.r.sw(a + boff::InitRotAndSize, w.w(a + off::RotationAndSize));
+    w.r.sb(a + boff::InitTileSource, w.b(a + off::TileSource));
+    w.r.sw(a + boff::InitAnimCtrl, w.w(a + off::AnimCtrl));
+    w.r.sb(a + boff::InitInteractFlags, w.b(a + off::InteractFlags));
+    w.r.sw(a + boff::InitZ, w.w(a + off::Z));
+}
+
+static void test_VerticalMore() {
+    // MoveDownRelative 3 (:1555-1567) from Z $18, Speed 4, over a blocker at Z 0 (ZEnd $0F): ticks 1-2
+    // Z $14, $10 (clear: Z > $0F; FALL), param 1; tick 3 Z $0C overlaps -> UndoLower -> Z $10, param
+    // stays 1. MoveDownTimed 3 (:1626-1631): tick 3's blocked step counts -> LoadNextCmd(2).
+    {
+        World w({{0x31, 0x03, 0x00, 0x00}, {0x3B, 0x03, 0x00, 0x00}});
+        uint32_t a = w.sprite(1, 0x10, 0x10, DIR_NE, 4, 0, 0x18);
+        w.sprite(2, 0x10, 0x10, DIR_NE, 0, 0, 0);
+        w.r.Terminate(3);
+        w.tick(a, 2);
+        CHECK_EQ(w.w(a + off::Z), 0x10);
+        CHECK_EQ(w.b(a + off::Action1), 0x10);
+        CHECK_EQ(w.b(a + off::BehavParam), 1);
+        w.tick(a);
+        CHECK_EQ(w.w(a + off::Z), 0x10);
+        CHECK_EQ(w.w(a + off::HitBoxZEnd), 0x1F);
+        CHECK_EQ(w.b(a + off::BehavParam), 1);
+        CHECK_EQ(w.ptr(a), T);
+        a = w.sprite(1, 0x10, 0x10, DIR_NE, 4, 1, 0x18);
+        w.tick(a, 3);
+        CHECK_EQ(w.w(a + off::Z), 0x10);
+        CHECK_EQ(w.ptr(a), T + 6);
+    }
+    // MoveToXYPosImmediate $12 $14 (:1850-1858): X, Y the bytes, SubX/SubY 8 kept -> CalcSpriteHitbox:
+    // CentreX $128, CentreY $148; LoadNextCmd(3), ProcessNextCmd: MoveToZPosImmediate $30
+    // (:1861-1867): Z $30, ZEnd $3F, Next2 -> Pause 0 at T+5: the word 0 ends the chain.
+    {
+        World w({{0x4B, 0x12, 0x14, 0x4C, 0x30, 0x00, 0x00}});
+        uint32_t a = w.sprite(1, 0x10, 0x10, DIR_NE, 1, 0);
+        w.tick(a);
+        CHECK_EQ(w.b(a + off::X), 0x12);
+        CHECK_EQ(w.b(a + off::Y), 0x14);
+        CHECK_EQ(w.w(a + off::CentreX), 0x128);
+        CHECK_EQ(w.w(a + off::CentreY), 0x148);
+        CHECK_EQ(w.w(a + off::Z), 0x30);
+        CHECK_EQ(w.w(a + off::HitBoxZEnd), 0x3F);
+        CHECK_EQ(w.ptr(a), T + 5);
+        CHECK_EQ(w.r.lastChain, 2);
+    }
+    // ResetToInitParams (:1871-1900): spawned at X $10 Y $10, Z 0, NE, TileSource $08 (flip); moved
+    // to X $12, Z $20, SW, TileSource 0, AnimationIndex $10, actions $20. One tick: back at X $10
+    // (CentreX $108), Z 0 (ZEnd $0F), NE; TileSource 0 & $1F | $08 = $08; QueuedAction 0, PrevAction
+    // $FFFF, AnimationIndex 0; valid (nothing overlaps, floor 0 <= Z) -> SF_HIDDEN clear, Next1 ->
+    // Pause 0 (word 0): ptr T+1.
+    {
+        World w({{0x4D, 0x00, 0x00}});
+        uint32_t a = w.sprite(1, 0x10, 0x10, DIR_NE, 1, 0);
+        w.r.sb(a + off::TileSource, 0x08);
+        w.r.sb(a + off::AnimCtrl, 0x01);
+        SaveInitState(w, a);
+        w.r.sb(a + off::X, 0x12);
+        w.r.sw(a + off::Z, 0x20);
+        w.r.sb(a + off::RotationAndSize, uint8_t(DIR_SW | 8));
+        w.r.sb(a + off::TileSource, 0x00);
+        w.r.sw(a + off::AnimationIndex, 0x10);
+        w.r.sw(a + off::QueuedAction, 0x20);
+        w.r.sb(a + off::StateFlags, 0x01);
+        CalcSpriteHitbox(w.r, a);
+        w.tick(a);
+        CHECK_EQ(w.b(a + off::X), 0x10);
+        CHECK_EQ(w.w(a + off::CentreX), 0x108);
+        CHECK_EQ(w.w(a + off::Z), 0);
+        CHECK_EQ(w.w(a + off::HitBoxZEnd), 0x0F);
+        CHECK_EQ(w.b(a + off::RotationAndSize) & DIR_MASK, DIR_NE);
+        CHECK_EQ(w.b(a + off::TileSource), 0x08);
+        CHECK_EQ(w.w(a + off::QueuedAction), 0);
+        CHECK_EQ(w.w(a + off::PrevAction), 0xFFFF);
+        CHECK_EQ(w.w(a + off::AnimationIndex), 0);
+        CHECK_EQ(w.b(a + off::StateFlags), 0);
+        CHECK_EQ(w.ptr(a), T + 1);
+    }
+    // ResetToInitParams with a solid sprite on the spawn spot: CheckForCollision carry -> SF_HIDDEN,
+    // rts: the command stays (ptr T) and tries again each tick; the blocker moved off (Z $40) -> the
+    // next tick validates, SF_HIDDEN clear, on.
+    {
+        World w({{0x4D, 0x00, 0x00}});
+        uint32_t a = w.sprite(1, 0x10, 0x10, DIR_NE, 1, 0);
+        SaveInitState(w, a);
+        uint32_t b = w.sprite(2, 0x10, 0x10, DIR_NE, 0, 0, 0);
+        w.r.Terminate(3);
+        w.tick(a, 2);
+        CHECK_EQ(w.b(a + off::StateFlags), 0x01);
+        CHECK_EQ(w.ptr(a), T);
+        w.r.sw(b + off::Z, 0x40);
+        CalcSpriteHitbox(w.r, b);
+        w.tick(a);
+        CHECK_EQ(w.b(a + off::StateFlags), 0x00);
+        CHECK_EQ(w.ptr(a), T + 1);
+    }
+    // ...and with the floor under the spawn spot above its Z: cell ($10,$10) level 1 = $10 > 0. The
+    // threshold (gravity.asm:248) is CheckForCollision's d7 (the terminator's offset, $100 with slot 1
+    // the last sprite) | ROM[$FF]: $01C8 (US) or $01C2 (JP): either way above $10 -> blocked, hidden.
+    {
+        World w({{0x4D, 0x00, 0x00}});
+        uint32_t a = w.sprite(1, 0x10, 0x10, DIR_NE, 1, 0);
+        SaveInitState(w, a);
+        w.hm.set(0x10, 0x10, 0x01);
+        w.tick(a);
+        CHECK_EQ(w.b(a + off::StateFlags), 0x01);
+        CHECK_EQ(w.ptr(a), T);
+        w.r.config = Config::JP();
+        w.tick(a);
+        CHECK_EQ(w.b(a + off::StateFlags), 0x01);
+    }
+    // MoveUpToInitPos (:2014-2032), InitZ $10, Speed 4 from Z 0: 4, 8, $C (JUMP; Z < InitZ stays);
+    // tick 4 Z $10 >= $10 -> LoadNextCmd(1).
+    {
+        World w({{0x56, 0x00, 0x00}});
+        uint32_t a = w.sprite(1, 0x10, 0x10, DIR_NE, 4, 0);
+        w.r.sw(a + boff::InitZ, 0x10);
+        w.tick(a, 3);
+        CHECK_EQ(w.w(a + off::Z), 0x0C);
+        CHECK_EQ(w.b(a + off::Action1), 0x20);
+        CHECK_EQ(w.ptr(a), T);
+        w.tick(a);
+        CHECK_EQ(w.w(a + off::Z), 0x10);
+        CHECK_EQ(w.ptr(a), T + 1);
+    }
+    // ...blocked: a sprite above at Z $14 (ZEnd $23), InitZ $20. Tick 1 Z 4 (ZEnd $13, clear). Tick 2
+    // Z 8 (ZEnd $17) overlaps -> _muiSink adds Speed again: Z $0C, ZEnd $1B (no JUMP). Ticks 3-5 the
+    // same: $14, $1C, $24 (ZEnd $33). Tick 6: Z $28 > $23 clear, JUMP, $28 >= $20 -> on.
+    {
+        World w({{0x56, 0x00, 0x00}});
+        uint32_t a = w.sprite(1, 0x10, 0x10, DIR_NE, 4, 0);
+        w.r.sw(a + boff::InitZ, 0x20);
+        w.sprite(2, 0x10, 0x10, DIR_NE, 0, 0, 0x14);
+        w.r.Terminate(3);
+        w.tick(a);
+        CHECK_EQ(w.w(a + off::Z), 4);
+        w.r.sb(a + off::Action1, 0);
+        w.tick(a);
+        CHECK_EQ(w.w(a + off::Z), 0x0C);
+        CHECK_EQ(w.w(a + off::HitBoxZEnd), 0x1B);
+        CHECK_EQ(w.b(a + off::Action1), 0);
+        w.tick(a, 3);
+        CHECK_EQ(w.w(a + off::Z), 0x24);
+        CHECK_EQ(w.ptr(a), T);
+        w.tick(a);
+        CHECK_EQ(w.w(a + off::Z), 0x28);
+        CHECK_EQ(w.b(a + off::Action1), 0x20);
+        CHECK_EQ(w.ptr(a), T + 1);
+    }
+    // Jump (:1306-1308) and DisableGravity (:1748-1750) chain: JumpRate $80, FallRate $80, Next1 each,
+    // to Pause 0 at T+2; EnableGravity (:1744-1746) clears the bit.
+    {
+        World w({{0x27, 0x39, 0x00, 0x00}, {0x38, 0x00, 0x00}});
+        uint32_t a = w.sprite(1, 0x10, 0x10, DIR_NE, 1, 0);
+        w.tick(a);
+        CHECK_EQ(w.b(a + off::JumpRate), 0x80);
+        CHECK_EQ(w.b(a + off::FallRate), 0x80);
+        CHECK_EQ(w.ptr(a), T + 2);
+        a = w.sprite(1, 0x10, 0x10, DIR_NE, 1, 1);
+        w.r.sb(a + off::FallRate, 0x80);
+        w.tick(a);
+        CHECK_EQ(w.b(a + off::FallRate), 0x00);
+    }
+}
+
 static void test_Repeat() {
     // RepeatBegin 2; Pause 1; RepeatEnd; end (:2239-2258).
     // Tick 1: count 2, RepeatPtr T+2, Next2 -> Pause 1 -> 0 -> load $5E at T+4. (2 handlers)
@@ -835,6 +1004,7 @@ int main(int argc, char** argv) {
     test_SpriteContact();
     test_MoveRandomTime();
     test_Vertical();
+    test_VerticalMore();
     test_Repeat();
     test_MoveToTarget();
     test_FollowAndFlee();

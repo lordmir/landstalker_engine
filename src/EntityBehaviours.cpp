@@ -1,5 +1,9 @@
 #include "EntityBehaviours.h"
 
+#include "BehaviourContext.h"
+#include "EntityPlacement.h"
+
+#include <iterator>
 #include <string_view>
 #include <utility>
 
@@ -9,34 +13,11 @@
 // ProcessNextCmdImmediately_1/_2), which must be the record size liblandstalker gives the command
 // (checked as the handlers are bound to the program's command bytes, by name).
 
-struct EntityBehaviours::Context
+// The helpers the handlers share (BehaviourContext.h)
+namespace behaviour
 {
-    const BehaviourProgram& program;
-    BehaviourState& state;
-    SpriteList& bodies;
-    int self; // bodies' index
-    const HeightmapCells& heightmap;
-    GameRandom& random;
-    PendingHit& hit;
-    int move_timed;     // MoveTimed's command byte
-    int move_to_target; // MoveToTargetPosition's, or -1
-
-    SpriteBody& Body() { return bodies[static_cast<std::size_t>(self)]; }
-};
-
-namespace
-{
-    using Context = EntityBehaviours::Context;
-    using Flow = EntityBehaviours::Flow;
     using Stop = BehaviourState::Stop;
 
-    // The same-tick guard: a tick that runs any one record more than this many times goes round a
-    // loop the game would never leave (it hangs there), and is undone. No release's script runs a
-    // record twice in a tick; 4 lets a loop that turns until a way is free (MoveUntilCollision,
-    // TurnCWImmediate, GoToInstruction back) try each of the four facings once.
-    constexpr uint8_t LOOP_VISITS = 4;
-
-    // LoadNextCmd (SB:31-37): on by advance bytes (signed), then the command and the byte after it.
     // Out of the program (a goto that leaves it, or a script that runs on past the last one's end),
     // the game runs whatever bytes are there: before it the table of the scripts' lengths
     // (SpriteBehaviourOffsets), after it the code that follows (LookupChestContents). The engine
@@ -55,21 +36,18 @@ namespace
         c.state.param = c.program.GetByte(c.state.ptr + 1);
     }
 
-    // ProcessNextCmdImmediately_1/_2 (SB:17-27): on, and the next command this tick
     Flow Next(Context& c, int32_t advance)
     {
         LoadNextCmd(c, advance);
         return c.state.stopped == Stop::END ? Flow::END_TICK : Flow::NEXT_COMMAND;
     }
 
-    // subq.b #1,BehavParam(a5): the count left
     uint8_t CountDown(Context& c)
     {
         return --c.state.param;
     }
 
-    // A step the way it faces: MoveSpriteForward, or MoveSpriteForwardNoClip (SB:100-121). Its
-    // command passes the player if it is MoveToTargetPosition (ApplyContactDamage, SB:234-235).
+    // Its command passes the player if it is MoveToTargetPosition (ApplyContactDamage, SB:234-235).
     // g_PlayerHurtTimer: nothing hurts the player yet.
     SpriteStep Step(Context& c, bool no_clip)
     {
@@ -78,6 +56,20 @@ namespace
         options.passes_player = c.move_to_target >= 0 && c.state.cmd == c.move_to_target;
         return MoveSpriteForward(c.bodies, c.self, c.heightmap, c.hit, options);
     }
+}
+
+namespace
+{
+    using namespace behaviour;
+
+    // The same-tick guard: a tick that runs any one record more than this many times with the same
+    // repeat count goes round a loop the game would never leave (it hangs there), and is undone. No
+    // release's script runs a record twice in a tick; 4 lets a loop that turns until a way is free
+    // (MoveUntilCollision, TurnCWImmediate, GoToInstruction back) try each of the four facings once.
+    // A repeat block's rounds each run with another count (RepeatEnd counts down to 0, at most 256
+    // rounds), so a block that runs in one tick is never taken for a loop; one that is run again
+    // from its RepeatBegin within the tick comes back to the same counts.
+    constexpr uint8_t LOOP_VISITS = 4;
 
     // RefreshSpriteFacing (SB:479-485): its pose is reset for its facing (AC_FRAME_DIRTY, which
     // UpdateFrames sees this frame: _resetFrame gives the pose SetSpriteRotationAnimFlags would)
@@ -223,13 +215,266 @@ namespace
         return Next(c, 1);
     }
 
-    // The commands run, by liblandstalker's name, with each record's size as its handler takes it
-    struct Binding
+    // $27 EB_Jump (SB:1306-1308): JumpRate bit 7, a jump to start, which ResetSpriteActions'
+    // ProcessSpriteJump starts next frame (if it hasn't fallen then); on at once
+    Flow Jump(Context& c)
     {
-        std::string_view name;
-        uint8_t size;
-        EntityBehaviours::Handler run;
+        constexpr uint8_t JUMP_RATE_START = 0x80;
+        c.Body().jump_rate |= JUMP_RATE_START;
+        return Next(c, 1);
+    }
+
+    // $38 EB_EnableGravity, $39 EB_DisableGravity (SB:1744-1750): FallRate's no-gravity bit; on at once
+    template <bool GRAVITY> Flow SetGravity(Context& c)
+    {
+        SpriteBody& body = c.Body();
+        body.fall_rate = GRAVITY ? static_cast<uint8_t>(body.fall_rate & ~SpriteBody::FALL_RATE_NO_GRAVITY)
+                                 : static_cast<uint8_t>(body.fall_rate | SpriteBody::FALL_RATE_NO_GRAVITY);
+        return Next(c, 1);
+    }
+
+    // The vertical moves (SB:1503-1714), up or down by the whole Speed byte (not & $0F) each tick,
+    // the box's top with z. Neither side looks at the heightmap: only sprites stop them
+    // (CheckZMoveCollision).
+    // RaiseSpriteZ (SB:1529-1543) and LowerSpriteZ (SB:1609-1623): a carry out of z, or a borrow, flips
+    // IF_NO_DRAW. With a Speed of 0 nothing moves and the command's tick ends at once, its count
+    // untouched (_rzAbort, _lzAbort pop their caller's return): false.
+    // UndoRaiseSpriteZ (SB:1518-1522) and UndoLowerSpriteZ (SB:1570-1574) take the step back.
+    struct Up
+    {
+        static constexpr uint16_t ACTION = SpriteBody::ACT_JUMP; // bset #ACTB_JUMP,Action1
+        static bool Move(SpriteBody& body)
+        {
+            const uint16_t step = body.speed;
+            if (step == 0)
+            {
+                return false;
+            }
+            body.box.z_end = static_cast<uint16_t>(body.box.z_end + step);
+            if (body.box.z + step > 0xFFFF)
+            {
+                body.interact ^= SpriteBody::IF_NO_DRAW;
+            }
+            body.box.z = static_cast<uint16_t>(body.box.z + step);
+            return true;
+        }
+        static void Undo(SpriteBody& body)
+        {
+            body.box.z = static_cast<uint16_t>(body.box.z - body.speed);
+            body.box.z_end = static_cast<uint16_t>(body.box.z_end - body.speed);
+        }
+        // MoveUpAbsolute's end: on once z has reached the param (cmp.w d1,d0; bcs, SB:1639-1643)
+        static bool Short(uint16_t z, uint8_t to) { return z < to; }
     };
+    struct Down
+    {
+        static constexpr uint16_t ACTION = SpriteBody::ACT_FALL; // bset #ACTB_FALL,Action1
+        static bool Move(SpriteBody& body)
+        {
+            const uint16_t step = body.speed;
+            if (step == 0)
+            {
+                return false;
+            }
+            body.box.z_end = static_cast<uint16_t>(body.box.z_end - step);
+            if (body.box.z < step)
+            {
+                body.interact ^= SpriteBody::IF_NO_DRAW;
+            }
+            body.box.z = static_cast<uint16_t>(body.box.z - step);
+            return true;
+        }
+        static void Undo(SpriteBody& body)
+        {
+            body.box.z = static_cast<uint16_t>(body.box.z + body.speed);
+            body.box.z_end = static_cast<uint16_t>(body.box.z_end + body.speed);
+        }
+        // MoveDownAbsolute's end: on once z has come down to the param (cmp.w d1,d0; bhi, SB:1653-1657)
+        static bool Short(uint16_t z, uint8_t to) { return z > to; }
+    };
+
+    // Whether another sprite stops the step just made (CheckZMoveCollision): a hostile mover's on the
+    // player hits them
+    bool ZBlocked(Context& c)
+    {
+        return CheckZMoveCollision(c.bodies, c.self, c.hit);
+    }
+
+    // $30 EB_MoveUpRelative, $31 EB_MoveDownRelative (SB:1503-1515, :1555-1567): a step every tick; a
+    // blocked one is taken back and doesn't count. $3A EB_MoveUpTimed, $3B EB_MoveDownTimed
+    // (SB:1546-1551, :1626-1631): a blocked one counts too. A step that stays sets the jump or fall
+    // bit. On next tick once counted down (a param of 0 counts 256).
+    template <class DIRECTION, bool TIMED> Flow MoveVertically(Context& c)
+    {
+        SpriteBody& body = c.Body();
+        if (!DIRECTION::Move(body))
+        {
+            return Flow::END_TICK;
+        }
+        if (ZBlocked(c))
+        {
+            DIRECTION::Undo(c.Body());
+            if (!TIMED)
+            {
+                return Flow::END_TICK;
+            }
+        }
+        else
+        {
+            c.Body().action |= DIRECTION::ACTION;
+        }
+        if (CountDown(c) == 0)
+        {
+            LoadNextCmd(c, 2);
+        }
+        return Flow::END_TICK;
+    }
+
+    // $3C EB_MoveUpAbsolute, $3D EB_MoveDownAbsolute (SB:1634-1659): a step every tick, a blocked one
+    // taken back; on next tick once z has reached the param (the Z word, in a byte: up to $FF)
+    template <class DIRECTION> Flow MoveVerticallyTo(Context& c)
+    {
+        SpriteBody& body = c.Body();
+        if (!DIRECTION::Move(body))
+        {
+            return Flow::END_TICK;
+        }
+        if (ZBlocked(c))
+        {
+            DIRECTION::Undo(c.Body());
+            return Flow::END_TICK;
+        }
+        SpriteBody& moved = c.Body();
+        moved.action |= DIRECTION::ACTION;
+        if (!DIRECTION::Short(moved.box.z, c.state.param))
+        {
+            LoadNextCmd(c, 2);
+        }
+        return Flow::END_TICK;
+    }
+
+    // $3F EB_MoveUpUntilCollision (SB:1663-1673): a step up every tick, until one is blocked: that one
+    // is taken back, and the script moves on (next tick)
+    Flow MoveUpUntilCollision(Context& c)
+    {
+        if (!Up::Move(c.Body()))
+        {
+            return Flow::END_TICK;
+        }
+        if (!ZBlocked(c))
+        {
+            c.Body().action |= Up::ACTION;
+            return Flow::END_TICK;
+        }
+        Up::Undo(c.Body());
+        LoadNextCmd(c, 1);
+        return Flow::END_TICK;
+    }
+
+    // $40 EB_MoveDownUntilCollision (SB:1676-1683): a step down every tick (MoveSpriteDownToFloor),
+    // until one would go below the floor or into a sprite: then on (next tick)
+    Flow MoveDownUntilCollision(Context& c)
+    {
+        if (MoveSpriteDownToFloor(c.bodies, c.self, c.heightmap, c.hit))
+        {
+            LoadNextCmd(c, 1);
+        }
+        return Flow::END_TICK;
+    }
+
+    // $56 EB_MoveUpToInitPos (SB:2014-2032): a step up every tick until z is back at the height it
+    // spawned at (InitZ), then on (next tick). A blocked step isn't taken back: _muiSink adds Speed
+    // again, so it goes up a second step, and no jump bit.
+    Flow MoveUpToInitPos(Context& c)
+    {
+        if (!Up::Move(c.Body()))
+        {
+            return Flow::END_TICK;
+        }
+        SpriteBody& body = c.Body();
+        if (ZBlocked(c))
+        {
+            body.box.z = static_cast<uint16_t>(body.box.z + body.speed);
+            body.box.z_end = static_cast<uint16_t>(body.box.z_end + body.speed);
+            return Flow::END_TICK;
+        }
+        body.action |= Up::ACTION;
+        if (body.box.z >= c.spawn.z)
+        {
+            LoadNextCmd(c, 1);
+        }
+        return Flow::END_TICK;
+    }
+
+    // CalcSpriteHitbox for the X and Y cell bytes as they are (not always the centre's cell: see
+    // SpriteBody::cell_x) and SubX and SubY (the centre's low four bits, as each step leaves them)
+    void RecalcBox(Context& c, int x, int y)
+    {
+        SpriteBody& body = c.Body();
+        CalcSpriteHitbox(body, x, y, body.centre_x & 0x0F, body.centre_y & 0x0F, c.heightmap, c.rules);
+    }
+
+    // $4B EB_MoveToXYPosImmediate (SB:1850-1858): the X and Y cell bytes the param and the record's
+    // third byte, the sub-positions kept, the box worked out again (z as it is); on at once. X $7F
+    // parks it as any sprite at X $7F is (and Y $7F too, as HideSprite's). (An X of $80 or more would
+    // end the game's sprite list there: see the class's comment.)
+    Flow MoveToXYPosImmediate(Context& c)
+    {
+        constexpr int PARKED_CELL = 0x7F;
+        const int x = c.state.param;
+        const int y = c.program.GetByte(c.state.ptr + 2);
+        RecalcBox(c, x, y);
+        SpriteBody& body = c.Body();
+        body.parked = x != PARKED_CELL   ? SpriteBody::Parked::NO
+                      : y == PARKED_CELL ? SpriteBody::Parked::XY
+                                         : SpriteBody::Parked::X;
+        return Next(c, 3);
+    }
+
+    // $4C EB_MoveToZPosImmediate (SB:1861-1867): z the param (0-$FF), the box worked out again; on at
+    // once
+    Flow MoveToZPosImmediate(Context& c)
+    {
+        SpriteBody& body = c.Body();
+        body.box.z = c.state.param;
+        RecalcBox(c, body.cell_x, body.cell_y);
+        return Next(c, 2);
+    }
+
+    // $4D EB_ResetToInitParams (SB:1871-1900): back where and as it spawned (its cells and
+    // sub-positions, facing, size and height, graphic, InteractFlags and z; its flip or'ed with its
+    // spawn's; the box worked out again). If a sprite or the heightmap won't have it there
+    // (ValidateSpritePosition) it is hidden (SF_HIDDEN), and stays on the command, which tries again
+    // next tick; else it shows, its actions are cleared, its animation starts over
+    // (BehaviourState::restart_animation), and on at once.
+    Flow ResetToInitParams(Context& c)
+    {
+        SpriteBody& body = c.Body();
+        body.facing = c.spawn.facing; // :1874 InitRotAndSize, and Height
+        body.size = c.spawn.size;
+        body.height = c.spawn.height;
+        c.state.spawn_flip = true;      // :1875-1877 TileSource's flip
+        body.graphic = c.spawn.graphic; // :1878 InitAnimCtrl's SpriteGraphic
+        body.interact = c.spawn.interact;
+        body.combat_flags = c.spawn.combat; // :1884 (walking backwards, InitCombatFlags')
+        body.box.z = c.spawn.z;
+        CalcSpriteHitbox(body, c.spawn.cell_x, c.spawn.cell_y, c.spawn.sub_x, c.spawn.sub_y, c.heightmap, c.rules);
+        // AnimCtrl as it spawned: AC_FRAME_DIRTY clear (:1878)
+        c.state.refresh_pose = false;
+        if (!ValidateSpritePosition(c.bodies, c.self, c.heightmap))
+        {
+            c.Body().state_flags |= SpriteBody::SF_HIDDEN; // :1889-1892
+            return Flow::END_TICK;
+        }
+        SpriteBody& valid = c.Body();
+        valid.state_flags = static_cast<uint8_t>(valid.state_flags & ~SpriteBody::SF_HIDDEN); // :1895
+        valid.action = 0;                                                                     // :1896
+        c.state.restart_animation = true;                                                     // :1897-1899
+        return Next(c, 1);
+    }
+
+    // The commands run, by liblandstalker's name, with each record's size as its handler takes it
+    // (and BehaviourCommands.cpp's: MoreBindings)
     constexpr uint8_t NE = SpriteBody::FACING_NE;
     constexpr uint8_t SE = SpriteBody::FACING_SE;
     constexpr uint8_t SW = SpriteBody::FACING_SW;
@@ -276,6 +521,21 @@ namespace
         {"MoveRandomTime", 3, &MoveRandomTime},
         {"MoveNoClip", 2, &MoveRelative<true>},
         {"UpdateSpriteFacing", 1, &UpdateSpriteFacing},
+        {"Jump", 1, &Jump},
+        {"EnableGravity", 1, &SetGravity<true>},
+        {"DisableGravity", 1, &SetGravity<false>},
+        {"MoveUpRelative", 2, &MoveVertically<Up, false>},
+        {"MoveDownRelative", 2, &MoveVertically<Down, false>},
+        {"MoveUpTimed", 2, &MoveVertically<Up, true>},
+        {"MoveDownTimed", 2, &MoveVertically<Down, true>},
+        {"MoveUpAbsolute", 2, &MoveVerticallyTo<Up>},
+        {"MoveDownAbsolute", 2, &MoveVerticallyTo<Down>},
+        {"MoveUpUntilCollision", 1, &MoveUpUntilCollision},
+        {"MoveDownUntilCollision", 1, &MoveDownUntilCollision},
+        {"MoveUpToInitPos", 1, &MoveUpToInitPos},
+        {"MoveToXYPosImmediate", 3, &MoveToXYPosImmediate},
+        {"MoveToZPosImmediate", 2, &MoveToZPosImmediate},
+        {"ResetToInitParams", 1, &ResetToInitParams},
     };
 
     const char* StopName(Stop stop)
@@ -300,6 +560,9 @@ EntityBehaviours::EntityBehaviours(Data data_in)
     // Each command the program has that a handler runs, by name, if the handler takes its record as
     // the program has it
     const BehaviourProgram& program = data.behaviours->program;
+    std::vector<Binding> all(std::begin(BINDINGS), std::end(BINDINGS));
+    const std::vector<Binding>& more = MoreBindings();
+    all.insert(all.end(), more.begin(), more.end());
     for (int id = 0; id < static_cast<int>(handlers.size()); ++id)
     {
         const BehaviourProgram::Command* command = program.GetCommand(static_cast<uint8_t>(id));
@@ -307,7 +570,7 @@ EntityBehaviours::EntityBehaviours(Data data_in)
         {
             continue;
         }
-        for (const Binding& binding : BINDINGS)
+        for (const Binding& binding : all)
         {
             if (binding.name != command->name)
             {
@@ -390,8 +653,29 @@ void EntityBehaviours::Reset(const RoomGraphics& room, SpriteList& bodies)
         entity.type = placed.type;
         // _saveInitState (:530) keeps InteractFlags as InitialiseSprites left them (a chest's are
         // IF_NO_ROTATE alone)
-        entity.initially_hostile = body.interact & SpriteBody::IF_HOSTILE;
         entity.enemy_ai = data.behaviours->FindEnemyAi(placed.type).has_value();
+        entity.spawn = Entity::Spawn{body.cell_x, body.cell_y, static_cast<uint8_t>(body.centre_x & 0x0F),
+                                     static_cast<uint8_t>(body.centre_y & 0x0F), body.facing, body.size, body.height,
+                                     body.graphic, body.interact, body.box.z, body.combat_flags};
+        if (body.parked != SpriteBody::Parked::NO)
+        {
+            // Parked as it loaded (RoomEntities::GetBody): by the flag tables (HideSprite, after
+            // _saveInitState), or for want of its sprite, where the room has it, wide sprites
+            // centred as InitialiseSprites centres them; by the item rules (before it), at X $7F, Y
+            // the room's
+            EntityPosition at = placed.position;
+            if (data.rules)
+            {
+                CentreWideSprite(at, body.size, data.rules->wide_min_size, data.rules->wide_offset);
+            }
+            if (body.parked == SpriteBody::Parked::XY)
+            {
+                entity.spawn.cell_x = at.x;
+                entity.spawn.cell_y = at.y;
+            }
+            entity.spawn.sub_x = static_cast<uint8_t>(at.sub_x);
+            entity.spawn.sub_y = static_cast<uint8_t>(at.sub_y);
+        }
         // The script (:193-206): an item whose behaviour's low byte is 0 has the shop item's. Then
         // one whose BehaviourLUTIndex is still 0 (cleared, :131) has its own (:407-409): an item
         // rule of 0 so leaves such an item its behaviour.
@@ -438,12 +722,42 @@ bool EntityBehaviours::TakePoseReset(std::size_t index)
     return std::exchange(entities[index].state.refresh_pose, false);
 }
 
-void EntityBehaviours::Run(SpriteList& bodies, const HeightmapCells& heightmap, GameRandom& random, PendingHit& hit)
+bool EntityBehaviours::TakeSpawnFlip(std::size_t index)
 {
+    if (index >= entities.size())
+    {
+        return false;
+    }
+    return std::exchange(entities[index].state.spawn_flip, false);
+}
+
+bool EntityBehaviours::TakeAnimationRestart(std::size_t index)
+{
+    if (index >= entities.size())
+    {
+        return false;
+    }
+    return std::exchange(entities[index].state.restart_animation, false);
+}
+
+bool EntityBehaviours::TakeRotationPose(std::size_t index)
+{
+    if (index >= entities.size())
+    {
+        return false;
+    }
+    return std::exchange(entities[index].state.rotation_pose, false);
+}
+
+void EntityBehaviours::Run(SpriteList& bodies, const HeightmapCells& heightmap, GameRandom& random, PendingHit& hit,
+                           const CollisionRules& rules, uint8_t vblank_in)
+{
+    sounds.clear();
     if (frozen || !HasData())
     {
         return;
     }
+    vblank = vblank_in;
     // A loop's stop lasts for the tick it ended
     for (Entity& entity : entities)
     {
@@ -457,7 +771,7 @@ void EntityBehaviours::Run(SpriteList& bodies, const HeightmapCells& heightmap, 
     {
         Entity& entity = entities[k];
         const bool parked = bodies[k + 1].parked != SpriteBody::Parked::NO; // X $7F
-        if (entity.initially_hostile)
+        if (entity.InitiallyHostile())
         {
             // RunEnemyAI (enemyaidispatch.asm:7-29): a parked one's AI may bring it back
             // (CheckRespawnGhost), and one whose type has enemy AI runs that: not done yet (it
@@ -482,13 +796,13 @@ void EntityBehaviours::Run(SpriteList& bodies, const HeightmapCells& heightmap, 
         {
             continue;
         }
-        Tick(k, bodies, heightmap, random, hit);
+        Tick(k, bodies, heightmap, random, hit, rules);
         bodies[k + 1].behaviour_param = entity.state.Word();
     }
 }
 
 void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const HeightmapCells& heightmap, GameRandom& random,
-                            PendingHit& hit)
+                            PendingHit& hit, const CollisionRules& rules)
 {
     BehaviourState& state = entities[index].state;
     const int self = static_cast<int>(index) + 1;
@@ -504,19 +818,19 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
         return;
     }
     const BehaviourProgram& program = data.behaviours->program;
-    Context context{program, state, bodies, self, heightmap, random, hit, move_timed, move_to_target};
+    Context context{program, state, entities[index].spawn, bodies, self, heightmap, rules, random, hit,
+                    move_timed, move_to_target, entities[index], vblank, sounds, *this};
     // What the tick may have to undo: see LOOP_VISITS
     const uint32_t entry = state.ptr;
     const BehaviourState state_before = state;
+    const Entity::Spawn spawn_before = entities[index].spawn;
     const SpriteBody body_before = bodies[static_cast<std::size_t>(self)];
+    // And the others' speeds SetEntitySpeed writes (Context::SetSpeed)
+    speeds_written.clear();
     const GameRandom random_before = random;
     const PendingHit hit_before = hit;
-    visits.resize(program.GetSize());
-    for (const uint32_t ptr : visited) // The last tick's counts
-    {
-        visits[ptr] = 0;
-    }
-    visited.clear();
+    const std::size_t sounds_before = sounds.size();
+    visits.clear();
     // ProcessNextCmd (:10-15): the command the word names, until one ends the tick; a word of 0
     // (EB_NULL) runs nothing
     for (;;)
@@ -534,19 +848,21 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
         {
             return;
         }
-        uint8_t& count = visits[state.ptr];
-        if (count == 0)
-        {
-            visited.push_back(state.ptr);
-        }
+        uint8_t& count = visits[(static_cast<uint64_t>(state.ptr) << 8) | state.repeat_count];
         if (++count > LOOP_VISITS)
         {
             // The game would never leave this loop: the entity stands, its tick undone
             state = state_before;
             state.stopped = Stop::LOOP;
+            entities[index].spawn = spawn_before;
+            for (auto written = speeds_written.rbegin(); written != speeds_written.rend(); ++written)
+            {
+                bodies[written->first].speed = written->second;
+            }
             bodies[static_cast<std::size_t>(self)] = body_before;
             random = random_before;
             hit = hit_before;
+            sounds.resize(sounds_before);
             if (FirstTime("loop " + std::to_string(entry)))
             {
                 data.log(program.Describe(entry) + " starts a tick that goes round a loop the game would never leave (it "
@@ -586,7 +902,7 @@ std::string EntityBehaviours::Describe(std::size_t index) const
     {
         text += " (halted)";
     }
-    if (entity.initially_hostile && entity.enemy_ai)
+    if (entity.InitiallyHostile() && entity.enemy_ai)
     {
         text += " (enemy AI: stands)";
     }

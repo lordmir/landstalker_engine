@@ -24,19 +24,25 @@
 #include "Palette.h"
 #include "TextBox.h"
 #include "FpsBox.h"
-#include "HudDemo.h"
+#include "Hud.h"
 #include "InventoryMenu.h"
 #include "AssetSource.h"
 #include "DialogueBox.h"
 #include "RomProvider.h"
 #include "DefaultAssets.h"
 #include "GameText.h"
+#include "NewGame.h"
 #include "EntityPlacement.h"
 #include "Player.h"
 #include "RoomEntities.h"
 #include "RoomSession.h"
+#include "RoomMusic.h"
 #include "RoomView.h"
+#include "StateMenu.h"
 #include "VirtualPad.h"
+#include "state/GameRules.h"
+#include "state/StateDebug.h"
+#include "state/StateDump.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -57,14 +63,15 @@ EM_JS(void, js_set_start_label, (const char* label),
     if (button) button.setAttribute("aria-label", UTF8ToString(label));
 });
 #endif
-// What the menu shows until the game keeps the player's items (GameState): a demo stock, and the
-// gear chosen in the menu
-struct DemoInventory
-{
-    std::map<uint16_t, int> quantities; // The items carried (MenuState::quantity), by id
-    std::array<std::optional<uint16_t>, 4> equipped;
-};
-DemoInventory demo_inventory;
+// The player's progress (GameState): one for each assets source loaded (Init), shared with the
+// player's session (which changes it as rooms load) and the HUD (which shows it). Null if the
+// assets can't give one: no HUD, no menu, every flag clear.
+std::shared_ptr<GameState> game_state;
+FlagNames flag_names; // The flags' names, for the debug keys' logs
+// The flag the debug keys 6, 7 and 8 have chosen, of those the room shown reads (StateDebug::
+// FlagsRoomReads), and the room it was chosen in
+std::optional<uint16_t> debug_flag;
+uint16_t debug_flag_room = 0;
 std::shared_ptr<DialogueBox> dialogue;
 std::shared_ptr<const AssetSource> game_assets;
 std::shared_ptr<RoomView> room_view;
@@ -88,7 +95,8 @@ struct PlayerState
 std::optional<PlayerState> player;
 constexpr uint8_t PLAYER_SPRITE = 0; // Nigel
 
-// The room shown first: Verla Mine, B1F
+// The room shown first: Verla Mine, B1F. The game state is a new game's, but for where the player
+// is: this room, not the start of the game's (NewGameRules), as this prototype shows it first.
 constexpr uint16_t DEMO_ROOM = 240;
 std::unique_ptr<RomProvider> rom_provider;
 
@@ -129,13 +137,15 @@ static void QueueDemoScript(DialogueBox& box, const AssetSource& assets)
     box.CloseTextbox();
 }
 
-// The player's sprite and palette, or nothing (logged) if they can't be read: rooms still show
-static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets)
+// The player's sprite and palette (in the colours of the state's sword and armour, if it has one),
+// or nothing (logged) if they can't be read: rooms still show
+static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets, const GameState* state)
 {
     try
     {
         auto sheet = assets.GetSprite(PLAYER_SPRITE);
-        const auto palette = assets.GetPlayerPalette();
+        const auto [sword, armour] = state ? PlayerPaletteItems(*state) : std::pair<uint16_t, uint16_t>{0, 0};
+        const auto palette = assets.GetPlayerPalette(sword, armour);
         // Something to stand: any frame the game would show missing has a stand-in (see ChooseSheetFrame)
         if (!ChooseSheetFrame(sheet, SpritePose{}))
         {
@@ -306,14 +316,14 @@ static void ShowNoRoom(RoomView& view, uint16_t index, const char* error, Audio*
     SDL_SetWindowTitle(graphics->GetWindow(), title.c_str());
 }
 
-// Show a room in the view, with its music, named in the window title. Throws if the view can't
-// show it.
-static void ShowRoomInView(RoomView& view, const RoomGraphics& room, Audio* sound)
+// Show a room in the view, with the music its load started (RoomSession::Events::music) if any,
+// named in the window title. Throws if the view can't show it.
+static void ShowRoomInView(RoomView& view, const RoomGraphics& room, Audio* sound, std::optional<uint8_t> music)
 {
     view.SetRoom(room);
-    if (sound)
+    if (sound && music)
     {
-        sound->PlayRoomMusic(room.info.music);
+        sound->PlayRoomMusic(*music);
     }
     // e.g. "Verla Mine/B1F/240 Revolving Spiked Ball Room (Map327)"
     const std::string title = std::string(PROJECT_NAME) + " - " + room.info.display_name + " (" +
@@ -322,18 +332,40 @@ static void ShowRoomInView(RoomView& view, const RoomGraphics& room, Audio* soun
     SDL_Log("Showing room %u: %s, %s (%s)", room.info.index, room.info.name.c_str(), room.info.map.c_str(), room.info.display_name.c_str());
 }
 
-// Show a room, with the player standing in it (see FindPlayerStart), ending any room change they
-// were in the middle of
-static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<PlayerState>& player_state, uint16_t index, Audio* sound)
+// Show a room, with the player standing in it (see FindPlayerStart, but facing facing if given, or
+// at start if given), ending any room change they were in the middle of. mode: as the game enters
+// it, or for debugging (RoomSession::EnterMode). Without a player, the room's music plays as the
+// state's flags choose it (SelectRoomMusicTrack: none while the silent flag is set), or the room's
+// own without a state (null).
+static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<PlayerState>& player_state, uint16_t index, Audio* sound,
+                     const GameState* state, RoomSession::EnterMode mode, std::optional<EntityPosition> start = std::nullopt,
+                     std::optional<Facing> facing = std::nullopt)
 {
     view.SetColourState({}, 0);
     try
     {
         RoomGraphics room = assets.GetRoom(index);
-        ShowRoomInView(view, room, sound);
+        std::optional<uint8_t> music;
+        if (!player_state)
+        {
+            music = state ? SelectRoomMusicTrack(assets.GetRoomMusic(), room.info.music, state->flags) : std::optional<uint8_t>(room.info.music);
+        }
+        ShowRoomInView(view, room, sound, music);
         if (player_state)
         {
-            player_state->session.Enter(std::move(room));
+            if (!start)
+            {
+                start = FindPlayerStart(room);
+                if (facing)
+                {
+                    start->facing = *facing;
+                }
+            }
+            player_state->session.Enter(std::move(room), *start, mode);
+            if (sound && player_state->session.GetEvents().music)
+            {
+                sound->PlayRoomMusic(*player_state->session.GetEvents().music);
+            }
             SetRoomSprites(view, player_state->session);
             ShowSprites(view, *player_state);
             const Player& walker = player_state->session.GetPlayer();
@@ -362,6 +394,12 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
         {
             sound->PlayEffect(id);
         }
+        // The music of a room loaded on an earlier tick, which its load held up (see Events::music);
+        // a room's that changed this tick starts as it shows, below
+        if (events.music && !events.room_changed)
+        {
+            sound->PlayRoomMusic(*events.music);
+        }
     }
     // Darkened before a new room is shown, so it never shows at full brightness first
     view.SetColourState(session.GetTransition(), session.GetDarkness());
@@ -382,7 +420,7 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
             if (events.room_changed)
             {
                 current_room = session.GetRoomIndex();
-                ShowRoomInView(view, *session.GetRoom(), sound);
+                ShowRoomInView(view, *session.GetRoom(), sound, events.music);
                 SetRoomSprites(view, session);
             }
             else
@@ -407,59 +445,28 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
     }
 }
 
-// The demo stock (see DemoInventory): up to 3 of each item in the menu's tables, and one used up
-// (Detox Grass, id 18, to show how the menu greys it), nothing equipped
-static DemoInventory MakeDemoInventory(const AssetSource& assets)
-{
-    constexpr uint16_t DEMO_USED_UP_ITEM = 18;
-    constexpr int DEMO_MOST_ITEMS = 3;
-    DemoInventory demo;
-    const auto& rules = assets.GetEntitySpawnRules();
-    const auto& types = assets.GetEntityTypes();
-    const auto add = [&](uint8_t id)
-    {
-        const auto type = types.find(rules.first_item_type + id);
-        if (!(id & InventoryModel::EQUIP_NOTHING) && type != types.end() && type->second.item_properties)
-        {
-            demo.quantities[id] = id == DEMO_USED_UP_ITEM ? 0 : std::clamp(static_cast<int>(type->second.item_properties->max_quantity), 1, DEMO_MOST_ITEMS);
-        }
-    };
-    for (const uint8_t id : assets.GetInventoryItems())
-    {
-        add(id);
-    }
-    for (const uint8_t id : assets.GetEquipInventoryLayout())
-    {
-        add(id);
-    }
-    return demo;
-}
-
-// Open the menu on the demo stock
+// Open the menu on the game state's items and equipment (there is a menu only with a state)
 static void OpenMenu()
 {
-    MenuState state;
-    state.quantity = [](uint16_t id)
-    {
-        const auto found = demo_inventory.quantities.find(id);
-        return found != demo_inventory.quantities.end() ? found->second : MenuState::NEVER_CARRIED;
-    };
-    state.equipped = demo_inventory.equipped;
-    inventory->Open(state);
+    inventory->Open(MenuStateFrom(*game_state));
 }
 
-// What the menu did as it closed: the gear chosen, all four slots at once (CheckForMenuOpen's
-// _reequipSlot): a new sword empties the sword's charge, and the player's colours follow the sword
-// and the armour (UpdateEquipPal). The room stays as it was.
-static void ApplyMenuResult(const MenuResult& result)
+// What the menu did as it closed: the gear chosen, all four slots at once, into the state
+// (CheckForMenuOpen's _reequipSlot: a new sword empties the sword's charge), and the player's
+// colours follow the sword and the armour (UpdateEquipPal). The item used is the menu's own to show
+// (nothing more is done with it yet). The room stays as it was.
+static void ApplyMenuClose(const MenuResult& result)
 {
-    const auto old = demo_inventory.equipped;
-    demo_inventory.equipped = result.equipped;
-    if (old[0] != result.equipped[0]) hud->SetMagicSwordCharge(0);
-    if (old[0] == result.equipped[0] && old[1] == result.equipped[1]) return;
-    // Item 0 for nothing worn, as the game holds an empty slot. The menu has every sword and armour
-    // it offers in colour (InventoryMenu checks them as it's made), so this can't throw.
-    player->graphics.palette = game_assets->GetPlayerPalette(result.equipped[0].value_or(0), result.equipped[1].value_or(0));
+    const auto old = PlayerPaletteItems(*game_state);
+    ApplyMenuResult(*game_state, result);
+    const auto worn = PlayerPaletteItems(*game_state);
+    if (worn == old)
+    {
+        return;
+    }
+    // The menu has every sword and armour it offers in colour (InventoryMenu checks them as it's
+    // made), so this can't throw
+    player->graphics.palette = game_assets->GetPlayerPalette(worn.first, worn.second);
     room_view->SetPlayerPalette(player->graphics.palette);
 }
 
@@ -472,7 +479,8 @@ static void ChangeRoom(int step)
     }
     const int count = static_cast<int>(game_assets->GetRoomCount());
     current_room = static_cast<uint16_t>(((current_room + step) % count + count) % count);
-    ShowRoom(*room_view, *game_assets, player, current_room, audio.get());
+    // Browsing the rooms changes nothing in the game state (no room's load bookkeeping)
+    ShowRoom(*room_view, *game_assets, player, current_room, audio.get(), game_state.get(), RoomSession::EnterMode::DEBUG);
 }
 
 // Place the HUD, the FPS counter and the dialogue in the view, whatever size it is now
@@ -502,6 +510,20 @@ static void LayOutUi(Hud& hud_box, TextBox& fps_box, DialogueBox& dialogue_box)
     // The textbox sits in the middle of the bottom of the screen, as in the game
     dialogue_box.SetPosition(snap((view_width - dialogue_box.GetWidthPixels()) / 2),
         snap(static_cast<float>(graphics->GetWholeHeight()) - dialogue_box.GetHeightPixels()));
+}
+
+// A new game from the assets (MakeNewGame), or none (logged) if they can't give one
+static std::shared_ptr<GameState> LoadNewGame(const AssetSource& assets)
+{
+    try
+    {
+        return MakeNewGame(assets);
+    }
+    catch (const std::exception& e)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No game state: %s", e.what());
+        return nullptr;
+    }
 }
 
 // Set everything up from the ROM or assets archive at path; throws if it can't be used
@@ -536,7 +558,10 @@ static void Init(const std::filesystem::path& path)
 
     // As tall as the menu font: 8px, or 16px with room for accents in the French and German fonts
     auto new_fps = std::make_shared<FpsBox>(ui_tiles, ui_pal, menu_font, 0, 0, 128, menu_font->GetCharHeight() * 2);
-    auto new_hud = std::make_shared<HudDemo>(ui_tiles, ui_pal, 0, 0, 0, 8);
+    // The game state, which the HUD shows (without one it shows nothing)
+    std::shared_ptr<GameState> new_state = LoadNewGame(*assets);
+    auto new_hud = std::make_shared<Hud>(ui_tiles, ui_pal, 0, 0, 0, 8);
+    new_hud->SetState(new_state);
     auto new_dialogue = std::make_shared<DialogueBox>(graphics, assets, main_font, ui_tiles, ui_pal);
     LayOutUi(*new_hud, *new_fps, *new_dialogue);
     std::unique_ptr<Audio> new_audio;
@@ -566,7 +591,7 @@ static void Init(const std::filesystem::path& path)
     {
         new_room_view = std::make_shared<RoomView>(graphics);
         new_room_view->SetKazaltWarpPalette(assets->GetKazaltWarpPalette());
-        if (auto player_graphics = LoadPlayer(*assets))
+        if (auto player_graphics = LoadPlayer(*assets, new_state.get()))
         {
             try
             {
@@ -581,15 +606,24 @@ static void Init(const std::filesystem::path& path)
                 auto entity_data = LoadEntityData(assets, player_graphics->sheet, status_bar);
                 new_player = PlayerState{std::move(*player_graphics),
                     RoomSession([source](uint16_t index) { return source->GetRoom(index); }, physics, assets->GetRoomMusic(),
-                        std::move(entity_data)), {}};
+                        std::move(entity_data), new_state), {}};
             }
             catch (const std::exception& e)
             {
                 SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No player to show: %s", e.what());
             }
         }
+        // The demo room, entered as the game enters a room (its load's bookkeeping on the state), the
+        // player facing as the new game has them
         new_room = static_cast<uint16_t>(std::min<std::size_t>(DEMO_ROOM, assets->GetRoomCount() - 1));
-        ShowRoom(*new_room_view, *assets, new_player, new_room, new_audio.get());
+        ShowRoom(*new_room_view, *assets, new_player, new_room, new_audio.get(), new_state.get(), RoomSession::EnterMode::GAME, std::nullopt,
+                 new_state ? std::optional<Facing>(new_state->location.position.facing) : std::nullopt);
+        if (new_state)
+        {
+            // Where the player is, in place of the new game's start (see DEMO_ROOM)
+            const bool placed = new_player && new_player->session.GetPlayer().IsInRoom();
+            GameRules::CaptureLocation(*new_state, new_room, placed ? new_player->session.GetPlayer().GetPosition() : EntityPosition{});
+        }
     }
     else
     {
@@ -603,8 +637,9 @@ static void Init(const std::filesystem::path& path)
         }
         SDL_SetWindowTitle(graphics->GetWindow(), PROJECT_NAME);
     }
+    // The menu shows the state's items: without a state, there's none
     std::shared_ptr<InventoryMenu> new_inventory;
-    if (new_player)
+    if (new_player && new_state)
     {
         try
         {
@@ -630,7 +665,9 @@ static void Init(const std::filesystem::path& path)
     fps = new_fps;
     hud = new_hud;
     inventory = std::move(new_inventory);
-    demo_inventory = inventory ? MakeDemoInventory(*assets) : DemoInventory{};
+    game_state = new_state;
+    flag_names = new_state ? assets->GetFlagNames() : FlagNames{};
+    debug_flag.reset();
     dialogue = new_dialogue;
     audio = std::move(new_audio);
     if (audio && !audio->Start())
@@ -860,6 +897,142 @@ static SDL_AppResult UpdateRom()
     return SDL_APP_CONTINUE;
 }
 
+// The debug keys on the game state (see SDL_AppEvent): each logs what it did, or that there's no
+// state to do it to
+static bool HasGameState(const char* what)
+{
+    if (!game_state)
+    {
+        SDL_Log("No %s: there is no game state (the assets can't give one: see the log at loading)", what);
+    }
+    return game_state != nullptr;
+}
+
+// G and Shift+G: gold given or taken (a debugging choice)
+constexpr uint16_t DEBUG_GOLD_STEP = 100;
+
+// A flag as the logs show it: its id, and its name if it has one
+static std::string FlagLabel(uint16_t flag)
+{
+    const auto name = flag_names.find(flag);
+    return std::format("0x{:03X}", flag) + (name != flag_names.end() ? " (" + name->second + ")" : "");
+}
+
+static void LogHealth()
+{
+    SDL_Log("Health 0x%04X of 0x%04X: %u of %u hearts", game_state->health, game_state->max_health,
+            GameRules::DisplayedHearts(game_state->health), GameRules::DisplayedHearts(game_state->max_health));
+}
+
+// D: where the player is written into the state (it isn't as they move), then the state logged,
+// with the player's defence, which the game works out from the armour worn rather than keeping it
+static void DumpGameState()
+{
+    const RoomGraphics* session_room = player && player->session.GetRoom() ? &*player->session.GetRoom() : nullptr;
+    if (player && player->session.GetPlayer().IsInRoom())
+    {
+        GameRules::CaptureLocation(*game_state, player->session.GetRoomIndex(), player->session.GetPlayer().GetPosition());
+    }
+    DumpNames names;
+    names.item = [assets = game_assets](uint16_t item)
+    {
+        std::u32string name;
+        for (const TextChar& c : assets->GetItemOrMenuString(item))
+        {
+            if (!c.control)
+            {
+                name.push_back(c.value);
+            }
+        }
+        return Utf32ToUtf8(name);
+    };
+    names.room = [assets = game_assets, session_room](uint16_t room) -> std::string
+    {
+        if (session_room && session_room->info.index == room)
+        {
+            return session_room->info.display_name;
+        }
+        try
+        {
+            return assets->GetRoom(room).info.display_name;
+        }
+        catch (const std::exception&)
+        {
+            return {};
+        }
+    };
+    const std::string dump = DumpState(*game_state, flag_names, names);
+    SDL_Log("The game state:");
+    std::size_t start = 0;
+    while (start < dump.size())
+    {
+        const std::size_t end = std::min(dump.find('\n', start), dump.size());
+        SDL_Log("%s", dump.substr(start, end - start).c_str());
+        start = end + 1;
+    }
+    if (game_assets->GetEquipmentError().empty())
+    {
+        SDL_Log("(The player's defence: 0x%04X, from the armour worn)",
+                GameRules::PlayerDefence(*game_state, game_assets->GetEquipmentRules()));
+    }
+}
+
+// 6 and 7: the previous or next of the flags the room shown reads (StateDebug::FlagsRoomReads),
+// logged with its value, for 8 to toggle
+static void StepDebugFlag(int step)
+{
+    std::optional<RoomGraphics> loaded;
+    const RoomGraphics* room = player && player->session.GetRoom() ? &*player->session.GetRoom() : nullptr;
+    if (!room)
+    {
+        try
+        {
+            loaded = game_assets->GetRoom(current_room);
+            room = &*loaded;
+        }
+        catch (const std::exception& e)
+        {
+            SDL_Log("No flags to choose: room %u can't be read: %s", current_room, e.what());
+            return;
+        }
+    }
+    const std::vector<uint16_t> flags = StateDebug::FlagsRoomReads(*game_state, *room, game_assets->GetRoomMusic(), room->info.music);
+    if (flags.empty())
+    {
+        SDL_Log("Room %u reads no flags", current_room);
+        debug_flag.reset();
+        return;
+    }
+    const auto count = static_cast<int>(flags.size());
+    const auto found = debug_flag && debug_flag_room == current_room ? std::find(flags.begin(), flags.end(), *debug_flag) : flags.end();
+    const int index = found == flags.end() ? (step > 0 ? 0 : count - 1)
+                                           : ((static_cast<int>(found - flags.begin()) + step) % count + count) % count;
+    debug_flag = flags[static_cast<std::size_t>(index)];
+    debug_flag_room = current_room;
+    SDL_Log("Flag %s is %s (%d of the %d room %u reads: 8 toggles it)", FlagLabel(*debug_flag).c_str(),
+            game_state->flags.IsSet(*debug_flag) ? "set" : "clear", index + 1, count, current_room);
+}
+
+// 8: the flag 6 or 7 chose toggled, then the room loaded again with the player where they stand, as
+// the debug keys load rooms (no load bookkeeping on the state), to show what the flag changes
+static void ToggleDebugFlag()
+{
+    if (!debug_flag || debug_flag_room != current_room)
+    {
+        SDL_Log("No flag chosen in this room: choose one with 6 or 7");
+        return;
+    }
+    game_state->flags.Toggle(*debug_flag);
+    SDL_Log("Flag %s is now %s: the room loads again", FlagLabel(*debug_flag).c_str(),
+            game_state->flags.IsSet(*debug_flag) ? "set" : "clear");
+    std::optional<EntityPosition> start;
+    if (player && player->session.GetPlayer().IsInRoom())
+    {
+        start = player->session.GetPlayer().GetPosition();
+    }
+    ShowRoom(*room_view, *game_assets, player, current_room, audio.get(), game_state.get(), RoomSession::EnterMode::DEBUG, start);
+}
+
 /* This function runs when a new event (mouse input, keypresses, etc) occurs. */
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
 {
@@ -914,15 +1087,76 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                         SDL_Log("No effect preview: the effects play in the player's game, and there is no player");
                     }
                 }
+                // Shift+G: take gold (RemoveGold: none if there isn't that much)
+                else if (key == SDL_SCANCODE_G && HasGameState("gold to take"))
+                {
+                    const bool taken = GameRules::RemoveGold(*game_state, DEBUG_GOLD_STEP);
+                    SDL_Log("%s %u gold: %u", taken ? "Took" : "Can't take", DEBUG_GOLD_STEP, game_state->gold);
+                }
+                // Shift+H: a Life Stock's gain (GainLifeStock: GetItem's, which a chest's is taken to be)
+                else if (key == SDL_SCANCODE_H && !event->key.repeat && HasGameState("Life Stock"))
+                {
+                    GameRules::GainLifeStock(*game_state);
+                    LogHealth();
+                }
             }
             else
             {
                 // Room viewer: Page Up/Down step through the rooms, 1 and 2 show or hide the
                 // background and foreground layers, 3 shows or hides the entities the game hides, 4
                 // freezes or unfreezes the entities' behaviour scripts, 5 logs where each script is
-                // (the arrow keys walk the player: see SDL_AppIterate)
+                // (the arrow keys walk the player: see SDL_AppIterate). The game state: D logs it, 6
+                // and 7 choose a flag the room reads and 8 toggles it, 9 gives every item, 0 fills
+                // or empties the sword's charge, G gives gold and H heals (Shift: see above).
                 switch (key)
                 {
+                case SDL_SCANCODE_D:
+                    if (!event->key.repeat && HasGameState("state to log"))
+                    {
+                        DumpGameState();
+                    }
+                    break;
+                case SDL_SCANCODE_6:
+                case SDL_SCANCODE_7:
+                    if (HasGameState("flags to choose"))
+                    {
+                        StepDebugFlag(key == SDL_SCANCODE_6 ? -1 : 1);
+                    }
+                    break;
+                case SDL_SCANCODE_8:
+                    if (!event->key.repeat && HasGameState("flag to toggle"))
+                    {
+                        ToggleDebugFlag();
+                    }
+                    break;
+                case SDL_SCANCODE_9:
+                    if (!event->key.repeat && HasGameState("items to give"))
+                    {
+                        StateDebug::GiveAllItems(*game_state);
+                        SDL_Log("Gave every item, as the game's debug menu does: 9 of each, or its maximum");
+                    }
+                    break;
+                case SDL_SCANCODE_0:
+                    if (!event->key.repeat && HasGameState("sword to charge"))
+                    {
+                        StateDebug::ToggleSwordCharge(*game_state);
+                        SDL_Log("The sword's charge: 0x%04X", game_state->transient.sword_charge);
+                    }
+                    break;
+                case SDL_SCANCODE_G:
+                    if (HasGameState("gold to give"))
+                    {
+                        GameRules::AddGold(*game_state, DEBUG_GOLD_STEP);
+                        SDL_Log("Gave %u gold: %u", DEBUG_GOLD_STEP, game_state->gold);
+                    }
+                    break;
+                case SDL_SCANCODE_H:
+                    if (!event->key.repeat && HasGameState("health to give"))
+                    {
+                        GameRules::AddHealth(*game_state, game_state->max_health);
+                        LogHealth();
+                    }
+                    break;
                 case SDL_SCANCODE_PAGEUP:
                     ChangeRoom(-1);
                     break;
@@ -1074,7 +1308,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
                 {
                     if (const auto result = inventory->TakeResult())
                     {
-                        ApplyMenuResult(*result);
+                        ApplyMenuClose(*result);
                     }
                     session.CloseMenu();
                 }
@@ -1100,10 +1334,15 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         {
             std::for_each(drawables.begin(), drawables.end(), [tick_count](auto& d){ d->OnTick(tick_count); });
         }
-        // The frame's VBlank: the next of the sounds queued goes to the driver
+        // The frame's VBlank: the next of the sounds queued goes to the driver, and the game's clock
+        // counts it (HandleVBlankInterrupt's g_FrameCount, which every frame counts)
         if (audio)
         {
             audio->OnTick();
+        }
+        if (game_state)
+        {
+            ++game_state->play_frames;
         }
     });
     if (menu_shown())
@@ -1135,6 +1374,7 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     drawables.clear();
     room_view.reset();
     player.reset();
+    game_state.reset();
     dialogue.reset();
     audio.reset();
     inventory.reset();

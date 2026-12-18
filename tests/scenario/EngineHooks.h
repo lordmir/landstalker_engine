@@ -36,6 +36,9 @@
 // 4. The g_PlayerPendingHit byte of the frame's hit ($80 QueueContactDamage, $40 | facing >> 6 a
 //    hostile mover):
 //      hit.code                                                           (PendingHit)
+// 5. Which of the frame's sounds the behaviour scripts played (PlaySound), which the trace names by
+//    their id ("$53") even where a player's sound has the same (the jump's):
+//      events.script_sounds_at, events.script_sound_count                 (RoomSession::Events)
 //
 // The harness also reads, as the engine has them now: the body's centre_x/centre_y (CentreX/Y),
 // action (QueuedAction: walk bits 0-3, fall 4, jump 5, riding 11), the entity's pose, speed (the
@@ -122,6 +125,22 @@ namespace hooks
         else
         {
             return std::nullopt;
+        }
+    }
+
+    // Hook 5: whether the frame's sound at index is a script's (without the hook, none is)
+    template <class Events> bool ScriptSound(const Events& events, std::size_t index)
+    {
+        if constexpr (requires {
+                          events.script_sounds_at;
+                          events.script_sound_count;
+                      })
+        {
+            return index >= events.script_sounds_at && index - events.script_sounds_at < events.script_sound_count;
+        }
+        else
+        {
+            return false;
         }
     }
 

@@ -23,6 +23,7 @@ add_library(dds520_core STATIC
     PlayerAnimation.cpp
     RoomEntities.cpp
     EntityBehaviours.cpp
+    BehaviourCommands.cpp
     RoomExits.cpp
     RoomSession.cpp
     SpriteCollision.cpp

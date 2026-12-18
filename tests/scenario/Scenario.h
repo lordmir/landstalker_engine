@@ -45,10 +45,11 @@
 //
 // Fields (Fields()): frames (the trace's length, compared once), rng, player.<cx|cy|z|head|facing|
 // action|fall_rate|jump_rate|speed|collided|underneath>, slot<N>.<z|z_end|fall_rate|action|underneath|
-// facing|animation|frame|hflip|cx|cy|speed|no_rotate|phase|x|y|script|offset|cmd|param|stop> (N the
-// list index: 1 the room's first entity), pending_hit (none or strength/slot), pending_hit.strength,
-// pending_hit.slot, pending_hit.code, floor_event (none or its kind), floor_event.riding,
-// floor_event.fall_sound, sounds (space-separated). Numbers compare as numbers (0x0200 equals 512).
+// facing|animation|frame|hflip|cx|cy|speed|no_rotate|phase|jump_rate|state_flags|interact|x|y|script|
+// offset|cmd|param|stop> (N the list index: 1 the room's first entity), pending_hit (none or
+// strength/slot), pending_hit.strength, pending_hit.slot, pending_hit.code, floor_event (none or its
+// kind), floor_event.riding, floor_event.fall_sound, sounds (space-separated). Numbers compare as
+// numbers (0x0200 equals 512).
 // A field from an engine hook the engine hasn't (Trace.h) reads trace::HOOK_MISSING; stop's "" reads
 // "none".
 
@@ -352,6 +353,9 @@ namespace scenario
             out[at + "speed"] = num(t.speed);
             out[at + "no_rotate"] = trace::Bool(t.no_rotate);
             out[at + "phase"] = num(t.phase);
+            out[at + "jump_rate"] = num(t.jump_rate);
+            out[at + "state_flags"] = num(t.state_flags);
+            out[at + "interact"] = num(t.interact);
             out[at + "x"] = hook(t.x);
             out[at + "y"] = hook(t.y);
             const auto bhv = [&](int trace::Behaviour::*field)

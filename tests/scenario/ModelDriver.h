@@ -12,11 +12,11 @@
 //
 // Harness policy, not the game (the engine's first behaviour step, design §0, decisions.md), marked
 // "POLICY" below:
-// - only the step-1 commands run (Step1Command); an entity that reaches any other stays on it for
-//   good, its script stopped ("unsupported"), though OnTick's preamble (DespawnSpriteInPit,
+// - only the commands the engine runs run (EngineCommand); an entity that reaches any other stays on
+//   it for good, its script stopped ("unsupported"), though OnTick's preamble (DespawnSpriteInPit,
 //   UpdateCarriedSpritePos) still runs each tick, as the game's does;
-// - a tick that would run any record more than loop_visits times is undone ("loop"): the game hangs
-//   there;
+// - a tick that would run any record more than loop_visits times with the same repeat count is
+//   undone ("loop"): the game hangs there (a repeat block's rounds each have their own count);
 // - an entity the game hands to enemy AI (initially hostile, of a type in EnemyTable, or parked)
 //   stands: no AI runs.
 //
@@ -29,6 +29,7 @@
 //   P address                             where the release's SpriteBehaviourOffsets is (its ROM)
 //   B hex...                              SpriteBehaviourOffsets ++ SpriteBehaviourTable, in order
 //   E type...                             EnemyTable's sprite ids, in order
+//   T hex...                              EnemyStats' 6-byte records, without the $FF that ends them
 // (AnimationIndex and AnimationFrame in the game's units: 4 a step; BehavCmd and BehavParam as
 // LoadSpriteBehaviour and the phase stagger leave them)
 
@@ -68,6 +69,7 @@ namespace scenario
         uint32_t behaviour_address = 0;
         std::vector<uint8_t> behaviours; // SpriteBehaviourOffsets ++ SpriteBehaviourTable
         std::vector<uint16_t> enemy_types;
+        std::vector<uint8_t> enemy_stats; // EnemyStats' 6-byte records (T), for MakeHostile
     };
 
     // Reads a snapshot, or says why it can't
@@ -137,6 +139,15 @@ namespace scenario
                     snapshot.enemy_types.push_back(static_cast<uint16_t>(type));
                 }
             }
+            else if (kind == 'T')
+            {
+                std::string hex;
+                in >> hex;
+                for (std::size_t i = 0; i + 1 < hex.size(); i += 2)
+                {
+                    snapshot.enemy_stats.push_back(static_cast<uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+                }
+            }
         }
         if (!room)
         {
@@ -175,9 +186,10 @@ namespace scenario
         int count = 0; // the player and the room's sprites
         // :37 UpdateEntities runs (the scenario's behaviours: run), else it's skipped (frozen)
         bool behaviours = true;
-        // POLICY: the most times a tick runs any one record before it is taken as a loop the game
-        // would never leave, and undone: the sprite table, g_RNG, g_PlayerPendingHit and the log as
-        // they were before the tick's first command (the engine's LOOP_VISITS, EntityBehaviours.cpp)
+        // POLICY: the most times a tick runs any one record (with the same RepeatCount) before it is
+        // taken as a loop the game would never leave, and undone: the sprite table, g_RNG,
+        // g_PlayerPendingHit and the log as they were before the tick's first command (the engine's
+        // LOOP_VISITS, EntityBehaviours.cpp)
         int loop_visits = 4;
         std::array<Stop, 16> stop{}; // by slot
         std::set<std::string> notes; // what the model met that the engine logs once
@@ -186,15 +198,46 @@ namespace scenario
         World& operator=(const World&) = delete;
     };
 
-    // The commands the engine's first behaviour step runs (design §1.5, challenge's scope): Pause,
-    // MoveTimed, the turns and set-dirs, MoveRelative, GoToInstruction, MoveUntilCollision, the random
-    // turns, the immediate turns, Freeze and SetSpeed*, the 180s, Enable/DisableRotation,
-    // MoveRandomTime, MoveNoClip, UpdateSpriteFacing (POLICY)
-    inline bool Step1Command(uint8_t cmd)
+    // The commands the engine runs (POLICY): the first behaviour step's (design §1.5, challenge's
+    // scope): Pause, MoveTimed, the turns and set-dirs, MoveRelative, GoToInstruction,
+    // MoveUntilCollision, the random turns, the immediate turns, Freeze and SetSpeed*, the 180s,
+    // Enable/DisableRotation, MoveRandomTime, MoveNoClip, UpdateSpriteFacing; and the vertical ones:
+    // Jump, MoveUp/DownRelative, Enable/DisableGravity, MoveUp/DownTimed, MoveUp/DownAbsolute,
+    // MoveUp/DownUntilCollision, MoveToXYPosImmediate, MoveToZPosImmediate, ResetToInitParams,
+    // MoveUpToInitPos
+    inline bool EngineCommand(uint8_t cmd)
     {
+        using namespace lsbm;
+        switch (cmd)
+        {
+        case BHV_JUMP:
+        case BHV_MOVE_UP_RELATIVE:
+        case BHV_MOVE_DOWN_RELATIVE:
+        case BHV_ENABLE_GRAVITY:
+        case BHV_DISABLE_GRAVITY:
+        case BHV_MOVE_UP_TIMED:
+        case BHV_MOVE_DOWN_TIMED:
+        case BHV_MOVE_UP_ABSOLUTE:
+        case BHV_MOVE_DOWN_ABSOLUTE:
+        case BHV_MOVE_UP_UNTIL_COLLISION:
+        case BHV_MOVE_DOWN_UNTIL_COLLISION:
+        case BHV_MOVE_TO_XY_POS_IMM:
+        case BHV_MOVE_TO_Z_POS_IMM:
+        case BHV_RESET_TO_INIT_PARAMS:
+        case BHV_MOVE_UP_TO_INIT_POS:
+            return true;
+        default:
+            break;
+        }
         return cmd <= 0x0D || cmd == 0x11 || cmd == 0x12 || cmd == 0x13 || cmd == 0x14 || cmd == 0x15 ||
                (cmd >= 0x17 && cmd <= 0x25) || cmd == 0x28 || cmd == 0x29 || cmd == 0x2A || cmd == 0x4F ||
-               cmd == 0x58;
+               cmd == 0x58 ||
+               // the second batch: MakeVisible/Invisible, the follows and flee, DespawnEntity, Hide,
+               // ShowWhenCollisionClear, WaitSpriteNotHostile, SetEntitySpeed, Make(Non)Hostile,
+               // Disable/EnableWalkBackwards, SetTargetPosition to PlaySound
+               cmd == 0x0E || cmd == 0x0F || cmd == 0x26 || cmd == 0x2C || cmd == 0x33 || cmd == 0x3E ||
+               cmd == 0x44 || cmd == 0x45 || cmd == 0x47 || cmd == 0x48 || cmd == 0x51 || cmd == 0x52 ||
+               cmd == 0x53 || cmd == 0x54 || (cmd >= 0x5B && cmd <= 0x62);
     }
 
     // Where BehaviourLUTPtr is, as the trace gives it: the script whose bytes hold it (-1 past them all)
@@ -246,8 +289,19 @@ namespace scenario
         r.sb(a + off::AnimCtrl, 0x01);
         r.sb(a + off::MovedDirFlags, 0xFF);           // loadroomsprites.asm:414
         r.sw(a + off::SpriteUnderneath, 0xFFFF);      // :430
-        r.sb(a + lsbm::boff::InitInteractFlags, uint8_t(v[11])); // _saveInitState :530
         r.sw(a + lsbm::boff::BehaviourLUTIndex, uint16_t(v[25]));
+        // _saveInitState (:524-537), before CheckFlags hides any: the spawn as the snapshot has it
+        // (CurrentHealth, so MaxHealth, isn't in the snapshot: 0)
+        r.sw(a + lsbm::boff::InitX, r.w(a + off::X));
+        r.sw(a + lsbm::boff::InitSubX, r.w(a + off::SubX));
+        r.sw(a + lsbm::boff::InitRotAndSize, r.w(a + off::RotationAndSize));
+        r.sb(a + lsbm::boff::InitTileSource, r.b(a + off::TileSource));
+        r.sw(a + lsbm::boff::InitAnimCtrl, r.w(a + off::AnimCtrl));
+        r.sb(a + lsbm::boff::InitInteractFlags, uint8_t(v[11]));
+        r.sw(a + lsbm::boff::InitZ, r.w(a + off::Z));
+        r.sb(a + lsbm::boff::InitGoldOrChestCont, r.b(a + off::GoldOrChestContents));
+        r.sb(a + lsbm::boff::InitCombatFlags, r.b(a + off::CombatFlags));
+        r.sw(a + lsbm::boff::InitDialogue, r.w(a + off::Dialogue));
     }
 
     // The RAM as InitSprites and InitPlayerForRoom leave it, the snapshot's sprites as they are (the
@@ -258,14 +312,18 @@ namespace scenario
     // Each sprite's script loads as InitialiseSprites loads it (LoadSpriteBehaviour and the phase
     // stagger, loadroomsprites.asm:432-441, the model's SpawnLoadBehaviour), in room order; the
     // snapshot's BehavCmd and BehavParam (snapshot.py's, from the same asm) must be what it loads.
-    // seed: g_RNG as the first frame starts.
+    // seed: g_RNG as the first frame starts. parked_x: the items InitialiseSprites parks as it goes
+    // (the model has no game state: the caller says which), their X byte $7F (move.b #$7F,X(a1),
+    // :162, :189), before _saveInitState captures it (InitX), and before CheckFlags.
     inline void Make(World& w, const Config& config, const PlayerStart& p, const std::vector<int>& hidden = {},
-                     uint16_t seed = 0)
+                     uint16_t seed = 0, const std::vector<int>& parked_x = {})
     {
         w.config = config;
         lsbm::BRam& r = w.r;
         r = lsbm::BRam{};
         r.rom.bytes = w.room.behaviours;
+        r.enemyStats = w.room.enemy_stats;
+        r.config = config;
         r.rng = seed;
         w.stop.fill(Stop::NONE);
         w.notes.clear();
@@ -275,6 +333,12 @@ namespace scenario
         {
             PutSlot(r, row.v[0], row);
             last = std::max(last, row.v[0]);
+            if (std::find(parked_x.begin(), parked_x.end(), row.v[0]) != parked_x.end())
+            {
+                const uint32_t a = static_cast<uint32_t>(row.v[0]) * SPRITE_SIZE;
+                r.sb(a + off::X, 0x7F);
+                r.sw(a + lsbm::boff::InitX, r.w(a + off::X));
+            }
         }
         for (const Snapshot::Row& row : w.room.rows)
         {
@@ -345,7 +409,12 @@ namespace scenario
     }
     inline void RotatedAnimIdx(Ram& r, uint32_t a, uint16_t d2) // GetRotatedAnimIdx :339-364
     {
-        const uint8_t facing = r.b(a + off::RotationAndSize) & DIR_MASK;
+        // Walking backwards (CombatFlags bit 1) shows the facing turned round (:340-343): the jump pose
+        // as the walk's
+        constexpr uint8_t CF_WALK_BACKWARDS = 0x02;
+        uint8_t facing = r.b(a + off::RotationAndSize);
+        if (r.b(a + off::CombatFlags) & CF_WALK_BACKWARDS) facing ^= DIR_FLIP;
+        facing &= DIR_MASK;
         if (facing == 0) return SetPose(r, a, d2, false);
         if (facing == DIR_SW) return SetPose(r, a, uint16_t(d2 + 4), false);
         if (facing > DIR_SW) return SetPose(r, a, d2, true);
@@ -551,13 +620,15 @@ namespace scenario
         const uint16_t rng = m.rng;
         const uint8_t pending_before = m.playerPendingHit;
         const std::size_t log_size = m.log.size();
-        std::map<uint32_t, int> visits;
+        std::map<uint64_t, int> visits; // by record and repeat count (as the engine's LOOP_VISITS)
         for (;;)                               // ProcessNextCmd :11-15
         {
             const uint16_t word = m.w(a5 + off::BehavParam);
             if (word == 0) return; // EB_NULL
             const uint8_t cmd = uint8_t(word);
-            if (++visits[lsbm::rl(m, a5 + off::BehaviourLUTPtr)] > w.loop_visits)
+            const uint64_t visit = (uint64_t{lsbm::rl(m, a5 + off::BehaviourLUTPtr)} << 8) |
+                                   m.b(a5 + lsbm::boff::RepeatCount);
+            if (++visits[visit] > w.loop_visits)
             {
                 m.spr = spr;
                 m.rng = rng;
@@ -567,7 +638,7 @@ namespace scenario
                 w.notes.insert("slot " + std::to_string(slot) + ": a same-tick loop");
                 return;
             }
-            if (!Step1Command(cmd))
+            if (!EngineCommand(cmd))
             {
                 w.stop[static_cast<std::size_t>(slot)] = Stop::UNSUPPORTED;
                 w.notes.insert("slot " + std::to_string(slot) + ": command " + std::to_string(cmd) + " not run");
@@ -704,6 +775,9 @@ namespace scenario
             s.phase = r.b(a + off::AnimPhase);
             s.x = r.b(a + off::X);
             s.y = r.b(a + off::Y);
+            s.jump_rate = r.b(a + off::JumpRate);
+            s.state_flags = r.b(a + off::StateFlags);
+            s.interact = r.b(a + off::InteractFlags);
             const auto [script, offset] = LocateScript(r, lsbm::rl(r, a + off::BehaviourLUTPtr));
             const Stop stop = w.stop[static_cast<std::size_t>(slot)];
             s.bhv = trace::Behaviour{script, offset, r.b(a + off::BehavCmd), r.b(a + off::BehavParam),
@@ -728,6 +802,12 @@ namespace scenario
             else if (entry == "SND_JumpLand")
             {
                 t.sounds.push_back("climb");
+            }
+            else if (entry.rfind("Sound:", 0) == 0) // A script's PlaySound, by its id
+            {
+                char id[8];
+                std::snprintf(id, sizeof(id), "$%02X", std::stoi(entry.substr(6)) & 0xFF);
+                t.sounds.push_back(id);
             }
         }
         if (r.playerPendingHit)

@@ -1,4 +1,5 @@
 #include "Hud.h"
+#include "state/GameRules.h"
 #include <cassert>
 #include <format>
 
@@ -50,16 +51,43 @@ void Hud::ShowEffect(const VisualEffect& effect)
     ui_tiles->SetColours(colours);
 }
 
-Hud::Hud(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, unsigned int x, unsigned int y, unsigned int width, unsigned int height, float x_scale, float y_scale)
+Hud::Hud(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, unsigned int x, unsigned int y, unsigned int width, unsigned int height, float x_scale, float y_scale, HudOptions options)
     : UIBox(ui_tiles, palette, x, y, width, height, x_scale, y_scale),
-      current_ekeeke(0),
-      magic_sword_charge(0),
-      gold(0),
-      current_health(0),
-      max_health(0)
+      options(options)
 {
     // The base class laid the box out before this class's PrepareTilemap could run
     PrepareTilemap();
+}
+
+void Hud::Draw(SDL_Renderer* renderer)
+{
+    if (state)
+    {
+        UIBox::Draw(renderer);
+    }
+}
+
+unsigned int Hud::GetHeartsCap() const
+{
+    return GameRules::SaturateDigits(~0u, options.heart_digits);
+}
+
+Hud::Shown Hud::GetShown() const
+{
+    Shown values;
+    if (!state)
+    {
+        return values;
+    }
+    // As the game's HUD shows them: the gold, the hearts of the health and the maximum, and the
+    // EkeEke carried (none if never carried), each in its digits; the charge's level of full
+    values.gold = GameRules::SaturateDigits(state->gold, options.gold_digits);
+    values.hearts = GameRules::SaturateDigits(GameRules::DisplayedHearts(state->health), options.heart_digits);
+    values.max_hearts = GameRules::SaturateDigits(GameRules::DisplayedHearts(state->max_health), options.heart_digits);
+    const int ekeeke = state->inventory.Quantity(state->rules->hud_item); // Within the items: AssetSource checks it
+    values.ekeeke = GameRules::SaturateDigits(static_cast<unsigned int>(std::max(ekeeke, 0)), options.ekeeke_digits);
+    values.sword_charge = GameRules::SwordChargeFraction(*state);
+    return values;
 }
 
 unsigned int Hud::GetMinimumInternalWidthTiles() const
@@ -91,6 +119,7 @@ void Hud::PrepareTilemap()
 
     // Call base class to setup basic tilemap
     UIBox::PrepareTilemap();
+    shown = GetShown();
 
     // Additional HUD-specific tile preparations can be done here
     // The gaps between the parts, as many as there's room for, the one between the health digits
@@ -117,34 +146,33 @@ void Hud::PrepareTilemap()
 
 unsigned int Hud::GetGoldWidth() const
 {
-    return std::to_string(GOLD_CAP).length() + 1; // Num digits + 1 tile for symbol
+    return options.gold_digits + 1; // Num digits + 1 tile for symbol
 }
 
 unsigned int Hud::GetEkeEkeWidth() const
 {
-    return std::to_string(EKEEKE_CAP).length() + 2; // Num digits + 2 tiles for symbol
+    return options.ekeeke_digits + 2; // Num digits + 2 tiles for symbol
 }
 
 unsigned int Hud::GetHealthDigitsWidth() const
 {
-    const unsigned int health_digits = std::to_string(HEALTH_CAP).length();
-    return health_digits * 2 + 1; // current health digits + slash + max health digits
+    return options.heart_digits * 2 + 1; // current health digits + slash + max health digits
 }
 
 unsigned int Hud::GetHealthSmallHeartsWidth() const
 {
-    return (GetHealthSmallHeartsCount(HEARTS_CAP) + 1) / 2;
+    return (GetHealthSmallHeartsCount(GetHeartsCap()) + 1) / 2;
 }
 
 unsigned int Hud::GetHealthMediumHeartsWidth() const
 {
-    const unsigned int num_medium_hearts = GetHealthMediumHeartsCount(HEARTS_CAP);
+    const unsigned int num_medium_hearts = GetHealthMediumHeartsCount(GetHeartsCap());
     return num_medium_hearts == 0 ? 0U : num_medium_hearts + 1U;
 }
 
 unsigned int Hud::GetHealthLargeHeartsWidth() const
 {
-    return GetHealthLargeHeartsCount(HEARTS_CAP) * 2U;
+    return GetHealthLargeHeartsCount(GetHeartsCap()) * 2U;
 }
 
 unsigned int Hud::GetTotalHeartWidth() const
@@ -164,7 +192,7 @@ unsigned int Hud::RenderSwordCharge(unsigned int col, unsigned int length)
     const int max_pixels = body_segments * 8 + 2; // 8 pixels per segment + 2 for tip
     // Rounded down, as the game shows the meter's high byte: the tip only shows fully charged once
     // the charge is full (the epsilon keeps exact fractions, e.g. 0.5 of 50 px, from losing a pixel)
-    const int charge_pixels = std::clamp(static_cast<int>(this->magic_sword_charge * max_pixels + 1e-9), 0, max_pixels);
+    const int charge_pixels = std::clamp(static_cast<int>(shown.sword_charge * max_pixels + 1e-9), 0, max_pixels);
     const int full_segments = (charge_pixels - 1) / 8;
     const int partial_segment = (charge_pixels - 1) % 8;
 
@@ -200,9 +228,9 @@ unsigned int Hud::RenderSwordCharge(unsigned int col, unsigned int length)
 
 unsigned int Hud::RenderHealthDigits(unsigned int col)
 {
-    const unsigned int health_digits = std::to_string(HEALTH_CAP).length();
+    const unsigned int health_digits = options.heart_digits;
     const unsigned int start_col = col - health_digits * 2 - 1; // current health digits + slash + max health digits
-    std::string health_str = std::format("{0:>{2}}/{1:>{2}}", std::min(current_health, HEALTH_CAP), std::min(max_health, HEALTH_CAP), health_digits);
+    std::string health_str = std::format("{0:>{2}}/{1:>{2}}", shown.hearts, shown.max_hearts, health_digits);
     unsigned int cur_col = start_col;
     for (char c : health_str)
     {
@@ -235,8 +263,8 @@ unsigned int Hud::RenderHealthHearts(unsigned int col)
 
 unsigned int Hud::RenderHealthSmallHearts(unsigned int col)
 {
-    const unsigned int num_small_hearts = GetHealthSmallHeartsCount(std::min(max_health, HEARTS_CAP));
-    const unsigned int filled_small_hearts = GetHealthSmallHeartsFilled(std::min(current_health, HEARTS_CAP));
+    const unsigned int num_small_hearts = GetHealthSmallHeartsCount(shown.max_hearts);
+    const unsigned int filled_small_hearts = GetHealthSmallHeartsFilled(shown.hearts);
     const unsigned int small_hearts_width = GetHealthSmallHeartsWidth();
 
     for(unsigned int i = 0; i < small_hearts_width; ++i)
@@ -265,8 +293,8 @@ unsigned int Hud::RenderHealthSmallHearts(unsigned int col)
 
 unsigned int Hud::RenderHealthMediumHearts(unsigned int col)
 {
-    const unsigned int num_medium_hearts = GetHealthMediumHeartsCount(std::min(max_health, HEARTS_CAP));
-    const unsigned int filled_medium_hearts = GetHealthMediumHeartsFilled(std::min(current_health, HEARTS_CAP));
+    const unsigned int num_medium_hearts = GetHealthMediumHeartsCount(shown.max_hearts);
+    const unsigned int filled_medium_hearts = GetHealthMediumHeartsFilled(shown.hearts);
     const unsigned int medium_hearts_width = GetHealthMediumHeartsWidth();
 
     if(num_medium_hearts > 0)
@@ -311,8 +339,8 @@ unsigned int Hud::RenderHealthMediumHearts(unsigned int col)
 
 unsigned int Hud::RenderHealthLargeHearts(unsigned int col)
 {
-    const unsigned int num_large_hearts = GetHealthLargeHeartsCount(std::min(max_health, HEARTS_CAP));
-    const unsigned int filled_large_hearts = GetHealthLargeHeartsFilled(std::min(current_health, HEARTS_CAP));
+    const unsigned int num_large_hearts = GetHealthLargeHeartsCount(shown.max_hearts);
+    const unsigned int filled_large_hearts = GetHealthLargeHeartsFilled(shown.hearts);
     const unsigned int large_hearts_width = GetHealthLargeHeartsWidth();
 
     unsigned int cur_col = col - 2;
@@ -333,13 +361,13 @@ unsigned int Hud::RenderHealthLargeHearts(unsigned int col)
 
 unsigned int Hud::RenderEkeEke(unsigned int col)
 {
-    const unsigned int start_col = col - std::to_string(EKEEKE_CAP).length() - 2; // symbol + dash + digits
+    const unsigned int start_col = col - options.ekeeke_digits - 2; // symbol + dash + digits
 
     Tile(start_col, 1) = static_cast<unsigned int>(Tiles::EKEEKE_SYM_TOP);
     Tile(start_col, 2) = static_cast<unsigned int>(Tiles::EKEEKE_SYM_BOTTOM);
     Tile(start_col + 1, 1) = static_cast<unsigned int>(Tiles::DASH);
 
-    std::string ekeeke_str = std::to_string(std::min(current_ekeeke, EKEEKE_CAP));
+    std::string ekeeke_str = std::to_string(shown.ekeeke);
     unsigned int cur_col = start_col + 2;
     for (char c : ekeeke_str)
     {
@@ -359,12 +387,12 @@ unsigned int Hud::RenderEkeEke(unsigned int col)
 
 unsigned int Hud::RenderGold(unsigned int col)
 {
-    const unsigned int start_col = col - std::to_string(GOLD_CAP).length();
+    const unsigned int start_col = col - options.gold_digits;
 
     Tile(col, 1)= static_cast<unsigned int>(Tiles::GOLD_SYM_TOP);
     Tile(col, 2) = static_cast<unsigned int>(Tiles::GOLD_SYM_BOTTOM);
 
-    std::string gold_str = std::to_string(std::min(gold, GOLD_CAP));
+    std::string gold_str = std::to_string(shown.gold);
     unsigned int cur_col = col - gold_str.length();
     for (char c : gold_str)
     {

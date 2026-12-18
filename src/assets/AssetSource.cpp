@@ -1862,7 +1862,7 @@ void AssetSource::ReadGameState()
     // RoomData::GetGameStateRulesYaml, every key required: { flags: 512, inventory_items: 64,
     // chests: 512, rooms_visited: 800, room_load: { scratch_flags: 0x01, duel_flag: 0x02F },
     // gold_limit: 0xFFFF, sword_charge_full: 0x3200, life_stock: { item: 62, max_health_gain: 0x100,
-    // health_gain: 0x100 } }
+    // health_gain: 0x100 }, hud_item: 0 }
     const std::string state_path = "state/state.yaml";
     const std::string state_where = state_path + " in " + files->GetName();
     const YAML::Node state = ParseYaml(*files, state_path);
@@ -1871,7 +1871,7 @@ void AssetSource::ReadGameState()
         throw std::runtime_error(state_where + " has no game state");
     }
     RequireKeys(state, {"flags", "inventory_items", "chests", "rooms_visited", "room_load", "gold_limit", "sword_charge_full",
-        "life_stock"}, state_where);
+        "life_stock", "hud_item"}, state_where);
     GameStateRules rules;
     // The bit blocks are whole bytes (as the game saves them), and there is at least one of each
     const auto bits = [&](const char* key)
@@ -1889,7 +1889,7 @@ void AssetSource::ReadGameState()
     rules.rooms_visited = bits("rooms_visited");
     const YAML::Node load = RequireMap(state, "room_load", state_where);
     RequireKeys(load, {"scratch_flags", "duel_flag"}, state_where + ": room_load");
-    rules.scratch_flag_byte = static_cast<uint8_t>(RequireInt(load, "scratch_flags", 0, rules.flags / 8 - 1, state_where + ": room_load"));
+    rules.scratch_flag_byte = static_cast<uint16_t>(RequireInt(load, "scratch_flags", 0, rules.flags / 8 - 1, state_where + ": room_load"));
     rules.duel_flag = static_cast<uint16_t>(RequireInt(load, "duel_flag", 0, rules.flags - 1, state_where + ": room_load"));
     rules.gold_limit = static_cast<uint16_t>(RequireInt(state, "gold_limit", 0, 0xFFFF, state_where));
     rules.sword_charge_full = static_cast<uint16_t>(RequireInt(state, "sword_charge_full", 0, 0xFFFF, state_where));
@@ -1898,11 +1898,13 @@ void AssetSource::ReadGameState()
     rules.life_stock_item = static_cast<uint8_t>(RequireInt(life_stock, "item", 0, rules.inventory_items - 1, state_where + ": life_stock"));
     rules.life_stock_max_health_gain = static_cast<uint16_t>(RequireInt(life_stock, "max_health_gain", 0, 0xFFFF, state_where + ": life_stock"));
     rules.life_stock_health_gain = static_cast<uint16_t>(RequireInt(life_stock, "health_gain", 0, 0xFFFF, state_where + ": life_stock"));
+    rules.hud_item = static_cast<uint16_t>(RequireInt(state, "hud_item", 0, rules.inventory_items - 1, state_where));
 
     // RoomData::GetNewGameRulesYaml, every key required: { location: {room: Room139, x: 0x3E,
-    // y: 0x18, z: 0x90, floor: 0x90}, health: 0x3FF, max_health: 0x3FF, flags_set: [0x13B],
-    // flag_bytes: {0x3B: 0x03}, intro_end: { consume_item: 29, location: {room: Room148, x: 0x20,
-    // y: 0x26, sub_x: 0x08, sub_y: 0x08, z: 0x90, facing: SW}, flags_cleared: [0x13B] } }
+    // y: 0x18, sub_x: 0x08, sub_y: 0x08, z: 0x90, floor: 0x90, facing: NE}, health: 0x3FF,
+    // max_health: 0x3FF, flags_set: [0x13B], flag_bytes: {0x3B: 0x03}, intro_end: { consume_item:
+    // 29, location: {room: Room148, x: 0x20, y: 0x26, sub_x: 0x08, sub_y: 0x08, z: 0x90, facing:
+    // SW}, flags_cleared: [0x13B] } }
     const std::string new_path = "state/new_game.yaml";
     const std::string new_where = new_path + " in " + files->GetName();
     const YAML::Node start = ParseYaml(*files, new_path);
@@ -1922,22 +1924,44 @@ void AssetSource::ReadGameState()
         }
         return static_cast<uint16_t>(found - room_names.begin());
     };
-    // ClearGameData's: no sub-position or facing (the erased slot's 0s), and its floor height,
-    // which the engine works out from the room as it places the player
-    NewGameRules out;
+    // A location: the room, the cell, its sub-position, the height and the facing, and for the new
+    // game's (ClearGameData's) the floor's height too, which the engine works out from the room as
+    // it places the player
+    const auto location = [&](const YAML::Node& parent, const std::string& parent_where, bool floor)
     {
-        const std::string where = new_where + ": location";
-        const YAML::Node location = RequireMap(start, "location", new_where);
-        RequireKeys(location, {"room", "x", "y", "z", "floor"}, where);
-        out.location.room = room(location, where);
-        out.location.position.x = RequireInt(location, "x", 0, 0xFF, where);
-        out.location.position.y = RequireInt(location, "y", 0, 0xFF, where);
-        out.location.position.sub_x = 0;
-        out.location.position.sub_y = 0;
-        out.location.position.z = RequireInt(location, "z", 0, 0xFFFF, where);
-        out.location.position.facing = Facing::NORTH_EAST;
-        RequireInt(location, "floor", 0, 0xFF, where);
-    }
+        const std::string where = parent_where + ": location";
+        const YAML::Node node = RequireMap(parent, "location", parent_where);
+        if (floor)
+        {
+            RequireKeys(node, {"room", "x", "y", "sub_x", "sub_y", "z", "floor", "facing"}, where);
+            RequireInt(node, "floor", 0, 0xFF, where);
+        }
+        else
+        {
+            RequireKeys(node, {"room", "x", "y", "sub_x", "sub_y", "z", "facing"}, where);
+        }
+        StateLocation place;
+        place.room = room(node, where);
+        place.position.x = RequireInt(node, "x", 0, 0xFF, where);
+        place.position.y = RequireInt(node, "y", 0, 0xFF, where);
+        place.position.sub_x = RequireInt(node, "sub_x", 0, 0x0F, where);
+        place.position.sub_y = RequireInt(node, "sub_y", 0, 0x0F, where);
+        place.position.z = RequireInt(node, "z", 0, 0xFFFF, where);
+        // The game's DIR_ names, in their order (RotationAndSize bits 6-7)
+        const YAML::Node facing = node["facing"];
+        const std::string facing_name = facing && facing.IsScalar() ? facing.Scalar() : std::string{};
+        const std::array<std::pair<const char*, Facing>, 4> facings = { std::pair{"NE", Facing::NORTH_EAST},
+            std::pair{"SE", Facing::SOUTH_EAST}, std::pair{"SW", Facing::SOUTH_WEST}, std::pair{"NW", Facing::NORTH_WEST} };
+        const auto found = std::find_if(facings.begin(), facings.end(), [&](const auto& f) { return facing_name == f.first; });
+        if (found == facings.end())
+        {
+            throw std::runtime_error(where + ": facing must be NE, SE, SW or NW");
+        }
+        place.position.facing = found->second;
+        return place;
+    };
+    NewGameRules out;
+    out.location = location(start, new_where, true);
     out.health = static_cast<uint16_t>(RequireInt(start, "health", 0, 0xFFFF, new_where));
     out.max_health = static_cast<uint16_t>(RequireInt(start, "max_health", 0, 0xFFFF, new_where));
     const auto flag_list = [&](const YAML::Node& node, const char* key, const std::string& where)
@@ -1965,7 +1989,7 @@ void AssetSource::ReadGameState()
             throw std::runtime_error(new_where + ": flag_bytes must map flag bytes, from 0 to " + std::to_string(rules.flags / 8 - 1) +
                 ", to values from 0 to 255");
         }
-        if (!out.flag_bytes.emplace(static_cast<uint8_t>(*byte), static_cast<uint8_t>(*value)).second)
+        if (!out.flag_bytes.emplace(static_cast<uint16_t>(*byte), static_cast<uint8_t>(*value)).second)
         {
             throw std::runtime_error(new_where + ": flag_bytes gives flag byte " + std::to_string(*byte) + " twice");
         }
@@ -1975,27 +1999,7 @@ void AssetSource::ReadGameState()
         const YAML::Node end = RequireMap(start, "intro_end", new_where);
         RequireKeys(end, {"consume_item", "location", "flags_cleared"}, where);
         out.intro_end.consume_item = static_cast<uint16_t>(RequireInt(end, "consume_item", 0, rules.inventory_items - 1, where));
-        const std::string location_where = where + ": location";
-        const YAML::Node location = RequireMap(end, "location", where);
-        RequireKeys(location, {"room", "x", "y", "sub_x", "sub_y", "z", "facing"}, location_where);
-        auto& place = out.intro_end.location;
-        place.room = room(location, location_where);
-        place.position.x = RequireInt(location, "x", 0, 0xFF, location_where);
-        place.position.y = RequireInt(location, "y", 0, 0xFF, location_where);
-        place.position.sub_x = RequireInt(location, "sub_x", 0, 0x0F, location_where);
-        place.position.sub_y = RequireInt(location, "sub_y", 0, 0x0F, location_where);
-        place.position.z = RequireInt(location, "z", 0, 0xFFFF, location_where);
-        // The game's DIR_ names, in their order (RotationAndSize bits 6-7)
-        const YAML::Node facing = location["facing"];
-        const std::string facing_name = facing && facing.IsScalar() ? facing.Scalar() : std::string{};
-        const std::array<std::pair<const char*, Facing>, 4> facings = { std::pair{"NE", Facing::NORTH_EAST},
-            std::pair{"SE", Facing::SOUTH_EAST}, std::pair{"SW", Facing::SOUTH_WEST}, std::pair{"NW", Facing::NORTH_WEST} };
-        const auto found = std::find_if(facings.begin(), facings.end(), [&](const auto& f) { return facing_name == f.first; });
-        if (found == facings.end())
-        {
-            throw std::runtime_error(location_where + ": facing must be NE, SE, SW or NW");
-        }
-        place.position.facing = found->second;
+        out.intro_end.location = location(end, where, false);
         out.intro_end.flags_cleared = flag_list(end, "flags_cleared", where);
     }
 
@@ -2025,6 +2029,31 @@ void AssetSource::ReadGameState()
         {
             throw std::runtime_error(names_where + " names flag " + std::to_string(*flag) + " twice");
         }
+    }
+
+    // And every item the archive has is one the inventory holds a count of: an item entity (type
+    // first_item_type + id, which is all the Use menu's and the Equip grid's entries can name) or
+    // the spawn rules' Life Stock. The game masks the id (GetItemInventoryQty's andi.w), so an item
+    // past them would share another's count; such an archive is refused rather than modelled.
+    if (spawn_rules && entity_types)
+    {
+        const auto past = [&](uint16_t item, const std::string& what)
+        {
+            if (item >= rules.inventory_items)
+            {
+                throw std::runtime_error(state_where + ": inventory_items is " + std::to_string(rules.inventory_items) + ", but " + what +
+                    " is item " + std::to_string(item));
+            }
+        };
+        for (const auto& [id, type] : *entity_types)
+        {
+            if (id >= spawn_rules->first_item_type)
+            {
+                past(static_cast<uint16_t>(id - spawn_rules->first_item_type), "entities/entities.yaml's type " + std::to_string(id) +
+                    " (" + type.name + ")");
+            }
+        }
+        past(spawn_rules->life_stock_item, "entities/spawn_rules.yaml's life_stock_item");
     }
 
     // And the room music's flags are the state's
@@ -2546,6 +2575,14 @@ EntityTypes AssetSource::ReadEntityTypes(const EntitySpawnRules& rules) const
             type.talk_sfx = static_cast<uint8_t>(RequireInt(body, "talk_sfx", 0, 0xFF, type_where));
         }
         const bool item = id >= rules.first_item_type;
+        // InitialiseSprites counts a room's earlier items by their sprite (cmpi.b #SpriteB_Item,
+        // SpriteGraphic(a0), loadroomsprites.asm), and RoomEntities by their type: the two agree
+        // only if nothing else is drawn with the item sprite
+        if (!item && type.sprite == rules.item_sprite)
+        {
+            throw std::runtime_error(type_where + " isn't an item (those are types " + std::to_string(rules.first_item_type) +
+                " up), but has the item sprite (entities/spawn_rules.yaml's item.sprite)");
+        }
         if (body["item_properties"])
         {
             if (!item)

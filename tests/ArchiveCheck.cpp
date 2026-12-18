@@ -5,7 +5,14 @@
 // - the equipment's rules (entities/equipment.yaml) and the player's colours they select;
 // - the inventory's tables (entities/inventory.bin, equip_inventory.bin), their entries items of
 //   entities/entities.yaml;
-// - the Nole warp's colours (graphics/palettes/KazaltWarpPalette.yaml).
+// - the Nole warp's colours (graphics/palettes/KazaltWarpPalette.yaml);
+// - the game state's (state/state.yaml, new_game.yaml, flag_names.yaml), the music's flags, the
+//   spawn rules' Life Stock and item limit, the rooms' visited and Life Stock flags within the state's
+//   sizes, and what the engine's item rules take for granted: no gear's item id is 0 (the state's
+//   empty slot), and no entity type but the items is drawn with the item sprite (InitialiseSprites
+//   counts earlier items by that sprite: the engine counts the item entities).
+// liblandstalker's reads of the state's values from each ROM, and the refusals of a state file that
+// is missing or names what the game hasn't, are ll_state_read_test's.
 // The values are those of the six releases (the same in each), read byte by byte from their ROMs by
 // liblandstalker's own test (code_tables_read_test). The archives are the user's, given as
 // arguments, and read in memory: nothing is written to them. Not run by ctest.
@@ -14,12 +21,16 @@
 
 #include "ArchiveOverlay.h"
 #include "Check.h"
+#include "InventoryModel.h"
+#include "NewGame.h"
 
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <set>
+#include <vector>
 
 namespace
 {
@@ -34,6 +45,18 @@ namespace
     constexpr uint16_t DEFAULT_DEFENCE = 0x100;
     constexpr std::size_t INVENTORY_BYTES = 40;
     constexpr std::size_t KAZALT_STEPS = 9;
+    // The game state's (brief section 2: the same in every release)
+    constexpr uint16_t STATE_FLAGS = 512;
+    constexpr uint16_t INVENTORY_ITEMS = 64;
+    constexpr uint16_t CHESTS = 512;
+    constexpr uint16_t ROOMS_VISITED = 800;
+    constexpr uint16_t INTRO_FLAG = 0x13B;
+    constexpr uint16_t LIFE_STOCK_ITEM = 62;
+    constexpr uint16_t LIFE_STOCK_MAX_HEALTH = 0x62FF;
+    constexpr uint16_t ITEM_LIMIT_EXEMPT_ROOM = 421;
+    // LifestockSoldFlags: room -> flag
+    const std::map<uint16_t, uint16_t> LIFESTOCK_FLAGS = {{596, 352}, {608, 353}, {615, 354}, {733, 355},
+                                                          {517, 356}, {526, 357}, {720, 359}};
 
     bool Has(const std::string& text, const std::string& part)
     {
@@ -129,6 +152,84 @@ namespace
         CHECK_EQ(assets->GetKazaltWarpPalette().size(), KAZALT_STEPS);
     }
 
+    // The game state's data, and what the engine's use of it takes for granted
+    void CheckState(const std::filesystem::path& zip)
+    {
+        const auto assets = ArchiveOverlay::Open(zip);
+        CHECK_MSG(assets->GetGameStateError().empty(), "the game state reads: " + assets->GetGameStateError());
+        if (!assets->GetGameStateError().empty() || !assets->GetEntitiesError().empty())
+        {
+            return;
+        }
+        const GameStateRules& rules = assets->GetGameStateRules();
+        CHECK_EQ(rules.flags, STATE_FLAGS);
+        CHECK_EQ(rules.inventory_items, INVENTORY_ITEMS);
+        CHECK_EQ(rules.chests, CHESTS);
+        CHECK_EQ(rules.rooms_visited, ROOMS_VISITED);
+        CHECK_EQ(rules.scratch_flag_byte, 0x01);
+        CHECK_EQ(rules.duel_flag, 0x02F);
+        CHECK_EQ(rules.gold_limit, 0xFFFF);
+        CHECK_EQ(rules.sword_charge_full, 0x3200);
+        CHECK_EQ(rules.life_stock_item, LIFE_STOCK_ITEM);
+        CHECK_EQ(rules.life_stock_max_health_gain, 0x100);
+        CHECK_EQ(rules.life_stock_health_gain, 0x100);
+        CHECK_EQ(rules.hud_item, 0); // EkeEke
+        const FlagNames& names = assets->GetFlagNames();
+        CHECK(names.count(INTRO_FLAG) && names.at(INTRO_FLAG) == "INTRO_IN_PROGRESS");
+        CHECK(!names.empty() && names.rbegin()->first < rules.flags);
+
+        // A new game, after the intro: 4 hearts, the Statue of Jypta used up, the intro's flag clear,
+        // the chicken toss's best round 3, in Room148 facing south-west
+        const auto state = MakeNewGame(*assets);
+        CHECK_EQ(state->health, 0x3FF);
+        CHECK_EQ(state->max_health, 0x3FF);
+        CHECK_EQ(state->gold, 0);
+        CHECK_EQ(state->inventory.Quantity(29), 0);
+        CHECK(!state->flags.IsSet(INTRO_FLAG));
+        CHECK_EQ(state->flags.Byte(0x3B), 3);
+        CHECK(state->flags.SetIds() == (std::vector<uint16_t>{0x3B * 8, 0x3B * 8 + 1}));
+        CHECK_EQ(state->location.room, 148);
+        CHECK(state->location.position == (EntityPosition{0x20, 0x26, 8, 8, 0x90, Facing::SOUTH_WEST}));
+        CHECK(std::all_of(state->equipped.begin(), state->equipped.end(), [](const auto& slot) { return !slot; }));
+
+        // The music's story flags, and the spawn rules' Life Stock and item limit
+        const RoomMusic& music = assets->GetRoomMusic();
+        CHECK_EQ(music.silent_while_flag, INTRO_FLAG);
+        CHECK((music.swaps[0] == RoomMusic::Swap{0x23, 0x015, 0x24}));
+        CHECK((music.swaps[1] == RoomMusic::Swap{0x13, 0x144, 0x12}));
+        const EntitySpawnRules& spawn = assets->GetEntitySpawnRules();
+        CHECK_EQ(spawn.life_stock_item, LIFE_STOCK_ITEM);
+        CHECK_EQ(spawn.life_stock_max_health, LIFE_STOCK_MAX_HEALTH);
+        CHECK_EQ(spawn.item_limit_exempt_room, ITEM_LIMIT_EXEMPT_ROOM);
+
+        // Every room's flags within the state's sizes (GetRoom refuses one past them), every room
+        // with a visited flag, and the Life Stock rooms' sold flags
+        std::size_t visited = 0;
+        for (uint16_t index = 0; index < assets->GetRoomCount(); ++index)
+        {
+            const std::string error = Thrown([&] {
+                const RoomGraphics room = assets->GetRoom(index);
+                visited += room.info.visit_flag.has_value();
+                CHECK(!room.info.visit_flag || *room.info.visit_flag < rules.rooms_visited);
+                CHECK(!room.info.lifestock_flag || *room.info.lifestock_flag < rules.flags);
+                const auto sold = LIFESTOCK_FLAGS.find(index);
+                if (sold != LIFESTOCK_FLAGS.end())
+                {
+                    CHECK_MSG(room.info.lifestock_flag == sold->second, room.info.name + "'s Life Stock sold flag");
+                }
+            });
+            CHECK_MSG(error.empty(), "room " + std::to_string(index) + " reads: " + error);
+        }
+        CHECK_EQ(visited, assets->GetRoomCount());
+
+        // No gear is item 0, the state's (and the game's) empty slot: the Equip grid's entries but
+        // those that wear nothing (bit 7)
+        for (const uint8_t entry : assets->GetEquipInventoryLayout())
+        {
+            CHECK_MSG((entry & InventoryModel::EQUIP_NOTHING) || (entry & 0x7F) != 0, "an Equip grid entry is item 0");
+        }
+    }
+
     // Each file taken away, or holding what the code can't mean, is refused, naming the file
     void CheckRefusals(const std::filesystem::path& zip)
     {
@@ -149,6 +250,9 @@ namespace
                       what + ": the rest reads");
         };
         const std::string effects = "rooms/room_effects.yaml", music = "sound/room_music.yaml";
+        // The music's flag tests, as the game's, after the tracks the cases below change
+        const std::string flags = "silent_while_flag: 0x13B\nswaps: [{track: 0x23, flag: 0x015, plays: 0x24}, "
+                                  "{track: 0x13, flag: 0x144, plays: 0x12}]\n";
         const std::string equipment = "entities/equipment.yaml";
         const std::string inventory = "entities/inventory.bin", layout = "entities/equip_inventory.bin";
 
@@ -158,21 +262,21 @@ namespace
         rooms_refused({{effects, "Room170: {warp_pad: nole_warp}\nRoom170: {warp_pad: nole_warp}\n"}}, effects, "a room twice");
         rooms_refused({{effects, "Room170: {warp_pad: nole_warp, warp_pad: nole_warp}\n"}}, effects, "an effect twice");
         rooms_refused({{music, std::nullopt}}, music, "no room music");
-        rooms_refused({{music, "tracks: [0x25, 0x50]\ntree_warp_track: 0x1D\n"}}, music, "a sound effect for music");
-        rooms_refused({{music, "tracks: [0x25, 0x00]\ntree_warp_track: 0x1D\n"}}, music, "track 0");
-        rooms_refused({{music, "tracks: []\ntree_warp_track: 0x1D\n"}}, music, "no tracks");
-        rooms_refused({{music, "tracks: [0x25]\n"}}, music, "no tree warp track");
-        rooms_refused({{music, "tracks: [0x25]\ntree_warp_track: 0xF0\n"}}, music, "a tree warp track that isn't one");
-        rooms_refused({{music, "tracks: [0x25]\ntree_warp_track: 0x1D\nfade: 1\n"}}, music, "a key there isn't");
+        rooms_refused({{music, "tracks: [0x25, 0x50]\ntree_warp_track: 0x1D\n" + flags}}, music, "a sound effect for music");
+        rooms_refused({{music, "tracks: [0x25, 0x00]\ntree_warp_track: 0x1D\n" + flags}}, music, "track 0");
+        rooms_refused({{music, "tracks: []\ntree_warp_track: 0x1D\n" + flags}}, music, "no tracks");
+        rooms_refused({{music, "tracks: [0x25]\n" + flags}}, music, "no tree warp track");
+        rooms_refused({{music, "tracks: [0x25]\ntree_warp_track: 0xF0\n" + flags}}, music, "a tree warp track that isn't one");
+        rooms_refused({{music, "tracks: [0x25]\ntree_warp_track: 0x1D\nfade: 1\n" + flags}}, music, "a key there isn't");
         rooms_refused({{music, "{}\n"}}, music, "empty room music");
         {
             // A room whose music index has no track (Room170's is 1): the room is refused
-            const auto assets = open({{music, "tracks: [0x25]\ntree_warp_track: 0x1D\n"}});
+            const auto assets = open({{music, "tracks: [0x25]\ntree_warp_track: 0x1D\n" + flags}});
             CHECK(assets->GetRoomsError().empty());
             CheckRefused(Thrown([&] { assets->GetRoom(NOLE_WARP_ROOM); }), "Room170.yaml", "a room whose music index has no track");
             // And with more tracks than the game's, made-up music, the tree warp is that track's
             const auto made_up = open({{music, "tracks: [0x25, 0x03, 0x13, 0x01, 0x02, 0x21, 0x23, 0x1D, 0x13, 0x26, 0x27, 0x0A,"
-                                               " 0x14, 0x2B, 0x2A, 0x22, 0x15, 0x29, 0xFD, 0xFF, 0x40]\ntree_warp_track: 0x03\n"}});
+                                               " 0x14, 0x2B, 0x2A, 0x22, 0x15, 0x29, 0xFD, 0xFF, 0x40]\ntree_warp_track: 0x03\n" + flags}});
             CHECK_EQ(made_up->GetRoomMusic().tree_warp_track, 0x03);
             CHECK_EQ(made_up->GetRoomMusic().tracks.size(), 21u);
         }
@@ -224,6 +328,25 @@ namespace
         CHECK_MSG(Thrown([&] { open({{inventory, std::string("\xFF\x00\xFF", 3)}})->GetInventoryItems(); }).empty(),
                   "a Use menu of any length");
 
+        // Only items are drawn with the item sprite (InitialiseSprites counts the earlier items by it):
+        // an entity type that isn't one given it is refused, naming the file
+        {
+            const std::string entities = "entities/entities.yaml";
+            const YAML::Node spawn_rules = YAML::Load(Text(files, "entities/spawn_rules.yaml"));
+            const std::string item_sprite = spawn_rules["item"]["sprite"].as<std::string>();
+            std::string types = Text(files, entities);
+            const std::string first_sprite = "sprite: ";
+            const auto at = types.find(first_sprite);
+            CHECK(at != std::string::npos);
+            if (at != std::string::npos)
+            {
+                const auto end = types.find_first_of("\n #", at + first_sprite.size());
+                types.replace(at + first_sprite.size(), end - at - first_sprite.size(), item_sprite);
+                const auto assets = open({{entities, types}});
+                CheckRefused(assets->GetEntitiesError(), entities, "a type that isn't an item, with the item sprite");
+            }
+        }
+
         // The sound: every file the bank mapping names, and the samples, required (a slot without its
         // track would play nothing)
         {
@@ -260,6 +383,7 @@ int main(int argc, char** argv)
         try
         {
             CheckValues(argv[i]);
+            CheckState(argv[i]);
             CheckRefusals(argv[i]);
         }
         catch (const std::exception& e)

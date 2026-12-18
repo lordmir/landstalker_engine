@@ -24,29 +24,35 @@ namespace rom_oracle
     struct Addresses
     {
         uint32_t loadgame_new, clear_game_data, loadroom0_scratch, temp_health_restore, load_room_music, save_ram_ptrs,
-            csa_0112_consume, csa_0113, add_gold, sword_charge, spawn_lifestock, spawn_staircase, getitem_lifestock;
+            csa_0112_consume, csa_0113, add_gold, sword_charge, spawn_lifestock, spawn_staircase, getitem_lifestock,
+            init_load_game_sub, hud_ekeeke;
     };
     inline Addresses AddressesFor(const std::string& release)
     {
         if (release == "us" || release == "eur")
         {
-            return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177DC, 0x1788C, 0x19644, 0x19690, 0x291DA};
+            return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177DC, 0x1788C, 0x19644, 0x19690, 0x291DA,
+                    0x2798, 0x16C3C};
         }
         if (release == "de")
         {
-            return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177D0, 0x17880, 0x1963E, 0x1968A, 0x28A96};
+            return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177D0, 0x17880, 0x1963E, 0x1968A, 0x28A96,
+                    0x2798, 0x16C30};
         }
         if (release == "fr")
         {
-            return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177D0, 0x17880, 0x19638, 0x19684, 0x28DB0};
+            return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177D0, 0x17880, 0x19638, 0x19684, 0x28DB0,
+                    0x2798, 0x16C30};
         }
         if (release == "jp")
         {
-            return {0x26F2, 0x27AC, 0x282A, 0x2958, 0x29E2, 0x1622, 0x14CFA, 0x14D16, 0x177B8, 0x17868, 0x19620, 0x1966C, 0x29F72};
+            return {0x26F2, 0x27AC, 0x282A, 0x2958, 0x29E2, 0x1622, 0x14CFA, 0x14D16, 0x177B8, 0x17868, 0x19620, 0x1966C, 0x29F72,
+                    0x2792, 0x16C18};
         }
         if (release == "beta")
         {
-            return {0x26F2, 0x27AC, 0x282A, 0x2958, 0x29E2, 0x1622, 0x14CFA, 0x14D16, 0x177B8, 0x17868, 0x19620, 0x1966C, 0x290CC};
+            return {0x26F2, 0x27AC, 0x282A, 0x2958, 0x29E2, 0x1622, 0x14CFA, 0x14D16, 0x177B8, 0x17868, 0x19620, 0x1966C, 0x290CC,
+                    0x2792, 0x16C18};
         }
         throw std::invalid_argument("No addresses for release " + release);
     }
@@ -168,7 +174,7 @@ namespace rom_oracle
             v.state.inventory_items = static_cast<uint16_t>(masks[0] + 1);
 
             Expect(a.loadroom0_scratch, "4239 00ff 10??", "LoadRoom_0");
-            v.state.scratch_flag_byte = static_cast<uint8_t>(L(a.loadroom0_scratch + 2) - G_FLAGS);
+            v.state.scratch_flag_byte = static_cast<uint16_t>(L(a.loadroom0_scratch + 2) - G_FLAGS);
             Expect(a.temp_health_restore, "08b9 00?? 00ff 10?? 672c 08b9 0004 00ff 1146 08b9 0002 00ff 1153 33f9 00ff 5458 00ff 543e",
                    "CheckTempHealthRestore");
             v.state.duel_flag = Flag(a.temp_health_restore + 2, a.temp_health_restore + 4, "CheckTempHealthRestore");
@@ -185,11 +191,14 @@ namespace rom_oracle
             v.state.life_stock_item = B(a.getitem_lifestock + 3);
             v.state.life_stock_max_health_gain = W(a.getitem_lifestock + 8);
             v.state.life_stock_health_gain = W(a.getitem_lifestock + 0x18);
+            // UpdateEkeEkeHUD (hud.asm): moveq #0,d7; move.b #item,d0; jsr j_GetItemQtyAndMaxQty; move.b d1,d7
+            Expect(a.hud_ekeeke, "7e00 103c 00?? 4eb9 ???? ???? 1e01", "UpdateEkeEkeHUD");
+            v.state.hud_item = B(a.hud_ekeeke + 5);
 
             // LoadGame: tst.w (Player_X); bne.s; SetFlag; move.b #v,(g_Flags+n)
             Expect(a.loadgame_new, "4a79 00ff 5400 661a 08f9 00?? 00ff 10?? 13fc 00?? 00ff 10??", "LoadGame");
             v.new_game.flags_set = {Flag(a.loadgame_new + 10, a.loadgame_new + 12, "LoadGame")};
-            v.new_game.flag_bytes = {{static_cast<uint8_t>(L(a.loadgame_new + 20) - G_FLAGS), B(a.loadgame_new + 19)}};
+            v.new_game.flag_bytes = {{static_cast<uint16_t>(L(a.loadgame_new + 20) - G_FLAGS), B(a.loadgame_new + 19)}};
             // ClearGameData
             Expect(a.clear_game_data,
                    "33fc ???? 00ff 543e 33fc ???? 00ff 547e 33fc 0100 00ff 547c 4279 00ff 1bf0 4279 00ff 0fde 4279 00ff 0fe0 "
@@ -202,10 +211,12 @@ namespace rom_oracle
             v.new_game.location.position.x = B(a.clear_game_data + 75);
             v.new_game.location.position.y = B(a.clear_game_data + 83);
             v.new_game.location.position.z = W(a.clear_game_data + 98);
-            // InitLoadGameState (mapload.asm) sets SubX and SubY to 8 and clears RotationAndSize
-            // before; ClearGameData doesn't write them
-            v.new_game.location.position.sub_x = 8;
-            v.new_game.location.position.sub_y = 8;
+            // InitLoadGameState (mapload.asm), before every slot loads: move.b #n,(Player_SubX).l and
+            // SubY, then move.w #$0000,(Player_AnimCtrl).l; rts. ClearGameData doesn't write them.
+            Expect(a.init_load_game_sub, "13fc 00?? 00ff 5402 13fc 00?? 00ff 5403 33fc 0000 00ff 540a 4e75", "InitLoadGameState");
+            v.new_game.location.position.sub_x = B(a.init_load_game_sub + 3);
+            v.new_game.location.position.sub_y = B(a.init_load_game_sub + 11);
+            // No code sets the facing: the blank save slot's RotationAndSize, 0 (data, not code)
             v.new_game.location.position.facing = Facing::NORTH_EAST;
             // CSA_0112: move.b #item,d0; jsr j_CheckAndConsumeItem
             Expect(a.csa_0112_consume, "103c 00?? 4eb9 ???? ????", "CSA_0112");

@@ -22,8 +22,8 @@ struct GameStateRules
     uint16_t chests = 0;          // Chest-opened bits (g_ChestOpenFlags: $40 bytes)
     uint16_t rooms_visited = 0;   // Rooms-visited bits (g_RoomVisitedFlags: $64 bytes)
     // LoadRoom_0 clears this byte of the flags (flags 8n to 8n+7), the room's scratch flags, as
-    // every room loads (clr.b (g_Flags+FLAGBYTE_SCRATCH))
-    uint8_t scratch_flag_byte = 0;
+    // every room loads (clr.b (g_Flags+FLAGBYTE_SCRATCH).l: an absolute address, so any byte)
+    uint16_t scratch_flag_byte = 0;
     // The flag CheckTempHealthRestore clears as a room loads, restoring the health parked in
     // Player_TempHealth if it was set (FLAG_FAHL_DUEL_ACTIVE: the dojo's duel)
     uint16_t duel_flag = 0;
@@ -32,6 +32,7 @@ struct GameStateRules
     uint8_t life_stock_item = 0;    // GetItem's Life Stock (cmpi.b #ITM_LIFESTOCK,d0)
     uint16_t life_stock_max_health_gain = 0; // Its AddToMaxHealth
     uint16_t life_stock_health_gain = 0;     // Its AddHealth
+    uint16_t hud_item = 0;          // The item whose count the HUD shows (UpdateEkeEkeHUD: move.b #ITM_EKEEKE,d0)
     bool operator==(const GameStateRules&) const = default;
 };
 
@@ -50,11 +51,13 @@ struct StateLocation
 // slot), and what the intro's end changes (CSA_0112, CSA_0113, dialogueactions.asm), read per release
 struct NewGameRules
 {
+    // ClearGameData's room, cell and height, with InitLoadGameState's sub-position (every load sets
+    // it before the slot's values are read) and the blank slot's facing (its RotationAndSize 0, NE)
     StateLocation location;
     uint16_t health = 0;
     uint16_t max_health = 0;
     std::vector<uint16_t> flags_set;      // SetFlag, in order
-    std::map<uint8_t, uint8_t> flag_bytes; // Flag byte -> value (move.b #v,(g_Flags+n)), after flags_set
+    std::map<uint16_t, uint8_t> flag_bytes; // Flag byte -> value (move.b #v,(g_Flags+n).l), after flags_set
     struct IntroEnd
     {
         uint16_t consume_item = 0; // CheckAndConsumeItem: left carried with none

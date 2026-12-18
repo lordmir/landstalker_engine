@@ -1346,6 +1346,17 @@ void AssetExporter::ExportEntitySpawnRules(const FileSink& sink) const
         throw std::runtime_error("The entity spawn rules exempt room " + std::to_string(rules->item_limit_exempt_room) +
             " from the item limit, which doesn't exist");
     }
+    // InitialiseSprites counts a room's earlier items by their sprite (cmpi.b #SpriteB_Item,
+    // SpriteGraphic(a0)): an entity of another type drawn with it would count as one, which the
+    // archive's readers don't model, so they refuse it
+    for (const uint8_t id : spd->GetEntityIds())
+    {
+        if (id < rules->first_item_type && spd->GetSpriteFromEntity(id) == rules->item_sprite)
+        {
+            throw std::runtime_error("Entity " + std::to_string(id) + " isn't an item, but is drawn with the item sprite (" +
+                std::to_string(rules->item_sprite) + ")");
+        }
+    }
     sink("entities/spawn_rules.yaml", ToBytes(WithNewline(spd->GetEntitySpawnRulesYaml(room_names))));
 }
 
@@ -1422,7 +1433,8 @@ void AssetExporter::ExportGameState(const FileSink& sink) const
     {
         throw std::runtime_error("The new game can't be read: " + rd->GetNewGameRulesError());
     }
-    // The flags every table names must be among the state's (the archive's readers refuse others)
+    // The flags every table names must be among the state's, and the items its items (the archive's
+    // readers refuse others)
     const auto& state = *rd->GetGameStateRules();
     const auto& music = rd->GetRoomMusic();
     if (music)
@@ -1434,6 +1446,74 @@ void AssetExporter::ExportGameState(const FileSink& sink) const
                 throw std::runtime_error("The room music tests flag " + std::to_string(flag) + ", past the game's " +
                     std::to_string(state.flags) + " flags");
             }
+        }
+    }
+    // And the rooms' flags (as RoomToYaml writes them, and AssetSource::CheckRoomFlags checks them)
+    const auto spd = game_data->GetSpriteData();
+    const auto check = [&](uint16_t flag, uint16_t count, const Room& room, const std::string& what, const char* kind)
+    {
+        if (flag >= count)
+        {
+            throw std::runtime_error("Room " + room.name + "'s " + what + ", " + std::to_string(flag) + ", is past the game's " +
+                std::to_string(count) + " " + kind);
+        }
+    };
+    for (const auto& room : rd->GetRoomlist())
+    {
+        const uint16_t index = room->index;
+        const uint16_t visit_flag = game_data->GetStringData()->GetRoomVisitFlag(index);
+        if (visit_flag != 0xFFFF) // None
+        {
+            check(visit_flag, state.rooms_visited, *room, "room_visit_flag", "rooms visited");
+        }
+        if (rd->HasLifestockSaleFlag(index))
+        {
+            check(rd->GetLifestockSaleFlag(index), state.flags, *room, "lifestock_flag", "flags");
+        }
+        if (!spd)
+        {
+            continue; // RoomToYaml writes no entity flags
+        }
+        for (const auto& entry : spd->GetEntityVisibilityFlagsForRoom(index))
+        {
+            check(entry.flag, state.flags, *room, "entity_visibility flag", "flags");
+        }
+        for (const auto& entry : spd->GetOneTimeEventFlagsForRoom(index))
+        {
+            check(entry.flag_on, state.flags, *room, "one_time_events on_flag", "flags");
+            check(entry.flag_off, state.flags, *room, "one_time_events off_flag", "flags");
+        }
+        for (const auto& [entries, what] : { std::pair{spd->GetMultipleEntityHideFlagsForRoom(index), "multiple_entity_hides flag"},
+            std::pair{spd->GetLockedDoorFlagsForRoom(index), "locked_doors flag"},
+            std::pair{spd->GetPermanentSwitchFlagsForRoom(index), "permanent_switches flag"} })
+        {
+            for (const auto& entry : entries)
+            {
+                check(entry.flag, state.flags, *room, what, "flags");
+            }
+        }
+        for (const auto& entry : spd->GetSacredTreeFlagsForRoom(index))
+        {
+            check(entry.flag, state.flags, *room, "sacred_trees flag", "flags");
+        }
+    }
+    // And every item is one the inventory holds a count of (AssetSource refuses others): the item
+    // entities (which are all the menus' tables can name) and the spawn rules' Life Stock
+    if (spd && spd->GetEntitySpawnRules())
+    {
+        const auto& spawn = *spd->GetEntitySpawnRules();
+        for (const uint8_t id : spd->GetEntityIds())
+        {
+            if (id >= spawn.first_item_type && id - spawn.first_item_type >= state.inventory_items)
+            {
+                throw std::runtime_error("Entity " + std::to_string(id) + " is item " + std::to_string(id - spawn.first_item_type) +
+                    ", past the game's " + std::to_string(state.inventory_items) + " items");
+            }
+        }
+        if (spawn.life_stock_item >= state.inventory_items)
+        {
+            throw std::runtime_error("The entity spawn rules' Life Stock is item " + std::to_string(spawn.life_stock_item) +
+                ", past the game's " + std::to_string(state.inventory_items) + " items");
         }
     }
     sink("state/state.yaml", ToBytes("# The game's saved state: its sizes (SaveGameRamPtrs, savegame.asm) and the values "

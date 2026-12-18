@@ -28,7 +28,18 @@
 // - a pit parks an entity with gravity that walks onto it, out of the room and not shown;
 // - a walking entity carries an entity and the player standing on it, which turn nowhere;
 // - the walk cycle's frames and phase;
-// - the 20th entity of a room runs its script as the first does (no 15-entity cap).
+// - the 20th entity of a room runs its script as the first does (no 15-entity cap);
+// - the vertical commands: MoveUp/DownRelative and MoveUpTimed (a step into a sprite undone, and
+//   counted or not), Jump (begun the next frame) and Enable/DisableGravity (in mid-air, the fall's
+//   count kept), MoveUp/DownUntilCollision (a sprite overhead; the floor, through 0, or a sprite
+//   underneath), MoveUp/DownAbsolute, MoveToZ/XYPosImmediate, ResetToInitParams (back as it
+//   spawned; hidden while its spawn is taken), MoveUpToInitPos (rising through a sprite), a hostile
+//   sprite's step into the player (the pending hit $80; none for one that isn't hostile, or into
+//   another sprite), a step through z 0 or $FFFF (IF_NO_DRAW), a Speed of 0 (nothing moved or
+//   counted), a blocked MoveUpAbsolute, a sink past a ledge above it, ResetToInitParams' flip and
+//   animation restart and its spawn not free (a sprite, a barrier or a floor above it), the spawn of
+//   an entity the flag tables hid, and the player and a sprite riding a sprite up and down;
+// - a tick the same-tick guard undoes gives back the speeds SetEntitySpeed gave other sprites.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
 
@@ -67,13 +78,29 @@ namespace
         TURN_180 = 0x3B,
         MOVE_RANDOM_TIME = 0x3C,
         MOVE_NO_CLIP = 0x3D,
-        JUMP = 0x3E, // Not run yet
+        START_LO_CUTSCENE = 0x3E, // Not run yet
         TURN_NE_IMMEDIATE = 0x3F,
         TURN_NW_IMMEDIATE = 0x40,
         TURN_RANDOM_IMMEDIATE = 0x41,
         DISABLE_ROTATION = 0x42,
         UPDATE_SPRITE_FACING = 0x43,
-        MOVE_TO_TARGET = 0x44, // Not run yet
+        MOVE_TO_TARGET = 0x44,
+        JUMP = 0x45,
+        ENABLE_GRAVITY = 0x46,
+        DISABLE_GRAVITY = 0x47,
+        MOVE_UP_RELATIVE = 0x48,
+        MOVE_DOWN_RELATIVE = 0x49,
+        MOVE_UP_TIMED = 0x4A,
+        MOVE_UP_ABSOLUTE = 0x4B,
+        MOVE_DOWN_ABSOLUTE = 0x4C,
+        MOVE_UP_UNTIL_COLLISION = 0x4D,
+        MOVE_DOWN_UNTIL_COLLISION = 0x4E,
+        MOVE_TO_XY = 0x4F,
+        MOVE_TO_Z = 0x50,
+        RESET_TO_INIT = 0x51,
+        MOVE_UP_TO_INIT = 0x52,
+        SET_TARGET = 0x53,
+        SET_ENTITY_SPEED = 0x54,
     };
     BehaviourProgram::Commands MakeCommands()
     {
@@ -92,13 +119,29 @@ namespace
         c[TURN_180] = BehaviourProgram::Command{"Turn180", 1, 0};
         c[MOVE_RANDOM_TIME] = BehaviourProgram::Command{"MoveRandomTime", 3, 0};
         c[MOVE_NO_CLIP] = BehaviourProgram::Command{"MoveNoClip", 2, 0};
-        c[JUMP] = BehaviourProgram::Command{"Jump", 1, 0};
+        c[START_LO_CUTSCENE] = BehaviourProgram::Command{"StartLoCutscene", 2, 0};
         c[TURN_NE_IMMEDIATE] = BehaviourProgram::Command{"TurnNEImmediate", 1, 0};
         c[TURN_NW_IMMEDIATE] = BehaviourProgram::Command{"TurnNWImmediate", 1, 0};
         c[TURN_RANDOM_IMMEDIATE] = BehaviourProgram::Command{"TurnRandomImmediate", 1, 0};
         c[DISABLE_ROTATION] = BehaviourProgram::Command{"DisableRotation", 1, 0};
         c[UPDATE_SPRITE_FACING] = BehaviourProgram::Command{"UpdateSpriteFacing", 1, 0};
         c[MOVE_TO_TARGET] = BehaviourProgram::Command{"MoveToTargetPosition", 1, 0};
+        c[JUMP] = BehaviourProgram::Command{"Jump", 1, 0};
+        c[ENABLE_GRAVITY] = BehaviourProgram::Command{"EnableGravity", 1, 0};
+        c[DISABLE_GRAVITY] = BehaviourProgram::Command{"DisableGravity", 1, 0};
+        c[MOVE_UP_RELATIVE] = BehaviourProgram::Command{"MoveUpRelative", 2, 0};
+        c[MOVE_DOWN_RELATIVE] = BehaviourProgram::Command{"MoveDownRelative", 2, 0};
+        c[MOVE_UP_TIMED] = BehaviourProgram::Command{"MoveUpTimed", 2, 0};
+        c[MOVE_UP_ABSOLUTE] = BehaviourProgram::Command{"MoveUpAbsolute", 2, 0};
+        c[MOVE_DOWN_ABSOLUTE] = BehaviourProgram::Command{"MoveDownAbsolute", 2, 0};
+        c[MOVE_UP_UNTIL_COLLISION] = BehaviourProgram::Command{"MoveUpUntilCollision", 1, 0};
+        c[MOVE_DOWN_UNTIL_COLLISION] = BehaviourProgram::Command{"MoveDownUntilCollision", 1, 0};
+        c[MOVE_TO_XY] = BehaviourProgram::Command{"MoveToXYPosImmediate", 3, 0};
+        c[MOVE_TO_Z] = BehaviourProgram::Command{"MoveToZPosImmediate", 2, 0};
+        c[RESET_TO_INIT] = BehaviourProgram::Command{"ResetToInitParams", 1, 0};
+        c[MOVE_UP_TO_INIT] = BehaviourProgram::Command{"MoveUpToInitPos", 1, 0};
+        c[SET_TARGET] = BehaviourProgram::Command{"SetTargetPosition", 5, 0};
+        c[SET_ENTITY_SPEED] = BehaviourProgram::Command{"SetEntitySpeed", 3, 0};
         return c;
     }
 
@@ -109,7 +152,7 @@ namespace
         STAGGERED,     // MoveTimed 16, Pause 64, TurnRandom, Goto 0
         CHAIN,         // TurnCWImmediate, MoveTimed 2, Pause 0
         LOOP,          // Goto itself
-        UNSUPPORTED,   // Jump
+        UNSUPPORTED,   // StartLoCutscene 1
         WALL_WALK,     // SetSpeed2, MoveRelative 40, Pause 0
         UNTIL_WALL,    // SetSpeed2, MoveUntilCollision, Turn180, Pause 0
         RANDOM_TIME,   // MoveRandomTime range 9 base 20, Pause 0
@@ -122,8 +165,29 @@ namespace
         TIMED_LOOP,    // MoveTimed 1, Goto 1
         RANDOM_LOOP,   // TurnRandomImmediate, Goto 1
         ROTATION,      // DisableRotation, TurnCW, UpdateSpriteFacing, Pause 0
-        TO_TARGET,     // MoveToTargetPosition
-        PAST_END,      // SetSpeed1, and on past the program's end
+        TO_TARGET,     // SetTargetPosition $7F00 $0148 (far south-east, its own y), MoveToTargetPosition
+        UP_DOWN,       // SetSpeed2, MoveUpRelative 4, MoveDownRelative 4, Pause 0
+        UP_TIMED,      // SetSpeed2, MoveUpTimed 4, Pause 0
+        JUMP_HALT,     // Jump, Pause 0
+        GRAVITY,       // Pause 3, EnableGravity, Pause 2, DisableGravity, Pause 0
+        UNTIL_UP_DOWN, // SetSpeed2, MoveUpUntilCollision, MoveDownUntilCollision, Pause 0
+        UNTIL_DOWN,    // SetSpeed2, MoveDownUntilCollision, Pause 200, Pause 0
+        ABSOLUTE,      // SetSpeed2, MoveUpAbsolute 7, MoveDownAbsolute 3, MoveToZPosImmediate 40,
+                       // MoveToXYPosImmediate 22 21, Pause 0
+        RESET_AWAY,    // SetSpeed2, MoveRelative 4, TurnCWImmediate, MoveUpRelative 2, ResetToInitParams,
+                       // Pause 0
+        RESET_BLOCKED, // SetSpeed2, MoveRelative 8, ResetToInitParams, Pause 0
+        BLOCKER,       // SetSpeed2, MoveRelative 8, Pause 10, Turn180, MoveRelative 8, Pause 0
+        DOWN_AND_BACK, // MoveDownUntilCollision, MoveUpToInitPos, Pause 0
+        SINK_THROUGH,  // MoveToZPosImmediate 0, MoveUpToInitPos, Pause 0
+        CRUSH,         // SetSpeed2, MoveDownRelative 20, Pause 0
+        BELOW_ZERO,    // MoveDownRelative 1, Pause 0
+        TURN_RESET,    // TurnNEImmediate, Pause 1, ResetToInitParams, Pause 0
+        IDLE_RESET,    // TurnNEImmediate, Pause 70, ResetToInitParams, Pause 0
+        UP_ONE,        // MoveUpRelative 1, Pause 0
+        UP_TO_40,      // SetSpeed2, MoveUpAbsolute 40, Pause 0
+        SPEED_LOOP,    // SetEntitySpeed 1 8 (room slot 1), Goto 0
+        PAST_END,      // SetSpeed1, and on past the program's end (the last)
         SCRIPT_COUNT,
     };
     std::vector<std::vector<uint8_t>> MakeScripts()
@@ -133,7 +197,7 @@ namespace
         s[STAGGERED] = {MOVE_TIMED, 16, PAUSE, 64, TURN_RANDOM, GOTO, static_cast<uint8_t>(-5)};
         s[CHAIN] = {TURN_CW_IMMEDIATE, MOVE_TIMED, 2, PAUSE, 0};
         s[LOOP] = {GOTO, 0};
-        s[UNSUPPORTED] = {JUMP};
+        s[UNSUPPORTED] = {START_LO_CUTSCENE, 1};
         s[WALL_WALK] = {SET_SPEED_2, MOVE_RELATIVE, 40, PAUSE, 0};
         s[UNTIL_WALL] = {SET_SPEED_2, MOVE_UNTIL_COLLISION, TURN_180, PAUSE, 0};
         s[RANDOM_TIME] = {MOVE_RANDOM_TIME, 9, 20, PAUSE, 0};
@@ -146,7 +210,26 @@ namespace
         s[TIMED_LOOP] = {MOVE_TIMED, 1, GOTO, static_cast<uint8_t>(-2)};
         s[RANDOM_LOOP] = {TURN_RANDOM_IMMEDIATE, GOTO, static_cast<uint8_t>(-1)};
         s[ROTATION] = {DISABLE_ROTATION, TURN_CW, UPDATE_SPRITE_FACING, PAUSE, 0};
-        s[TO_TARGET] = {MOVE_TO_TARGET};
+        s[TO_TARGET] = {SET_TARGET, 0x7F, 0x00, 0x01, 0x48, MOVE_TO_TARGET};
+        s[UP_DOWN] = {SET_SPEED_2, MOVE_UP_RELATIVE, 4, MOVE_DOWN_RELATIVE, 4, PAUSE, 0};
+        s[UP_TIMED] = {SET_SPEED_2, MOVE_UP_TIMED, 4, PAUSE, 0};
+        s[JUMP_HALT] = {JUMP, PAUSE, 0};
+        s[GRAVITY] = {PAUSE, 3, ENABLE_GRAVITY, PAUSE, 2, DISABLE_GRAVITY, PAUSE, 0};
+        s[UNTIL_UP_DOWN] = {SET_SPEED_2, MOVE_UP_UNTIL_COLLISION, MOVE_DOWN_UNTIL_COLLISION, PAUSE, 0};
+        s[UNTIL_DOWN] = {SET_SPEED_2, MOVE_DOWN_UNTIL_COLLISION, PAUSE, 200, PAUSE, 0};
+        s[ABSOLUTE] = {SET_SPEED_2, MOVE_UP_ABSOLUTE, 7, MOVE_DOWN_ABSOLUTE, 3, MOVE_TO_Z, 40, MOVE_TO_XY, 22, 21, PAUSE, 0};
+        s[RESET_AWAY] = {SET_SPEED_2, MOVE_RELATIVE, 4, TURN_CW_IMMEDIATE, MOVE_UP_RELATIVE, 2, RESET_TO_INIT, PAUSE, 0};
+        s[RESET_BLOCKED] = {SET_SPEED_2, MOVE_RELATIVE, 8, RESET_TO_INIT, PAUSE, 0};
+        s[BLOCKER] = {SET_SPEED_2, MOVE_RELATIVE, 8, PAUSE, 10, TURN_180, MOVE_RELATIVE, 8, PAUSE, 0};
+        s[DOWN_AND_BACK] = {MOVE_DOWN_UNTIL_COLLISION, MOVE_UP_TO_INIT, PAUSE, 0};
+        s[SINK_THROUGH] = {MOVE_TO_Z, 0, MOVE_UP_TO_INIT, PAUSE, 0};
+        s[CRUSH] = {SET_SPEED_2, MOVE_DOWN_RELATIVE, 20, PAUSE, 0};
+        s[BELOW_ZERO] = {MOVE_DOWN_RELATIVE, 1, PAUSE, 0};
+        s[TURN_RESET] = {TURN_NE_IMMEDIATE, PAUSE, 1, RESET_TO_INIT, PAUSE, 0};
+        s[IDLE_RESET] = {TURN_NE_IMMEDIATE, PAUSE, 70, RESET_TO_INIT, PAUSE, 0};
+        s[UP_ONE] = {MOVE_UP_RELATIVE, 1, PAUSE, 0};
+        s[UP_TO_40] = {SET_SPEED_2, MOVE_UP_ABSOLUTE, 40, PAUSE, 0};
+        s[SPEED_LOOP] = {SET_ENTITY_SPEED, 1, 8, GOTO, static_cast<uint8_t>(-3)};
         s[PAST_END] = {SET_SPEED_1};
         return s;
     }
@@ -177,12 +260,16 @@ namespace
     // spawns in a pose it lacks (its second animation), but walks in its first
     constexpr uint8_t ONE_ANIMATION_SPRITE = 2;
     constexpr uint16_t ONE_ANIMATION_TYPE = 3;
+    // A sprite as SPRITE, but its sheet cycles two idle frames (ANIM_ONE_IDLE_FRAME clear)
+    constexpr uint8_t IDLE_CYCLE_SPRITE = 3;
+    constexpr uint16_t IDLE_CYCLE_TYPE = 4;
 
     RoomEntities::Data MakeEntityData(uint16_t item_behaviour = ITEM)
     {
         auto types = std::make_shared<EntityTypes>();
         (*types)[TYPE] = EntityType{"Walker", SPRITE, {}, {}, 0, {}, {}};
         (*types)[ONE_ANIMATION_TYPE] = EntityType{"Crate", ONE_ANIMATION_SPRITE, {}, {}, 0, {}, {}};
+        (*types)[IDLE_CYCLE_TYPE] = EntityType{"Idler", IDLE_CYCLE_SPRITE, {}, {}, 0, {}, {}};
         (*types)[ENEMY_TYPE] = EntityType{"Enemy", SPRITE, {}, {}, 0, {}, {}};
         (*types)[ITEM_TYPE] = EntityType{"Item", SPRITE, {}, {}, 0, {}, {}};
         auto rules = std::make_shared<EntitySpawnRules>();
@@ -200,11 +287,16 @@ namespace
         auto single = std::make_shared<SpriteSheet>(*sheet);
         single->animations.assign(1, {0, 0, 0, 0});
         single->animation_flags = SpriteSheet::ANIM_NO_ROTATE;
+        auto idler = std::make_shared<SpriteSheet>(*sheet);
+        idler->animation_flags = 0;
         RoomEntities::Data data;
         data.behaviours = MakeBehaviours(item_behaviour);
         data.types = types;
         data.rules = rules;
-        data.sheets = [sheet, single](uint8_t id) { return id == SPRITE ? sheet : id == ONE_ANIMATION_SPRITE ? single : nullptr; };
+        data.sheets = [sheet, single, idler](uint8_t id)
+        {
+            return id == SPRITE ? sheet : id == ONE_ANIMATION_SPRITE ? single : id == IDLE_CYCLE_SPRITE ? idler : nullptr;
+        };
         data.log = [](const std::string& message) { logs.push_back(message); };
         return data;
     }
@@ -372,7 +464,7 @@ namespace
         CHECK_EQ(s.State(0).ptr, s.Program().GetScriptStart(LOOP));
         CHECK(s.State(1).stopped == Stop::UNSUPPORTED && s.State(2).stopped == Stop::UNSUPPORTED);
         CHECK_EQ(s.State(1).ptr, s.Program().GetScriptStart(UNSUPPORTED));
-        CHECK_EQ(s.State(1).cmd, JUMP);
+        CHECK_EQ(s.State(1).cmd, START_LO_CUTSCENE);
         CHECK_EQ(CountLogs("doesn't run yet"), 1u);
         CHECK_EQ(CountLogs("loop"), 1u);
         // The entity after them still ran
@@ -391,7 +483,7 @@ namespace
         s.session.SetBehavioursFrozen(false);
         s.Tick();
         CHECK_EQ(s.State(3).param, 13);
-        CHECK(s.session.GetBehaviours().Describe(1).find("Jump") != std::string::npos);
+        CHECK(s.session.GetBehaviours().Describe(1).find("StartLoCutscene") != std::string::npos);
     }
 
     // Walls: MoveRelative's stopped steps don't count; MoveUntilCollision moves on once stopped;
@@ -787,8 +879,8 @@ namespace
         CHECK_EQ(s.Body(0).centre_y, 20 * 16 + 8 - 1);
     }
 
-    // A rider on MoveToTargetPosition is carried through the player (ApplyContactDamage reads its
-    // own command); one on any other is stopped by them
+    // A rider on MoveToTargetPosition is carried through the player, and walks through them
+    // (ApplyContactDamage reads its own command); one on any other is stopped by them
     void CheckRiderPassesPlayer()
     {
         for (const uint16_t script : {TO_TARGET, UNSUPPORTED})
@@ -801,8 +893,10 @@ namespace
             s.Tick(20);
             if (script == TO_TARGET)
             {
-                CHECK_EQ(s.Body(1).centre_x, s.Body(0).centre_x);
                 CHECK_EQ(s.Body(0).centre_x, 18 * 16 + 8 + 2 * 20);
+                CHECK_EQ(s.Body(1).centre_y, 20 * 16 + 8);
+                CHECK(s.Body(1).box.x_end > s.session.GetBodies()[0].box.x_start); // Into the player
+                CHECK_EQ(s.State(1).cmd, MOVE_TO_TARGET);
             }
             else
             {
@@ -961,6 +1055,499 @@ namespace
         CHECK_EQ(s.Body(0).cell_x, 128);
         CHECK_EQ(s.Body(0).ground, MARKED);
     }
+
+    // MoveUp/DownRelative: a step of Speed a tick with ACT_JUMP or ACT_FALL; a step into a sprite is
+    // undone and not counted; MoveUpTimed counts it. Over a list of 21, the last ones against those
+    // before them
+    void CheckVerticalSteps()
+    {
+        RoomGraphics room = MakeRoom();
+        for (int i = 0; i < 16; ++i)
+        {
+            room.entities.push_back(MakeEntity(13 + i % 8, 26 + i / 8, HALT));
+        }
+        room.entities.push_back(MakeEntity(20, 20, UP_DOWN));
+        // Each under a sprite at z 20: a step to z_end 21 (z 6) meets it
+        room.entities.push_back(MakeEntity(16, 20, HALT, Facing::NORTH_EAST, 20));
+        room.entities.push_back(MakeEntity(16, 20, UP_DOWN));
+        room.entities.push_back(MakeEntity(22, 22, HALT, Facing::NORTH_EAST, 20));
+        room.entities.push_back(MakeEntity(22, 22, UP_TIMED));
+        Session s(std::move(room));
+        CHECK_EQ(s.session.GetBehaviours().GetEntities().size(), 21u);
+        constexpr std::size_t FREE = 16, BLOCKED = 18, TIMED = 20;
+        s.Tick();
+        CHECK_EQ(s.Body(FREE).box.z, 2);
+        CHECK_EQ(s.Body(FREE).box.z_end, 2 + HEIGHT - 1);
+        CHECK(s.Body(FREE).action & SpriteBody::ACT_JUMP);
+        CHECK_EQ(s.State(FREE).param, 3);
+        s.Tick(3);
+        CHECK_EQ(s.Body(FREE).box.z, 8);
+        CHECK_EQ(s.State(FREE).cmd, MOVE_DOWN_RELATIVE);
+        CHECK_EQ(s.State(FREE).param, 4);
+        // Blocked at z 4 (the third step), its count stuck at 2; the timed one counts on and is done
+        CHECK_EQ(s.Body(BLOCKED).box.z, 4);
+        CHECK_EQ(s.State(BLOCKED).cmd, MOVE_UP_RELATIVE);
+        CHECK_EQ(s.State(BLOCKED).param, 2);
+        CHECK(!(s.Body(BLOCKED).action & SpriteBody::ACT_JUMP));
+        CHECK_EQ(s.Body(TIMED).box.z, 4);
+        CHECK_EQ(s.State(TIMED).Word(), 0);
+        s.Tick();
+        CHECK_EQ(s.Body(FREE).box.z, 6);
+        CHECK(s.Body(FREE).action & SpriteBody::ACT_FALL);
+        s.Tick(3);
+        CHECK_EQ(s.Body(FREE).box.z, 0);
+        CHECK_EQ(s.State(FREE).Word(), 0);
+        CHECK_EQ(s.State(BLOCKED).param, 2);
+    }
+
+    // Jump: JumpRate bit 7 and on at once; the jump starts the next frame (ProcessSpriteJump) and
+    // lands under gravity. Enable/DisableGravity: FallRate bit 7, its count kept
+    void CheckJumpAndGravity()
+    {
+        RoomGraphics room = MakeRoom();
+        RoomEntity jumper = MakeEntity(20, 20, JUMP_HALT);
+        jumper.no_gravity = false;
+        room.entities.push_back(jumper);
+        room.entities.push_back(MakeEntity(16, 20, GRAVITY, Facing::NORTH_EAST, 48));
+        Session s(std::move(room));
+        s.Tick();
+        CHECK_EQ(s.Body(0).jump_rate, 0x80);
+        CHECK_EQ(s.Body(0).box.z, 0);
+        CHECK_EQ(s.State(0).Word(), 0);
+        s.Tick();
+        CHECK_EQ(s.Body(0).jump_rate, 1);
+        CHECK(s.Body(0).box.z > 0);
+        CHECK(s.Body(0).action & SpriteBody::ACT_JUMP);
+        // Gravity on in the fourth tick, after that frame's gravity: it falls from the fifth
+        s.Tick(2);
+        CHECK_EQ(s.Body(1).box.z, 48);
+        CHECK(!(s.Body(1).fall_rate & SpriteBody::FALL_RATE_NO_GRAVITY));
+        s.Tick();
+        CHECK(s.Body(1).box.z < 48);
+        CHECK(s.Body(1).action & SpriteBody::ACT_FALL);
+        // Off in the sixth, after its fall: it hangs, its count kept under bit 7
+        s.Tick();
+        const uint16_t hung = s.Body(1).box.z;
+        CHECK(s.Body(1).fall_rate & SpriteBody::FALL_RATE_NO_GRAVITY);
+        CHECK((s.Body(1).fall_rate & 0x7F) != 0);
+        s.Tick(5);
+        CHECK_EQ(s.Body(1).box.z, hung);
+        CHECK(!(s.Body(1).action & SpriteBody::ACT_FALL));
+        bool landed = false;
+        for (int i = 0; i < 40 && !landed; ++i)
+        {
+            s.Tick();
+            landed = s.Body(0).box.z == 0 && !(s.Body(0).action & (SpriteBody::ACT_JUMP | SpriteBody::ACT_FALL));
+        }
+        CHECK(landed);
+        CHECK_EQ(s.Body(0).jump_rate, 0);
+    }
+
+    // MoveUpUntilCollision: up until a sprite overhead (the game checks no ceiling but sprites), then
+    // on; MoveDownUntilCollision: down to the floor (a step under it, or through 0, lands), or onto
+    // a sprite
+    void CheckUntilCollision()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, UNTIL_UP_DOWN));
+        room.entities.push_back(MakeEntity(20, 20, HALT, Facing::NORTH_EAST, 21));
+        room.entities.push_back(MakeEntity(16, 20, UNTIL_DOWN, Facing::NORTH_EAST, 40));
+        room.entities.push_back(MakeEntity(16, 20, HALT));
+        SetCell(room, 24, 20, 0x0100);
+        room.entities.push_back(MakeEntity(24, 20, UNTIL_DOWN, Facing::NORTH_EAST, 40));
+        Session s(std::move(room));
+        s.Tick(2);
+        CHECK_EQ(s.Body(0).box.z, 4);
+        CHECK_EQ(s.State(0).cmd, MOVE_UP_UNTIL_COLLISION);
+        // The third step (z_end 21) meets it: undone, on to MoveDownUntilCollision
+        s.Tick();
+        CHECK_EQ(s.Body(0).box.z, 4);
+        CHECK_EQ(s.State(0).cmd, MOVE_DOWN_UNTIL_COLLISION);
+        CHECK(!(s.Body(0).action & SpriteBody::ACT_JUMP));
+        s.Tick(2);
+        CHECK_EQ(s.Body(0).box.z, 0);
+        CHECK(s.Body(0).action & SpriteBody::ACT_FALL);
+        CHECK_EQ(s.State(0).cmd, MOVE_DOWN_UNTIL_COLLISION);
+        // 0 - 2 borrows: landed
+        s.Tick();
+        CHECK_EQ(s.Body(0).box.z, 0);
+        CHECK_EQ(s.State(0).Word(), 0);
+        CHECK(!(s.Body(0).action & SpriteBody::ACT_FALL));
+        // Onto the sprite (z_end 15) and onto the level-1 floor (16): both at 16 after 12 steps,
+        // landed on the 13th
+        s.Tick(6);
+        CHECK_EQ(s.Body(2).box.z, 16);
+        CHECK_EQ(s.Body(4).box.z, 16);
+        CHECK_EQ(s.State(2).cmd, MOVE_DOWN_UNTIL_COLLISION);
+        s.Tick();
+        CHECK_EQ(s.Body(2).box.z, 16);
+        CHECK_EQ(s.Body(4).box.z, 16);
+        CHECK_EQ(s.State(2).cmd, PAUSE);
+        CHECK_EQ(s.State(2).param, 200);
+        CHECK_EQ(s.State(4).cmd, PAUSE);
+        // Standing on it from the next frame's :35 (its behaviour word not 0: it looks)
+        s.Tick();
+        CHECK_EQ(s.Body(2).underneath, 4); // The list's index: the player is 0
+        CHECK_EQ(s.Body(1).box.z, 21);
+    }
+
+    // MoveUp/DownAbsolute: on once Z has reached the word; MoveToZPosImmediate and
+    // MoveToXYPosImmediate: there at once, and on at once
+    void CheckAbsolute()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, ABSOLUTE));
+        Session s(std::move(room));
+        s.Tick(3);
+        CHECK_EQ(s.Body(0).box.z, 6);
+        CHECK_EQ(s.State(0).cmd, MOVE_UP_ABSOLUTE);
+        s.Tick();
+        CHECK_EQ(s.Body(0).box.z, 8);
+        CHECK_EQ(s.State(0).cmd, MOVE_DOWN_ABSOLUTE);
+        s.Tick(2);
+        CHECK_EQ(s.Body(0).box.z, 4);
+        CHECK_EQ(s.State(0).cmd, MOVE_DOWN_ABSOLUTE);
+        s.Tick();
+        CHECK_EQ(s.Body(0).box.z, 2);
+        CHECK_EQ(s.State(0).cmd, MOVE_TO_Z);
+        s.Tick();
+        CHECK_EQ(s.Body(0).box.z, 40);
+        CHECK_EQ(s.Body(0).box.z_end, 40 + HEIGHT - 1);
+        CHECK_EQ(s.Body(0).cell_x, 22);
+        CHECK_EQ(s.Body(0).cell_y, 21);
+        CHECK_EQ(s.Body(0).centre_x, 22 * 16 + 8);
+        CHECK_EQ(s.Body(0).centre_y, 21 * 16 + 8);
+        CHECK_EQ(s.Entity(0).position.x, 22);
+        CHECK_EQ(s.State(0).Word(), 0);
+    }
+
+    // ResetToInitParams: back where and as it spawned, its animation started over, and on at once;
+    // with its spawn taken, hidden and tried again each tick until it's free
+    void CheckResetToInitParams()
+    {
+        {
+            RoomGraphics room = MakeRoom();
+            room.entities.push_back(MakeEntity(20, 20, RESET_AWAY));
+            Session s(std::move(room));
+            s.Tick(6);
+            CHECK_EQ(s.Body(0).centre_y, 20 * 16 + 8 - 8);
+            CHECK_EQ(s.Body(0).box.z, 4);
+            CHECK(s.Body(0).facing == SpriteBody::FACING_SE);
+            CHECK_EQ(s.State(0).cmd, RESET_TO_INIT);
+            s.Tick();
+            CHECK_EQ(s.Body(0).centre_x, 20 * 16 + 8);
+            CHECK_EQ(s.Body(0).centre_y, 20 * 16 + 8);
+            CHECK_EQ(s.Body(0).box.z, 0);
+            CHECK(s.Body(0).facing == SpriteBody::FACING_NE);
+            CHECK(s.Entity(0).position.facing == Facing::NORTH_EAST);
+            CHECK(!(s.Body(0).state_flags & SpriteBody::SF_HIDDEN));
+            CHECK(!s.Entity(0).hidden);
+            CHECK_EQ(s.Entity(0).pose.frame, 0u);
+            CHECK_EQ(s.State(0).Word(), 0);
+        }
+        {
+            RoomGraphics room = MakeRoom();
+            room.entities.push_back(MakeEntity(16, 20, RESET_BLOCKED));
+            // A cell behind it, on its heels: onto its spawn as it gets there
+            room.entities.push_back(MakeEntity(16, 21, BLOCKER));
+            // The player near enough for it to be on the game's screen
+            Session s(std::move(room), EntityPosition{19, 22, 8, 8, 0, Facing::SOUTH_WEST});
+            s.Tick(9);
+            CHECK_EQ(s.Body(1).centre_y, 20 * 16 + 8);
+            CHECK(s.Body(0).state_flags & SpriteBody::SF_HIDDEN);
+            CHECK(s.Entity(0).hidden);
+            CHECK(!Listed(s, 0));
+            CHECK_EQ(s.State(0).cmd, RESET_TO_INIT);
+            CHECK_EQ(s.Body(0).centre_y, 20 * 16 + 8);
+            s.Tick(5);
+            CHECK(s.Body(0).state_flags & SpriteBody::SF_HIDDEN);
+            CHECK_EQ(s.State(0).cmd, RESET_TO_INIT);
+            s.Tick(20);
+            CHECK(s.Body(1).centre_y > 21 * 16);
+            CHECK(!(s.Body(0).state_flags & SpriteBody::SF_HIDDEN));
+            CHECK(!s.Entity(0).hidden);
+            CHECK(Listed(s, 0));
+            CHECK_EQ(s.State(0).Word(), 0);
+        }
+    }
+
+    // MoveUpToInitPos: up to the z it spawned at; a step into a sprite is undone by going up again
+    // (_muiSink), so it rises through it
+    void CheckMoveUpToInitPos()
+    {
+        RoomGraphics room = MakeRoom();
+        RoomEntity faller = MakeEntity(20, 20, DOWN_AND_BACK, Facing::NORTH_EAST, 32);
+        faller.speed = 3; // 4
+        room.entities.push_back(faller);
+        RoomEntity sinker = MakeEntity(16, 20, SINK_THROUGH, Facing::NORTH_EAST, 40);
+        sinker.speed = 3;
+        room.entities.push_back(sinker);
+        room.entities.push_back(MakeEntity(16, 20, HALT, Facing::NORTH_EAST, 22));
+        Session s(std::move(room));
+        s.Tick();
+        CHECK_EQ(s.Body(1).box.z, 4);
+        CHECK(s.Body(1).action & SpriteBody::ACT_JUMP);
+        // 8 into the sprite at 22 (z_end 23): up 4 again, to 12, no ACT_JUMP
+        s.Tick();
+        CHECK_EQ(s.Body(1).box.z, 12);
+        CHECK(!(s.Body(1).action & SpriteBody::ACT_JUMP));
+        s.Tick(3);
+        CHECK_EQ(s.Body(1).box.z, 36);
+        CHECK_EQ(s.State(1).cmd, MOVE_UP_TO_INIT);
+        s.Tick();
+        CHECK_EQ(s.Body(1).box.z, 40);
+        CHECK_EQ(s.State(1).Word(), 0);
+        CHECK_EQ(s.Body(2).box.z, 22);
+        // The faller: 8 steps down to 0, landed on the 9th, then 8 back up to 32
+        s.Tick(3);
+        CHECK_EQ(s.Body(0).box.z, 0);
+        CHECK_EQ(s.State(0).cmd, MOVE_UP_TO_INIT);
+        s.Tick(7);
+        CHECK_EQ(s.Body(0).box.z, 28);
+        CHECK_EQ(s.State(0).cmd, MOVE_UP_TO_INIT);
+        s.Tick();
+        CHECK_EQ(s.Body(0).box.z, 32);
+        CHECK_EQ(s.State(0).Word(), 0);
+    }
+
+    // A hostile sprite's vertical step into the player queues the pending hit $80, and is undone;
+    // a step through z 0 flips IF_NO_DRAW
+    void CheckCrush()
+    {
+        RoomGraphics room = MakeRoom();
+        RoomEntity ball = MakeEntity(20, 20, CRUSH, Facing::NORTH_EAST, 40);
+        ball.hostile = true;
+        room.entities.push_back(ball);
+        RoomEntity sinker = MakeEntity(16, 20, BELOW_ZERO, Facing::NORTH_EAST, 2);
+        sinker.speed = 3;
+        room.entities.push_back(sinker);
+        // The player's box: z 0 to 31
+        Session s(std::move(room), EntityPosition{20, 20, 8, 8, 0, Facing::SOUTH_WEST});
+        s.Tick(4);
+        CHECK_EQ(s.Body(0).box.z, 32);
+        CHECK(!s.session.GetEvents().pending_hit);
+        CHECK_EQ(s.Body(1).box.z, 0xFFFE);
+        CHECK(s.Body(1).interact & SpriteBody::IF_NO_DRAW);
+        s.Tick();
+        CHECK_EQ(s.Body(0).box.z, 32);
+        CHECK_EQ(s.State(0).param, 16);
+        const auto& hit = s.session.GetEvents().pending_hit;
+        CHECK(hit.has_value());
+        if (hit)
+        {
+            CHECK_EQ(hit->code, 0x80);
+            CHECK_EQ(hit->attacker, 1);
+        }
+        CHECK_EQ(s.session.GetBodies()[0].box.z, 0);
+    }
+
+    // A tick undone by the same-tick guard takes back the speeds it gave other sprites (SetEntitySpeed)
+    void CheckSpeedUndo()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, SPEED_LOOP));
+        room.entities.push_back(MakeEntity(16, 20, HALT));
+        Session s(std::move(room));
+        CHECK_EQ(s.Body(1).speed, 1);
+        s.Tick(2);
+        CHECK(s.State(0).stopped == Stop::LOOP);
+        CHECK_EQ(s.Body(1).speed, 1);
+    }
+
+    // A vertical step into the player by a sprite that isn't hostile, or by a hostile one into another
+    // sprite, is blocked and hits no one (CheckZMoveCollision's hit is a hostile mover's on the player)
+    void CheckCrushMisses()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, CRUSH, Facing::NORTH_EAST, 40));
+        RoomEntity ball = MakeEntity(16, 20, CRUSH, Facing::NORTH_EAST, 30);
+        ball.hostile = true;
+        room.entities.push_back(ball);
+        room.entities.push_back(MakeEntity(16, 20, HALT));
+        Session s(std::move(room), EntityPosition{20, 20, 8, 8, 0, Facing::SOUTH_WEST});
+        bool hit = false;
+        for (int i = 0; i < 10; ++i)
+        {
+            s.Tick();
+            hit = hit || s.session.GetEvents().pending_hit.has_value();
+        }
+        CHECK(!hit);
+        // Down 2 a tick: 32 over the player's top (31), 16 over the sprite's (15), its count stuck
+        CHECK_EQ(s.Body(0).box.z, 32);
+        CHECK_EQ(s.State(0).cmd, MOVE_DOWN_RELATIVE);
+        CHECK_EQ(s.State(0).param, 16);
+        CHECK_EQ(s.Body(1).box.z, 16);
+        CHECK_EQ(s.State(1).param, 13);
+        CHECK_EQ(s.session.GetBodies()[0].box.z, 0);
+    }
+
+    // The vertical steps' edges: a Speed of 0 ends the tick, nothing moved or counted; a step up
+    // through $FFFF flips IF_NO_DRAW; MoveUpAbsolute's step into a sprite overhead is undone, no
+    // jump bit, and it stays on the command
+    void CheckVerticalStepEdges()
+    {
+        RoomGraphics room = MakeRoom();
+        RoomEntity still = MakeEntity(20, 20, UP_ONE);
+        still.speed = 0; // Speed 0
+        room.entities.push_back(still);
+        RoomEntity wrap = MakeEntity(16, 20, UP_ONE, Facing::NORTH_EAST, 0xFFFE);
+        wrap.speed = 3; // 4
+        room.entities.push_back(wrap);
+        room.entities.push_back(MakeEntity(24, 20, UP_TO_40));
+        room.entities.push_back(MakeEntity(24, 20, HALT, Facing::NORTH_EAST, 20));
+        Session s(std::move(room));
+        CHECK_EQ(s.Body(0).speed, 0);
+        s.Tick();
+        CHECK_EQ(s.Body(1).box.z, 2);
+        CHECK_EQ(s.Body(1).box.z_end, 2 + HEIGHT - 1);
+        CHECK(s.Body(1).interact & SpriteBody::IF_NO_DRAW);
+        CHECK(s.Body(1).action & SpriteBody::ACT_JUMP);
+        CHECK_EQ(s.State(1).Word(), 0);
+        s.Tick(4);
+        CHECK_EQ(s.Body(0).box.z, 0);
+        CHECK_EQ(s.State(0).cmd, MOVE_UP_RELATIVE);
+        CHECK_EQ(s.State(0).param, 1);
+        CHECK(!(s.Body(0).action & SpriteBody::ACT_JUMP));
+        // 2, 4, then 6 (z_end 21) into the sprite at 20: back at 4
+        CHECK_EQ(s.Body(2).box.z, 4);
+        CHECK_EQ(s.Body(2).box.z_end, 4 + HEIGHT - 1);
+        CHECK(!(s.Body(2).action & SpriteBody::ACT_JUMP));
+        CHECK_EQ(s.State(2).cmd, MOVE_UP_ABSOLUTE);
+        CHECK_EQ(s.Body(3).box.z, 20);
+    }
+
+    // MoveDownUntilCollision lands on the highest floor under its box that isn't above it: a ledge
+    // above it under half its box doesn't stop it
+    void CheckSinkPastLedge()
+    {
+        RoomGraphics room = MakeRoom();
+        // Its centre on the line between cells 19 and 20: its box over both
+        RoomEntity sinker = MakeEntity(20, 20, UNTIL_DOWN, Facing::NORTH_EAST, 40);
+        sinker.position.sub_x = 0;
+        room.entities.push_back(sinker);
+        SetCell(room, 19, 20, 0x0400); // Level 4: 64, above it
+        Session s(std::move(room));
+        CHECK_EQ(s.Body(0).box.x_start >> 4, 19);
+        CHECK_EQ(s.Body(0).box.x_end >> 4, 20);
+        s.Tick(5);
+        CHECK_EQ(s.Body(0).box.z, 30);
+        CHECK_EQ(s.State(0).cmd, MOVE_DOWN_UNTIL_COLLISION);
+        s.Tick(16);
+        CHECK_EQ(s.Body(0).box.z, 0);
+        CHECK_EQ(s.State(0).cmd, PAUSE);
+    }
+
+    // ResetToInitParams' flip and animation: it or's its flip with its spawn's whether its spawn is
+    // free or not; on a free spawn its animation starts over, mid idle cycle or not. A spawn on a
+    // barrier to sprites ($20 or $40), or under a floor above it, isn't free (ValidateSpritePosition):
+    // hidden, and it stays on the command
+    void CheckResetPose()
+    {
+        RoomGraphics room = MakeRoom();
+        // Spawned facing south-east (mirrored, towards the camera), turned north-east (neither)
+        RoomEntity idler = MakeEntity(20, 20, IDLE_RESET, Facing::SOUTH_EAST);
+        idler.type = IDLE_CYCLE_TYPE;
+        room.entities.push_back(idler);
+        room.entities.push_back(MakeEntity(14, 20, TURN_RESET, Facing::SOUTH_EAST));
+        SetCell(room, 14, 20, 0x2000);
+        room.entities.push_back(MakeEntity(16, 20, TURN_RESET, Facing::SOUTH_EAST));
+        SetCell(room, 16, 20, 0x4000);
+        room.entities.push_back(MakeEntity(18, 20, TURN_RESET, Facing::SOUTH_EAST));
+        SetCell(room, 18, 20, 0x0100);
+        room.entities.push_back(MakeEntity(22, 20, TURN_RESET, Facing::SOUTH_EAST));
+        Session s(std::move(room));
+        CHECK(s.Entity(0).spawn_hflip);
+        CHECK_EQ(s.Entity(0).pose.animation, 1u);
+        s.Tick();
+        CHECK(!s.Entity(0).pose.hflip);
+        CHECK_EQ(s.Entity(0).pose.animation, 0u);
+        // The next tick's reset: hidden where its spawn isn't free, flipped as it spawned
+        s.Tick();
+        for (std::size_t k = 1; k <= 3; ++k)
+        {
+            CHECK(s.Body(k).state_flags & SpriteBody::SF_HIDDEN);
+            CHECK(s.Entity(k).hidden);
+            CHECK(s.Entity(k).pose.hflip);
+            CHECK_EQ(s.State(k).cmd, RESET_TO_INIT);
+        }
+        CHECK(!(s.Body(4).state_flags & SpriteBody::SF_HIDDEN));
+        CHECK(s.Entity(4).pose.hflip);
+        CHECK_EQ(s.State(4).Word(), 0);
+        s.Tick(5);
+        for (std::size_t k = 1; k <= 3; ++k)
+        {
+            CHECK(s.Body(k).state_flags & SpriteBody::SF_HIDDEN);
+            CHECK(s.Entity(k).pose.hflip);
+            CHECK_EQ(s.State(k).cmd, RESET_TO_INIT);
+        }
+        // Idle from the second frame: its frame flipped to 1 on the 65th idle frame (Speed 1). Its
+        // pause ends on the 70th, the reset on the 71st
+        CHECK(s.Entity(0).idle_cycle);
+        s.Tick(63);
+        CHECK_EQ(s.State(0).cmd, RESET_TO_INIT);
+        CHECK_EQ(s.Entity(0).pose.frame, 1u);
+        CHECK_EQ(s.Entity(0).pose.animation, 0u);
+        CHECK(!s.Entity(0).pose.hflip);
+        s.Tick();
+        CHECK_EQ(s.State(0).Word(), 0);
+        CHECK(s.Body(0).facing == SpriteBody::FACING_SE);
+        CHECK_EQ(s.Entity(0).pose.animation, 0u);
+        CHECK_EQ(s.Entity(0).pose.frame, 0u);
+        CHECK(s.Entity(0).pose.hflip);
+    }
+
+    // The spawn ResetToInitParams goes back to is where the room has it, though the flag tables hid
+    // it as the room loaded (CheckFlags, after _saveInitState): not HideSprite's $7F
+    void CheckHiddenSpawn()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 21, HALT, Facing::NORTH_EAST, 24));
+        room.entity_flags.visibility.push_back(RoomEntityFlags::Visibility{5, 0, false}); // Hidden while clear
+        Session s(std::move(room));
+        CHECK(s.Body(0).parked == SpriteBody::Parked::XY);
+        const auto& spawn = s.session.GetBehaviours().GetEntities().at(0).spawn;
+        CHECK_EQ(spawn.cell_x, 20);
+        CHECK_EQ(spawn.cell_y, 21);
+        CHECK_EQ(spawn.sub_x, 8);
+        CHECK_EQ(spawn.sub_y, 8);
+        CHECK_EQ(spawn.z, 24);
+        CHECK_EQ(spawn.size, 8);
+        CHECK_EQ(spawn.height, HEIGHT);
+    }
+
+    // Riders: the player and a sprite standing on a sprite that rises go up with it; going down, the
+    // player follows it, a sprite with gravity falls after it. A sprite that doesn't look for what it
+    // stands on (its behaviour word 0, not liftable: FindSpritesUnderneath) isn't a rider: it blocks
+    void CheckVerticalRiders()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(18, 20, UP_DOWN));
+        RoomEntity rider = MakeEntity(18, 20, WAIT, Facing::NORTH_EAST, HEIGHT);
+        rider.no_gravity = false;
+        room.entities.push_back(rider);
+        room.entities.push_back(MakeEntity(24, 20, UP_DOWN));
+        room.entities.push_back(MakeEntity(14, 20, UP_DOWN));
+        room.entities.push_back(MakeEntity(14, 20, HALT, Facing::NORTH_EAST, HEIGHT));
+        Session s(std::move(room), EntityPosition{24, 20, 8, 8, HEIGHT, Facing::SOUTH_WEST});
+        s.Tick(4);
+        CHECK_EQ(s.Body(3).box.z, 0);
+        CHECK_EQ(s.State(3).cmd, MOVE_UP_RELATIVE);
+        CHECK_EQ(s.State(3).param, 4);
+        CHECK_EQ(s.Body(4).underneath, -1);
+        CHECK_EQ(s.Body(0).box.z, 8);
+        CHECK_EQ(s.Body(1).box.z, 8 + HEIGHT);
+        CHECK_EQ(s.Body(1).underneath, 1);
+        CHECK_EQ(s.Body(2).box.z, 8);
+        CHECK_EQ(s.session.GetBodies()[0].box.z, 8 + HEIGHT);
+        s.Tick(2);
+        CHECK_EQ(s.Body(2).box.z, 4);
+        CHECK_EQ(s.session.GetBodies()[0].box.z, 4 + HEIGHT);
+        CHECK_EQ(s.session.GetBodies()[0].underneath, 3);
+        s.Tick(10);
+        CHECK_EQ(s.Body(0).box.z, 0);
+        CHECK_EQ(s.Body(1).box.z, HEIGHT);
+        CHECK_EQ(s.session.GetBodies()[0].box.z, HEIGHT);
+    }
 }
 
 int main()
@@ -986,6 +1573,20 @@ int main()
     CheckHold();
     CheckMissingSpawnPose();
     CheckWideRoom();
+    CheckVerticalSteps();
+    CheckJumpAndGravity();
+    CheckUntilCollision();
+    CheckAbsolute();
+    CheckResetToInitParams();
+    CheckMoveUpToInitPos();
+    CheckCrush();
+    CheckVerticalRiders();
+    CheckSpeedUndo();
+    CheckCrushMisses();
+    CheckVerticalStepEdges();
+    CheckSinkPastLedge();
+    CheckResetPose();
+    CheckHiddenSpawn();
     std::printf("entity_behaviours_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

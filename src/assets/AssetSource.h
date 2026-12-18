@@ -176,10 +176,11 @@ public:
     // The game state's data, read when the source is opened, all together: its sizes and the values
     // its code keeps (state/state.yaml), how a new game starts (state/new_game.yaml, whose rooms are
     // rooms.yaml's) and the flags' names (state/flag_names.yaml). A source where any of it can't be
-    // read, or names a flag, item or room the state doesn't have (the room music's flags included),
-    // has none: GetGameStateError() says why, naming the file, and these throw std::runtime_error
-    // saying it. The rest of the source still works; its rooms' flags are then not checked against
-    // the state's sizes.
+    // read, or names a flag, item or room the state doesn't have (the room music's flags, the item
+    // entity types and the spawn rules' Life Stock included: every item must be below
+    // inventory_items), has none: GetGameStateError() says why, naming the file, and these throw
+    // std::runtime_error saying it. The rest of the source still works; its rooms' flags are then
+    // not checked against the state's sizes.
     const GameStateRules& GetGameStateRules() const;
     const NewGameRules& GetNewGameRules() const;
     const FlagNames& GetFlagNames() const;

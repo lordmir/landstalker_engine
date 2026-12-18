@@ -1,0 +1,59 @@
+# Repeats, a hidden sprite waiting for another, and the jump pose walking backwards
+# (spritebehaviours.asm:1793-1807, :1958-1967, :2239-2258; spriteanimation.asm GetRotatedAnimIdx)
+# in Room005, its scripts replaced. Slot 2 (b49: RepeatBegin 0, Pause 1, RepeatEnd, Pause 0): the
+# count is 0 as the room loads, so 256 rounds of a tick each (RepeatEnd back to the Pause, which
+# runs at once), the block's end loaded at every frame's end; frame 256 the count runs out (on into
+# Pause 0). Slot 3 (b50: RepeatBegin 0, TurnCWImmediate, RepeatEnd, RepeatBegin 6, PlaySound 65,
+# TurnCWImmediate, RepeatEnd, Pause 0) runs both blocks in frame 0, neither ending a tick: 256 quarter
+# turns (its facing as it was), then 6 more with a sound each (turned round: the sounds all queued,
+# trap #0 keeping 4), on into Pause 0 that frame. Each round runs with another RepeatCount, so the
+# same-tick guard doesn't take the blocks for a loop.
+# Slot 4 (b51: Hide, ShowWhenCollisionClear, Pause 0) hides at once and waits while slot 5 (moved on
+# to it; b52: MoveTimed 30) overlaps it: shown on frame 8. Slot 9 (an orc, b53: Pause 3,
+# EnableWalkBackwards, Jump, MoveTimed 8) jumps facing SE while walking backwards: its jump pose is
+# NW's (animation 4, mirrored) where forwards it would be SE's (5); landed (frame 28), its idle pose
+# isn't turned round (SE's: animation 1, mirrored).
+id: S-BC14
+name: Repeats, a hidden sprite waiting, and walking backwards in a jump
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+scripts:
+  48: [{Pause: {Ticks: 0}}]
+  49: [{RepeatBegin: {Repetitions: 0}}, {Pause: {Ticks: 1}}, RepeatEnd, {Pause: {Ticks: 0}}]
+  50: [{RepeatBegin: {Repetitions: 0}}, TurnCWImmediate, RepeatEnd, {RepeatBegin: {Repetitions: 6}},
+       {PlaySound: {Sound: 65}}, TurnCWImmediate, RepeatEnd, {Pause: {Ticks: 0}}]
+  51: [Hide, ShowWhenCollisionClear, {Pause: {Ticks: 0}}]
+  52: [{MoveTimed: {Ticks: 30}}, {Pause: {Ticks: 0}}]
+  53: [{Pause: {Ticks: 3}}, EnableWalkBackwards, Jump, {MoveTimed: {Ticks: 8}}, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 3, behaviour: 50}
+  - {slot: 4, behaviour: 51}
+  - {slot: 5, x: 488, y: 488, behaviour: 52, flags: {no_gravity: true}}
+  - {slot: 9, behaviour: 53}
+player: {x: 672, y: 552, z: 32, facing: SW}
+frames: 260
+input:
+  - {frames: 260, buttons: []}
+expect:
+  - {field: slot2.offset, from: 0, to: 255, equals: 4}
+  - {field: slot2.cmd, from: 0, to: 255, equals: 0x5E}
+  - {field: slot2.offset, from: 256, to: 259, equals: 5}
+  - {field: slot3.stop, from: 0, to: 259, equals: none}
+  - {field: slot3.offset, from: 0, to: 259, equals: 10}
+  - {field: slot3.cmd, from: 0, to: 259, equals: 0}
+  - {field: sounds, from: 0, values: ["$41 $41 $41 $41 $41 $41", ""]}
+  - {field: sounds, from: 1, to: 259, equals: ""}
+  - {field: slot4.state_flags, from: 0, to: 7, equals: 1}
+  - {field: slot4.offset, from: 0, to: 7, equals: 1}
+  - {field: slot4.state_flags, from: 8, to: 259, equals: 0}
+  - {field: slot4.offset, from: 8, to: 259, equals: 2}
+  - {field: slot5.cx, from: 6, values: [502, 504, 506]}
+  - {field: slot9.action, from: 3, values: [8, 40, 40]}
+  - {field: slot9.facing, from: 0, to: 259, equals: 64}
+  - {field: slot9.animation, from: 3, values: [0, 4, 4]}
+  - {field: slot9.animation, from: 4, to: 27, equals: 4}
+  - {field: slot9.hflip, from: 0, to: 259, equals: 1}
+  - {field: slot9.z, from: 3, values: [32, 36, 40, 43]}
+  - {field: slot9.z, from: 27, values: [32, 32]}
+  - {field: slot9.action, from: 27, values: [16, 0]}
+  - {field: slot9.animation, from: 28, to: 259, equals: 1}

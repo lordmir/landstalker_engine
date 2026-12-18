@@ -762,11 +762,16 @@ void MoveSpritesWithPlatforms(SpriteList& list, const HeightmapCells& heightmap,
 
 bool CheckSpriteWall(const SpriteList& list, int self, uint8_t direction, const HeightmapCells& heightmap)
 {
+    return FindSpriteWall(list, self, direction, heightmap) >= 0;
+}
+
+int FindSpriteWall(const SpriteList& list, int self, uint8_t direction, const HeightmapCells& heightmap)
+{
     const SpriteBody& body = list.at(static_cast<std::size_t>(self));
     // No wall on a raft track (btst #4,GroundHeight: :262-263, :305-306)
     if (body.ground & GROUND_RAFT_TRACK)
     {
-        return false;
+        return -1;
     }
     // Along the box's edge that way: north-east and south-west a row of cells, from the box's first
     // column to its last (_swallProbeY, :264-290); south-east and north-west a column, from its first
@@ -802,10 +807,10 @@ bool CheckSpriteWall(const SpriteList& list, int self, uint8_t direction, const 
         const auto high = static_cast<uint8_t>((cell >> 8) & SPRITE_WALL_MASK);
         if (level < high)
         {
-            return true;
+            return high;
         }
     }
-    return false;
+    return -1;
 }
 
 bool ApplyContactDamage(const SpriteList& list, int mover, int other, PendingHit& hit, const SpriteStepOptions& options)
@@ -862,9 +867,11 @@ SpriteStep MoveSprite(SpriteList& list, int self, uint8_t direction, const Heigh
     {
         // The wall where the leading edge crossed (:133-143), else the first sprite the box touches,
         // which may let it through (_xxCollide, _xxContact: :145-161)
-        if (crossed(lead_before, lead) && CheckSpriteWall(list, self, direction, heightmap))
+        const int wall = crossed(lead_before, lead) ? FindSpriteWall(list, self, direction, heightmap) : -1;
+        if (wall >= 0)
         {
             result.blocked = true;
+            result.wall = static_cast<uint8_t>(wall);
         }
         else
         {
@@ -934,6 +941,61 @@ bool DespawnSpriteInPit(SpriteList& list, int self)
     }
     MoveSpriteOffscreen(body); // :2446
     return true;
+}
+
+bool CheckZMoveCollision(const SpriteList& list, int self, PendingHit& hit)
+{
+    const SpriteBody& body = list.at(static_cast<std::size_t>(self));
+    const int other = CollisionDetect(list, self, body.box); // :1583-1586
+    if (other < 0)
+    {
+        return false;
+    }
+    // A hostile mover on the player: $80 and its strength, even 0 (:1587-1592)
+    if ((body.interact & SpriteBody::IF_HOSTILE) && other == 0)
+    {
+        constexpr uint8_t CRUSH_HIT = 0x80;
+        hit.code = CRUSH_HIT;
+        hit.strength = body.attack_strength;
+        hit.attacker = self;
+        hit.pending = true;
+    }
+    return true; // _zcBlocked (:1594-1596)
+}
+
+bool MoveSpriteDownToFloor(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit)
+{
+    // The highest floor under the box, not above z (:1689-1691)
+    const uint16_t floor = GetHighestFloorUnder(list, self, heightmap, list.at(static_cast<std::size_t>(self)).box.z).floor;
+    SpriteBody& body = list[static_cast<std::size_t>(self)];
+    const uint16_t step = body.speed; // :1692-1693
+    const uint16_t z = body.box.z;
+    body.box.z_end = static_cast<uint16_t>(body.box.z_end - step); // :1694
+    body.box.z = static_cast<uint16_t>(z - step);                  // :1695
+    // Below 0 (bcs, :1696), a sprite in the way (:1697-1700) or below the floor (cmp.w Z,d4; bhi,
+    // :1708-1710): the step undone (_mdfLanded, UndoLowerSpriteZ: :1702-1705)
+    const bool landed = z < step || CheckZMoveCollision(list, self, hit) || floor > list[static_cast<std::size_t>(self)].box.z;
+    SpriteBody& moved = list[static_cast<std::size_t>(self)];
+    if (landed)
+    {
+        moved.box.z = static_cast<uint16_t>(moved.box.z + step);
+        moved.box.z_end = static_cast<uint16_t>(moved.box.z_end + step);
+        return true;
+    }
+    moved.action |= SpriteBody::ACT_FALL; // :1711
+    return false;
+}
+
+bool ValidateSpritePosition(const SpriteList& list, int self, const HeightmapCells& heightmap)
+{
+    if (CheckForCollision(list, self, list.at(static_cast<std::size_t>(self)).box) >= 0) // :243-246
+    {
+        return false;
+    }
+    // :248-253: see the header for the threshold
+    constexpr uint16_t EVERY_FLOOR = 0xFFFF;
+    const FloorUnder under = GetHighestFloorUnder(list, self, heightmap, EVERY_FLOOR);
+    return !under.barrier && !(under.floor > list[static_cast<std::size_t>(self)].box.z);
 }
 
 bool IsRiding(const SpriteList& list)

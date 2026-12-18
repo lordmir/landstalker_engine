@@ -61,6 +61,10 @@ sound/
     sfx/sfx<NN>.yaml
     bank_mapping.yaml
     room_music.yaml
+state/
+    state.yaml
+    new_game.yaml
+    flag_names.yaml
 ```
 
 The top-level folders follow the grouping used by the disassembly's `assets_packed/`.
@@ -267,7 +271,7 @@ entities:
         price: 15
 ```
 
-- **Items:** the types from `spawn_rules.yaml`'s `first_item_type` up (192, `0xC0`, in every release) are items, item id = type - `first_item_type`. An item's `sprite` is only used when a script changes an entity's type: an item placed in a room is drawn with the spawn rules' item sprite (the two agree in every release).
+- **Items:** the types from `spawn_rules.yaml`'s `first_item_type` up (192, `0xC0`, in every release) are items, item id = type - `first_item_type`, each below [`state.yaml`](#stateyaml)'s `inventory_items` (or the game state is refused, naming `state/state.yaml`). An item's `sprite` is only used when a script changes an entity's type: an item placed in a room is drawn with the spawn rules' item sprite (the two agree in every release). No other type may have the item sprite (the file is refused, naming the type): the game counts a room's earlier items by that sprite (`InitialiseSprites`' item limit), the engine by their type.
 - **Palettes:** an entity is drawn with the palette line its room entry gives. Lines 0 and 2 are the room's and the player's, so an entity on them shares those colours (and the room's palette animations and fades). On lines 1 and 3 the game loads the entity's low palette into colours 2-7 of the line, for each entity in turn, and on line 1 only its high palette into colours 8-14 (line 3's are the status bar's); the engine gives each entity on those lines a palette of its own, made from its type's palettes as the [sprite palettes](#sprite-palettes) section describes.
 - **Numbers** are read as written (decimal, or hexadecimal with `0x`); `item_drop_probability` must be a number (liblandstalker also takes its name).
 
@@ -337,9 +341,15 @@ behaviours:                         # What the spawn code does with the behaviou
   item: 2                           #   an item whose behaviour's low byte is 0 runs this script in place of its own
   stagger: {behaviour: 1, step: 3, mask: 0xf}  # each entity running script behaviour has the stagger taken off the byte after its
                                     #   first command byte, then the stagger becomes (stagger + step) & mask; step 1-8, mask 0-255
+life_stock_item: 62                 # An item of this id is moved off screen as the room loads while the maximum health is
+life_stock_max_health: 0x62FF       #   at least life_stock_max_health, or once the room's Life Stock is sold (its lifestock_flag)
+item_limit_exempt_room: Room421     # Any other item is, if the room already places as many of it as the inventory has room for;
+                                    #   but not in this room (a name of rooms/rooms.yaml)
 ```
 
 `behaviours` belongs to the [behaviour scripts](#behaviours): the engine reads it with them, and without it, or with it malformed, there are no behaviours, and so no entities. `item` tests only the low byte of an item's 10-bit `behaviour` (`move.b 1(a2),d2`): an item whose behaviour is 256 runs script 2 too. An `item` of 0 is the game's "none" (it then tests `tst.w BehaviourLUTIndex` and loads the entity's own `behaviour`): such an item runs its own script, 256 for 256. The stagger is 0 as a room starts loading (`clr.b (g_BehavPhaseStagger).l`) and goes over the room's entities in order, all of them, whatever their type: so entities on the same looping script start at different points of it. Next to these, liblandstalker checks the rest of the code around the script's loading is the game's: an entity of speed 0 that can't be lifted has no gravity (`_chkStatic`; the `BehavParam` it also tests is always 0 there, before the script loads), a rule the engine keeps as its own.
+
+The last three are `InitialiseSprites`' item limits (`cmpi.b #ITM_LIFESTOCK,d0`, `cmpi.w #$62FF,(Player_MaxHealth).l`, `cmpi.w #ROOM_PALACE_STAIRCASE,(g_CurrentRoom).l`): `life_stock_item` is an item id (0-255; not necessarily [`state.yaml`](#stateyaml)'s `life_stock.item`, which is another operand, of `GetItem`), `life_stock_max_health` a health (0-65535, 256 a heart). It counts the room's items already placed by their item id and the item sprite (`item`'s `sprite`), which liblandstalker checks is the one this code tests. `item_limit_exempt_room` must name a room, so an archive without rooms has no spawn rules.
 
 Every release has the same rules. liblandstalker can't read them from a game whose `InitialiseSprites` isn't the original's (a hack that changed it): `extract_assets` then stops with an error, and the engine reading such a ROM has no entities.
 
@@ -461,6 +471,7 @@ An entity that starts hostile and whose type (0-255) is the `N`th listed runs th
     - `one_time_events`, each `{on_flag, on_flag_set, off_flag, off_flag_set, entity}` (`OneTimeEventFlags`, `CheckOneTimeEventFlags`): the entity is hidden when both conditions hold, a condition holding when its flag (0-1023) is set, or, if its `*_flag_set` is false, clear.
     - `multiple_entity_hides` `{flag, min_entity}`, `locked_doors` `{flag, door_entity}` and `permanent_switches` `{flag, switch_entity}` (flags 0-2047): with the flag set the game removes the entity (the cleared room's entities from `min_entity`, or the unlocked door) and with it every later one, or shows the switch pressed. The US, European, German and French releases move each of those entities offscreen (`FIX_SPRITE_HIDE`, `roomspriteflags.asm`); the Japanese release and the beta move only the named one, whose cleared slot then ends the room's entity list for the routines that stop at its end. The game looks only at the room's first entry of each of the first two. `sacred_trees`, each `{flag}`: with the flag set, the room's nth sacred tree has been cut down.
     - The engine reads all of these, and refuses a room whose tables don't read.
+  - `room_visit_flag` and `lifestock_flag`, both required: the room's bit of the rooms visited (`SetRoomVisited`, `RoomVisitedFlagLookup`), and the flag that says the Life Stock sold in it has been bought (`LifestockSoldFlags`), or `-1` for none. With the [game state](#state) read, the engine refuses a room whose `room_visit_flag` is at or past `state.yaml`'s `rooms_visited`, or whose `lifestock_flag` or entity tables' flags are at or past its `flags` (no release has one).
   - `flags.room_transitions`: the room a room stands in for as the story goes on (its "original") is the `destination` of its last entry with `on_flag_set: false`. As the game does, the engine adds that room's `warps` after the room's own, and takes `fall_destination` and `climb_destination` from that room's YAML alone: the game looks them up for the original room, so a variant room's own values are never used (in the released games several variants say `none` where their original has one, e.g. `Room186`, `Room193`, `Room208` and `Room220`).
 - **`maps/<MapName>/`:** a room map as three CSV layers, `foreground.csv`, `background.csv` and `heightmap.csv`, in `Tilemap3D::ToCsv` / `FromCsv` format (several rooms can share a map):
   - `foreground.csv`, `background.csv`: one row per map row, each cell a block index (bare hex; a `0x` prefix is also accepted) into the room's primary blockset followed by its secondary blockset. Every index must be a block those blocksets have, and every tile those blocks use must be in the room's tileset: the engine refuses to draw a room that breaks this (no release does).
@@ -541,17 +552,89 @@ The engine requires every file above (both keys of `bank_mapping.yaml`, each fil
 
 ### room_music.yaml
 
-What the rooms play, which the game keeps as a table and an operand in its code: liblandstalker's `RoomData::GetRoomMusicYaml`, read from the code of each release and of the disassembly (`LoadRoomMusic` and `RoomMusicLUT`, `mapload.asm`; `HandleFloorWarpPad`, `floortypes.asm`). Both keys are required and no other is allowed.
+What the rooms play, which the game keeps as a table and operands in its code: liblandstalker's `RoomData::GetRoomMusicYaml`, read from the code of each release and of the disassembly (`LoadRoomMusic` and `RoomMusicLUT`, `mapload.asm`; `HandleFloorWarpPad`, `floortypes.asm`). Every key is required and no other is allowed.
 
 ```yaml
 tracks: [0x25, 0x03, 0x13, 0x01, 0x02, 0x21, 0x23, 0x1D, 0x13, 0x26, 0x27, 0x0A, 0x14, 0x2B, 0x2A, 0x22, 0x15, 0x29, 0xFD, 0xFF]  # the sound command for each room music index
 tree_warp_track: 0x1D  # warp pads play the tree warp while this plays
+silent_while_flag: 0x13B  # nothing plays while this flag is set
+swaps:
+  - {track: 0x23, flag: 0x015, plays: 0x24}  # then: this track plays that once the flag is set (SWAMP_SHRINE_BOSS_DEAD)
+  - {track: 0x13, flag: 0x144, plays: 0x12}  # then: this track plays that once the flag is set (SAILED_TO_VERLA)
 ```
 
-- **`tracks`:** for each room music index (a room's `bgm`, counting from 0), the sound command the room plays as it loads: a music track (`0x01`-`0x40`, the music slots of `bank_mapping.yaml`) or one of the sound driver's commands (`0xFD` fade out, `0xFE` stop, `0xFF` mute). The game's table has 20; the engine takes any number (1 or more), and refuses a room whose `bgm` has no entry. A room whose track is already playing keeps it playing. The game changes two tracks as the story goes on (the Massan theme after the Swamp Shrine's boss, the overworld after sailing to Verla); the engine plays the start of the story's.
+- **`tracks`:** for each room music index (a room's `bgm`, counting from 0), the sound command the room plays as it loads: a music track (`0x01`-`0x40`, the music slots of `bank_mapping.yaml`) or one of the sound driver's commands (`0xFD` fade out, `0xFE` stop, `0xFF` mute). The game's table has 20; the engine takes any number (1 or more), and refuses a room whose `bgm` has no entry. A room whose track is already playing keeps it playing.
 - **`tree_warp_track`:** while this track plays, warp pads take the tree warp, out and in (see [Room effects](#room-effects)). Any of the commands `tracks` may hold.
+- **`silent_while_flag`:** while this story flag is set (`TestFlag FLAG_INTRO_IN_PROGRESS; bne _musicDone`), a room's load starts nothing, and the track that was playing goes on (so the tree warp test compares with it).
+- **`swaps`:** then, in order, each applied to the track the one before left: a track equal to `track` becomes `plays` if `flag` is set (`cmpi.b #track,d0; bne; TestFlag flag; beq; move.b #plays,d0`). The game's are the village theme once the Swamp Shrine's boss is dead, and the overworld once Nigel has sailed to Verla. The code has exactly two, so the list has exactly two entries, each `{track, flag, plays}`, every key required: `track` any byte (a track no room plays is never swapped), `plays` one of the commands `tracks` may hold. Each flag is a story flag (byte * 8 + bit), which the engine refuses at or past [`state.yaml`](#stateyaml)'s `flags` (the game state is then unavailable).
 
-Every release has the same table and track. Without the file, or with one that is malformed, the archive loads without rooms, and the engine logs why. The exporter refuses, saying why, a game whose table or tree warp track holds anything else than the commands above, or a room whose `bgm` is past the table (the game would read the bytes after it), rather than write an archive the engine refuses.
+Every release has the same table, track and flag tests. Without the file, or with one that is malformed, the archive loads without rooms, and the engine logs why. The exporter refuses, saying why, a game whose table or tree warp track holds anything else than the commands above, or a room whose `bgm` is past the table (the game would read the bytes after it), rather than write an archive the engine refuses.
+
+## state/
+
+The game state: the player's progress, as the game saves it (`SaveGameRamPtrs`, `savegame.asm`), and how a new game starts. The game keeps all of it in its code's operands: liblandstalker reads it from the code of each release and of the disassembly, checking that each routine is the one it knows (all of its bytes but the operands), and can write it back within the instructions' widths. Every release has the same values. The three files are read together when the archive opens: if any of them is missing or malformed, or names a flag, item or room the state doesn't have, the engine runs without a game state and logs why (the rest of the archive still works). The exporter stops, saying why, with a game whose code liblandstalker can't read (a hack that changed one of these routines, or a disassembly built with `DISABLE_INTRO`, whose `LoadGame` and `ClearGameData` differ).
+
+Flags are the story flags: a flag is its byte * 8 + its bit in `g_Flags`, written as three hex digits (`0x13B` is bit 3 of byte `0x27`, as `SetFlag`/`TestFlag` address it). Rooms are names of `rooms/rooms.yaml`. Every key is required and no other is allowed, in every map.
+
+### state.yaml
+
+liblandstalker's `RoomData::GetGameStateRulesYaml`:
+
+```yaml
+flags: 512                 # The story flags, bits (g_Flags and g_AdditionalFlags: SaveGameRamPtrs)
+inventory_items: 64        # Items, a nibble each holding count + 1 (GetItemInventoryQty)
+chests: 512                # The chests opened, bits (g_ChestOpenFlags)
+rooms_visited: 800         # The rooms visited, bits (g_RoomVisitedFlags)
+room_load:
+  scratch_flags: 0x01      # LoadRoom_0 clears this flag byte (flags 8n to 8n+7)
+  duel_flag: 0x02F         # CheckTempHealthRestore: if set, cleared and the health restored (FAHL_DUEL_ACTIVE)
+gold_limit: 0xFFFF         # AddGold saturates here
+sword_charge_full: 0x3200  # IncrementSwordCharge fills the charge to this
+life_stock:
+  item: 62                 # GetItem: this item is a Life Stock, not stored
+  max_health_gain: 0x100   # added to the maximum health
+  health_gain: 0x100       # added to the health
+hud_item: 0                # UpdateEkeEkeHUD: the HUD shows this item's count
+```
+
+- **`flags`, `chests`, `rooms_visited`:** how many there are, in bits, from the sizes of the RAM blocks `SaveGameRamPtrs` saves that the code uses for them (the flags are two blocks of `0x20` bytes, `g_Flags` and `g_AdditionalFlags`, which `g_Flags+(flag >> 3)` addresses as one). Each is a multiple of 8. `inventory_items` is the item id mask of `GetItemInventoryQty` and `UpdateItemQtyInInventory` plus one (`andi.w #$003F`), each item a nibble of `g_Inventory`. These four are the RAM's layout: liblandstalker can't change them. Nor can it change `gold_limit`, which is the 16-bit word's carry (`add.w`; `bcc`; `move.w #$FFFF`), or `hud_item`, as the item routines refresh the HUD for their own items. Every item the archive has (the item entity types, so the menus' tables too, and `spawn_rules.yaml`'s `life_stock_item`) must be below `inventory_items`: the game masks an item id with it, so one past it would share another's count, and the engine refuses such an archive's game state rather than model that.
+- **`room_load`:** what every room load does to the flags: `scratch_flags`, a flag byte (0 to `flags / 8 - 1`, the operand an address, so past `0xFF` too) it clears; `duel_flag`, a flag it clears, restoring the health saved in `Player_TempHealth` if it was set (Fahl's duel).
+- **`sword_charge_full`:** the sword charge meter's full value (all three operands of `IncrementSwordCharge`).
+- **`life_stock`:** what `GetItem` does with a Life Stock: `item`, an item id (0 to `inventory_items - 1`) that is never stored, but adds `max_health_gain` to the maximum health and `health_gain` to the health (256 a heart), and sets the room's sold flag.
+- **`hud_item`:** the item whose count the status bar shows beside the EkeEke symbol (0 to `inventory_items - 1`).
+
+### new_game.yaml
+
+liblandstalker's `RoomData::GetNewGameRulesYaml`: what a new game starts with (`LoadGame` and `ClearGameData`, `mapload.asm`), and what the intro's end changes (`CSA_0112` and `CSA_0113`, `dialogueactions.asm`). Everything else saved starts at 0: an empty save slot is erased (`EraseSaveslot`) and loaded (`LoadSavedGame`) as any other, and `LoadGame` takes `Player_X` 0 for a new game.
+
+```yaml
+location: {room: Room139, x: 0x3E, y: 0x18, sub_x: 0x08, sub_y: 0x08, z: 0x90, floor: 0x90, facing: NE}  # ClearGameData: where the new game starts (the intro); the sub-position InitLoadGameState's, the facing the blank save slot's
+health: 0x3FF              # ClearGameData: the health ($100 a heart)
+max_health: 0x3FF
+flags_set: [0x13B]         # LoadGame sets these flags (INTRO_IN_PROGRESS)
+flag_bytes: {0x3B: 0x03}   # LoadGame sets these flag bytes
+intro_end:
+  consume_item: 29         # CSA_0112 consumes this item
+  location: {room: Room148, x: 0x20, y: 0x26, sub_x: 0x08, sub_y: 0x08, z: 0x90, facing: SW}  # CSA_0113: where the game proper starts
+  flags_cleared: [0x13B]   # CSA_0113 clears these flags (INTRO_IN_PROGRESS)
+```
+
+- **`location`:** the room, the cell (`x`, `y`: `Player_X` and `Player_Y`, in the map space warps use, 0-255), the height `z` (16 a level) and `floor` (`Player_FloorHeight`, 0-255) that `ClearGameData` sets; the sub-position (`sub_x`, `sub_y`, 0-15) that `InitLoadGameState` sets before every slot loads (`move.b #$08,(Player_SubX).l` and `SubY`: a save keeps only `Player_X` and `Player_Y`); and the `facing`, which no code sets: the erased slot's 0, `NE`, always (liblandstalker refuses another). The engine places the player's floor height from the room, so it reads `floor` but doesn't keep it.
+- **`health`, `max_health`:** 0-65535, 256 a heart. The defence `ClearGameData` also sets isn't part of the state: the game works it out again from the armour at every room load.
+- **`flags_set`, `flag_bytes`:** the flags `LoadGame` sets, then the flag bytes (`0` to `flags / 8 - 1`) it sets to a value (0-255). The code has one of each, so liblandstalker refuses any other number (the engine reads any number). A flag byte is an address's offset, so it may be past `0xFF`.
+- **`intro_end`:** `consume_item`, the item `CSA_0112` consumes (`CheckAndConsumeItem`: left carried with none; 0 to `inventory_items - 1`); `location`, where `CSA_0113` puts the player: room, cell, sub-position (`sub_x`, `sub_y`, 0-15, 8 a cell's centre), height and `facing` (`NE`, `SE`, `SW` or `NW`, the game's `DIR_` order), with no floor height; `flags_cleared`, the flags it clears. The engine doesn't play the intro, so it starts a game at the intro's end.
+
+### flag_names.yaml
+
+The story flags' names, for showing them: liblandstalker's `flags` labels, whose defaults are the disassembly's `code/include/constants/flags.inc` (each `FLAG_<NAME>: equ $NNN`, without its prefix; 368 of the 512). A map of flag to name, `{}` if there are none:
+
+```yaml
+0x000: INTRO_DONE
+0x002: ROOM_012_A
+0x13B: INTRO_IN_PROGRESS
+```
+
+Each flag is named at most once, below `state.yaml`'s `flags`, and each name is capital letters, digits and underscores. A flag without a name is shown as its number.
 
 ## First version
 
@@ -578,5 +661,6 @@ The first exporter and loader cover only what the engine uses so far:
 | Entities | `entities/entities.yaml`, `entities/spawn_rules.yaml`, `graphics/palettes/LowSpritePal<NNN>.yaml`, `HiSpritePal<NNN>.yaml`, each room's `entities` and the entity tables in its `flags`, and each sprite's `hitbox` and `animation_flags` |
 | Collision and gravity rules | `entities/physics.yaml` (read when the archive opens) |
 | Entity behaviour scripts | `entities/behaviours/`, `entities/spawn_rules.yaml`'s `behaviours`, `entities/enemy_ai.yaml` (read when the archive opens) |
+| Game state | `state/state.yaml`, `state/new_game.yaml`, `state/flag_names.yaml` (read when the archive opens), `sound/room_music.yaml`'s `silent_while_flag` and `swaps`, `entities/spawn_rules.yaml`'s `life_stock_item`, `life_stock_max_health` and `item_limit_exempt_room`, and each room's `room_visit_flag` and `lifestock_flag` |
 
 The rest of the layout is filled in as the engine starts using it.

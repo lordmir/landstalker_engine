@@ -1,0 +1,33 @@
+# Vertical behaviours in a real room: Room797 (Helga's Hut, the elevator to Helga), its platform (slot
+# 1, Speed 1, Height 8, z 64) running b45: MoveDownTimed 64, MoveUpAbsolute 5 (Z 80), MoveDownTimed
+# 16, GoToInstruction 1 (spritebehaviours.asm:1626-1631, :1634-1645). The player stands on it (z 72,
+# its z_end 71 + 1). Frames 0..63 lower it 1 a tick (ACT_FALL, the count 63..0; the 64th step ends the
+# command: LoadNextCmd 2, MoveUpAbsolute loaded with its word 80); from frame 64 it rises 1 a tick
+# (ACT_JUMP) and the player rides it both ways (gameloop.asm:39 MoveWithPlatformZ: z 8 above it, the
+# same frame). Frame 137 (platform z 73) the riding player stands on the elevator cell: the room
+# changes (ELEVATOR, Room797's climb_destination), which ends the trace at 138 frames.
+id: S-BZ1
+name: Helga's elevator
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 797
+player: {x: 392, y: 376, z: 72, facing: NE}
+frames: 170
+input:
+  - {frames: 170, buttons: []}
+expect:
+  - {field: frames, equals: 138}
+  - {field: slot1.z, from: 0, values: [63, 62, 61, 60]}
+  - {field: slot1.cmd, from: 0, to: 62, equals: 0x3B}
+  - {field: slot1.action, from: 0, to: 63, equals: 0x10}
+  - {field: slot1.z, from: 61, values: [2, 1, 0, 1, 2]}
+  - {field: slot1.param, from: 61, values: [2, 1]}
+  - {field: slot1.cmd, from: 63, to: 137, equals: 0x3C}
+  - {field: slot1.param, from: 63, to: 137, equals: 80}
+  - {field: slot1.action, from: 64, to: 137, equals: 0x20}
+  - {field: slot1.z, from: 135, values: [72, 73, 73]}
+  - {field: player.underneath, from: 0, to: 137, equals: 1}
+  - {field: player.z, from: 0, values: [71, 70, 69]}
+  - {field: player.z, from: 62, values: [9, 8, 9, 10]}
+  - {field: player.z, from: 136, values: [81, 81]}
+  - {field: floor_event, from: 0, to: 136, equals: none}
+  - {field: floor_event, from: 137, equals: ELEVATOR}

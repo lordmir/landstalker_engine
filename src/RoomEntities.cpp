@@ -1,6 +1,11 @@
 #include "RoomEntities.h"
 
+#include "EnemyStats.h"
+#include "state/GameRules.h"
+
+#include <optional>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -41,6 +46,8 @@ namespace
     constexpr uint16_t ACT_WALK_MASK = SpriteBody::ACT_WALK_MASK;
     // QueuedAction's bits (actions.inc): falling or jumping (ACT_AIR_MASK)
     constexpr uint16_t ACT_AIR_MASK = SpriteBody::ACT_FALL | SpriteBody::ACT_JUMP;
+    // PrevAction as ResetToInitParams leaves it (move.w #$FFFF): no action's
+    constexpr uint16_t ACTION_NONE = 0xFFFF;
     // The body's flags as InitialiseSprites decodes a room entity's (loadroomsprites.asm:80-102,
     // :258, :385-427; entity.inc): InteractFlags, StateFlags and FallRate bits
     constexpr uint8_t IF_NO_ROTATE = SpriteBody::IF_NO_ROTATE;
@@ -48,9 +55,9 @@ namespace
     constexpr uint8_t IF_TALKABLE = 0x10;
     constexpr uint8_t SF_NOT_SOLID = 0x10;
     constexpr uint8_t FALL_RATE_NO_GRAVITY = 0x80;
-    // An enemy's AttackStrength is its attack, 0-127, in the high byte (GetEnemyStats)
-    constexpr int ATTACK_SHIFT = 8;
-    constexpr int ATTACK_MASK = 0x7F;
+    // The X cell byte InitialiseSprites parks an item it hides at (move.b #$7F,X(a1)), which the
+    // game's sprite routines take as out of the room
+    constexpr int ITEM_PARKED_CELL = 0x7F;
 
     // The colours a fade leaves on a palette line (bit n: colour n)
     uint16_t GetUndarkenedColours(int line)
@@ -76,6 +83,12 @@ namespace
     {
         return facing == Facing::SOUTH_EAST || facing == Facing::SOUTH_WEST;
     }
+    // The facing turned round (eori.b #DIR_FLIP)
+    Facing Round(Facing facing)
+    {
+        constexpr int FACINGS = 4;
+        return static_cast<Facing>((static_cast<int>(facing) + FACINGS / 2) % FACINGS);
+    }
 
     // The first or the second of a pair of animations, mirrored or not, for a facing (GetRotatedFrame
     // and GetRotatedAnimIdx, spriteanimation.asm): north-east the first, south-west the second;
@@ -86,21 +99,23 @@ namespace
         pose.hflip = IsMirroredFacing(facing);
     }
 
-    // Whether a room's flag tables hide entity index, for the story as flags has it
-    // (CheckSpriteVisibleFlags, CheckOneTimeEventFlags: roomspriteflags.asm)
-    bool IsHiddenByFlags(const RoomEntityFlags& tables, int index, const StoryFlags& flags)
+    // Whether a room's flag tables hide entity index, for the story as flags has it, all clear if
+    // null (CheckSpriteVisibleFlags, CheckOneTimeEventFlags: roomspriteflags.asm). The assets
+    // refuse a room whose flags are past the state's (AssetSource::GetRoom), so none throws here.
+    bool IsHiddenByFlags(const RoomEntityFlags& tables, int index, const FlagSet* flags)
     {
+        const auto is_set = [flags](uint16_t flag) { return flags && flags->IsSet(flag); };
         for (const auto& entry : tables.visibility)
         {
-            if (entry.entity == index && flags.IsSet(entry.flag) == entry.hide_on_flag_set)
+            if (entry.entity == index && is_set(entry.flag) == entry.hide_on_flag_set)
             {
                 return true;
             }
         }
         for (const auto& entry : tables.one_time_events)
         {
-            if (entry.entity == index && flags.IsSet(entry.on_flag) == entry.on_flag_set &&
-                flags.IsSet(entry.off_flag) == entry.off_flag_set)
+            if (entry.entity == index && is_set(entry.on_flag) == entry.on_flag_set &&
+                is_set(entry.off_flag) == entry.off_flag_set)
             {
                 return true;
             }
@@ -137,10 +152,17 @@ SpritePose RoomEntities::GetSpawnPose(const RoomEntity& placed, bool item, const
         pose.hflip = IsMirroredFacing(facing);
         return pose;
     }
+    // IF_NO_ROTATE: as the room says, or anything that can be picked up and doesn't move (speed
+    // index 0)
+    return GetRotationPose(sheet, sprite, facing, placed.no_rotate || (!placed.no_pickup && placed.speed == 0));
+}
+
+SpritePose RoomEntities::GetRotationPose(const SpriteSheet& sheet, uint8_t sprite, Facing facing, bool no_rotate) const
+{
     // SetSpriteRotationAnimFlags: the animation facing away from the camera or towards it, unless
-    // it keeps to one orientation (IF_NO_ROTATE: as the room says, or anything that can be picked
-    // up and doesn't move, speed index 0), and mirrored by its facing unless its sprite never is
-    const bool no_rotate = placed.no_rotate || (!placed.no_pickup && placed.speed == 0);
+    // it keeps to one orientation, and mirrored by its facing unless its sprite never is
+    const EntitySpawnRules& rules = *data.rules;
+    SpritePose pose;
     const bool may_mirror = (sheet.animation_flags & SpriteSheet::ANIM_NO_ROTATE) == 0;
     pose.animation = IsFacingCamera(facing) && !no_rotate ? 1 : 0;
     if (sheet.animation_flags == rules.animation_offset_flags)
@@ -215,7 +237,7 @@ SpritePaletteRef RoomEntities::GetPalette(const RoomEntity& placed, const Entity
     return SpritePaletteRef::Own(static_cast<int>(palettes.size() - 1));
 }
 
-void RoomEntities::Reset(const RoomGraphics& room, const StoryFlags& flags)
+void RoomEntities::Reset(const RoomGraphics& room, const GameState* state)
 {
     Clear();
     if (!HasData())
@@ -225,6 +247,31 @@ void RoomEntities::Reset(const RoomGraphics& room, const StoryFlags& flags)
     const EntityTypes& types = *data.types;
     const EntitySpawnRules& rules = *data.rules;
     const std::string room_name = room.info.name.empty() ? "room " + std::to_string(room.info.index) : room.info.name;
+    // The items InitialiseSprites hides as it goes (loadroomsprites.asm:141-190), in room order:
+    // every entity of an item type is an item (its id the type less first_item_type), whether or
+    // not the engine can draw it. The flag tables' hides come after (CheckFlags), and win.
+    std::vector<bool> parked_items(room.entities.size(), false);
+    if (state)
+    {
+        std::vector<std::optional<uint16_t>> items;
+        items.reserve(room.entities.size());
+        for (const RoomEntity& placed : room.entities)
+        {
+            items.push_back(placed.type >= rules.first_item_type ? std::optional<uint16_t>(placed.type - rules.first_item_type)
+                                                                 : std::nullopt);
+        }
+        const GameRules::ItemHideRules hide_rules{rules.life_stock_item, rules.life_stock_max_health, rules.item_limit_exempt_room};
+        const GameRules::ItemHides hides = GameRules::LoadTimeItemHides(*state, hide_rules, room.info.index, items, room.info.lifestock_flag);
+        parked_items = hides.parked_x;
+        // The game beeps as it loads such a room (unless in its debug mode), and keeps the item:
+        // RoomSession plays the beeps for a room the game loads
+        life_stock_without_flag = hides.life_stock_without_flag;
+        if (life_stock_without_flag)
+        {
+            Log(room_name + " places a Life Stock but has no sold flag (no lifestock_flag: LifestockSoldFlags has no "
+                "entry for it): it stays, and the game beeps as the room loads");
+        }
+    }
     entities.reserve(room.entities.size());
     for (std::size_t index = 0; index < room.entities.size(); ++index)
     {
@@ -233,7 +280,9 @@ void RoomEntities::Reset(const RoomGraphics& room, const StoryFlags& flags)
         entity.type = placed.type;
         entity.position = placed.position;
         entity.hidden = placed.invisible;
-        entity.hidden_by_flags = IsHiddenByFlags(room.entity_flags, static_cast<int>(index), flags);
+        entity.hidden_by_flags = IsHiddenByFlags(room.entity_flags, static_cast<int>(index), state ? &state->flags : nullptr);
+        entity.hidden_by_items = parked_items[index];
+        entity.parked = entity.hidden_by_items;
         entity.speed = placed.speed >= 0 && static_cast<std::size_t>(placed.speed) < rules.speeds.size() ? rules.speeds[placed.speed] : 0;
         const std::string which = room_name + "'s entity " + std::to_string(index);
 
@@ -263,6 +312,7 @@ void RoomEntities::Reset(const RoomGraphics& room, const StoryFlags& flags)
         entity.size = sheet.size;
         entity.height = sheet.height;
         entity.pose = GetSpawnPose(placed, item, sheet, entity.sprite);
+        entity.spawn_hflip = entity.pose.hflip;
         entity.idle_cycle = (sheet.animation_flags & SpriteSheet::ANIM_ONE_IDLE_FRAME) == 0;
         CentreWideSprite(entity.position, sheet.size, rules.wide_min_size, rules.wide_offset);
         entity.high_priority = IsSpriteHighPriority(room.map, entity.position, sheet.size);
@@ -283,6 +333,7 @@ void RoomEntities::Clear()
 {
     entities.clear();
     palettes.clear();
+    life_stock_without_flag = false;
 }
 
 bool RoomEntities::OnTick()
@@ -386,9 +437,10 @@ bool RoomEntities::OnTick()
             }
             else if (action_changed())
             {
+                // (GetRotatedAnimIdx: walking backwards, its facing turned round)
                 entity.pose.frame = 0;
                 SetRotatedPose(entity.pose, (flags & SpriteSheet::ANIM_FULL_ANIMATIONS) ? JUMP_ANIMATION_FULL : JUMP_ANIMATION,
-                               entity.position.facing);
+                               entity.walk_backwards ? Round(entity.position.facing) : entity.position.facing);
             }
         }
         // LoadSprites, after the update, clears every sprite's mark (spriterender.asm:177-186,
@@ -440,26 +492,31 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
     // Its facing and speed (RotationAndSize, Speed: :52-70, :121-125)
     body.facing = static_cast<uint8_t>(static_cast<int>(entity.position.facing) << 6);
     body.speed = entity.speed;
-    // A hostile one's AttackStrength, and whether it is permanent (GetEnemyStats, :462-500): its item
-    // drop chance 1 and no gold (_cnHostile, collision.asm:144-149)
+    // A hostile one's stats (GetEnemyStats, :455-459): its AttackStrength, and whether it is permanent
     if ((body.interact & SpriteBody::IF_HOSTILE) && data.types)
     {
         const auto type = data.types->find(placed.type);
-        if (type != data.types->end() && type->second.enemy_stats)
+        if (type != data.types->end())
         {
-            const EntityType::EnemyStats& stats = *type->second.enemy_stats;
-            body.attack_strength = static_cast<uint16_t>((stats.attack & ATTACK_MASK) << ATTACK_SHIFT);
-            const auto chance = static_cast<std::size_t>(stats.item_drop_probability);
-            body.permanent = chance < spawn.item_drop_chances.size() && spawn.item_drop_chances[chance] == 1 && stats.gold_drop == 0;
+            ApplyEnemyStats(body, type->second, spawn);
         }
     }
     // The flag tables' hiding (CheckFlags, HideSprite) comes first (InitSprites, :7-10), and then
     // InitSpritePositions skips a sprite at X $7F (:559-560): a hidden one's box is never worked out,
-    // left as ClearSpriteTable's zeros under HideSprite's $7F bytes, its z as the room has it.
+    // left as ClearSpriteTable's zeros under HideSprite's $7F bytes, its z as the room has it. An
+    // item the item rules hid has only its X byte at $7F (move.b #$7F,X(a1), :162, :189): its Y
+    // byte the room's, no SF_HIDDEN, and likewise no box.
     // Anything else gets its box where it stands (InitSpritePositions, :551-598, CalcSpriteHitbox).
     if (entity.hidden_by_flags)
     {
         HideSprite(body);
+        return body;
+    }
+    if (entity.hidden_by_items)
+    {
+        body.parked = SpriteBody::Parked::X;
+        body.cell_x = ITEM_PARKED_CELL;
+        body.cell_y = placed.position.y;
         return body;
     }
     CalcSpriteHitbox(body, entity.position.x, entity.position.y, entity.position.sub_x, entity.position.sub_y, cells, rules);
@@ -468,7 +525,7 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
 
 void RoomEntities::Walk(Entity& entity, uint16_t previous)
 {
-    // LoadWalkAnimFrame (spriteanimation.asm:197-301), walking forwards (CF_WALK_BACKWARDS: not yet)
+    // LoadWalkAnimFrame (spriteanimation.asm:197-301)
     const uint8_t flags = entity.sheet->animation_flags;
     std::size_t first = 0;
     uint8_t frames = 0;
@@ -498,24 +555,52 @@ void RoomEntities::Walk(Entity& entity, uint16_t previous)
     {
         entity.phase = WALK_PHASE_START;
     }
-    // _walkAdv (:266-286): the count goes up by the step, rounded down to a multiple of it (as a
-    // byte); once it has passed 7 it goes back to its low 3 bits and the frame steps on
+    // _walkAdv (:266-286): the count goes up by the step (down, walking backwards), rounded down to
+    // a multiple of it (as a byte); once it has passed 7 it goes back to its low 3 bits and the
+    // frame steps on (on, either way)
     const uint8_t phase = entity.phase;
-    entity.phase = static_cast<uint8_t>((phase + step) & static_cast<uint8_t>(-step));
+    const uint8_t next = entity.walk_backwards ? static_cast<uint8_t>(phase - step) : static_cast<uint8_t>(phase + step);
+    entity.phase = static_cast<uint8_t>(next & static_cast<uint8_t>(-step));
     if (phase > WALK_PHASE_MASK)
     {
         entity.phase = static_cast<uint8_t>(phase & WALK_PHASE_MASK);
         entity.pose.frame = static_cast<std::size_t>(((entity.pose.frame * 4 + 4) & frames) / 4);
         entity.frame_dirty = true;
     }
-    // _walkFacing (:288-292): the pair for its facing, unless its sprite never rotates
+    // _walkFacing (:288-292): the pair for its facing (turned round, walking backwards), unless its
+    // sprite never rotates
     if (flags & SpriteSheet::ANIM_NO_ROTATE)
     {
         entity.pose.animation = first;
         entity.pose.hflip = false;
         return;
     }
-    SetRotatedPose(entity.pose, first, entity.position.facing);
+    SetRotatedPose(entity.pose, first, entity.walk_backwards ? Round(entity.position.facing) : entity.position.facing);
+}
+
+void RoomEntities::SetRotationPose(std::size_t index)
+{
+    Entity& entity = entities.at(index);
+    if (!entity.sheet || !data.rules)
+    {
+        return;
+    }
+    entity.pose = GetRotationPose(*entity.sheet, entity.sprite, entity.position.facing, entity.no_rotate);
+}
+
+void RoomEntities::FlipAsSpawned(std::size_t index)
+{
+    Entity& entity = entities.at(index);
+    entity.pose.hflip = entity.pose.hflip || entity.spawn_hflip;
+}
+
+void RoomEntities::RestartAnimation(std::size_t index)
+{
+    Entity& entity = entities.at(index);
+    entity.pose.animation = 0;
+    entity.pose.frame = 0;
+    entity.previous_action = ACTION_NONE;
+    entity.frame_dirty = false;
 }
 
 void RoomEntities::Sync(std::size_t index, const SpriteBody& body, const RoomMap& map, bool reset_pose)
@@ -527,10 +612,14 @@ void RoomEntities::Sync(std::size_t index, const SpriteBody& body, const RoomMap
     entity.no_rotate = body.interact & SpriteBody::IF_NO_ROTATE;
     entity.position.facing = static_cast<Facing>(body.facing >> 6);
     entity.frame_dirty = entity.frame_dirty || reset_pose;
+    entity.no_draw = body.interact & SpriteBody::IF_NO_DRAW;
+    entity.walk_backwards = body.combat_flags & SpriteBody::CF_WALK_BACKWARDS;
     if (entity.parked || !entity.sheet)
     {
         return;
     }
+    // Shown or not (StateFlags' SF_HIDDEN, which ResetToInitParams sets and clears)
+    entity.hidden = body.state_flags & SpriteBody::SF_HIDDEN;
     // Where it is: its centre, and z (X and Y are only drawn from the centre: ProjectSpriteToScreen)
     EntityPosition position = entity.position;
     position.x = body.centre_x >> 4;

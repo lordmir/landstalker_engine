@@ -7,7 +7,7 @@
 #include "RoomGraphics.h"
 #include "SpriteCollision.h"
 #include "SpriteGraphics.h"
-#include "StoryFlags.h"
+#include "state/GameState.h"
 
 #include <array>
 #include <cstddef>
@@ -30,7 +30,7 @@
 // from the assets (EntityTypes, EntitySpawnRules, PhysicsRules). Nothing here draws: see
 // RoomSession::GetSprites.
 //
-// Not done yet: attacking and being hurt (the poses for them), walking backwards, the opened chests, the
+// Not done yet: attacking and being hurt (the poses for them), the opened chests, the
 // flag tables but for the two that hide entities (RoomEntityFlags::visibility and one_time_events:
 // the rest do nothing until a flag is set), and the custom room actions, the game's code for
 // particular rooms that CheckFlags runs before those tables (DoCustomRoomActions,
@@ -82,8 +82,14 @@ public:
         bool high_priority = true; // Over all the map's tiles (IsSpriteHighPriority), worked out as it spawns
         bool hidden = false;          // By its own flag (RoomEntity::invisible, SF_HIDDEN)
         bool hidden_by_flags = false; // By the room's flag tables, for the story so far
-        // Out of the room (its body parked at X $7F: hidden by the flag tables, or gone down a pit,
-        // DespawnSpriteInPit): it doesn't animate, and isn't drawn (but see hidden_by_flags)
+        // By the item rules as the room loaded (InitialiseSprites parks it at X $7F, its Y left as
+        // it is): a Life Stock already sold here or with the maximum health at the limit, or an item
+        // the player can't carry another of (see GameRules::LoadTimeItemHides). parked too, until
+        // a script brings it back.
+        bool hidden_by_items = false;
+        // Out of the room (its body parked at X $7F: hidden by the flag tables or the item rules, or
+        // gone down a pit, DespawnSpriteInPit): it doesn't animate, and isn't drawn (but see
+        // hidden_by_flags)
         bool parked = false;
         // It steps its idle cycle (_idleCycle): its sheet's animation flags have
         // SpriteSheet::ANIM_ONE_IDLE_FRAME clear
@@ -105,6 +111,15 @@ public:
         // Its pose is to be reset (AnimCtrl bit 7, AC_FRAME_DIRTY): each frame's LoadSprites clears
         // it, so it lasts no longer than the frame update that sets it
         bool frame_dirty = false;
+        // Its pose as it spawned was flipped (InitTileSource's TS_HFLIP), which FlipAsSpawned or's
+        // back in
+        bool spawn_hflip = false;
+        // Not drawn by its InteractFlags (IF_NO_DRAW: MakeInvisible, the flashes, a vertical move
+        // through 0), though it animates and stays solid
+        bool no_draw = false;
+        // Walking backwards (CombatFlags' CF_WALK_BACKWARDS): its walk cycle counts down, and its
+        // walk and jump poses show its facing turned round
+        bool walk_backwards = false;
     };
 
     // A palette of an entity's own, for SpritePaletteRef::Own(key): GetPalettes()[key]. undarkened
@@ -119,9 +134,11 @@ public:
     RoomEntities() = default;
     explicit RoomEntities(Data data);
 
-    // The room's entities, as they spawn with the story as flags has it. None if the data has no
-    // entity types.
-    void Reset(const RoomGraphics& room, const StoryFlags& flags);
+    // The room's entities, as they spawn for the game's state (InitSprites): the flag tables hide
+    // some by its story flags, and the item rules (InitialiseSprites: the entity spawn rules' Life
+    // Stock and item limit) others by its inventory and maximum health. With no state (null), the
+    // flags are all clear and no item is hidden. None if the data has no entity types.
+    void Reset(const RoomGraphics& room, const GameState* state);
     void Clear();
     // A game frame (UpdateFrames, UpdateSpriteFrame): each entity's pose for what it did this frame
     // (Sync), and the idle and walk cycles step on. Whether any entity's pose changed.
@@ -130,17 +147,11 @@ public:
     // An entity's body as InitialiseSprites leaves it, for the collision routines (SpriteCollision):
     // its box, flags, gravity, facing, speed and what touching it costs, at its position. One that
     // can't be drawn for want of a sheet has no size: it is parked out of every test (HideSprite), as
-    // is one the flag tables hide. Its script's word (behaviour_param) is EntityBehaviours::Reset's
-    // to load: 0 here, as InitialiseSprites has it when it decides on gravity.
-    // Not done yet: the items InitialiseSprites parks at X $7F as the room loads (_chkItemLimit and
-    // _hideLifestock, loadroomsprites.asm:141-190): a copy of an item once the room already holds as
-    // many as may still be carried (its max_quantity less those owned; not in the palace staircase
-    // room, ROOM_PALACE_STAIRCASE), and a lifestock already sold in this room (LifestockSoldFlags)
-    // or with the player's maximum health at $62FF or more. Each depends on the game's state, the
-    // items owned and the maximum health, which the engine doesn't keep yet; the staircase room is
-    // a value of the game's code that the archive doesn't have yet, and the sale flag (a room's
-    // lifestock_flag) isn't read yet. Such an item stays here, drawn and solid. At a new game
-    // (nothing owned, nothing sold) no room of any release has one.
+    // is one the flag tables hide. An item the item rules hid (hidden_by_items: _chkItemLimit and
+    // _hideLifestock, loadroomsprites.asm:141-190) is parked by its X alone (move.b #$7F,X(a1)), its
+    // box never worked out, unless the flag tables also hide it (HideSprite, after). Its script's
+    // word (behaviour_param) is EntityBehaviours::Reset's to load: 0 here, as InitialiseSprites has
+    // it when it decides on gravity.
     SpriteBody GetBody(std::size_t index, const RoomGraphics& room, const CollisionRules& rules) const;
     // The entity's body as the frame left it, before UpdateFrames: where it is (drawn from its
     // centre and z, as ProjectSpriteToScreen draws it; whether it shows over the map's tiles is
@@ -148,6 +159,25 @@ public:
     // moved), whether it is parked, its facing, speed, IF_NO_ROTATE and what it did (QueuedAction);
     // and whether a command reset its pose (RefreshSpriteFacing's AC_FRAME_DIRTY)
     void Sync(std::size_t index, const SpriteBody& body, const RoomMap& map, bool reset_pose);
+    // A behaviour script's ResetToInitParams or'ed the entity's flip with the one it spawned with
+    // (TileSource's low bits or'ed with InitTileSource's, spritebehaviours.asm:1875-1877), its
+    // spawn free or not. Before RestartAnimation.
+    void FlipAsSpawned(std::size_t index);
+    // A behaviour script's ResetToInitParams, its spawn free, started the entity's animation over
+    // (spritebehaviours.asm:1878, :1897-1899): AnimationIndex and AnimationFrame 0, PrevAction $FFFF
+    // (the next frame update sees its action as changed), its pose's mark cleared (AnimCtrl as it
+    // spawned). Before the frame's Sync.
+    void RestartAnimation(std::size_t index);
+    // A behaviour script's FlashSpinAppear or FlashSpinDisappear turned the entity: its pose for its
+    // facing as it would spawn (SetSpriteRotationAnimFlags, loadroomsprites.asm:281-326: away from
+    // the camera or towards it unless it keeps to one orientation, mirrored by its facing unless its
+    // sprite never is, frame 0; or its sprite's own spawn pose). After the frame's Sync.
+    void SetRotationPose(std::size_t index);
+
+    // Whether the last Reset met a Life Stock in a room with no sold flag, with the maximum health
+    // below the spawn rules' limit (GameRules::ItemHides::life_stock_without_flag): the game then
+    // beeps as it loads the room (RoomSession::LIFE_STOCK_BEEPS), and the item stays
+    bool LifeStockWithoutFlag() const { return life_stock_without_flag; }
 
     // In the room's order (RoomGraphics::entities)
     const std::vector<Entity>& GetEntities() const { return entities; }
@@ -159,6 +189,8 @@ public:
 private:
     void Log(const std::string& message);
     SpritePose GetSpawnPose(const RoomEntity& placed, bool item, const SpriteSheet& sheet, uint8_t sprite) const;
+    // SetSpriteRotationAnimFlags' pose for a sprite facing facing (no_rotate: IF_NO_ROTATE)
+    SpritePose GetRotationPose(const SpriteSheet& sheet, uint8_t sprite, Facing facing, bool no_rotate) const;
     SpritePaletteRef GetPalette(const RoomEntity& placed, const EntityType& type, const RoomGraphics& room);
     // A step of its walk cycle, after previous (LoadWalkAnimFrame)
     static void Walk(Entity& entity, uint16_t previous);
@@ -166,6 +198,7 @@ private:
     Data data;
     std::vector<Entity> entities;
     std::vector<Palette> palettes;
+    bool life_stock_without_flag = false;
     std::set<std::string> logged;
 };
 

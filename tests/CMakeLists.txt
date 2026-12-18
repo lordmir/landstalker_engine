@@ -23,6 +23,12 @@ add_test(NAME reference_model COMMAND reference_model_test)
 add_executable(reference_behaviour_test reference/behav_model_test.cpp)
 add_test(NAME reference_behaviour_test COMMAND reference_behaviour_test)
 
+# Its second batch of commands (DecayFlash, the repeats, ShowWhenCollisionClear, MakeHostile,
+# SetEntitySpeed, WaitSpriteNotHostile, PlaySound, FlashSpinAppear, DespawnEntity) against values
+# worked by hand from the asm
+add_executable(reference_behaviour_commands_test reference/behav_model_commands_test.cpp)
+add_test(NAME reference_behaviour_commands COMMAND reference_behaviour_commands_test)
+
 # A step-1 scenario on the reference model, traced frame by frame (scenario/Trace.h) for comparison
 # with the engine's trace. Its rooms are snapshots of the user's archive (scenario/snapshot.py),
 # written outside the repository and given as an argument: not run by ctest.
@@ -59,7 +65,7 @@ target_link_libraries(code_tables_read_test PRIVATE dds520_assets landstalker ya
 # The archives are the user's, given as arguments: not run by ctest.
 add_executable(archive_check ArchiveCheck.cpp)
 target_include_directories(archive_check PRIVATE collision)
-target_link_libraries(archive_check PRIVATE dds520_assets)
+target_link_libraries(archive_check PRIVATE dds520_assets dds520_state)
 
 # The behaviour program entities' scripts run from (src/BehaviourProgram) and its making from an
 # archive's scripts (src/assets/BehaviourScripts), on hand-made programs and scripts. Needs no ROM or
@@ -95,6 +101,14 @@ add_executable(entity_behaviours_test behaviours/EntityBehaviours.cpp)
 target_include_directories(entity_behaviours_test PRIVATE collision)
 target_link_libraries(entity_behaviours_test PRIVATE dds520_core)
 add_test(NAME entity_behaviours COMMAND entity_behaviours_test)
+
+# The second batch of behaviour commands (src/BehaviourCommands): repeats, steering to a target,
+# following and fleeing the player, showing and hiding, hostility, walking backwards, the flashes and
+# PlaySound, on hand-made rooms and scripts. Needs no ROM or archive.
+add_executable(behaviour_commands_test behaviours/BehaviourCommands.cpp)
+target_include_directories(behaviour_commands_test PRIVATE collision)
+target_link_libraries(behaviour_commands_test PRIVATE dds520_core)
+add_test(NAME behaviour_commands COMMAND behaviour_commands_test)
 
 # The inventory menu's logic and its place in the game's frame. Needs no ROM or archive.
 add_executable(menu_tests Menu.cpp)
@@ -160,6 +174,14 @@ target_include_directories(state_menu_test PRIVATE collision)
 target_link_libraries(state_menu_test PRIVATE dds520_core)
 add_test(NAME state_menu COMMAND state_menu_test)
 
+# The game state in the player's session (RoomSession): a room's load, the items and entities hidden
+# as it loads, the music it starts and the tree warp, the menu's lock; on hand-made rooms. Needs no
+# ROM or archive.
+add_executable(state_session_test state/StateSession.cpp)
+target_include_directories(state_session_test PRIVATE collision)
+target_link_libraries(state_session_test PRIVATE dds520_core)
+add_test(NAME state_session COMMAND state_session_test)
+
 # The game state's values as each release's ROM holds them (state/RomOracle.h, read without
 # liblandstalker), a new game started with them, and every room loaded at it hiding no item. The
 # disassembly directory, with the six ROMs, and any archives are the user's, given as arguments: not
@@ -168,11 +190,21 @@ add_executable(state_data_test state/StateData.cpp)
 target_include_directories(state_data_test PRIVATE collision)
 target_link_libraries(state_data_test PRIVATE dds520_assets dds520_state)
 
+# liblandstalker's read of the game state's data the game keeps in its code (the state's sizes and
+# values, the new game, the room music's flag tests, the spawn code's item limits, the flags' names)
+# from each release's ROM and the disassembly, its refusals and its write back into a ROM and a copy
+# of the disassembly's code; and the engine's read of archives' state files, and its refusals of
+# changed ones. The disassembly directory, with the six ROMs, and the archives are the user's, given
+# as arguments: not run by ctest.
+add_executable(ll_state_read_test state/ll_state_read.cpp)
+target_include_directories(ll_state_read_test PRIVATE collision)
+target_link_libraries(ll_state_read_test PRIVATE dds520_assets landstalker yaml-cpp::yaml-cpp)
+
 # (Not equipment_test or room_view_sprites_test: they build the engine's drawing sources, which the
 # engine builds without these)
-foreach(target IN ITEMS collision_tests reference_model_test reference_behaviour_test model_trace scenario_test physics_read_test code_tables_read_test
+foreach(target IN ITEMS collision_tests reference_model_test reference_behaviour_test reference_behaviour_commands_test model_trace scenario_test physics_read_test code_tables_read_test
         archive_check effects_tests warp_pads_test menu_tests sprite_order_tests behaviour_program_tests behaviour_read_test
-        entity_behaviours_test state_tests state_menu_test state_data_test)
+        entity_behaviours_test behaviour_commands_test state_tests state_menu_test state_session_test state_data_test ll_state_read_test)
     if(NOT MSVC)
         target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()

@@ -61,7 +61,15 @@ struct SpriteBody
     static constexpr uint8_t IF_NO_ROTATE = 0x01;
     static constexpr uint8_t IF_FRICTIONLESS = 0x04;
     static constexpr uint8_t IF_LIFTABLE = 0x20;
+    // IF_NO_DRAW: not drawn (ProjectSpriteToScreen); a vertical move that takes z through 0 or
+    // past $FFFF flips it (RaiseSpriteZ, LowerSpriteZ)
+    static constexpr uint8_t IF_NO_DRAW = 0x40;
     static constexpr uint8_t IF_HOSTILE = 0x80;
+    // CombatFlags bits: CF_INVINCIBLE (its enemy stats' health $FF, GetEnemyStats); CF_WALK_BACKWARDS
+    // (Enable/DisableWalkBackwards): its walk cycle counts down and its walk and jump poses show
+    // the facing turned round (LoadWalkAnimFrame, GetRotatedAnimIdx), though it moves the way it faces
+    static constexpr uint8_t CF_INVINCIBLE = 0x01;
+    static constexpr uint8_t CF_WALK_BACKWARDS = 0x02;
     // QueuedAction bits (actions.inc; the same as PlayerAnimation's): the walk bits (Action1 bits
     // 0-3, also MovedDirFlags' bits) for a step north-east, south-west, north-west and south-east;
     // falling, jumping; and ACTBH_RIDING, set while a sprite is carried by what it stands on (its
@@ -117,6 +125,7 @@ struct SpriteBody
     uint8_t graphic = 0; // SpriteGraphic
     uint8_t state_flags = 0;
     uint8_t interact = 0;    // InteractFlags
+    uint8_t combat_flags = 0; // CombatFlags: CF_INVINCIBLE and CF_WALK_BACKWARDS (the others are RoomEntities')
     uint8_t facing = 0;      // RotationAndSize & $C0 (FACING_*)
     // Speed: a step moves speed & $0F sixteenths (MoveSpriteForward); the whole byte paces the walk
     // and idle cycles. The player's is 0: g_PlayerSpeed is theirs.
@@ -228,8 +237,9 @@ struct JumpRise
     bool apex = false;
 };
 JumpRise HandleJumpRise(SpriteList& list, int self, uint8_t frame, const CollisionRules& rules);
-// A sprite's jump, if one is under way (ProcessSpriteJump, spritebehaviours.asm:2452-2465). No room
-// entity jumps yet (JumpRate 0): the behaviour scripts' Jump isn't run yet.
+// A sprite's jump, if one is under way (ProcessSpriteJump, spritebehaviours.asm:2452-2465): its count
+// so far, or none and JumpRate bit 7 set (a behaviour script's Jump, the frame before), which this
+// clears as the jump starts
 void ProcessSpriteJump(SpriteList& list, int self, const CollisionRules& rules);
 // The sprite self stands on: one whose box's top is just under self's z, overlapping self's box
 // along x and y; the first in list order (self included) that overlaps it by at least self's size
@@ -281,6 +291,9 @@ struct SpriteStep
     bool blocked = false;
     bool by_sprite = false; // A sprite stopped it (d7 $FF), else a wall
     int blocker = -1;       // The sprite it touched, if one did (stopped by it or not)
+    // A wall stopped it: the high byte & $6F of the cell that did (MoveSpriteForward's d1, the
+    // steering's ledge test)
+    uint8_t wall = 0;
 };
 // A step of self's speed & $0F sixteenths towards direction (a FACING_* byte), as MoveSpriteForward's
 // part for it moves a sprite (spritebehaviours.asm:122-437): its box's edge that way moves first,
@@ -298,6 +311,9 @@ SpriteStep MoveSpriteForward(SpriteList& list, int self, const HeightmapCells& h
 // NW, collision.asm:253-333): a cell along that edge whose high byte & $6F (its level, and the NPC
 // and player barriers) is above z >> 4, never where self's ground is a raft track
 bool CheckSpriteWall(const SpriteList& list, int self, uint8_t direction, const HeightmapCells& heightmap);
+// The same, with the high byte & $6F of the first cell along that edge that stops it (CheckSpriteWall*'s
+// d0); -1 if none does
+int FindSpriteWall(const SpriteList& list, int self, uint8_t direction, const HeightmapCells& heightmap);
 // Whether mover's step passes through other, which it touches (ApplyContactDamage,
 // spritebehaviours.asm:197-238): a hostile mover never does, and one that touches the player hits
 // them (unless they're hurt: options.player_hurt), the hit's code its direction; any other passes
@@ -309,6 +325,27 @@ bool ApplyContactDamage(const SpriteList& list, int mover, int other, PendingHit
 // spritebehaviours.asm:2429-2448: the floor type under its centre a pit, FallRate's no-gravity bit
 // clear, and z at its cell's level): whether it was
 bool DespawnSpriteInPit(SpriteList& list, int self);
+
+// A room's sprites' vertical moves (spritebehaviours.asm:1503-1714), which their behaviour scripts
+// take. Rising and sinking test other sprites alone (the heightmap has no ceilings); only the move
+// down to the floor looks at the heightmap.
+// Whether self's box, just moved up or down, is blocked by another sprite (CheckZMoveCollision,
+// :1582-1605): the first CollisionDetect finds (solid, not standing on self). A hostile mover that
+// meets the player crushes them, whatever its strength: g_PlayerPendingHit $80 and its strength.
+// (Not done yet, as in ApplyContactDamage: Gola's fireballs passing each other, which needs the
+// entity type the game's code names; only enemy AI spawns them.)
+bool CheckZMoveCollision(const SpriteList& list, int self, PendingHit& hit);
+// A step of self's Speed byte down, towards the floor (MoveSpriteDownToFloor, :1688-1713): undone
+// if it takes z below 0, if a sprite blocks it, or if it goes below the highest heightmap floor under
+// the box (as high as z before the step); else the fall bit is set. Whether it landed (the step
+// undone): z then stays where it was, a step above the floor unless the step is 1 or fits exactly.
+bool MoveSpriteDownToFloor(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit);
+// Whether self may be where its box is (ValidateSpritePosition, gravity.asm:241-265): no solid sprite
+// overlaps it (CheckForCollision), no cell under it is a barrier to it, and no floor under it is above
+// its z. The floor's threshold (d7's low byte from ROM $FF, its high byte CheckForCollision's slot
+// count, at least $100 here since self is past the player) is above every floor ($F0 at most):
+// every floor counts, in every release.
+bool ValidateSpritePosition(const SpriteList& list, int self, const HeightmapCells& heightmap);
 
 // Whether the player stands on a sprite (Player_SpriteUnderneath set), as ProcessFloorType (:24)
 // sees it: the link the last frame's :35 and :38 left, none on a room's first frame

@@ -1,0 +1,32 @@
+# Absolute moves in a real room: Room253 (Verla Mine's block jumping puzzle). Slot 1 (z 64, Speed 1)
+# on b65: MoveUpAbsolute 10 (Z 160), MoveDownAbsolute 5 (Z 80), GoToInstruction 1; slot 2 (z 80) on
+# b66: MoveDownAbsolute 0, MoveUpAbsolute 5 (80), GoToInstruction 1 (spritebehaviours.asm:1634-1659:
+# a step a tick, the next command loaded once Z has reached the word). The player rides slot 1:
+# up to 160 (frame 95, MoveDownAbsolute loaded), down to 80 (frame 175, the goto loaded), and up
+# again from frame 176 (the goto and the first step in one tick). Slot 2 reaches 0 on frame 79.
+id: S-BZ7
+name: Verla's block jumping puzzle
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 253
+player: {x: 472, y: 376, z: 80, facing: NE}
+frames: 260
+input:
+  - {frames: 260, buttons: []}
+expect:
+  - {field: slot1.z, from: 0, values: [65, 66, 67]}
+  - {field: slot1.cmd, from: 0, to: 94, equals: 0x3C}
+  - {field: slot1.param, from: 0, to: 94, equals: 160}
+  - {field: slot1.action, from: 0, to: 95, equals: 0x20}
+  - {field: slot1.z, from: 94, values: [159, 160, 159]}
+  - {field: slot1.cmd, from: 95, to: 174, equals: 0x3D}
+  - {field: slot1.param, from: 95, to: 174, equals: 80}
+  - {field: slot1.action, from: 96, to: 175, equals: 0x10}
+  - {field: slot1.z, from: 174, values: [81, 80, 81]}
+  - {field: slot1.cmd, from: 175, values: [0x12, 0x3C]}
+  - {field: slot2.z, from: 0, values: [79, 78, 77]}
+  - {field: slot2.z, from: 78, values: [1, 0, 1]}
+  - {field: slot2.cmd, from: 79, equals: 0x3C}
+  - {field: slot2.z, from: 158, values: [79, 80, 79]}
+  - {field: player.underneath, from: 0, to: 259, equals: 1}
+  - {field: player.z, from: 95, values: [176, 175]}
+  - {field: player.z, from: 175, values: [96, 97]}

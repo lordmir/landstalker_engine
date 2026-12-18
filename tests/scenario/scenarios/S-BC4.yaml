@@ -1,0 +1,35 @@
+# Walking backwards: Room083's Dexter (slot 1, b280: SetSpeed2, MoveUntilCollision, SetSpeed1,
+# EnableWalkBackwards, Turn180, MoveRelative 48, DisableWalkBackwards, Turn180, GoToInstruction 1;
+# spritebehaviours.asm:1958-1967, spriteanimation.asm:197-301). He walks SW to the wall (frame 11);
+# frame 12 the blocked step ends MoveUntilCollision, SetSpeed1, EnableWalkBackwards (CombatFlags bit
+# 1) and Turn180 (NE, posed for it, idle) run in the tick. From frame 13 he steps NE, but is drawn in
+# the walk pose for SW (animation 1, unmirrored: _walkFacing's facing ^ $80), and the cycle's count
+# goes down by the step (2, 0, 255, then 7, 6, ... with the frame stepping on each time it passes 7).
+# Frame 60 the 48 steps are done (DisableWalkBackwards and Turn180 loaded, the pose as it was); frame
+# 61 he faces SW again and walks forwards.
+id: S-BC4
+name: Dexter walks backwards
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 83
+player: {x: 392, y: 392, z: 16, facing: SW}
+frames: 70
+input:
+  - {frames: 70, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 69, equals: 280}
+  - {field: slot1.facing, from: 0, to: 11, equals: 128}
+  - {field: slot1.phase, from: 0, values: [0, 2, 4, 6]}
+  - {field: slot1.offset, from: 12, to: 59, equals: 5}
+  - {field: slot1.facing, from: 12, to: 60, equals: 0}
+  - {field: slot1.speed, from: 12, to: 61, equals: 1}
+  - {field: slot1.animation, from: 12, values: [0, 1, 1, 1]}
+  - {field: slot1.animation, from: 13, to: 60, equals: 1}
+  - {field: slot1.hflip, from: 13, to: 60, equals: 0}
+  - {field: slot1.phase, from: 12, values: [2, 0, 255, 7, 6, 5, 4, 3, 2, 1, 0, 255, 7]}
+  - {field: slot1.frame, from: 12, values: [0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3]}
+  - {field: slot1.cy, from: 12, values: [384, 383, 382, 381]}
+  - {field: slot1.cy, from: 59, values: [337, 336, 336, 338]}
+  - {field: slot1.cmd, from: 60, values: [0x53, 0x12, 0x13]}
+  - {field: slot1.facing, from: 61, values: [128, 128]}
+  - {field: slot1.animation, from: 61, values: [1, 1]}
+  - {field: slot1.phase, from: 62, values: [0, 2, 4]}

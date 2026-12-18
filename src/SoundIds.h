@@ -12,6 +12,7 @@ namespace SoundIds
     constexpr uint8_t SND_CURSOR_SELECT = 0x43; // SND_CursorSelect: a menu's choice is made
     constexpr uint8_t SND_ERROR_BUZZ = 0x44;    // SND_ErrorBuzz: a choice that can't be made
     constexpr uint8_t SND_WARP_PAD = 0x4D;      // SND_WarpPad
+    constexpr uint8_t SND_SWORD_HIT = 0x52;     // SND_SwordHit: a room's Life Stock with no sold flag, as it loads
     constexpr uint8_t SND_JUMP = 0x53;          // SND_Jump
     constexpr uint8_t SND_FALL = 0x54;          // SND_Fall: down a pit
     constexpr uint8_t SND_DOOR = 0x55;          // SND_Door: through a door or up or down stairs

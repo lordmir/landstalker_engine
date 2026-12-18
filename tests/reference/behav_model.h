@@ -58,6 +58,13 @@ constexpr uint32_t BehaviourLUTIndex = 0x34, CurrentHealth = 0x3E;
 constexpr uint32_t RenderFlags = 0x48, InitInteractFlags = 0x4C;
 constexpr uint32_t TargetX = 0x5A, TargetY = 0x5C, RepeatPtr = 0x62, RepeatCount = 0x66;
 constexpr uint32_t InitBehavParam = 0x6A, AnimFlags = 0x6F, InitBehaviourLUTPtr = 0x72;
+// _saveInitState's copies (loadroomsprites.asm:524-537), which EB_ResetToInitParams and
+// EB_MoveUpToInitPos read back
+constexpr uint32_t InitX = 0x40, InitSubX = 0x42, InitRotAndSize = 0x44, InitTileSource = 0x46;
+constexpr uint32_t InitAnimCtrl = 0x4A, InitZ = 0x52, InitCombatFlags = 0x68, InitGoldOrChestCont = 0x76;
+constexpr uint32_t InitDialogue = 0x7A, MaxHealth = 0x7E;
+// What GetEnemyStats (MakeHostile) writes besides those (entity.inc, ram.inc Sprite1_*)
+constexpr uint32_t CurrentSubHealth = 0x3F, ItemDrop = 0x77, Defence = 0x7C;
 }  // namespace boff
 
 constexpr uint8_t RF_HIT_MAGIC = 0, RF_NOCLIP = 6, RF_LAYOUT_DIRTY = 7;  // RenderFlags bits
@@ -66,6 +73,7 @@ constexpr uint8_t IF_NO_DRAW = 6;                                         // Int
 constexpr uint8_t FALLR_NO_GRAVITY = 7;                                   // FallRate bit
 constexpr uint8_t TS_HFLIP = 3;                                           // TileSource bit
 constexpr uint8_t AF_SINGLE_ORIENT = 4;                                   // AnimFlags bit
+constexpr uint8_t CF_INVINCIBLE = 0, CF_WALK_BACKWARDS = 1;               // CombatFlags bits
 constexpr uint8_t SpriteB_Mimic = 0x1B;                                   // constants/sprites.inc:28
 constexpr uint8_t SPR_SMLFIREBALL = 0x87, SPR_IFRITFIREBALL = 0xA1, SPR_GOLAFIREBALL = 0xAC;  // entities.inc
 
@@ -87,8 +95,13 @@ enum : uint8_t {
     BHV_MOVE_UP_TIMED = 0x3A, BHV_MOVE_DOWN_TIMED = 0x3B, BHV_MOVE_UP_ABSOLUTE = 0x3C,
     BHV_MOVE_DOWN_ABSOLUTE = 0x3D, BHV_MOVE_UP_UNTIL_COLLISION = 0x3F,
     BHV_MOVE_DOWN_UNTIL_COLLISION = 0x40, BHV_MOVE_TO_XY_POS_IMM = 0x4B, BHV_MOVE_TO_Z_POS_IMM = 0x4C,
-    BHV_MOVE_NO_CLIP = 0x4F, BHV_UPDATE_SPRITE_FACING = 0x58, BHV_SET_TARGET_POSITION = 0x5B,
+    BHV_RESET_TO_INIT_PARAMS = 0x4D, BHV_MOVE_NO_CLIP = 0x4F, BHV_MOVE_UP_TO_INIT_POS = 0x56, BHV_UPDATE_SPRITE_FACING = 0x58, BHV_SET_TARGET_POSITION = 0x5B,
     BHV_MOVE_TO_TARGET_POSITION = 0x5C, BHV_REPEAT_BEGIN = 0x5D, BHV_REPEAT_END = 0x5E,
+    // The second batch's
+    BHV_DESPAWN_ENTITY = 0x3E, BHV_HIDE = 0x44, BHV_SHOW_WHEN_COLLISION_CLEAR = 0x45,
+    BHV_WAIT_SPRITE_NOT_HOSTILE = 0x47, BHV_SET_ENTITY_SPEED = 0x48, BHV_MAKE_HOSTILE = 0x51,
+    BHV_MAKE_NON_HOSTILE = 0x52, BHV_DISABLE_WALK_BACKWARDS = 0x53, BHV_ENABLE_WALK_BACKWARDS = 0x54,
+    BHV_DECAY_FLASH = 0x5F, BHV_FLASH_SPIN_APPEAR = 0x60, BHV_FLASH_SPIN_DISAPPEAR = 0x61, BHV_PLAY_SOUND = 0x62,
     BHV_LAST = 0x67,  // last entry of _cmdTable (spritebehaviourjumptable.asm:121)
 };
 
@@ -141,6 +154,13 @@ struct BRam : Ram {
     std::function<void(BRam&, uint8_t d0)> playbackInput;   // PlaybackInput (EB_Pause4s)
     // Unmodelled command: return true to continue the chain (bra ProcessNextCmd).
     std::function<bool(BRam&, uint32_t a5, uint8_t cmd)> unmodelled;
+    // The release's (ValidateSpritePosition reads ROM $FF: EB_ResetToInitParams)
+    Config config = Config::US();
+    // EnemyStats (loadroomsprites.asm GetEnemyStats: 6-byte {type, health, defence, gold,
+    // attack, item} records, $FF-terminated), per-release ROM data; empty = no entry for any type
+    std::vector<uint8_t> enemyStats;
+    // g_SoundQueue (4 words), as trap #0 fills it (Trap00Handler, startup.asm:276-293)
+    uint16_t soundQueue[4] = {0, 0, 0, 0};
     int chainLimit = 4096;  // the game would hang past this (e.g. "12 00" = goto self)
     int lastChain = 0;      // handlers dispatched in the last ProcessNextCmd
 
@@ -868,6 +888,57 @@ inline bool EB_MoveToZPosImmediate(BRam& m, uint32_t a5) {
     CalcSpriteHitbox(m, a5);
     return Next2(m, a5);
 }
+// LookupSpriteAnimFlags, sprites/spriteanimation.asm:420-440: AnimFlags from the SpriteAnimFlags
+// table by SpriteGraphic, or $01 while AnimCtrl's low bits are 0. The table isn't modelled: the
+// graphic's flags are taken to be those AnimFlags holds, as InitialiseSprites looked them up for the
+// same graphic (nothing modelled changes SpriteGraphic or AnimFlags but this).
+inline void LookupSpriteAnimFlags(BRam& m, uint32_t a1) {
+    if (a1 >= kEndOfSpriteTable) { m.anomaly = true; return; }                  // not a sprite
+    if ((m.b(a1 + off::AnimCtrl) & 0x7F) == 0) m.sb(a1 + boff::AnimFlags, 0x01);  // :421-423, :435-439
+}
+// $4D EB_ResetToInitParams :1871-1900
+inline bool EB_ResetToInitParams(BRam& m, uint32_t a5) {
+    m.sw(a5 + off::X, m.w(a5 + boff::InitX));                                  // :1872 X, Y
+    m.sw(a5 + off::SubX, m.w(a5 + boff::InitSubX));                            // :1873 SubX, SubY
+    m.sw(a5 + off::RotationAndSize, m.w(a5 + boff::InitRotAndSize));          // :1874 and Height
+    m.sb(a5 + off::TileSource, uint8_t(m.b(a5 + off::TileSource) & 0x1F));    // :1875
+    m.sb(a5 + off::TileSource, uint8_t(m.b(a5 + off::TileSource) | m.b(a5 + boff::InitTileSource)));  // :1876-1877
+    m.sw(a5 + off::AnimCtrl, m.w(a5 + boff::InitAnimCtrl));                    // :1878 and SpriteGraphic
+    m.sb(a5 + off::InteractFlags, m.b(a5 + boff::InitInteractFlags));         // :1879
+    m.sw(a5 + off::Z, m.w(a5 + boff::InitZ));                                  // :1880
+    m.sb(a5 + off::GoldOrChestContents, m.b(a5 + boff::InitGoldOrChestCont)); // :1881
+    m.sb(a5 + off::CombatFlags, m.b(a5 + boff::InitCombatFlags));             // :1882
+    m.sw(a5 + off::Dialogue, m.w(a5 + boff::InitDialogue));                    // :1883
+    m.sw(a5 + boff::CurrentHealth, m.w(a5 + boff::MaxHealth));                 // :1884
+    m.sb(a5 + off::AIState, 0);                                                // :1885
+    LookupSpriteAnimFlags(m, a5);                                              // :1886-1887
+    CalcSpriteHitbox(m, a5);                                                   // :1888
+    if (ValidateSpritePosition(m, m.config, a5).carry) {                       // :1889-1890
+        bset(m, a5 + off::StateFlags, SF_HIDDEN);                              // :1891
+        return false;                                                          // :1892
+    }
+    bclr(m, a5 + off::StateFlags, SF_HIDDEN);                                  // :1895
+    m.sw(a5 + off::QueuedAction, 0);                                           // :1896
+    m.sw(a5 + off::PrevAction, 0xFFFF);                                        // :1897
+    m.sw(a5 + off::AnimationFrame, 0);                                         // :1898
+    m.sw(a5 + off::AnimationIndex, 0);                                         // :1899
+    return Next1(m, a5);                                                       // :1900
+}
+// $56 EB_MoveUpToInitPos :2014-2032
+inline bool EB_MoveUpToInitPos(BRam& m, uint32_t a5) {
+    if (!RaiseSpriteZ(m, a5)) return false;                                    // :2015
+    if (CheckZMoveCollision(m, a5)) {                                          // :2016-2017
+        uint16_t d0 = m.b(a5 + off::Speed);                                    // _muiSink :2025-2029
+        m.sw(a5 + off::Z, uint16_t(m.w(a5 + off::Z) + d0));
+        m.sw(a5 + off::HitBoxZEnd, uint16_t(m.w(a5 + off::HitBoxZEnd) + d0));
+        return false;                                                          // :2031-2032
+    }
+    bset(m, a5 + off::Action1, ACTB_JUMP);                                     // :2018
+    if (m.w(a5 + off::Z) < m.w(a5 + boff::InitZ)) return false;                // :2019-2021 bcs
+    LoadNextCmd(m, a5, 1);                                                     // :2022-2023
+    return false;
+}
+
 // $5D EB_RepeatBegin :2239-2248
 inline bool EB_RepeatBegin(BRam& m, uint32_t a5) {
     uint8_t d0 = Param(m, a5);
@@ -883,6 +954,126 @@ inline bool EB_RepeatEnd(BRam& m, uint32_t a5) {
     wl(m, a5 + off::BehaviourLUTPtr, rl(m, a5 + boff::RepeatPtr));
     LoadNextCmd(m, a5, 0);
     return true;
+}
+
+
+// ---------------------------------------------------------------------------
+// The second batch of commands (spritebehaviours.asm)
+// ---------------------------------------------------------------------------
+// trap #0 with the word $FFFF (SND_LoadFromD0): d0.w into the first free g_SoundQueue slot, or
+// over the last when all four are taken (Trap00Handler, startup.asm:276-293: dbeq leaves a0 past
+// the 4th slot, move.w d1,-2(a0))
+inline void QueueSound(BRam& m, uint16_t d1) {
+    for (int i = 0; i < 4; ++i)
+        if (m.soundQueue[i] == 0) { m.soundQueue[i] = d1; return; }
+    m.soundQueue[3] = d1;
+}
+// GetEnemyStats, maps/loadroomsprites.asm:468-503 (a1), with ItemDropProbabilityLookup :513-521
+inline void GetEnemyStats(BRam& m, uint32_t a1) {
+    static constexpr uint16_t kDropLookup[8] = {0x0040, 0x0080, 0x0100, 0x0200, 0x0400, 0x0800, 0x0000, 0x0001};
+    const uint8_t type = m.b(a1 + off::SpriteType);                            // :469
+    for (std::size_t i = 0; i < m.enemyStats.size() && m.enemyStats[i] != 0xFF; i += 6) {  // :472-475, :505-507
+        if (i + 6 > m.enemyStats.size()) { m.anomaly = true; return; }
+        const uint8_t* e = &m.enemyStats[i];
+        if (e[0] != type) continue;                                            // :476-477
+        m.sb(a1 + boff::CurrentHealth, e[1]);                                  // :478
+        if (e[1] == 0xFF) bset(m, a1 + off::CombatFlags, CF_INVINCIBLE);        // :479-481
+        m.sb(a1 + boff::CurrentSubHealth, 0);                                  // :484
+        m.sw(a1 + boff::Defence, uint16_t(uint16_t(e[2]) << 7));               // :485-488
+        m.sb(a1 + off::GoldOrChestContents, e[3]);                             // :489
+        m.sw(a1 + off::AttackStrength, uint16_t(uint16_t(e[4] & 0x7F) << 8));  // :490-494 (lsl.w of the clr.w'd d0)
+        const uint8_t idx = uint8_t(((e[5] & 0xC0) >> 5) | ((e[4] & 0x80) >> 4));  // :495-502
+        m.sw(a1 + off::ItemDropProbability, kDropLookup[idx >> 1]);            // :503 (word table, d0 a byte offset)
+        m.sb(a1 + boff::ItemDrop, uint8_t(e[5] & 0x3F));                       // :504-505
+        return;
+    }
+}
+// $0E/$0F are in Dispatch (:583-589). $44 EB_Hide :1793-1795
+inline bool EB_Hide(BRam& m, uint32_t a5) {
+    bset(m, a5 + off::StateFlags, SF_HIDDEN);
+    return Next1(m, a5);
+}
+// $45 EB_ShowWhenCollisionClear :1798-1807: its own box against every other sprite, the player
+// included, solid ones only (CheckForCollision, collision.asm:55-97, d0 = its struct offset)
+inline bool EB_ShowWhenCollisionClear(BRam& m, uint32_t a5) {
+    if (CheckForCollision(m, uint16_t(a5)).carry) return false;               // :1799-1802, :1806-1807
+    bclr(m, a5 + off::StateFlags, SF_HIDDEN);                                  // :1803
+    return Next1(m, a5);                                                       // :1804
+}
+// $47 EB_WaitSpriteNotHostile :1810-1820: room slot BehavParam (Sprite1 + param * $80)
+inline bool EB_WaitSpriteNotHostile(BRam& m, uint32_t a5) {
+    const uint32_t a6 = kSprite1 + uint32_t(Param(m, a5)) * SPRITE_SIZE;       // :1811-1814
+    if (a6 >= kEndOfSpriteTable) m.anomaly = true;                             // past the table: other RAM
+    if (m.b(a6 + off::InteractFlags) & 0x80) return false;                     // :1815-1816, :1819-1820
+    return Next2(m, a5);                                                       // :1817
+}
+// $48 EB_SetEntitySpeed :1823-1833: room slot BehavParam's Speed = the record's third byte
+inline bool EB_SetEntitySpeed(BRam& m, uint32_t a5) {
+    const uint32_t slot = Param(m, a5);                                        // :1824-1825
+    const uint8_t d7 = m.romB(rl(m, a5 + off::BehaviourLUTPtr) + 2);           // :1826-1827
+    const uint32_t a6 = kSprite1 + slot * SPRITE_SIZE;                         // :1828-1829
+    if (a6 >= kEndOfSpriteTable) m.anomaly = true;
+    else m.sb(a6 + off::Speed, d7);                                            // :1830
+    LoadNextCmd(m, a5, 3);                                                     // :1831-1832
+    return true;                                                               // :1833
+}
+// $51 EB_MakeHostile :1935-1940 / $52 EB_MakeNonHostile :1943-1946: InteractFlags and
+// InitInteractFlags bit 7 (the latter UpdateEntities reads every tick: RunEnemyAI from then on)
+inline bool EB_MakeHostile(BRam& m, uint32_t a5) {
+    bset(m, a5 + off::InteractFlags, IF_HOSTILE);
+    bset(m, a5 + boff::InitInteractFlags, IF_HOSTILE);
+    GetEnemyStats(m, a5);
+    return Next1(m, a5);
+}
+inline bool EB_MakeNonHostile(BRam& m, uint32_t a5) {
+    bclr(m, a5 + off::InteractFlags, IF_HOSTILE);
+    bclr(m, a5 + boff::InitInteractFlags, IF_HOSTILE);
+    return Next1(m, a5);
+}
+// $3E EB_DespawnEntity :1950-1951: jmp j_HideSprite, whose rts ends the tick; the script stays on it
+inline bool EB_DespawnEntity(BRam& m, uint32_t a5) {
+    HideSprite(m, a5);
+    return false;
+}
+// $5F EB_DecayFlash :2262-2279, DecayFlashFrames :2282-2283: the count goes up first; at each tick
+// in the table IF_NO_DRAW flips, and the script moves on (LoadNextCmd 2, tick over) at the entry
+// two before the table's end ($4C: cmpi.b #$FF,1(a0) with a0 already past the match), so $54 is
+// never reached: 27 flips, the visibility ends the other way round from how it started
+inline bool EB_DecayFlash(BRam& m, uint32_t a5) {
+    static constexpr uint8_t kFrames[] = {0x08, 0x09, 0x10, 0x11, 0x17, 0x18, 0x1D, 0x1E, 0x22, 0x23, 0x26, 0x27,
+        0x29, 0x2A, 0x2B, 0x2D, 0x2E, 0x31, 0x32, 0x36, 0x37, 0x3C, 0x3D, 0x43, 0x44, 0x4B, 0x4C, 0x54, 0xFF, 0xFF};
+    const uint8_t p = uint8_t(Param(m, a5) + 1);                                // :2263
+    m.sb(a5 + off::BehavParam, p);
+    for (std::size_t i = 0; kFrames[i] != 0xFF; ++i) {                          // _dfScan :2266-2270
+        if (kFrames[i] != p) continue;
+        bchg(m, a5 + off::InteractFlags, IF_NO_DRAW);                           // :2271
+        if (kFrames[i + 2] == 0xFF) LoadNextCmd(m, a5, 2);                      // :2272-2275
+        return false;
+    }
+    return false;                                                               // _dfRts :2278
+}
+// $60 EB_FlashSpinAppear :2287-2311 / $61 EB_FlashSpinDisappear :2314-2326: on the ticks the
+// count (before DecayFlash's increment) masks to 0, a clockwise quarter turn with the spawn pose
+// for it (SetSpriteRotationAnimFlags) and RF_LAYOUT_DIRTY; then DecayFlash
+inline bool FlashSpin(BRam& m, uint32_t a5, bool appear) {
+    const uint8_t d0 = Param(m, a5);                                            // :2288
+    uint8_t d1;
+    if (appear) d1 = d0 < 0x2C ? 0x00 : d0 < 0x3C ? 0x01 : d0 < 0x46 ? 0x03 : 0x07;   // :2289-2298 (bcs: unsigned)
+    else d1 = d0 < 0x2C ? 0x07 : d0 < 0x3C ? 0x03 : d0 < 0x46 ? 0x01 : 0x00;          // :2315-2326
+    if ((d0 & d1) == 0) {                                                       // _fsStep :2300-2302
+        uint8_t f = uint8_t((m.b(a5 + off::RotationAndSize) + 0x40) & 0xC0);    // :2303-2305
+        m.sb(a5 + off::RotationAndSize, uint8_t((m.b(a5 + off::RotationAndSize) & ~DIR_MASK) | f));  // :2306-2307
+        SetSpriteRotationAnimFlags(m, a5, f);                                   // :2308-2309 (d1 = the facing)
+        bset(m, a5 + boff::RenderFlags, RF_LAYOUT_DIRTY);                       // :2310
+    }
+    return EB_DecayFlash(m, a5);                                                // :2302 / :2311
+}
+// $62 EB_PlaySound :2329-2333: trap #0 with d0.w: its low byte the param, its high byte left from
+// ProcessNextCmd's lsl.w #2 of the command ($62 << 2 = $188: so $01)
+inline bool EB_PlaySound(BRam& m, uint32_t a5) {
+    QueueSound(m, uint16_t(0x0100 | Param(m, a5)));
+    m.log.push_back("Sound:" + std::to_string(Param(m, a5)));
+    return Next2(m, a5);
 }
 
 // ---------------------------------------------------------------------------
@@ -946,12 +1137,28 @@ inline bool Dispatch(BRam& m, uint32_t a5, uint8_t cmd) {
     case BHV_MOVE_DOWN_UNTIL_COLLISION: return EB_MoveDownUntilCollision(m, a5);
     case BHV_MOVE_TO_XY_POS_IMM: return EB_MoveToXYPosImmediate(m, a5);
     case BHV_MOVE_TO_Z_POS_IMM: return EB_MoveToZPosImmediate(m, a5);
+    case BHV_RESET_TO_INIT_PARAMS: return EB_ResetToInitParams(m, a5);
+    case BHV_MOVE_UP_TO_INIT_POS: return EB_MoveUpToInitPos(m, a5);
     case BHV_MOVE_NO_CLIP: return EB_MoveNoClip(m, a5);
     case BHV_UPDATE_SPRITE_FACING: RefreshSpriteFacing(m, a5); return Next1(m, a5);  // :473-475
     case BHV_SET_TARGET_POSITION: return EB_SetTargetPosition(m, a5);
     case BHV_MOVE_TO_TARGET_POSITION: return EB_MoveToTargetPosition(m, a5);
     case BHV_REPEAT_BEGIN: return EB_RepeatBegin(m, a5);
     case BHV_REPEAT_END: return EB_RepeatEnd(m, a5);
+    // The second batch's
+    case BHV_DESPAWN_ENTITY: return EB_DespawnEntity(m, a5);
+    case BHV_HIDE: return EB_Hide(m, a5);
+    case BHV_SHOW_WHEN_COLLISION_CLEAR: return EB_ShowWhenCollisionClear(m, a5);
+    case BHV_WAIT_SPRITE_NOT_HOSTILE: return EB_WaitSpriteNotHostile(m, a5);
+    case BHV_SET_ENTITY_SPEED: return EB_SetEntitySpeed(m, a5);
+    case BHV_MAKE_HOSTILE: return EB_MakeHostile(m, a5);
+    case BHV_MAKE_NON_HOSTILE: return EB_MakeNonHostile(m, a5);
+    case BHV_DISABLE_WALK_BACKWARDS: bclr(m, a5 + off::CombatFlags, CF_WALK_BACKWARDS); return Next1(m, a5);  // :1958-1960
+    case BHV_ENABLE_WALK_BACKWARDS: bset(m, a5 + off::CombatFlags, CF_WALK_BACKWARDS); return Next1(m, a5);   // :1964-1966
+    case BHV_DECAY_FLASH: return EB_DecayFlash(m, a5);
+    case BHV_FLASH_SPIN_APPEAR: return FlashSpin(m, a5, true);
+    case BHV_FLASH_SPIN_DISAPPEAR: return FlashSpin(m, a5, false);
+    case BHV_PLAY_SOUND: return EB_PlaySound(m, a5);
     default:
         if (cmd > BHV_LAST) m.anomaly = true;  // jmp past _cmdTable
         m.log.push_back("Unmodelled:" + std::to_string(cmd));

@@ -10,7 +10,7 @@
 //               "fall_rate": 1, "jump_rate": 0, "speed": 2, "collided": false, "underneath": -1},
 //    "slots": [{"z": 47, "z_end": 62, "fall_rate": 1, "action": 16, "underneath": -1, "facing": 0,
 //               "pose": [4, 0, 0], "cx": 568, "cy": 676, "speed": 4, "no_rotate": false,
-//               "phase": 0, "x": 35, "y": 42,
+//               "phase": 0, "jump_rate": 0, "state_flags": 0, "interact": 0, "x": 35, "y": 42,
 //               "bhv": {"script": 48, "offset": 0, "cmd": 17, "param": 63, "stop": ""}}, ...],
 //    "pending_hit": {"strength": 512, "slot": 2, "code": 64} | null,
 //    "floor_event": {"kind": "PIT", "riding": true, "fall_sound": false} | null,
@@ -25,7 +25,9 @@
 // - slots[k] is the room's entity k (list index k + 1), in room order, every entity, parked or not.
 //   pose is [animation, frame, hflip] as SpritePose counts them (AnimationIndex / 4,
 //   AnimationFrame / 4, TS_HFLIP); speed the Speed byte; no_rotate InteractFlags bit 0; phase
-//   AnimPhase (the idle and walk cycles' count).
+//   AnimPhase (the idle and walk cycles' count); jump_rate JumpRate (bit 7 a jump to start, bits
+//   0-4 frames risen); state_flags StateFlags (bit 0 SF_HIDDEN); interact InteractFlags (bit 6
+//   IF_NO_DRAW, bit 7 hostile).
 // - x, y and bhv come from engine hooks (EngineHooks.h); null when the engine has none:
 //   - x, y: the X and Y cell bytes (which a step's crossing moves, so not always cx >> 4);
 //   - bhv: the behaviour script (BehaviourLUTPtr as the script whose bytes hold it and the byte
@@ -75,6 +77,7 @@ namespace trace
         int cx = 0, cy = 0, speed = 0;
         bool no_rotate = false;
         int phase = 0;
+        int jump_rate = 0, state_flags = 0, interact = 0;
         std::optional<int> x, y;          // engine hook
         std::optional<Behaviour> bhv;     // engine hook
         bool operator==(const Slot&) const = default;
@@ -135,7 +138,9 @@ namespace trace
                  ", \"pose\": [" + std::to_string(t.pose[0]) + ", " + std::to_string(t.pose[1]) + ", " +
                  std::to_string(t.pose[2]) + "], \"cx\": " + std::to_string(t.cx) + ", \"cy\": " + std::to_string(t.cy) +
                  ", \"speed\": " + std::to_string(t.speed) + ", \"no_rotate\": " + Bool(t.no_rotate) +
-                 ", \"phase\": " + std::to_string(t.phase) + ", \"x\": " + Optional(t.x) + ", \"y\": " + Optional(t.y) +
+                 ", \"phase\": " + std::to_string(t.phase) + ", \"jump_rate\": " + std::to_string(t.jump_rate) +
+                 ", \"state_flags\": " + std::to_string(t.state_flags) + ", \"interact\": " + std::to_string(t.interact) +
+                 ", \"x\": " + Optional(t.x) + ", \"y\": " + Optional(t.y) +
                  ", \"bhv\": " +
                  (t.bhv ? "{\"script\": " + std::to_string(t.bhv->script) + ", \"offset\": " + std::to_string(t.bhv->offset) +
                               ", \"cmd\": " + std::to_string(t.bhv->cmd) + ", \"param\": " + std::to_string(t.bhv->param) +
@@ -230,6 +235,9 @@ namespace trace
                 TRACE_FIELD(at + "speed", a.speed, b.speed);
                 TRACE_FIELD(at + "no_rotate", a.no_rotate, b.no_rotate);
                 TRACE_FIELD(at + "phase", a.phase, b.phase);
+                TRACE_FIELD(at + "jump_rate", a.jump_rate, b.jump_rate);
+                TRACE_FIELD(at + "state_flags", a.state_flags, b.state_flags);
+                TRACE_FIELD(at + "interact", a.interact, b.interact);
                 TRACE_HOOK(at + "x", a.x, b.x);
                 TRACE_HOOK(at + "y", a.y, b.y);
                 if (a.bhv || hooks)

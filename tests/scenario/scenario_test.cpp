@@ -26,6 +26,7 @@
 
 #include "ArchiveOverlay.h"
 #include "AssetSource.h"
+#include "NewGame.h"
 #include "RoomSession.h"
 
 #include <algorithm>
@@ -228,6 +229,9 @@ namespace
             slot.speed = entity.speed;
             slot.no_rotate = entity.no_rotate;
             slot.phase = entity.phase;
+            slot.jump_rate = body.jump_rate;
+            slot.state_flags = body.state_flags;
+            slot.interact = body.interact;
             slot.x = hooks::CellX(body);
             slot.y = hooks::CellY(body);
             slot.bhv = hooks::Behaviour(session, assets, k);
@@ -240,9 +244,10 @@ namespace
                                        hooks::HitCode(*events.pending_hit)};
         }
         bool fall_sound = false;
-        for (const uint8_t sound : events.sounds)
+        for (std::size_t i = 0; i < events.sounds.size(); ++i)
         {
-            switch (sound)
+            const uint8_t sound = events.sounds[i];
+            switch (hooks::ScriptSound(events, i) ? 0x100 : sound) // A script's by its id
             {
             case SND_JUMP: t.sounds.push_back("jump"); break;
             case SND_LAND: t.sounds.push_back("land"); break;
@@ -269,13 +274,15 @@ namespace
         return t;
     }
 
-    // The engine's run; hidden: the sprites (GetBodies' indices) the room's flag tables hid as it
-    // loaded
-    std::vector<trace::Frame> RunEngine(const Scenario& s, const EngineSource& source, std::vector<int>& hidden)
+    // The engine's run, in a new game (MakeNewGame: the archive's, after the intro), as the engine
+    // starts one; hidden: the sprites (GetBodies' indices) the room's flag tables hid as it loaded;
+    // parked: those the item rules hid (parked by X) that the flag tables didn't
+    std::vector<trace::Frame> RunEngine(const Scenario& s, const EngineSource& source, std::vector<int>& hidden,
+                                        std::vector<int>& parked)
     {
         const auto assets = source.assets;
         RoomSession session([assets](uint16_t index) { return assets->GetRoom(index); }, assets->GetPhysicsRules(),
-                            assets->GetRoomMusic(), source.data);
+                            assets->GetRoomMusic(), source.data, MakeNewGame(*assets));
         const EntityPosition start{s.cx >> 4, s.cy >> 4, s.cx & 15, s.cy & 15, s.z, ToFacing(s.facing)};
         session.Enter(MakeRoom(s, *assets), start);
         session.SetFrameCounter(0);
@@ -289,6 +296,10 @@ namespace
             if (spawned[k].hidden_by_flags)
             {
                 hidden.push_back(static_cast<int>(k) + 1);
+            }
+            else if (spawned[k].hidden_by_items)
+            {
+                parked.push_back(static_cast<int>(k) + 1);
             }
         }
         std::vector<trace::Frame> frames;
@@ -359,9 +370,11 @@ namespace
         return index > static_cast<int>(model_slots) ? -2 : index;
     }
 
-    // The model's run, the engine's flag-hidden sprites (RunEngine) parked in its slots
+    // The model's run, the engine's flag-hidden sprites and the items it parked (RunEngine) parked in
+    // its slots
     std::vector<trace::Frame> RunModel(const Scenario& s, const std::string& snapshot, const std::string& release,
-                                       const std::vector<int>& engine_hidden, bool behaviours)
+                                       const std::vector<int>& engine_hidden, const std::vector<int>& engine_parked,
+                                       bool behaviours)
     {
         scenario::World world;
         std::string error;
@@ -374,21 +387,26 @@ namespace
         {
             model_slots = std::max(model_slots, static_cast<std::size_t>(row.v[0]));
         }
-        std::vector<int> hidden;
-        for (const int slot : engine_hidden)
+        const auto to_model = [&](const std::vector<int>& engine_slots)
         {
-            const int to = ToModelSlot(slot, s.model_slots, model_slots);
-            if (to >= 1)
+            std::vector<int> slots;
+            for (const int slot : engine_slots)
             {
-                hidden.push_back(to);
+                const int to = ToModelSlot(slot, s.model_slots, model_slots);
+                if (to >= 1)
+                {
+                    slots.push_back(to);
+                }
             }
-        }
+            return slots;
+        };
+        const std::vector<int> hidden = to_model(engine_hidden);
         scenario::PlayerStart start;
         start.cx = s.cx;
         start.cy = s.cy;
         start.z = s.z;
         start.facing = scenario::FacingByte(s.facing);
-        scenario::Make(world, ConfigFor(release), start, hidden, s.seed);
+        scenario::Make(world, ConfigFor(release), start, hidden, s.seed, to_model(engine_parked));
         std::vector<trace::Frame> frames;
         for (int frame = 0; frame < s.frames; ++frame)
         {
@@ -550,7 +568,8 @@ int main(int argc, char** argv)
                 }
                 const EngineSource& source = s.scripts.empty() ? sources[archive] : own;
                 std::vector<int> hidden;
-                const std::vector<trace::Frame> engine = RunEngine(s, source, hidden);
+                std::vector<int> parked;
+                const std::vector<trace::Frame> engine = RunEngine(s, source, hidden, parked);
                 engine_frames = engine.size();
                 for (const std::string& failure : scenario::CheckExpectations(s, release, engine))
                 {
@@ -559,7 +578,8 @@ int main(int argc, char** argv)
                 // The same run again gives the same trace (behaviour design §9.3 D1)
                 {
                     std::vector<int> again_hidden;
-                    const std::vector<trace::Frame> again = RunEngine(s, source, again_hidden);
+                    std::vector<int> again_parked;
+                    const std::vector<trace::Frame> again = RunEngine(s, source, again_hidden, again_parked);
                     for (std::size_t n = 0; n < std::max(engine.size(), again.size()); ++n)
                     {
                         if (n >= engine.size() || n >= again.size() || trace::ToJson(engine[n]) != trace::ToJson(again[n]))
@@ -581,7 +601,7 @@ int main(int argc, char** argv)
                     }
                     const std::string snapshot = snapshots + "/" + release + "/" + s.model_snapshot.value_or(s.id) + ".txt";
                     const bool behaviours = s.behaviours && !model_frozen;
-                    const std::vector<trace::Frame> model = RunModel(s, snapshot, release, hidden, behaviours);
+                    const std::vector<trace::Frame> model = RunModel(s, snapshot, release, hidden, parked, behaviours);
                     if (!traces.empty())
                     {
                         WriteTrace(traces + "/" + s.id + "." + release + ".model.jsonl", model);

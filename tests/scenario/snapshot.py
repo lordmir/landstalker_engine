@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # snapshot.py: writes a room's snapshot for model_trace (ModelDriver.h): its sprites as
 # InitialiseSprites leaves them (loadroomsprites.asm), its heightmap, and what the model's behaviour
-# scripts need: the release's behaviour tables (SpriteBehaviourOffsets ++ SpriteBehaviourTable) and
-# its EnemyTable, read from the release's ROM at the addresses its listing gives. Derived from the
+# scripts need: the release's behaviour tables (SpriteBehaviourOffsets ++ SpriteBehaviourTable), its
+# EnemyTable and its EnemyStats (for MakeHostile's GetEnemyStats), read from the release's ROM at the addresses its listing gives. Derived from the
 # asm, not from engine code (the reconcile's snap.py, with paths as arguments), and independent of
 # liblandstalker. The archive and the ROMs are the user's: snapshots are written where asked and
 # belong outside the repository.
@@ -86,7 +86,29 @@ COMMANDS = {
     'Jump': (0x27, []), 'EnableRotation': (0x28, []), 'DisableRotation': (0x29, []),
     'MoveRandomTime': (0x2A, ['Range', 'BaseTicks']), 'MoveNoClip': (0x4F, ['Steps']),
     'UpdateSpriteFacing': (0x58, []),
+    'MoveUpRelative': (0x30, ['Steps']), 'MoveDownRelative': (0x31, ['Steps']),
+    'EnableGravity': (0x38, []), 'DisableGravity': (0x39, []),
+    'MoveUpTimed': (0x3A, ['Ticks']), 'MoveDownTimed': (0x3B, ['Ticks']),
+    'MoveUpAbsolute': (0x3C, ['Z']), 'MoveDownAbsolute': (0x3D, ['Z']),
+    'MoveUpUntilCollision': (0x3F, []), 'MoveDownUntilCollision': (0x40, []),
+    'MoveToXYPosImmediate': (0x4B, ['X', 'Y']), 'MoveToZPosImmediate': (0x4C, ['Z']),
+    'ResetToInitParams': (0x4D, []), 'StartLoCutscene': (0x4E, ['Cutscene']), 'MoveUpToInitPos': (0x56, []),
+    'MakeVisible': (0x0E, []), 'MakeInvisible': (0x0F, []), 'FollowPlayerWithJump': (0x26, ['Ticks']),
+    'FollowPlayerNoJump': (0x2C, ['Ticks']), 'FleePlayer': (0x33, ['Ticks']), 'DespawnEntity': (0x3E, []),
+    'Hide': (0x44, []), 'ShowWhenCollisionClear': (0x45, []), 'WaitSpriteNotHostile': (0x47, ['Slot']),
+    'SetEntitySpeed': (0x48, ['Slot', 'Speed']), 'MakeHostile': (0x51, []), 'MakeNonHostile': (0x52, []),
+    'DisableWalkBackwards': (0x53, []), 'EnableWalkBackwards': (0x54, []),
+    'SetTargetPosition': (0x5B, ['X', 'Y']), 'MoveToTargetPosition': (0x5C, []),
+    'RepeatBegin': (0x5D, ['Repetitions']), 'RepeatEnd': (0x5E, []), 'DecayFlash': (0x5F, ['Counter']),
+    'FlashSpinAppear': (0x60, ['Counter']), 'FlashSpinDisappear': (0x61, ['Counter']),
+    'PlaySound': (0x62, ['Sound']),
 }
+# Parameters the archive writes in levels (liblandstalker's COORDINATE): the byte is 16 times the
+# value (MoveUp/DownAbsolute and MoveToZPosImmediate's Z, compared with or stored in the Z word)
+COORDINATES = {'Z'}
+# Parameters written as a big-endian word of 16 times the value (liblandstalker's LONG_COORDINATE:
+# SetTargetPosition's X and Y, a centre in sixteenths, EB_SetTargetPosition :866-875)
+LONG_COORDINATES = {('SetTargetPosition', 'X'), ('SetTargetPosition', 'Y')}
 
 
 def encode_script(commands, where):
@@ -106,19 +128,27 @@ def encode_script(commands, where):
         byte, names = COMMANDS[name]
         if sorted(params) != sorted(names):
             raise ValueError(at + ': %s takes %s' % (name, names))
-        parsed.append((byte, [params[k] for k in names], names))
+        parsed.append((byte, [params[k] for k in names], [(name, k) in LONG_COORDINATES for k in names], names))
     starts, size = [], 0
-    for byte, values, names in parsed:
+    for byte, values, longs, names in parsed:
         starts.append(size)
-        size += 1 + len(values)
+        size += 1 + len(values) + sum(longs)
     out = []
-    for n, (byte, values, names) in enumerate(parsed):
+    for n, (byte, values, longs, names) in enumerate(parsed):
         out.append(byte)
-        for name, value in zip(names, values):
+        for name, value, long in zip(names, values, longs):
+            if long:
+                value = round(value * 16)
+                if not 0 <= value <= 0xFFFF:
+                    raise ValueError('%s: command %d: %s %d is not a word' % (where, n + 1, name, value))
+                out.extend([value >> 8, value & 0xFF])
+                continue
             if name == 'Command':
                 if not 1 <= value <= len(parsed):
                     raise ValueError('%s: command %d: no command %d' % (where, n + 1, value))
                 value = (starts[value - 1] - starts[n]) & 0xFF
+            elif name in COORDINATES:
+                value = round(value * 16)
             if not 0 <= value <= 0xFF:
                 raise ValueError('%s: command %d: %s %d is not a byte' % (where, n + 1, name, value))
             out.append(value)
@@ -126,12 +156,13 @@ def encode_script(commands, where):
 
 
 def rom_tables(disasm, release):
-    """The release's SpriteBehaviourOffsets ++ SpriteBehaviourTable, their address, and its EnemyTable"""
+    """The release's SpriteBehaviourOffsets ++ SpriteBehaviourTable, their address, its EnemyTable and its
+    EnemyStats (6-byte records to the $FF that ends them)"""
     stem = os.path.join(disasm, 'landstalker_' + release.lower())
     labels = {}
     with open(stem + '.lst', errors='replace') as listing:
         for line in listing:
-            match = re.match(r'([0-9A-F]{8}) .*?\b(SpriteBehaviourOffsets|SpriteBehaviourTable|EnemyTable):', line)
+            match = re.match(r'([0-9A-F]{8}) .*?\b(SpriteBehaviourOffsets|SpriteBehaviourTable|EnemyTable|EnemyStats):', line)
             if match and match.group(2) not in labels:
                 labels[match.group(2)] = int(match.group(1), 16)
     rom = open(stem + '.bin', 'rb').read()
@@ -144,7 +175,11 @@ def rom_tables(disasm, release):
     while (rom[at] << 8 | rom[at + 1]) != 0xFFFF:
         enemies.append(rom[at] << 8 | rom[at + 1])
         at += 2
-    return offsets_at, offsets, table, enemies
+    stats, at = [], labels['EnemyStats']
+    while rom[at] != 0xFF:
+        stats.extend(rom[at:at + 6])
+        at += 6
+    return offsets_at, offsets, table, enemies, stats
 
 
 def replace_scripts(offsets, table, scripts, where):
@@ -187,7 +222,7 @@ def main(argv):
             sheets[sid] = (round(hitbox['base'] * 8), round(hitbox['height'] * 16), flags)
         return sheets[sid]
 
-    base, rom_offsets, rom_table, enemies = rom_tables(disasm, release)
+    base, rom_offsets, rom_table, enemies, enemy_stats = rom_tables(disasm, release)
 
     speeds = rules['speeds']
     chest = sprite_id(rules['chest']['sprite'])
@@ -227,6 +262,8 @@ def main(argv):
         for at in range(0, len(blob), 32):
             out.append('B ' + bytes(blob[at:at + 32]).hex())
         out.append('E ' + ' '.join('%d' % enemy for enemy in enemies))
+        # EnemyStats' records (T), without the $FF that ends them
+        out.append('T ' + bytes(enemy_stats).hex())
 
         def behaviour(index):  # LoadSpriteBehaviour: (BehavCmd, BehavParam)
             at = sum(offsets[:index])

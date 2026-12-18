@@ -1,0 +1,38 @@
+# RepeatBegin and RepeatEnd: Room359's crushing spiked balls (slots 1 and 3; b814: RepeatBegin 6,
+# Pause 5, MoveDownUntilCollision, PlaySound 88, MoveUpAbsolute 3, MoveRelative 16, RepeatEnd,
+# Turn180, GoToInstruction 1; b836 the same with RepeatBegin 2 and MoveUpAbsolute 4;
+# spritebehaviours.asm:2239-2258). Each round takes 54 frames: the MoveRelative ends on frame 53 + 54n
+# (RepeatEnd loaded), and the next tick RepeatEnd counts down and goes back to the block's start, the
+# Pause, which runs at once (5 to 4). Slot 3's count runs out on frame 108 (RepeatEnd on into Turn180:
+# SE to NW, the goto loaded), and the next tick the goto's RepeatBegin 2 starts the count again (its
+# rounds a frame later from then on: RepeatEnd loaded on frame 162): out again on frame 217. Slot 1's
+# six rounds end on frame 324.
+id: S-BC7
+name: Repeated crushes
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 359
+player: {x: 712, y: 392, z: 48, facing: SW}
+frames: 330
+input:
+  - {frames: 330, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 329, equals: 814}
+  - {field: slot1.offset, from: 0, values: [2, 2]}
+  - {field: slot1.param, from: 0, values: [4, 3]}
+  - {field: slot1.offset, from: 52, values: [9, 11, 2, 2]}
+  - {field: slot1.param, from: 53, values: [35, 4, 3]}
+  - {field: slot1.cx, from: 52, values: [462, 464, 464]}
+  - {field: slot1.offset, from: 107, values: [11, 2]}
+  - {field: slot1.offset, from: 269, values: [11, 2]}
+  - {field: slot1.facing, from: 0, to: 323, equals: 64}
+  - {field: slot1.offset, from: 323, values: [11, 13, 2, 2]}
+  - {field: slot1.facing, from: 324, to: 329, equals: 192}
+  - {field: slot1.cx, from: 323, values: [624, 624, 624]}
+  - {field: slot3.script, from: 0, to: 329, equals: 836}
+  - {field: slot3.offset, from: 107, values: [11, 13, 2, 2]}
+  - {field: slot3.param, from: 108, values: [243, 4, 3]}
+  - {field: slot3.facing, from: 107, values: [64, 192, 192]}
+  - {field: slot3.offset, from: 162, values: [11, 2]}
+  - {field: slot3.offset, from: 216, values: [11, 13, 2]}
+  - {field: slot3.facing, from: 216, values: [192, 64, 64]}
+  - {field: sounds, from: 22, equals: "$58 $58 $58"}

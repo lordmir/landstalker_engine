@@ -820,6 +820,13 @@ namespace
         overlap.flag_bytes = {{0x27, 0x01}};
         CHECK_EQ(GameRules::NewGame(Rules(), overlap, MaxOf(maxima)).flags.Byte(0x27), 0x01);
         CHECK(Throws([&] { GameState bad(nullptr, MaxOf(maxima)); }));
+        // Rules whose HUD item or Life Stock isn't one of their items
+        GameStateRules past = *Rules();
+        past.hud_item = 64;
+        CHECK(Throws([&] { GameState bad(std::make_shared<const GameStateRules>(past), MaxOf(maxima)); }));
+        past = *Rules();
+        past.life_stock_item = 64;
+        CHECK(Throws([&] { GameState bad(std::make_shared<const GameStateRules>(past), MaxOf(maxima)); }));
     }
 
     void Debug()

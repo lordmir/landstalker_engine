@@ -1,0 +1,35 @@
+# MoveUpUntilCollision against a sprite overhead: Room068's chef (Speed 2, Height 32) on
+# `DisableGravity, MoveUpUntilCollision, Pause 4, MoveDownUntilCollision`, a no-gravity crate injected
+# above it (slot 6, z 65). The game has no ceiling for it but sprites (spritebehaviours.asm:1663-1673
+# checks CheckZMoveCollision alone). The chef rises 2 a tick (ACT_JUMP) to z 32 (z_end 63, frame 15);
+# frame 16's step to z_end 65 meets the crate: undone, the next command loaded (LoadNextCmd 1). From
+# frame 21 MoveDownUntilCollision lowers it 2 a tick to the floor (z 0, frame 36); frame 37's step
+# borrows (0 < 2): landed, Pause 255 loaded. The crate never moves.
+id: S-BZ11
+name: Up until a sprite overhead
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [DisableGravity, MoveUpUntilCollision, {Pause: {Ticks: 4}}, MoveDownUntilCollision, {Pause: {Ticks: 255}}]
+entities:
+  - {inject: {type: 22, x: 344, y: 232, z: 65, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot1.z, from: 0, values: [2, 4, 6]}
+  - {field: slot1.cmd, from: 0, to: 15, equals: 0x3F}
+  - {field: slot1.action, from: 0, to: 15, equals: 0x20}
+  - {field: slot1.z, from: 14, values: [30, 32, 32]}
+  - {field: slot1.z_end, from: 15, to: 20, equals: 63}
+  - {field: slot1.cmd, from: 16, to: 19, equals: 0}
+  - {field: slot1.param, from: 16, values: [4, 3]}
+  - {field: slot1.action, from: 16, to: 20, equals: 0}
+  - {field: slot1.cmd, from: 20, to: 36, equals: 0x40}
+  - {field: slot1.z, from: 20, values: [32, 30, 28]}
+  - {field: slot1.action, from: 21, to: 36, equals: 0x10}
+  - {field: slot1.z, from: 35, values: [2, 0, 0]}
+  - {field: slot1.cmd, from: 37, equals: 0}
+  - {field: slot1.param, from: 37, equals: 255}
+  - {field: slot6.z, from: 0, to: 39, equals: 65}

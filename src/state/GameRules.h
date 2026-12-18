@@ -39,10 +39,12 @@ namespace GameRules
     // Life Stock no longer shows from 99 hearts, ItemHideRules::life_stock_max_health)
     void AddToMaxHealth(GameState& state, uint16_t amount);
 
-    // A Life Stock's gain (GetItem's, and the chest's _chLifestock, playeractions.asm): the rules'
-    // life_stock_max_health_gain (AddToMaxHealth), then life_stock_health_gain (AddHealth). Nothing
-    // goes in the inventory. A chest's Life Stock takes this path alone: it never calls GetItem, so
-    // it sets no sold flag.
+    // GetItem's Life Stock gain: the rules' life_stock_max_health_gain (AddToMaxHealth), then
+    // life_stock_health_gain (AddHealth). Nothing goes in the inventory. A chest's Life Stock
+    // (_chLifestock, playeractions.asm:931-946) has its own code and operands (cmpi.b #$3E, then
+    // two move.w #$0100 before AddToMaxHealth and AddHealth), not read yet: until chests are, they
+    // are taken to be GetItem's (they are in every release), and a chest's gain is this too. A
+    // chest never calls GetItem, so it sets no sold flag.
     void GainLifeStock(GameState& state);
     // GetItem (scriptfuncs_items.asm), as shops and scripts give items: the rules' Life Stock gains
     // (GainLifeStock), then sets the room's sold flag (SetLifestockSoldFlag: the loaded room's

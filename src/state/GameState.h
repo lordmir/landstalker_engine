@@ -16,15 +16,21 @@
 // (Transient). The game's routines that change it are GameRules'. The engine keeps one per assets
 // source it loads (main's Init): nothing is shared between two.
 //
-// Not kept, because the game works them out again: the player's defence (UpdatePlayerDefence, from
-// the armour worn, at every room load and every change of equipment: GameRules::PlayerDefence) and
-// the original room (g_OriginalRoom: RoomInfo::original of the room). Not kept yet, as nothing reads
-// it: the attack strength (Player_AttackStrength), and the clock (g_FrameCount...: play_frames
-// counts the engine's frames).
+// Not kept, because the game works it out again: the player's defence (UpdatePlayerDefence, from
+// the armour worn, at every room load and every change of equipment: GameRules::PlayerDefence). Not
+// kept yet, as nothing reads them: the attack strength (Player_AttackStrength), the clock
+// (g_FrameCount...: play_frames counts the engine's frames), and the original room (g_OriginalRoom).
+// That one is saved state, not RoomInfo::original of the room: SaveGameRamPtrs saves it, and the
+// game writes it on its own (the warps' LookupWarpDestination, only when a WarpTbl entry matches;
+// falls, ladders, _massanRescue, the debug menu, dialogue scripts, and the intro's CSA_0112, which
+// leaves it ROOM_INTRO_5 when the game proper starts in room 148, which has no warps). It needs a
+// field of its own before saves, the speakers' RoomDialogueTable lookup, shop prices or the island
+// map read it.
 struct GameState
 {
-    // rules: not null (std::invalid_argument). max_quantity: each item's maximum count (the
-    // archive's EntityType::ItemProperties::max_quantity), as Inventory takes it.
+    // rules: not null, its hud_item and life_stock_item among its inventory_items
+    // (std::invalid_argument). max_quantity: each item's maximum count (the archive's
+    // EntityType::ItemProperties::max_quantity), as Inventory takes it.
     GameState(std::shared_ptr<const GameStateRules> rules, std::function<uint8_t(uint16_t item)> max_quantity);
 
     std::shared_ptr<const GameStateRules> rules;

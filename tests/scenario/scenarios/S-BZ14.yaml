@@ -1,0 +1,43 @@
+# Riders on rising sprites: two no-gravity crates injected in Room068 (Speed 1) on
+# `MoveUpRelative 16, MoveUpAbsolute 2 (Z 32), Pause 4, MoveDownAbsolute 1 (Z 16), MoveUpTimed 8,
+# MoveDownTimed 8`; the player stands on slot 6 (z 16), a third crate (with gravity, slot 8) on slot 7.
+# Both rise 1 a tick (ACT_JUMP) to 16 (frame 15) and 32 (frame 31) and the riders go up with them
+# (gameloop.asm:39 MoveWithPlatformZ, :41 MoveSpritesWithPlatforms). Going down (ACT_FALL, frames
+# 36..51) the player follows slot 6 (:39), while slot 8 falls by gravity a frame behind (no longer
+# underneath). MoveUpTimed (frame 52) then finds slot 8 where slot 7 steps: blocked, undone and
+# counted (spritebehaviours.asm:1546-1551) - so slot 7 ends a step lower than slot 6 (15 to 16).
+id: S-BZ14
+name: Riders on rising crates
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  253: [{MoveUpRelative: {Steps: 16}}, {MoveUpAbsolute: {Z: 2}}, {Pause: {Ticks: 4}}, {MoveDownAbsolute: {Z: 1}}, {MoveUpTimed: {Ticks: 8}}, {MoveDownTimed: {Ticks: 8}}, {Pause: {Ticks: 255}}]
+entities:
+  - {inject: {type: 22, x: 344, y: 280, z: 0, facing: NE, speed: 1, behaviour: 253, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 296, y: 280, z: 0, facing: NE, speed: 1, behaviour: 253, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 296, y: 280, z: 16, facing: NE, speed: 0}}
+player: {x: 344, y: 280, z: 16, facing: SW}
+frames: 80
+input:
+  - {frames: 80, buttons: []}
+expect:
+  - {field: slot6.z, from: 0, values: [1, 2, 3]}
+  - {field: slot6.z, from: 14, values: [15, 16, 17]}
+  - {field: slot6.cmd, from: 15, to: 30, equals: 0x3C}
+  - {field: slot6.z, from: 30, values: [31, 32, 32]}
+  - {field: slot6.action, from: 0, to: 31, equals: 0x20}
+  - {field: slot6.action, from: 36, to: 51, equals: 0x10}
+  - {field: slot6.z, from: 50, values: [17, 16, 17, 18]}
+  - {field: player.underneath, from: 0, to: 79, equals: 6}
+  - {field: player.z, from: 0, values: [17, 18, 19]}
+  - {field: player.z, from: 31, values: [48, 48]}
+  - {field: player.z, from: 36, values: [47, 46, 45]}
+  - {field: player.z, from: 67, to: 79, equals: 32}
+  - {field: slot8.underneath, from: 0, to: 36, equals: 7}
+  - {field: slot8.z, from: 0, values: [17, 18, 19]}
+  - {field: slot8.z, from: 31, values: [48, 48]}
+  - {field: slot8.underneath, from: 37, values: [-1, -1]}
+  - {field: slot8.z, from: 36, values: [48, 47, 46]}
+  - {field: slot7.z, from: 51, values: [16, 16, 17]}
+  - {field: slot7.z, from: 67, to: 79, equals: 15}
+  - {field: slot6.z, from: 67, to: 79, equals: 16}

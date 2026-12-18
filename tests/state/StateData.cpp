@@ -6,7 +6,12 @@
 //       as the game does: flag $13B set then cleared, flag byte $3B = 3, the Statue of Jypta
 //       carried with none, room 148 at $20, $26 (sub-cell 8, 8), z $90, facing south-west.
 //   T12 Every room of the release, loaded at that new game: no item and no Life Stock hidden as the
-//       room loads (InitialiseSprites' rules, GameRules::LoadTimeItemHides).
+//       room loads (InitialiseSprites' rules, GameRules::LoadTimeItemHides). And with every item
+//       (the debug menu's all items: StateDebug::GiveAllItems), first with the Life Stocks' sold
+//       flags clear, then set: the items hidden are InitialiseSprites' own (AsmModel.h, on the
+//       room's entities with their types' graphics), some of them in every release.
+//   And the assets' own values (AssetSource: an archive's state/ files and keys, or liblandstalker's
+//   read of a ROM) are those the ROM's bytes give, and the engine's new game (MakeNewGame) is T8's.
 //
 //   state_data_test DISASSEMBLY_DIR [RELEASE=ASSETS ...]
 //
@@ -15,10 +20,13 @@
 // Nothing is written. Exits 1 if a check fails.
 
 #include "../collision/Check.h"
+#include "AsmModel.h"
 #include "RomOracle.h"
 
 #include "AssetSource.h"
+#include "NewGame.h"
 #include "state/GameRules.h"
+#include "state/StateDebug.h"
 
 #include <cstdio>
 #include <exception>
@@ -36,7 +44,7 @@ namespace
     rom_oracle::Values Expected()
     {
         rom_oracle::Values v;
-        v.state = {512, 64, 512, 800, 0x01, 0x02F, 0xFFFF, 0x3200, 62, 0x100, 0x100};
+        v.state = {512, 64, 512, 800, 0x01, 0x02F, 0xFFFF, 0x3200, 62, 0x100, 0x100, 0};
         v.new_game.location = {139, {0x3E, 0x18, 8, 8, 0x90, Facing::NORTH_EAST}};
         v.new_game.health = 0x3FF;
         v.new_game.max_health = 0x3FF;
@@ -84,6 +92,26 @@ namespace
             CHECK_MSG(false, name + "can't open " + assets_path.string() + ": " + e.what());
             return;
         }
+        // The assets' values, as the engine reads them: the ROM's
+        CHECK_MSG(assets->GetGameStateError().empty(), name + "the assets' game state: " + assets->GetGameStateError());
+        if (assets->GetGameStateError().empty())
+        {
+            CHECK_MSG(assets->GetGameStateRules() == values.state, name + "the assets' state rules are the ROM's");
+            CHECK_MSG(assets->GetNewGameRules() == values.new_game, name + "the assets' new game is the ROM's");
+            const EntitySpawnRules& spawn = assets->GetEntitySpawnRules();
+            CHECK_MSG(spawn.life_stock_item == values.hides.life_stock_item &&
+                          spawn.life_stock_max_health == values.hides.life_stock_max_health &&
+                          spawn.item_limit_exempt_room == values.hides.item_limit_exempt_room,
+                      name + "the assets' spawn rules' Life Stock and exempt room are the ROM's");
+            const RoomMusic& music = assets->GetRoomMusic();
+            CHECK_MSG(music.silent_while_flag == values.silent_while_flag && music.swaps == values.swaps,
+                      name + "the assets' room music flags are the ROM's");
+            const auto made = MakeNewGame(*assets);
+            CHECK_MSG(!made->flags.IsSet(0x13B) && (made->flags.SetIds() == std::vector<uint16_t>{472, 473}) &&
+                          made->inventory.Quantity(29) == 0 && made->location == values.new_game.intro_end.location &&
+                          made->health == 0x3FF && made->max_health == 0x3FF,
+                      name + "the engine's new game");
+        }
         const EntityTypes& types = assets->GetEntityTypes();
         const uint16_t first_item = assets->GetEntitySpawnRules().first_item_type;
         const auto max_quantity = [types, first_item](uint16_t item) -> uint8_t
@@ -117,7 +145,42 @@ namespace
         CHECK_MSG(state.gold == 0 && (state.equipped == std::array<std::optional<uint16_t>, 4>{}), name + "nothing else");
 
         // T12
-        int rooms = 0, placed = 0, life_stocks = 0, without_flag = 0;
+        // The game's item checks on a room (loadroomsprites.asm:135-190), each entity as its slot
+        // holds it: an item by its type, anything else by its type's graphic (contents 0)
+        const auto oracle_hides = [&](const GameState& at, const RoomGraphics& room)
+        {
+            asm_model::Ram ram;
+            for (uint16_t item = 0; item < at.inventory.Count() && item < ram.item_properties.size(); ++item)
+            {
+                ram.item_properties[item] = at.inventory.MaxQuantity(item);
+                asm_model::UpdateItemQtyInInventory(ram, item, at.inventory.Stored(item));
+            }
+            for (std::size_t byte = 0; byte < ram.flags.size() && byte < at.flags.ByteCount(); ++byte)
+            {
+                ram.flags[byte] = at.flags.Byte(byte);
+            }
+            ram.max_health = at.max_health;
+            std::vector<asm_model::Sprite> table;
+            for (const RoomEntity& entity : room.entities)
+            {
+                asm_model::Sprite sprite;
+                sprite.type = static_cast<uint8_t>(entity.type);
+                const auto type = types.find(entity.type);
+                sprite.graphic = type != types.end() ? type->second.sprite : 0;
+                table.push_back(sprite);
+            }
+            asm_model::InitialiseSpriteItems(ram, {room.info.index, room.info.lifestock_flag}, table);
+            std::vector<bool> hidden;
+            for (const auto& sprite : table)
+            {
+                hidden.push_back(sprite.x == 0x7F);
+            }
+            return hidden;
+        };
+        GameState all_items = state;
+        StateDebug::GiveAllItems(all_items);
+        GameState all_sold = all_items;
+        int rooms = 0, placed = 0, life_stocks = 0, without_flag = 0, hidden_all = 0, hidden_sold = 0;
         for (std::size_t index = 0; index < assets->GetRoomCount(); ++index)
         {
             RoomGraphics room;
@@ -146,10 +209,28 @@ namespace
                 CHECK_MSG(!hides.parked_x[i], name + "room " + std::to_string(index) + "'s entity " + std::to_string(i) +
                                                   " is hidden at a new game");
             }
+            CHECK_MSG(hides.parked_x == oracle_hides(state, room), name + "room " + std::to_string(index) + ": the game's hides at a new game");
+            // Every item carried, the Life Stocks' sold flags clear, then this room's set
+            const auto all = GameRules::LoadTimeItemHides(all_items, values.hides, room.info.index, items, room.info.lifestock_flag);
+            CHECK_MSG(all.parked_x == oracle_hides(all_items, room), name + "room " + std::to_string(index) + ": the game's hides with every item");
+            if (room.info.lifestock_flag)
+            {
+                all_sold.flags.Set(*room.info.lifestock_flag);
+            }
+            const auto sold = GameRules::LoadTimeItemHides(all_sold, values.hides, room.info.index, items, room.info.lifestock_flag);
+            CHECK_MSG(sold.parked_x == oracle_hides(all_sold, room),
+                      name + "room " + std::to_string(index) + ": the game's hides with every item, its Life Stock sold");
+            for (std::size_t i = 0; i < all.parked_x.size(); ++i)
+            {
+                hidden_all += all.parked_x[i] ? 1 : 0;
+                hidden_sold += sold.parked_x[i] ? 1 : 0;
+            }
         }
         CHECK_MSG(rooms > 0, name + "no rooms");
-        std::printf("%s%d rooms, %d items placed (%d Life Stocks; in %d rooms without a sold flag in RoomInfo)\n",
-                    name.c_str(), rooms, placed, life_stocks, without_flag);
+        CHECK_MSG(hidden_all > 0 && hidden_sold > hidden_all, name + "every item hides some, and the Life Stocks sold more");
+        std::printf("%s%d rooms, %d items placed (%d Life Stocks; in %d rooms without a sold flag in RoomInfo); with every item "
+                    "%d hidden, %d with the Life Stocks sold\n",
+                    name.c_str(), rooms, placed, life_stocks, without_flag, hidden_all, hidden_sold);
     }
 }
 

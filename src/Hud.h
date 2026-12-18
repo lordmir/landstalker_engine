@@ -3,36 +3,45 @@
 
 #include "UIBox.h"
 #include "VisualEffect.h"
+#include "state/GameState.h"
 #include <algorithm>
+#include <memory>
 
+// How many digits the HUD shows each number in: a number that needs more shows as all nines, as the
+// game's do (GameRules::SaturateDigits). The defaults are the game's (RefreshGoldHUD,
+// UpdateCurrentHealthHUD and RefreshMaxHealthHUD, UpdateEkeEkeHUD: hud.asm), which its HUD's tiles
+// have room for; more can be asked for, to see past the game's limits. The hearts' gauge shows as
+// many hearts as heart_digits can count.
+struct HudOptions
+{
+    unsigned int gold_digits = 4;
+    unsigned int heart_digits = 2;
+    unsigned int ekeeke_digits = 1;
+};
+
+// The status bar along the top of the screen: the sword's charge, the hearts (current and maximum,
+// as a gauge and in digits), the EkeEke carried (the count of the state's GameStateRules::hud_item,
+// UpdateEkeEkeHUD's) and the gold, read from the game's state as it is drawn. With no state it
+// shows nothing.
 class Hud : public UIBox
 {
 public:
-    Hud(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, unsigned int x = 0, unsigned int y = 0, unsigned int width = 38, unsigned int height = 1, float x_scale = 2.0f, float y_scale = 2.0f);
+    Hud(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, unsigned int x = 0, unsigned int y = 0, unsigned int width = 38, unsigned int height = 1, float x_scale = 2.0f, float y_scale = 2.0f, HudOptions options = {});
     virtual ~Hud() = default;
 
-    void SetCurrentEkeeke(unsigned int ekeeke) { current_ekeeke = ekeeke; }
-    unsigned int GetCurrentEkeeke() const { return current_ekeeke; }
-    void SetMagicSwordCharge(double charge) { magic_sword_charge = charge; }
-    double GetMagicSwordCharge() const { return magic_sword_charge; }
-    void SetGold(unsigned int g) { gold = std::max(0U, g); }
-    unsigned int GetGold() const { return gold; }
-    void SetCurrentHealth(unsigned int health) { current_health = health; }
-    unsigned int GetCurrentHealth() const { return current_health; }
-    void SetMaxHealth(unsigned int health) { max_health = health; }
-    unsigned int GetMaxHealth() const { return max_health; }
+    // The state shown (null: nothing), read each time the HUD is drawn
+    void SetState(std::shared_ptr<const GameState> shown) { state = std::move(shown); }
+    virtual void Draw(SDL_Renderer* renderer) override;
 
-    static constexpr unsigned int GOLD_CAP = 99999;
-    static constexpr unsigned int HEALTH_CAP = 200;
-    static constexpr unsigned int HEARTS_CAP = 200;
-    static constexpr unsigned int EKEEKE_CAP = 99;
+    // The gauge's layout: a small heart for each of the first 10 hearts, a medium one for each 10
+    // up to 50, and a large one for each 50 past that
     static constexpr unsigned int HP_PER_SMALL_HEART = 1;
     static constexpr unsigned int HP_PER_MEDIUM_HEART = 10;
     static constexpr unsigned int HP_PER_LARGE_HEART = 50;
     // Show its colours as an effect has them (the Nole warp's whitening covers the status bar too:
     // see VisualEffect::Line::STATUS_BAR)
     void ShowEffect(const VisualEffect& effect);
-    // The narrowest the HUD can be and still fit everything (at the caps), without the gaps between
+    // The narrowest the HUD can be and still fit everything (all its digits), without the gaps between
     // its parts: it widens itself to this. (It fits the narrowest view, the Mega Drive's 320 pixels.)
     unsigned int GetMinimumInternalWidthTiles() const;
     // And with every gap between the parts
@@ -69,11 +78,22 @@ private:
     static constexpr unsigned int BORDER_WIDTH = 1;
     static constexpr unsigned int HEIGHT_TILES = 1; // One row, plus the borders the glyphs' bottom halves overlap
 
-    unsigned int current_ekeeke = 0;
-    double magic_sword_charge = 0.0;
-    unsigned int gold = 0;
-    unsigned int current_health = 0;
-    unsigned int max_health = 0;
+    // The numbers shown, from the state (all 0 without one), each as the HUD's digits show it
+    struct Shown
+    {
+        unsigned int gold = 0;
+        unsigned int ekeeke = 0;
+        unsigned int hearts = 0;     // GameRules::DisplayedHearts of the health
+        unsigned int max_hearts = 0; // And of the maximum
+        double sword_charge = 0.0;   // 0 to 1
+    };
+    Shown GetShown() const;
+    // The most hearts the gauge and the digits show
+    unsigned int GetHeartsCap() const;
+
+    HudOptions options;
+    std::shared_ptr<const GameState> state;
+    Shown shown; // As PrepareTilemap last drew it
 };
 
 #endif // _HUD_H_

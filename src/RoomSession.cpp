@@ -1,5 +1,7 @@
 #include "RoomSession.h"
+#include "RoomMusic.h"
 #include "SoundIds.h"
+#include "state/GameRules.h"
 #include "SpriteOrder.h"
 
 #include <algorithm>
@@ -32,9 +34,11 @@ namespace
     constexpr int GAME_SPRITES_BOTTOM = 128;
 }
 
-RoomSession::RoomSession(RoomLoader loader, const PhysicsRules& physics, const RoomMusic& music, RoomEntities::Data entity_data)
+RoomSession::RoomSession(RoomLoader loader, const PhysicsRules& physics, const RoomMusic& music, RoomEntities::Data entity_data,
+                         std::shared_ptr<GameState> state)
     : loader(std::move(loader))
-    , tree_warp_track(music.tree_warp_track)
+    , music(music)
+    , state(std::move(state))
     , player(physics)
     , entities(std::move(entity_data))
 {
@@ -42,13 +46,13 @@ RoomSession::RoomSession(RoomLoader loader, const PhysicsRules& physics, const R
     behaviours = EntityBehaviours(EntityBehaviours::Data{data.behaviours, data.rules, data.types, data.log});
 }
 
-void RoomSession::Enter(RoomGraphics new_room)
+void RoomSession::Enter(RoomGraphics new_room, EnterMode mode)
 {
     const EntityPosition start = FindPlayerStart(new_room);
-    Enter(std::move(new_room), start);
+    Enter(std::move(new_room), start, mode);
 }
 
-void RoomSession::Enter(RoomGraphics new_room, const EntityPosition& start)
+void RoomSession::Enter(RoomGraphics new_room, const EntityPosition& start, EnterMode mode)
 {
     player.Enter(new_room, start);
     tiles.Reset(new_room);
@@ -62,9 +66,11 @@ void RoomSession::Enter(RoomGraphics new_room, const EntityPosition& start)
     resume = Pause::NONE;
     menu_closed = false;
     darkness = 0;
+    load_beeps = 0;
+    load_music.reset();
     events = Events{};
     // The room's sprites, as the game loads the room (InitSprites, then LoadSprites)
-    ResetEntities();
+    LoadRoomState(mode);
     ListSprites();
 }
 
@@ -84,13 +90,33 @@ void RoomSession::Leave()
     resume = Pause::NONE;
     menu_closed = false;
     darkness = 0;
+    load_beeps = 0;
+    load_music.reset();
     events = Events{};
+}
+
+void RoomSession::LoadRoomState(EnterMode mode)
+{
+    // LoadRoom_0 (mapload.asm:157-184): the state's bookkeeping first (the scratch flags, the duel's
+    // health, the room visited), then the sprites (InitSprites), then the music (LoadRoomMusic)
+    if (state && mode == EnterMode::GAME)
+    {
+        GameRules::OnRoomLoad(*state, room->info.visit_flag);
+    }
+    ResetEntities();
+    // The room's track (RoomInfo::music, its music index's) as the flags change it; while the
+    // silent flag is set nothing starts and g_BGM stays as it was. With no state, the room's track.
+    events.music = state ? SelectRoomMusicTrack(music, room->info.music, state->flags) : std::optional<uint8_t>(room->info.music);
+    if (events.music)
+    {
+        bgm = events.music;
+    }
 }
 
 void RoomSession::ResetEntities()
 {
     // Their bodies follow the player's, in room order (InitSprites)
-    entities.Reset(*room, story);
+    entities.Reset(*room, state.get());
     SpriteList& bodies = player.GetSprites();
     bodies.resize(1);
     for (std::size_t i = 0; i < entities.GetEntities().size(); ++i)
@@ -140,7 +166,8 @@ void RoomSession::ListSprites()
     {
         const RoomEntities::Entity& entity = all[i];
         // (Parked out of the room by a pit, it shows where it was, as a hidden one)
-        const bool hidden = entity.hidden || entity.hidden_by_flags || entity.parked;
+        // (IF_NO_DRAW too: ProjectSpriteToScreen skips it as it does SF_HIDDEN)
+        const bool hidden = entity.hidden || entity.no_draw || entity.hidden_by_flags || entity.parked;
         if (!entity.drawable || (!show_hidden && hidden))
         {
             continue;
@@ -259,7 +286,8 @@ void RoomSession::ContinueGameFrame()
     ClearSpriteActions(bodies);                                             // :33 HandleAttack's clear
     FindSpritesUnderneath(bodies, hit);                                     // :35
     ResetSpriteActions(bodies, cells, min_height, player.GetRules());       // :36 gravity
-    behaviours.Run(bodies, cells, random, hit);                             // :37 UpdateEntities
+    behaviours.Run(bodies, cells, random, hit, player.GetRules(),           // :37 UpdateEntities
+                   static_cast<uint8_t>(frame_counter));
     ValidateSpritesUnderneath(bodies, hit);                                 // :38
     player.FollowSupportZ();                                                // :39 MoveWithPlatformZ
     player.FollowSupportXY();                                               // :40 MoveWithPlatform
@@ -273,9 +301,27 @@ void RoomSession::ContinueGameFrame()
     const auto& all = entities.GetEntities();
     for (std::size_t i = 0; i < all.size(); ++i)
     {
+        if (behaviours.TakeSpawnFlip(i))
+        {
+            entities.FlipAsSpawned(i);
+        }
+        if (behaviours.TakeAnimationRestart(i))
+        {
+            entities.RestartAnimation(i);
+        }
         entities.Sync(i, bodies[i + 1], room->map, behaviours.TakePoseReset(i));
+        if (behaviours.TakeRotationPose(i))
+        {
+            entities.SetRotationPose(i);
+        }
     }
     FinishGameFrame();
+    // The scripts' sounds (PlaySound) after the player's: the game queues those before
+    // UpdateEntities (:30, :32), which QueueSoundsOfTick has queued by now
+    const std::vector<uint8_t>& queued = behaviours.GetSounds();
+    events.script_sounds_at = events.sounds.size();
+    events.script_sound_count = queued.size();
+    events.sounds.insert(events.sounds.end(), queued.begin(), queued.end());
 }
 
 void RoomSession::FinishGameFrame()
@@ -380,7 +426,8 @@ void RoomSession::Tick(const Joypad& pad)
     }
     // HandleFloorWarpPad selects both halves in the departure room, before looking up the exit: the
     // Nole warp in its room (cmpi.w #ROOM_NOLE_WARP,(g_CurrentRoom)), else the tree warp while its
-    // track plays (cmpi.b #SND_MusicTreeWarp,(g_BGM): the room's music, as the story hasn't changed it)
+    // track plays (cmpi.b #SND_MusicTreeWarp,(g_BGM): the music the rooms last started, which a room
+    // entered while the story keeps them silent leaves as it was)
     using Id = VisualEffect::Id;
     const auto warp = [](Id id) { return Step{Step::Kind::WARP_EFFECT, VisualEffect::Duration(id), id}; };
     Step out{Step::Kind::FADE_OUT, FADE_FRAMES};
@@ -392,7 +439,7 @@ void RoomSession::Tick(const Joypad& pad)
             out = warp(Id::NOLE_OUT);
             in = warp(Id::NOLE_IN);
         }
-        else if (room->info.music == tree_warp_track)
+        else if (bgm == music.tree_warp_track)
         {
             out = warp(Id::TREE_OUT);
             in = warp(Id::TREE_IN);
@@ -490,6 +537,17 @@ void RoomSession::RunStep()
                 return; // Couldn't: the change is over
             }
         }
+        // A Life Stock with no sold flag: a beep a frame, then the room's music
+        if (load_beeps > 0)
+        {
+            events.sounds.push_back(SND_SWORD_HIT);
+            --load_beeps;
+        }
+        else if (load_music)
+        {
+            events.music = load_music;
+            load_music.reset();
+        }
         break;
     case Step::Kind::FADE_IN:
         // A step lighter every 3 frames, from 6 to as it was (FadeInFromDarkness)
@@ -501,7 +559,8 @@ void RoomSession::RunStep()
         break;
     }
     ++step_frame;
-    if (step.kind == Step::Kind::MENU ? menu_closed : step_frame == step.frames)
+    // (The load's own count: Load may have made it longer)
+    if (step.kind == Step::Kind::MENU ? menu_closed : step_frame == steps.front().frames)
     {
         steps.pop_front();
         step_frame = 0;
@@ -537,8 +596,15 @@ void RoomSession::Load()
         room = std::move(next);
         room_index = change.room;
         events.room_changed = true;
-        ResetEntities();
+        LoadRoomState(EnterMode::GAME);
         ListSprites();
+        if (entities.LifeStockWithoutFlag())
+        {
+            load_beeps = LIFE_STOCK_BEEPS;
+            load_music = events.music;
+            events.music.reset();
+            steps.front().frames += LIFE_STOCK_BEEPS;
+        }
     }
     catch (const std::exception& e)
     {
@@ -558,6 +624,8 @@ void RoomSession::Load()
         resume = Pause::NONE;
         menu_closed = false;
         darkness = 0;
+        load_beeps = 0;
+        load_music.reset();
     }
 }
 
@@ -613,7 +681,7 @@ bool RoomSession::IsBusy() const
 
 bool RoomSession::CanOpenMenu() const
 {
-    return room && player.IsInRoom() && steps.empty();
+    return room && player.IsInRoom() && steps.empty() && !(state && state->transient.menu_locked);
 }
 
 bool RoomSession::InMenu() const

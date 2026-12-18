@@ -1,0 +1,32 @@
+# Vertical behaviours in a real room: Room230 (Verla Mine's jumping puzzle), six platforms on b72:
+# MoveUpRelative 48, MoveDownRelative 48, GoToInstruction 1 (spritebehaviours.asm:1503-1515,
+# :1555-1567); slots 1, 2, 5 at Speed 1 from z 112, slots 3, 4, 6 at Speed 2 from z 80. The player
+# stands on slot 3 (its z_end 95 + 1). Each tick steps Z by Speed and counts down; the 48th step
+# loads the next command (LoadNextCmd 2): slot 3 tops out at 80 + 96 = 176 on frame 47, is back at
+# 80 on frame 95 (the goto loaded), and frame 96's tick runs the goto and the first step up at once.
+# The player rides it up and down, 16 above it (gameloop.asm:39 MoveWithPlatformZ).
+id: S-BZ2
+name: Verla's rising platforms
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 230
+player: {x: 520, y: 408, z: 96, facing: NE}
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+expect:
+  - {field: slot3.z, from: 0, values: [82, 84, 86]}
+  - {field: slot3.param, from: 0, values: [47, 46, 45]}
+  - {field: slot3.action, from: 0, to: 47, equals: 0x20}
+  - {field: slot3.z, from: 46, values: [174, 176, 174, 172]}
+  - {field: slot3.cmd, from: 47, to: 94, equals: 0x31}
+  - {field: slot3.action, from: 48, to: 95, equals: 0x10}
+  - {field: slot3.z, from: 94, values: [82, 80, 82, 84]}
+  - {field: slot3.cmd, from: 95, equals: 0x12}
+  - {field: slot3.cmd, from: 96, equals: 0x30}
+  - {field: slot1.z, from: 0, values: [113, 114, 115]}
+  - {field: slot1.z, from: 46, values: [159, 160, 159]}
+  - {field: slot4.z, from: 47, equals: 176}
+  - {field: player.underneath, from: 0, to: 199, equals: 3}
+  - {field: player.z, from: 0, values: [98, 100, 102]}
+  - {field: player.z, from: 47, values: [192, 190]}
+  - {field: player.z, from: 95, values: [96, 98]}

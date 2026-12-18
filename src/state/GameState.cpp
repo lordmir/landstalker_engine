@@ -1,6 +1,7 @@
 #include "GameState.h"
 
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace
@@ -10,6 +11,12 @@ namespace
         if (!rules)
         {
             throw std::invalid_argument("A game state needs its rules");
+        }
+        // The items its routines name are among its items (as AssetSource checks the archive's)
+        if (rules->hud_item >= rules->inventory_items || rules->life_stock_item >= rules->inventory_items)
+        {
+            throw std::invalid_argument("A game state's HUD item and Life Stock must be among its " +
+                                        std::to_string(rules->inventory_items) + " items");
         }
         return *rules;
     }

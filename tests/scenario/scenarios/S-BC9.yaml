@@ -1,0 +1,30 @@
+# A gate closes once the player is out of it: Room000's four gates (slots 1, 2, 6 and 7, b106:
+# ShowWhenCollisionClear, PlaySound 88, WaitForCondition 2, ...; spritebehaviours.asm:1798-1807,
+# :2329-2333). They spawn hidden; three are clear and show on frame 0, each queuing $58 (the three
+# sounds of frame 0), then stop at WaitForCondition (not run yet). The player stands in slot 2's
+# doorway: it waits (SF_HIDDEN, still on ShowWhenCollisionClear) while they walk NE out of it, and
+# shows on frame 17 with its own $58.
+id: S-BC9
+name: A gate closes behind the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 0
+player: {x: 408, y: 536, z: 32, facing: NE}
+frames: 30
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 20, buttons: [up]}
+expect:
+  - {field: slot1.state_flags, from: 0, to: 29, equals: 0}
+  - {field: slot1.offset, from: 0, to: 29, equals: 3}
+  - {field: slot1.stop, from: 0, to: 29, equals: unsupported}
+  - {field: slot2.state_flags, from: 0, to: 16, equals: 1}
+  - {field: slot2.cmd, from: 0, to: 16, equals: 0x45}
+  - {field: slot2.stop, from: 0, to: 16, equals: none}
+  - {field: slot2.state_flags, from: 17, to: 29, equals: 0}
+  - {field: slot2.offset, from: 17, to: 29, equals: 3}
+  - {field: slot2.stop, from: 17, to: 29, equals: unsupported}
+  - {field: player.cy, from: 16, values: [522, 520]}
+  - {field: sounds, from: 0, equals: "$58 $58 $58"}
+  - {field: sounds, from: 1, to: 16, equals: ""}
+  - {field: sounds, from: 17, equals: "$58"}
+  - {field: sounds, from: 18, to: 29, equals: ""}

@@ -10,12 +10,13 @@
 #include "RoomGraphics.h"
 #include "PaletteAnimator.h"
 #include "SpriteGraphics.h"
-#include "StoryFlags.h"
 #include "TileAnimator.h"
+#include "state/GameState.h"
 
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,21 +40,39 @@
 // EntityBehaviours: so far their moves and turns): each game frame runs the game's steps for the
 // player and the sprites in GameLoop's order (gameloop.asm), and records the player's contact hit
 // without applying it (Events::pending_hit).
+//
+// The game's state (GameState), if it has one, decides which entities show (RoomEntities::Reset),
+// which music each room starts (LoadRoomMusic: Events::music), and whether the menu may open; and
+// each room the game loads does its bookkeeping (GameRules::OnRoomLoad). The session shares the
+// state with its owner (main), which changes it between frames.
 class RoomSession
 {
 public:
     // Load a room by index; throws if it can't
     using RoomLoader = std::function<RoomGraphics(uint16_t)>;
-    // Each room's entities spawn from entities (with none, a room has none), with the story as it
-    // is at the start of a game. The player and the entities move by physics (copied), the release's
-    // (AssetSource::GetPhysicsRules): there's no player without it. Warp pads take the tree warp
-    // while music's tree_warp_track plays (AssetSource::GetRoomMusic).
-    RoomSession(RoomLoader loader, const PhysicsRules& physics, const RoomMusic& music, RoomEntities::Data entities = {});
+    // Each room's entities spawn from entities (with none, a room has none), for state (see
+    // RoomEntities::Reset). The player and the entities move by physics (copied), the release's
+    // (AssetSource::GetPhysicsRules): there's no player without it. Rooms start music's tracks
+    // (copied, AssetSource::GetRoomMusic: see Events::music), and warp pads take the tree warp
+    // while its tree_warp_track plays. state may be null: no game state, so every flag is clear, no
+    // item is hidden as a room loads, rooms start the track of their music index, and nothing is
+    // kept of the rooms gone through.
+    RoomSession(RoomLoader loader, const PhysicsRules& physics, const RoomMusic& music, RoomEntities::Data entities = {},
+                std::shared_ptr<GameState> state = nullptr);
 
+    // How a room is entered from outside the game: as the game loads one (LoadRoom_0's bookkeeping,
+    // GameRules::OnRoomLoad, on the state), or for debugging (Page Up and Down, a reload after a
+    // flag is changed), which changes nothing in the state. Either starts the room's music as the
+    // state's flags choose it (Events::music).
+    enum class EnterMode
+    {
+        GAME,
+        DEBUG,
+    };
     // Show this room, with the player standing in it (see Player::Enter), ending any room change
-    void Enter(RoomGraphics room);
+    void Enter(RoomGraphics room, EnterMode mode = EnterMode::GAME);
     // Or standing at start instead, which should be over the floor
-    void Enter(RoomGraphics room, const EntityPosition& start);
+    void Enter(RoomGraphics room, const EntityPosition& start, EnterMode mode = EnterMode::GAME);
     // No room
     void Leave();
 
@@ -69,6 +88,10 @@ public:
     struct Events
     {
         std::vector<uint8_t> sounds; // Sound effects to start, in order (Audio::PlayEffect's ids)
+        // Where the behaviour scripts' sounds (PlaySound, any id) start in sounds, and how many: they
+        // follow the player's
+        std::size_t script_sounds_at = 0;
+        std::size_t script_sound_count = 0;
         bool room_changed = false;   // GetRoom() has been loaded: show it (it may be the same room again)
         bool doors_opened = false;   // A door's graphic was cleared from GetRoom()'s map: show it again
         bool tiles_changed = false;  // An animation of the room's tiles moved on: see GetTileFrames
@@ -87,6 +110,12 @@ public:
         // then the menu shows (InMenu) until CloseMenu, then the room fades in and the rest of this
         // frame runs, its buttons let go. Open the menu now, so it's ready as the fade ends.
         bool menu_requested = false;
+        // The room entered or loaded this tick started this music (LoadRoomMusic: Audio::
+        // PlayRoomMusic's track, the room's music index's as the flags change it, see
+        // SelectRoomMusic), or none: no room, or the state's silent flag is set (the intro), when
+        // the game starts nothing and the music playing goes on. Usually with room_changed; a load
+        // the Life Stock's beeps hold up (LIFE_STOCK_BEEPS) starts it on a later tick.
+        std::optional<uint8_t> music;
     };
     const Events& GetEvents() const;
 
@@ -105,6 +134,9 @@ public:
     // The visual effect showing (a warp's, or one PlayEffect started), if Active: what it does to
     // the colours, and what it draws
     const VisualEffect& GetTransition() const { return transition; }
+    // The music the rooms last started (g_BGM: see Events::music), if any has. Warp pads take the
+    // tree warp while it is the tree warp's.
+    std::optional<uint8_t> GetMusic() const { return bgm; }
     // Whether the game is stopped: for a room change, the menu, or an effect PlayEffect started
     bool IsBusy() const;
     bool IsChangingRoom() const;
@@ -173,6 +205,13 @@ public:
     // Hold the black for this many frames instead (at least 1), from the next room change: e.g. 17,
     // the game's least, to keep in step with a model of it
     void SetLoadFrames(int frames);
+    // A room that places a Life Stock but has no sold flag, loaded with the maximum health below the
+    // spawn rules' limit, beeps this many times as it loads (InitialiseSprites' _lsBeepLoop,
+    // loadroomsprites.asm:149-158: move.w #$001D,d7; trap #0 SND_SwordHit; WaitUntilVBlank; dbf), a
+    // beep a frame, and its load takes that much longer: the room's music starts after them, as
+    // LoadRoomMusic follows InitSprites. Only as the game loads a room (a door, a pit...): Enter has
+    // no load time. (Code, the same in every release; the game skips it in its debug mode.)
+    static constexpr int LIFE_STOCK_BEEPS = 30;
     static constexpr int DOOR_OPEN_FRAMES = 7;   // Sleep(6)
     static constexpr int FADE_FRAMES = 21;       // 7 steps of 3 frames
     static constexpr int WARP_PAD_FRAMES = VisualEffect::Duration(VisualEffect::Id::PAD);   // WarpPadFx
@@ -185,9 +224,10 @@ public:
     void PlayEffect(VisualEffect::Id id, int frames = 0);
 
     // Whether Start would open the menu now (CheckForMenuOpen's tests): in a room, the game not
-    // stopped. Not done yet, as nothing sets them: the game also won't while the player swings
-    // their sword (g_SwordSwingFrame), while a lift is under way (g_CarryPhase other than 0 or
-    // $17), or while a script forbids it (LPA_NO_MENU in g_LockPlayerActions).
+    // stopped, and the state's menu not locked (LPA_NO_MENU in g_LockPlayerActions:
+    // GameState::Transient::menu_locked). Not done yet, as nothing sets them: the game also won't
+    // while the player swings their sword (g_SwordSwingFrame), or while a lift is under way
+    // (g_CarryPhase other than 0 or $17).
     bool CanOpenMenu() const;
     // Whether the menu shows: the game stopped for it, the screen faded out, until CloseMenu. The
     // joypad is the menu's meanwhile (InventoryModel::Tick), and this session's ticks only count.
@@ -239,6 +279,9 @@ private:
     // (UpdateFrames), the sprites listed (LoadSprites), the room's tiles animate (UpdateAnimTiles,
     // GameLoop), then the frame's sounds
     void FinishGameFrame();
+    // What the game does to the state as it loads a room (GAME), then the room's entities spawn,
+    // with their bodies, and its music is chosen
+    void LoadRoomState(EnterMode mode);
     // The room's entities spawn, with their bodies
     void ResetEntities();
     // List the sprites to show (see GetSprites)
@@ -250,13 +293,14 @@ private:
     bool IsInView(int dx, int dy, const SpriteSheet& sheet) const;
 
     RoomLoader loader;
-    uint8_t tree_warp_track = 0; // RoomMusic::tree_warp_track
+    RoomMusic music;
+    std::shared_ptr<GameState> state;
+    std::optional<uint8_t> bgm; // g_BGM: see GetMusic
     Player player;
     TileAnimator tiles;
     PaletteAnimator palettes;
     RoomEntities entities;
     EntityBehaviours behaviours;
-    StoryFlags story; // All clear: a new game's
     std::vector<ShownSprite> sprites;
     int view_width = GAME_SCREEN_WIDTH;
     int view_height = GAME_SCREEN_HEIGHT;
@@ -290,6 +334,10 @@ private:
     bool start_pressed = false; // Pressed on this tick, not the last
     int darkness = 0;
     int load_frames = LOAD_FRAMES;
+    // The Life Stock's beeps still to sound in the load step (LIFE_STOCK_BEEPS), and the music it
+    // holds back until they have
+    int load_beeps = 0;
+    std::optional<uint8_t> load_music;
     uint16_t frame_counter = 0;
     GameRandom random;
 };
