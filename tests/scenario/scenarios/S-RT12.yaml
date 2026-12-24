@@ -1,0 +1,22 @@
+# Room 703's stairs (18-19, 23: $2005, FLOOR_STAIRS at level 0) down to Room660, the Mercator
+# wholesaler's B1F: the entry is RoomExits' Room660-to-703 one, read backwards (LoadWarps' _chkReverse,
+# roomwarps.asm:112-186). The player starts a level above them and drops; standing on them at frame 9,
+# HandleFloorStairs (floortypes.asm:166-172) warps, LookupWarpDestination writing Room660 to
+# g_OriginalRoom (roomwarps.asm:231). CheckForRoomTransition (roomwarps.asm:286-308) goes through RoomTransitionLookup once, in order, each entry whose room is the room so far and whose flag is set replacing it: 660 to 661 on 160 (entry 15), then 661
+# back to 660 on 305 (16): the stock comes, then goes again.
+id: S-RT12
+name: "The wholesaler's B1F with flag 160: Room661"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 703
+behaviours: frozen
+player: {x: 296, y: 376, z: 16, facing: NE}
+flags: [160]
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: floor_event, from: 0, to: 8, equals: none}
+  - {field: floor_event, from: 9, equals: STAIRS}
+  - {field: floor_event.room, from: 9, equals: 661}
+  - {field: floor_event.original, from: 9, equals: 660}
+  - {field: frames, equals: 10}

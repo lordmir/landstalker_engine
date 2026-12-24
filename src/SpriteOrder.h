@@ -50,4 +50,26 @@ SpriteHitbox GetSpriteHitbox(const EntityPosition& position, int size);
 // visible ones differently: a sprite off screen can change how two on screen end up.
 void SortSpritesByDepth(std::vector<std::size_t>& front_first, const std::vector<SpriteHitbox>& boxes);
 
+// Whether the game always draws sprite a (an index into boxes) in front of sprite b, whichever of
+// the two its list has first and whatever else is in it: a stands on b (_riderOrderFix puts it in
+// front), or, neither standing on the other, _overlapOrderFix swaps them with b first and keeps
+// them with a first (a's box wholly nearer the camera along x or y, the other way not, or the two
+// overlapping and a higher up). Two sprites the game can draw either way round (one nearer along
+// x, the other along y; or level) are drawn in front of each other by neither.
+bool IsDrawnInFront(std::size_t a, std::size_t b, const std::vector<SpriteHitbox>& boxes);
+
+// The sprites the game lists, in its order, with others that it doesn't list (beyond its screen,
+// shown in a bigger view, or hidden) put among them: the game's order (game_order, sorted by
+// SortSpritesByDepth with no others in the list) kept as it is, and each other one after every
+// sprite that IsDrawnInFront of it and before every one that it IsDrawnInFront of. Otherwise as a
+// sort of them all (all, in the order the game would list them) puts them, the places it gives
+// the game's sprites taken by those in the game's order. (That alone can draw an other on the
+// wrong side of one of the game's: an other can move one of the game's in the sort, as any sprite
+// in the list can.) Where those say one must be in front of another and that one in front of it
+// again (in a ring, or against the game's order), the first the sort puts of those that only ones
+// in a ring with them must be in front of goes first: only pairs in a ring are drawn the wrong
+// way round, the game's order always kept. Returns them all, front first.
+std::vector<std::size_t> OrderWithUnlisted(const std::vector<std::size_t>& game_order, const std::vector<std::size_t>& all,
+                                           const std::vector<SpriteHitbox>& boxes);
+
 #endif // _SPRITE_ORDER_H_

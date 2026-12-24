@@ -11,6 +11,7 @@ add_library(dds520_assets STATIC
     IndexedPng.cpp
     RomFiles.cpp
     RomValidation.cpp
+    YamlBlock.cpp
     ZipWriter.cpp
     # The data model the loader returns
     ../BehaviourProgram.cpp
@@ -18,12 +19,19 @@ add_library(dds520_assets STATIC
     ../TextEncoding.cpp
     ../TextFont.cpp
     ../TileImages.cpp
+    ../TileSwaps.cpp
+    ConditionFiles.cpp
+    RoomActionFiles.cpp
+    ScriptFiles.cpp
+    ViewMaskFiles.cpp
 )
 target_include_directories(dds520_assets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # miniz otherwise #defines zlib's names, which would clash with zlib itself
 target_compile_definitions(dds520_assets PUBLIC MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 # AssetExporter.h names liblandstalker's region type
 target_link_libraries(dds520_assets PUBLIC landstalker yaml-cpp::yaml-cpp PRIVATE miniz)
+# The archive's Lua (lua/), checked as the archive opens: the engine gets the host through here
+target_link_libraries(dds520_assets PUBLIC dds520_script)
 if(EMSCRIPTEN)
     # libpng and zlib come from Emscripten's ports. A bad ROM's exceptions must be catchable here too,
     # whatever the directory's flags.

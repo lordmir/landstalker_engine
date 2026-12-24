@@ -1,0 +1,28 @@
+# The Verla Mine elevator from room 261 up to 257: the arrival (the ride: S-EL4). Carried past 261's top
+# at 225, LoadRoom_0 (mapload.asm:157-184) keeps the player's x and y and puts them as far above the
+# floor of their cell (level 1: 16) as they were above 261's top, plus 7 (SetPlayerArrivalZ mode 2,
+# :209-221, :237-238: 16 + 1 + 7 = 24), inside 257's platform (slot 1: z 24-31, script 244: up 144,
+# down 224, up 80). The scenario starts them there. InitSprites validates the platform against them
+# and lifts them onto its top (InitSpritePositions, loadroomsprites.asm:572-581: Z = its HitBoxZEnd + 1
+# = 32), so on frame 0 it is under them (FindSpritesUnderneath, gameloop.asm:35) and they ride it up, a
+# unit a frame (33 as frame 0 ends). Without the lift they'd fall through it (GetSpriteFloorUnder,
+# gravity.asm:178-179) to the pit floor, and down the pit again. tests/ElevatorRooms.cpp crosses from
+# 261 and rides as this does. The same in every release.
+id: S-EL8
+name: Verla Mine elevator, 261 up to 257, the arrival
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 257
+player: {x: 424, y: 392, z: 24, facing: NE}
+frames: 90
+input:
+  - {frames: 90, buttons: []}
+expect:
+  - {field: frames, equals: 90}
+  - {field: player.underneath, from: 0, to: 89, equals: 1}
+  - {field: player.z, from: 0, values: [33, 34, 35, 36]}
+  - {field: player.head, from: 0, equals: 63}
+  - {field: slot1.z_end, from: 0, equals: 32}
+  - {field: player.z, from: 89, equals: 122}
+  - {field: slot1.z_end, from: 89, equals: 121}
+  - {field: player.fall_rate, from: 0, to: 89, equals: 0}
+  - {field: floor_event, from: 0, to: 89, equals: none}

@@ -14,6 +14,8 @@ class VisualEffect
 {
 public:
     enum class Id { PAD, PAD_ALT, TREE_OUT, TREE_IN, BLACK, WHITE, RED, NOLE_OUT, NOLE_IN, ALT_OUT, ALT_IN };
+    // How many there are: an index from the game's data (DoVisualEffect's d0) is an Id below this
+    static constexpr int ID_COUNT = static_cast<int>(Id::ALT_IN) + 1;
     // A colour's palette line: the room's (line 0: its tiles, and the sprites drawn in its
     // palette), the status bar's (line 3's colours 10-15), or any other (the player's, the
     // entities' own). The status bar's are left alone but by the Nole warp's whitening, the only

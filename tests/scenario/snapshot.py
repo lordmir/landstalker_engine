@@ -61,7 +61,7 @@ def scenario_room(scenario, room):
     return room, cells
 
 FACING = {'NE': 0, 'SE': 0x40, 'SW': 0x80, 'NW': 0xC0}
-BHVS_SHOP_ITEM = 2  # behaviours.inc
+BHVS_ITEM = 2  # behaviours.inc
 # g_BehavPhaseStagger (loadroomsprites.asm:432-441): each entity loading behaviour 1 has the stagger
 # taken off its BehavParam, which then steps on by 3, masked by $0F; cleared per room (:51)
 STAGGER_BEHAVIOUR, STAGGER_STEP, STAGGER_MASK = 1, 3, 0x0F
@@ -102,6 +102,9 @@ COMMANDS = {
     'RepeatBegin': (0x5D, ['Repetitions']), 'RepeatEnd': (0x5E, []), 'DecayFlash': (0x5F, ['Counter']),
     'FlashSpinAppear': (0x60, ['Counter']), 'FlashSpinDisappear': (0x61, ['Counter']),
     'PlaySound': (0x62, ['Sound']),
+    'SetFlag': (0x41, ['Flag']), 'WaitForFlagSet': (0x42, ['Flag']), 'ClearFlag': (0x43, ['Flag']),
+    'WaitForFlagClear': (0x46, ['Flag']), 'ActivateSwitch': (0x49, []), 'ResetSwitch': (0x4A, []),
+    'TriggerTileSwap': (0x57, ['Trigger']), 'WaitForCondition': (0x36, ['Condition']),
 }
 # Parameters the archive writes in levels (liblandstalker's COORDINATE): the byte is 16 times the
 # value (MoveUp/DownAbsolute and MoveToZPosImmediate's Z, compared with or stored in the Z word)
@@ -109,6 +112,11 @@ COORDINATES = {'Z'}
 # Parameters written as a big-endian word of 16 times the value (liblandstalker's LONG_COORDINATE:
 # SetTargetPosition's X and Y, a centre in sixteenths, EB_SetTargetPosition :866-875)
 LONG_COORDINATES = {('SetTargetPosition', 'X'), ('SetTargetPosition', 'Y')}
+# A flag (liblandstalker's FLAG): its byte, then its bit (LoadFlagCmdArgs, spritebehaviours.asm:1764-1770)
+FLAGS = {'Flag'}
+# A tile swap's trigger (liblandstalker's TILE_SWAP): the byte is the trigger + 1 (EB_TriggerTileSwap's
+# lsl.b #3 less LoadTileSwap's 8, mapflagchanges.asm)
+TILE_SWAPS = {'Trigger'}
 
 
 def encode_script(commands, where):
@@ -128,7 +136,8 @@ def encode_script(commands, where):
         byte, names = COMMANDS[name]
         if sorted(params) != sorted(names):
             raise ValueError(at + ': %s takes %s' % (name, names))
-        parsed.append((byte, [params[k] for k in names], [(name, k) in LONG_COORDINATES for k in names], names))
+        parsed.append((byte, [params[k] for k in names], [(name, k) in LONG_COORDINATES or k in FLAGS for k in names],
+                       names))
     starts, size = [], 0
     for byte, values, longs, names in parsed:
         starts.append(size)
@@ -137,6 +146,16 @@ def encode_script(commands, where):
     for n, (byte, values, longs, names) in enumerate(parsed):
         out.append(byte)
         for name, value, long in zip(names, values, longs):
+            if name in FLAGS:
+                if not 0 <= value <= 0x7FF:
+                    raise ValueError('%s: command %d: flag %d is not a byte and a bit' % (where, n + 1, value))
+                out.extend([value >> 3, value & 7])
+                continue
+            if name in TILE_SWAPS:
+                if not 0 <= value <= 31:
+                    raise ValueError('%s: command %d: trigger %d is not 0-31' % (where, n + 1, value))
+                out.append(value + 1)
+                continue
             if long:
                 value = round(value * 16)
                 if not 0 <= value <= 0xFFFF:
@@ -155,16 +174,50 @@ def encode_script(commands, where):
     return out
 
 
+def btst_flag(code, at, where):
+    """TestFlag's btst #bit,(g_Flags+byte).l at code[at]: (the g_Flags byte, the bit)"""
+    if code[at:at + 2] != b'\x08\x39' or code[at + 4:at + 6] != b'\x00\xff':
+        raise ValueError(where + ': no btst #n,(g_Flags+n).l at +%d' % at)
+    return (code[at + 6] << 8 | code[at + 7]) - 0x1000, code[at + 3]
+
+
 def rom_tables(disasm, release):
-    """The release's SpriteBehaviourOffsets ++ SpriteBehaviourTable, their address, its EnemyTable and its
-    EnemyStats (6-byte records to the $FF that ends them)"""
+    """The release's SpriteBehaviourOffsets ++ SpriteBehaviourTable, their address, its EnemyTable, its
+    EnemyStats (6-byte records to the $FF that ends them), InputPlayback (playbackinput.asm: the whole
+    table), RoomMusicLUT (mapload.asm:307, one track a music index, to the listing's next line with
+    no data), the code operands of the room music and the warp pad (music_code), and the tables
+    the room changes read (room_tables: RoomTransitionLookup, RoomFallDestination,
+    RoomClimbDestination, RoomExits, each to the entry whose first word is negative), and the spawn
+    poses the code gives some graphics (spawn_poses: spawn_poses_code's)"""
     stem = os.path.join(disasm, 'landstalker_' + release.lower())
-    labels = {}
+    labels, ends, open_label = {}, {}, None
     with open(stem + '.lst', errors='replace') as listing:
         for line in listing:
-            match = re.match(r'([0-9A-F]{8}) .*?\b(SpriteBehaviourOffsets|SpriteBehaviourTable|EnemyTable|EnemyStats):', line)
-            if match and match.group(2) not in labels:
-                labels[match.group(2)] = int(match.group(1), 16)
+            # A table's end: the first line after its label's with no data bytes of its own
+            if open_label and re.match(r'[0-9A-F]{8} ', line) and not re.match(r'[0-9A-F]{8} [0-9A-F]{2}', line) and \
+                    int(line[:8], 16) > labels[open_label]:
+                ends[open_label] = int(line[:8], 16)
+                open_label = None
+            match = re.match(r'([0-9A-F]{8}) .*?\b(SpriteBehaviourOffsets|SpriteBehaviourTable|EnemyTable|EnemyStats|'
+                             r'InputPlayback|RoomMusicLUT|TileSwaps|RoomGfxSwapFlags|LockedDoorGfxSwapFlags|'
+                             r'TreeWarpGfxSwapFlags|CheckTreeWarpFlags|LoadRoomMusic|HandleFloorWarpPad|_warpGo|'
+                             r'_padWarp|RoomTransitionLookup|RoomFallDestination|RoomClimbDestination|RoomExits|'
+                             r'InitialiseSprites|_clrActions|SetSpriteRotationAnimFlags|_chkMimic|_initAmbush|'
+                             r'_chkMushroom):',
+                             line)
+            if not match or match.group(2) in labels:
+                continue
+            # _warpGo and _padWarp are local labels: HandleFloorWarpPad's (floortypes.asm:230, :255);
+            # likewise _clrActions, InitialiseSprites' (loadroomsprites.asm:411), and _chkMimic,
+            # _initAmbush and _chkMushroom, SetSpriteRotationAnimFlags' (:298, :303, :309)
+            parents = {'_warpGo': 'HandleFloorWarpPad', '_padWarp': 'HandleFloorWarpPad', '_clrActions': 'InitialiseSprites',
+                       '_chkMimic': 'SetSpriteRotationAnimFlags', '_initAmbush': 'SetSpriteRotationAnimFlags',
+                       '_chkMushroom': 'SetSpriteRotationAnimFlags'}
+            if match.group(2) in parents and parents[match.group(2)] not in labels:
+                continue
+            labels[match.group(2)] = int(match.group(1), 16)
+            if match.group(2) in ('InputPlayback', 'RoomMusicLUT'):
+                open_label = match.group(2)
     rom = open(stem + '.bin', 'rb').read()
     offsets_at, table_at = labels['SpriteBehaviourOffsets'], labels['SpriteBehaviourTable']
     if table_at != offsets_at + 0x400:
@@ -179,7 +232,99 @@ def rom_tables(disasm, release):
     while rom[at] != 0xFF:
         stats.extend(rom[at:at + 6])
         at += 6
-    return offsets_at, offsets, table, enemies, stats
+    playback = rom[labels['InputPlayback']:ends['InputPlayback']]
+    music = rom[labels['RoomMusicLUT']:ends['RoomMusicLUT']]
+    # LoadRoomMusic (mapload.asm:302-322): TestFlag FLAG_INTRO_IN_PROGRESS (:303), then the two swaps'
+    # cmpi.b #track,d0 (:308, :315), TestFlag (:310, :317) and move.b #plays,d0 (:312, :319); _warpGo's
+    # cmpi.w #ROOM_NOLE_WARP,(g_CurrentRoom).l and _padWarp's cmpi.b #SND_MusicTreeWarp,(g_BGM).l
+    # (floortypes.asm:231, :256)
+    where = stem + ': LoadRoomMusic'
+    at = labels['LoadRoomMusic']
+    code = rom[at:at + 0x44]
+    if code[0x16:0x18] != b'\x0c\x00' or code[0x26:0x28] != b'\x10\x3c' or code[0x2A:0x2C] != b'\x0c\x00' or \
+            code[0x3A:0x3C] != b'\x10\x3c':
+        raise ValueError(where + ' is not btst, ..., cmpi.b, btst, move.b, cmpi.b, btst, move.b')
+    music_code = [*btst_flag(code, 0, where), code[0x19], *btst_flag(code, 0x1C, where), code[0x29], code[0x2D],
+                  *btst_flag(code, 0x30, where), code[0x3D]]
+    warp_go, pad_warp = rom[labels['_warpGo']:labels['_warpGo'] + 8], rom[labels['_padWarp']:labels['_padWarp'] + 8]
+    if warp_go[0:2] != b'\x0c\x79' or pad_warp[0:2] != b'\x0c\x39':
+        raise ValueError(stem + ': _warpGo or _padWarp is not cmpi.w or cmpi.b')
+    music_code += [warp_go[2] << 8 | warp_go[3], pad_warp[3]]
+    # TileSwaps' 16-byte entries to the one whose room word ($C) is negative (LoadTileSwap,
+    # mapflagchanges.asm), and the room-load tables' 4-byte entries to the one whose room word is
+    # (CheckForGraphicSwapFlags, CheckTreeWarpFlags)
+    swaps, at = [], labels['TileSwaps']
+    while not rom[at + 0xC] & 0x80:
+        swaps.append(rom[at:at + 16])
+        at += 16
+    swap_flags = []
+    for label in ('RoomGfxSwapFlags', 'LockedDoorGfxSwapFlags', 'TreeWarpGfxSwapFlags'):
+        entries, at = [], labels[label]
+        while not rom[at] & 0x80:
+            entries.append(rom[at:at + 4])
+            at += 4
+        swap_flags.append(entries)
+    # CheckTreeWarpFlags' TestFlag (lea TreeWarpGfxSwapFlags(pc),a0 first): btst #bit,(g_Flags+byte).l
+    at = labels['CheckTreeWarpFlags']
+    code = rom[at:at + 12]
+    if code[0:2] != b'\x41\xfa' or code[4:6] != b'\x08\x39':
+        raise ValueError(stem + ': CheckTreeWarpFlags does not start with lea, btst #n,(abs).l')
+    gate = ((code[8] << 24 | code[9] << 16 | code[10] << 8 | code[11]) - 0xFF1000, code[6] << 8 | code[7])
+    # The room changes' tables (roomwarps.asm): CheckForRoomTransition and GetOriginalRoomNum's
+    # 6-byte entries, FindRoomDest's 4-byte ones, LoadWarps' 8-byte ones, each to the entry whose
+    # first word is negative (:293 and :324's bmi read the room words; :269; :36)
+    room_tables = []
+    for label, size in (('RoomTransitionLookup', 6), ('RoomFallDestination', 4), ('RoomClimbDestination', 4),
+                        ('RoomExits', 8)):
+        start = at = labels[label]
+        while not rom[at] & 0x80:
+            at += size
+        room_tables.append(rom[start:at])
+    return offsets_at, offsets, table, enemies, stats, bytes(playback), music, swaps, swap_flags, gate, music_code, \
+        room_tables, spawn_poses_code(rom, labels, stem)
+
+
+def spawn_poses_code(rom, labels, stem):
+    """The spawn poses the code gives graphics of its own, as each ROM has them: {graphic: (AnimationIndex,
+    AnimationFrame, CombatFlags or None to leave it)} for the mimic's and the mushroom's ambush pose
+    (SetSpriteRotationAnimFlags, loadroomsprites.asm:298-313: cmpi.b #SpriteB_Mimic,SpriteGraphic(a1);
+    clr.w AnimationFrame(a1); _initAmbush: move.w #anim,AnimationIndex(a1), move.b #$10,AIState(a1),
+    move.b #combat,CombatFlags(a1); _chkMushroom: cmpi.b #SpriteB_Mushroom,SpriteGraphic(a1); move.w
+    #frame,AnimationFrame(a1)), and the ghost's animation (InitialiseSprites' _clrActions, :411-417: after
+    clr.w, clr.w, move.b, cmpi.b #SpriteB_Ghost,SpriteGraphic(a1); bne.s; move.w #anim,AnimationIndex(a1);
+    its frame and combat flags left as they were: None)"""
+    def code(label, size, shape):
+        at = labels[label]
+        found = rom[at:at + size]
+        for offset, expected in shape:
+            if found[offset:offset + len(expected)] != expected:
+                raise ValueError('%s: %s is not the code the snapshot knows' % (stem, label))
+        return found
+    graphic_test = b'\x0c\x29\x00'   # cmpi.b #imm,d16(a1)
+    sprite_graphic = b'\x00\x0b'     # SpriteGraphic
+    mimic = code('_chkMimic', 12, [(0, graphic_test), (4, sprite_graphic), (8, b'\x42\x69\x00\x26')])
+    ambush = code('_initAmbush', 18, [(0, b'\x33\x7c'), (4, b'\x00\x24'), (6, b'\x13\x7c\x00'), (10, b'\x00\x37'),
+                                      (12, b'\x13\x7c\x00'), (16, b'\x00\x38')])
+    mushroom = code('_chkMushroom', 14, [(0, graphic_test), (4, sprite_graphic), (8, b'\x33\x7c'), (12, b'\x00\x26')])
+    ghost = code('_clrActions', 28, [(0, b'\x42\x69'), (4, b'\x42\x69'), (8, b'\x13\x7c\x00\xff'), (14, graphic_test),
+                                      (18, sprite_graphic), (22, b'\x33\x7c'), (26, b'\x00\x24')])
+    word = lambda data, at: data[at] << 8 | data[at + 1]
+    anim, combat = word(ambush, 2), ambush[15]
+    return {mimic[3]: (anim, 0, combat), mushroom[3]: (anim, word(mushroom, 10), combat), ghost[17]: (word(ghost, 24), None, None)}
+
+
+def original_room(room, read):
+    """The room GetOriginalRoomNum maps this one to (roomwarps.asm:316-337: the last
+    RoomTransitionLookup entry naming it as the variant, whatever its flag), as the archive writes
+    those entries (flags.room_transitions with on_flag_set false, its destination the original):
+    the room's own YAML if it is no variant"""
+    original = None
+    for entry in ((room.get('flags') or {}).get('room_transitions') or []):
+        if entry['on_flag_set'] is False:
+            original = entry['destination']
+    if original is None:
+        return room
+    return yaml.safe_load(read('rooms/%s.yaml' % original))[original]
 
 
 def replace_scripts(offsets, table, scripts, where):
@@ -222,7 +367,8 @@ def main(argv):
             sheets[sid] = (round(hitbox['base'] * 8), round(hitbox['height'] * 16), flags)
         return sheets[sid]
 
-    base, rom_offsets, rom_table, enemies, enemy_stats = rom_tables(disasm, release)
+    base, rom_offsets, rom_table, enemies, enemy_stats, playback, music, swaps, swap_flags, gate, music_code, \
+        room_tables, spawn_poses = rom_tables(disasm, release)
 
     speeds = rules['speeds']
     chest = sprite_id(rules['chest']['sprite'])
@@ -247,9 +393,13 @@ def main(argv):
         else:
             room = yaml.safe_load(read('rooms/%s.yaml' % name))[name]
         cells = list(csv.reader(io.StringIO(read('rooms/maps/%s/heightmap.csv' % room['map']))))
+        # Where its pits and ladders lead are its original room's: LoadFallClimbDests looks them up
+        # with FindRoomDest, which keys on GetOriginalRoomNum(g_CurrentRoom) (roomwarps.asm:249-279,
+        # :316-337), so a variant's own are never read
+        dests = original_room(room, read)
         out = ['R %d %d %d %d' % (room['room_z_begin'] * 16, room['room_z_end'] * 16,
-                                  0 if room['fall_destination'] == 'none' else 1,
-                                  0 if room['climb_destination'] == 'none' else 1)]
+                                  0 if dests['fall_destination'] == 'none' else 1,
+                                  0 if dests['climb_destination'] == 'none' else 1)]
         for hy, row in enumerate(cells[1:]):
             for hx, cell in enumerate(row):
                 if not cell:
@@ -264,6 +414,38 @@ def main(argv):
         out.append('E ' + ' '.join('%d' % enemy for enemy in enemies))
         # EnemyStats' records (T), without the $FF that ends them
         out.append('T ' + bytes(enemy_stats).hex())
+        # InputPlayback (I), the room's DoorTable entries (D), its index and the track its music index
+        # plays (M), and the code's operands that choose g_BGM and the warp pad's effect (G)
+        out.append('I ' + playback.hex())
+        for door in room.get('doors') or []:
+            # The archive's in heightmap cells, as the heightmap's (H): DoorTable's are map space
+            # and its size, liblandstalker's Door::Size: ((byte 1 & $40) >> 4) | (byte 2 >> 6), the
+            # DoorSizes pair _doorFound indexes (doors.asm:103-107)
+            out.append('D %d %d %d' % (door['x'] + 12, door['y'] + 12, door['size']))
+        if not 0 <= room['bgm'] < len(music):
+            raise ValueError('%s: bgm %d is past RoomMusicLUT' % (name, room['bgm']))
+        out.append('M %d %d' % (room['index'], music[room['bgm']]))
+        out.append('G ' + ' '.join('%d' % value for value in music_code))
+        # The map's layers (L), map space: the heightmap's first row is the layers' left and top
+        left, top = int(cells[0][0], 16), int(cells[0][1], 16)
+        layers = [list(csv.reader(io.StringIO(read('rooms/maps/%s/%s.csv' % (room['map'], layer)))))
+                  for layer in ('foreground', 'background')]
+        for ly, (fg_row, bg_row) in enumerate(zip(*layers)):
+            for lx, (fg, bg) in enumerate(zip(fg_row, bg_row)):
+                if int(fg, 16) or int(bg, 16):
+                    out.append('L %d %d %d %d' % (left + lx, top + ly, int(fg, 16), int(bg, 16)))
+        # The ROM's TileSwaps (W), the room-load tables (Q) and CheckTreeWarpFlags' gate flag (K)
+        for entry in swaps:
+            out.append('W ' + bytes(entry).hex())
+        for kind, entries in enumerate(swap_flags):
+            for entry in entries:
+                out.append('Q %d %s' % (kind, bytes(entry).hex()))
+        out.append('K %d %d' % gate)
+        # The room changes' ROM tables (U: which, then up to 32 bytes a line): 0 RoomTransitionLookup,
+        # 1 RoomFallDestination, 2 RoomClimbDestination, 3 RoomExits
+        for which, blob in enumerate(room_tables):
+            for at in range(0, len(blob), 32):
+                out.append('U %d %s' % (which, blob[at:at + 32].hex()))
 
         def behaviour(index):  # LoadSpriteBehaviour: (BehavCmd, BehavParam)
             at = sum(offsets[:index])
@@ -290,7 +472,7 @@ def main(argv):
             if t >= first_item:
                 gold = t - first_item
                 if (behav & 0xFF) == 0:
-                    behav = BHVS_SHOP_ITEM
+                    behav = BHVS_ITEM
             # SetSpriteRotationAnimFlags (_npcSprite) sees the room's flags: _chkChest overrides a
             # chest's InteractFlags only after it (loadroomsprites.asm:248, :258)
             pose_interact = interact
@@ -309,13 +491,19 @@ def main(argv):
             if behav == STAGGER_BEHAVIOUR:
                 param = (param - stagger) & 0xFF
                 stagger = (stagger + STAGGER_STEP) & STAGGER_MASK
+            # CombatFlags: cleared (_clrCombat, loadroomsprites.asm:453) but for the ambush poses'
+            # (spawn_poses_code); then a hostile one's stats (GetEnemyStats, :468-508), CF_INVINCIBLE
+            # (bit 0) with health $FF (:478-480), which the room actions' tree-warp clearing reads
+            pose = spawn_poses.get(graphic)
+            combat = pose[2] if pose and pose[2] is not None else 0
             attack = drop = 0
             if interact & 0x80 and 'enemy_stats' in types.get(t, {}):
                 stats = types[t]['enemy_stats']
                 attack = (stats['attack'] & 0x7F) << 8
                 drop = drop_chances[stats['item_drop_probability']]
                 gold = stats['gold_drop']
-            combat = 0x40 if graphic in (27, 28) else 0
+                if stats['health'] == 0xFF:
+                    combat |= 1
             facing = FACING[e['orientation']]
             # the spawn pose (SetSpriteRotationAnimFlags), AnimationIndex in bytes
             anim = 0
@@ -325,12 +513,13 @@ def main(argv):
                 anim += 8
             frame = 0
             hflip = 0 if (anim_flags & 0x10) else (1 if facing & 0x40 else 0)
-            # The mimic's and the mushroom's ambush pose (_initAmbush) leaves TileSource as :79 set it:
-            # the palette alone, so no flip
-            if graphic == 27:
-                anim, frame, hflip = 0x18, 0, 0
-            if graphic == 28:
-                anim, frame, hflip = 0x18, 0xC, 0
+            # The code's own poses (spawn_poses_code). The mimic's and the mushroom's ambush pose
+            # (_initAmbush) leaves TileSource as :79 set it: the palette alone, so no flip. The ghost's
+            # (_clrActions) comes after its rotation pose (:248), whose frame and flip it keeps.
+            if pose:
+                anim = pose[0]
+                if pose[1] is not None:
+                    frame, hflip = pose[1], 0
             # An item's own frame of the item sprite, flipped by its facing (_setItemAnim)
             if t >= first_item:
                 item_id = t - first_item

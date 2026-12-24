@@ -1,0 +1,32 @@
+# WaitForCondition $36 (spritebehaviours.asm:1735-1742) on conditions $01 SomethingStandsOnMe and $1E
+# NothingStandsOnMe_2 (TA_01, TA_1E, triggeractions.asm) round a loop: Room021's switch (slot 5), its
+# script replaced by WaitForCondition 1, PlaySound $41, WaitForCondition 30, PlaySound $42,
+# GoToInstruction 1. The player, dropped above it, lands on it in frame 5: the first wait is met and
+# $41 plays in that tick, then the second waits while the player stands there. Walking north-west
+# (up) from frame 12, the player leaves it in frame 19 (underneath -1): the second is met, $42 plays
+# and the script goes round to the first, which waits again. Without the conditions run the script
+# stops at its first command and no sound plays.
+id: S-WC7
+name: A switch pressed and released
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 392, y: 504, z: 40, facing: NE}
+scripts:
+  118: [{WaitForCondition: {Condition: 1}}, {PlaySound: {Sound: 65}}, {WaitForCondition: {Condition: 30}}, {PlaySound: {Sound: 66}}, {GoToInstruction: {Command: 1}}]
+frames: 50
+input:
+  - {frames: 12, buttons: []}
+  - {frames: 20, buttons: [up]}
+  - {frames: 18, buttons: []}
+expect:
+  - {field: slot5.stop, from: 0, to: 49, equals: none}
+  - {field: slot5.offset, from: 0, to: 4, equals: 0}
+  - {field: player.underneath, from: 5, to: 18, equals: 5}
+  - {field: slot5.offset, from: 5, to: 18, equals: 4}
+  - {field: player.underneath, from: 19, to: 49, equals: -1}
+  - {field: slot5.offset, from: 19, to: 49, equals: 0}
+  - {field: sounds, from: 0, to: 4, equals: ""}
+  - {field: sounds, from: 5, equals: "$41"}
+  - {field: sounds, from: 7, to: 18, equals: ""}
+  - {field: sounds, from: 19, equals: "$42"}
+  - {field: sounds, from: 20, to: 49, equals: ""}

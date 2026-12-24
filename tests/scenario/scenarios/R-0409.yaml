@@ -1,0 +1,15 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #30 (customroomactions2.asm:115-122): with RAFT2_BUILT (0x159) set, bclr
+# #SF_HIDDEN on slot 1, which spawns invisible.
+id: R-0409
+name: "Room 409 with RAFT2_BUILT: slot 1 shown"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 409
+flags: [0x159]
+player: {x: 280, y: 296, z: 64, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot1.state_flags, mask: 1, from: 0, equals: 0}

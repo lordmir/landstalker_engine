@@ -7,9 +7,12 @@
 #include "GameText.h"
 #include "PhysicsRules.h"
 #include "RoomGraphics.h"
+#include "RoomTransitions.h"
 #include "SpriteGraphics.h"
 #include "TextEncoding.h"
 #include "TileImages.h"
+#include "rooms/RoomActionData.h"
+#include "script/ScriptLibrary.h"
 #include "state/StateRules.h"
 
 #include <array>
@@ -109,9 +112,12 @@ public:
 
     // Rooms, by index (0 to GetRoomCount() - 1). A source whose rooms can't be read (e.g. a
     // damaged ROM, or an archive without rooms/rooms.yaml, rooms/room_effects.yaml,
-    // sound/room_music.yaml or graphics/palettes/KazaltWarpPalette.yaml) has none: the rest of it
+    // rooms/view_masks.yaml, sound/room_music.yaml or graphics/palettes/KazaltWarpPalette.yaml, or
+    // with one of them that can't be read) has none: the rest of it
     // still works, and GetRoomsError() says what went wrong.
     std::size_t GetRoomCount() const { return room_names.size(); }
+    // The rooms' names (rooms/rooms.yaml), by index
+    const std::vector<std::string>& GetRoomNames() const { return room_names; }
     const std::string& GetRoomsError() const { return rooms_error; }
     // Throws std::out_of_range for a bad index, or std::runtime_error, naming the file, if the
     // room's data can't be read (its entities included)
@@ -119,6 +125,16 @@ public:
     // What the rooms play (sound/room_music.yaml), read with the rooms: throws std::runtime_error
     // saying why if they couldn't be read
     const RoomMusic& GetRoomMusic() const;
+    // The game's RoomTransitionLookup, in its order: the rooms' flags.room_transitions merged by
+    // their order, read with the rooms (at open: every room file), and empty without them. Each
+    // flag is checked against the state's when it is read (GetGameStateError says so if one isn't).
+    const RoomTransitions& GetRoomTransitions() const { return room_transitions; }
+    // The room actions (rooms/room_actions.yaml: RoomActionFiles), read at open after the rooms and
+    // the game state (their flags must be the state's). Throws std::runtime_error saying why if they
+    // couldn't be read (no file, a raw: entry...): the rest reads, but no game is played from such an
+    // archive (GameRoomActions).
+    const RoomAct::RoomActionList& GetRoomActions() const;
+    const std::string& GetRoomActionsError() const { return room_actions_error; }
 
     // Sprite id's graphics (0 is Nigel), with its size and animation flags. Throws
     // std::out_of_range for an id the source doesn't have, or std::runtime_error, naming the file,
@@ -172,6 +188,11 @@ public:
     const std::vector<std::array<uint16_t, 2>>& GetKazaltWarpPalette() const;
     // The steps NoleWarpKazaltFlash indexes
     static constexpr std::size_t KAZALT_WARP_STEPS = 8;
+    // Whether the game's DoTileSwap clears its queue of block copies as a swap is made
+    // (rooms/tile_swaps.yaml's clears_pending_block_copies: the FIX_TS_GLITCH build), read with the
+    // rooms. The engine has no such queue, so nothing it draws depends on it: the release's value,
+    // kept as the archive gives it. Throws std::runtime_error saying why if the rooms couldn't be read.
+    bool GetTileSwapsClearPendingBlockCopies() const;
 
     // The game state's data, read when the source is opened, all together: its sizes and the values
     // its code keeps (state/state.yaml), how a new game starts (state/new_game.yaml, whose rooms are
@@ -185,6 +206,18 @@ public:
     const NewGameRules& GetNewGameRules() const;
     const FlagNames& GetFlagNames() const;
     const std::string& GetGameStateError() const { return state_error; }
+
+    // The archive's Lua (lua/lua.yaml and the modules it lists: docs/lua_api.md), read and checked
+    // (every module compiled, checked and loaded) when the source is opened, after the game state,
+    // whose flag names flag("NAME") reads. nullptr for a source where any of it can't be read or
+    // loaded (an archive without lua/lua.yaml included: "lua/lua.yaml is missing: export the
+    // archive again"): GetScriptsError() lists every problem, by file and line. The rest of the
+    // source still works. A condition whose kind is Lua checks its text against these
+    // (script::CheckLuaCondition).
+    std::shared_ptr<const script::ScriptLibrary> GetScripts() const { return scripts; }
+    // The archive's files (the scripts' archive.read, require of a module lua.yaml doesn't list)
+    const AssetFiles& GetFiles() const { return *files; }
+    const std::string& GetScriptsError() const { return scripts_error; }
 
     // The most animations a room's tileset can have: the game's slots (LoadAnimTiles). Any more
     // are never loaded.
@@ -234,11 +267,29 @@ private:
     bool IsItem(uint16_t id, const std::string& what) const;
     // graphics/palettes/<name>.yaml: a palette animation's steps, each a colour for each of slots
     std::vector<std::vector<uint16_t>> ReadPaletteAnimationSteps(const std::string& name, std::size_t slots) const;
-    // The room a variant room stands in for, or the room's own index if it isn't one
-    uint16_t ReadOriginalRoom(const YAML::Node& room, uint16_t index, const std::string& where) const;
+    // Every room's flags.room_transitions, merged into RoomTransitionLookup (GetRoomTransitions).
+    // Throws, naming the file and the entry, unless they give one table: each entry in both its
+    // rooms' files alike (once if its room is its variant), each room's list in order, no two
+    // entries with one order.
+    RoomTransitions ReadRoomTransitionTable() const;
     // A room's entities and the flag tables that hide or change them, from its YAML
     std::vector<RoomEntity> ReadRoomEntities(const YAML::Node& room, const std::string& where) const;
     RoomEntityFlags ReadRoomEntityFlags(const YAML::Node& room, const std::string& where) const;
+    // A room's tile swaps (its tileswaps) and the flag tables that apply them as it loads (its
+    // flags' tileswaps, locked_door_tileswaps and tree_warps), into out, whose map is grown to hold
+    // every cell they write
+    void ReadRoomTileSwaps(const YAML::Node& room, RoomGraphics& out, const std::string& where) const;
+    // Throws if one of the room's entities' scripts holds a TriggerTileSwap for a swap the room
+    // hasn't (once the scripts are read). Conservative: it looks at every record of each entity's
+    // own script, reachable or not, and not at the records a script reaches past its end or by a
+    // GoTo into another script (the runtime then waits there for ever and logs it, where the game
+    // hangs)
+    void CheckRoomTileSwapScripts(const RoomGraphics& room, const std::string& where) const;
+    // rooms/tile_swaps.yaml (RoomData::GetTileSwapRulesYaml). Required alongside rooms.yaml.
+    void ReadTileSwapRules();
+    // Throws if a behaviour script's flag command names a flag past the game state's (once both
+    // are read)
+    void CheckBehaviourFlags() const;
     // The id of the sprite named name in sprites.yaml, throwing "<where>: <key> ..." if there's none
     uint8_t FindSprite(const YAML::Node& name, const std::string& key, const std::string& where) const;
     // entities/spawn_rules.yaml, then entities/entities.yaml and the palettes it names
@@ -273,7 +324,22 @@ private:
     };
     std::map<uint16_t, RoomEffects> room_effects;
     std::optional<RoomMusic> room_music; // Read with the rooms
+    RoomTransitions room_transitions;    // Likewise
     std::vector<std::array<uint16_t, 2>> kazalt_warp_palette; // Likewise
+    // From rooms/tile_swaps.yaml, likewise: the tree warp entries' gate flag and swap
+    // (CheckTreeWarpFlags), and DoTileSwap's queue clear (GetTileSwapsClearPendingBlockCopies)
+    struct TileSwapRules
+    {
+        uint16_t tree_warp_gate_flag = 0;
+        uint8_t tree_warp_trigger = 0;
+        bool clears_pending_block_copies = true;
+    };
+    std::optional<TileSwapRules> tile_swap_rules;
+    // The rooms' view masks, from rooms/view_masks.yaml (ViewMaskFiles), by room index: each room's
+    // checked against its map and swaps as it's read (GetRoom)
+    std::map<uint16_t, std::vector<RoomViewMask>> view_masks;
+    std::optional<RoomAct::RoomActionList> room_actions; // nullopt if they can't be read
+    std::string room_actions_error;                      // Why not
     std::string rooms_error;   // Why rooms.yaml couldn't be read
     std::string sprites_error; // Why sprites.yaml couldn't be read
     // From entities/: nullopt if they can't be read (entities_error says why)
@@ -294,10 +360,19 @@ private:
     std::optional<NewGameRules> new_game;
     FlagNames flag_names;
     std::string state_error;
+    // From lua/: nullptr if it can't be read (scripts_error says why)
+    std::shared_ptr<const script::ScriptLibrary> scripts;
+    std::string scripts_error;
 };
 
 // Open a ROM or an assets archive, telling them apart by their contents. Throws, with a message for
 // the user, if the file is neither, or can't be used.
 std::shared_ptr<const AssetSource> OpenAssetSource(const std::filesystem::path& path);
+
+// The room actions a game played from assets runs (RoomEntities::Data::room_actions), kept by
+// assets, or nullptr if it has no rooms. The game's own per-room fixups can't be left out: an archive
+// with rooms whose room actions can't be read (no rooms/room_actions.yaml, a raw: entry, anything the
+// reader refuses) is refused, throwing std::runtime_error, a message for the user saying why.
+std::shared_ptr<const RoomAct::RoomActionList> GameRoomActions(const std::shared_ptr<const AssetSource>& assets);
 
 #endif // _ASSET_SOURCE_H_

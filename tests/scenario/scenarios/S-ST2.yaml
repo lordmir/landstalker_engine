@@ -1,0 +1,41 @@
+# WaitForFlagSet $42, SetFlag $41 and TriggerTileSwap $57 (spritebehaviours.asm:1753-1790,
+# :2035-2043) in Room647 (the Mercator Crypt's main hallway), its scripts waiting on each other.
+# Flag 8 is set before frame 10's tick (in the game a cutscene sets it): slot 3 (360) passes its
+# WaitForFlagSet 8 that frame and swaps 0 and 2 in the same tick (the heightmap changes; the map's
+# layers don't), walks 160 steps, turns, walks 160 more, and on frame 331 swaps 1 and sets flag 9;
+# slot 1 (358), an earlier slot, sees flag 9 on the next frame (332), walks, and on frame 653 swaps
+# 3 and sets flag 10. Slot 2 stops at LockPlayerInput, which the engine doesn't run yet. The hashes
+# are the same in every release.
+# Without Room647's room action (room_actions: false): in the game it always takes some of these
+# slots away (customroomactions1.asm: the list ended at slot 2, or slots 1-2 or 3-4 hidden).
+id: S-ST2
+name: Room 647's scripts wait on each other's flags and swap tiles
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 647
+room_actions: false
+player: {x: 408, y: 600, z: 32, facing: NE}
+flag_events:
+  - {frame: 10, set: [8], clear: []}
+frames: 700
+input:
+  - {frames: 700, buttons: []}
+expect:
+  - {field: slot3.offset, from: 0, to: 9, equals: 0}
+  - {field: slot3.cmd, from: 0, to: 9, equals: 0x42}
+  - {field: tile_swaps, from: 0, to: 9, equals: ""}
+  - {field: tile_swaps, from: 10, equals: "0 2"}
+  - {field: slot3.offset, from: 10, equals: 7}
+  - {field: heightmap_hash, from: 0, to: 9, equals: 103688980}
+  - {field: heightmap_hash, from: 10, to: 330, equals: 3963071956}
+  - {field: flags, from: 0, to: 330, equals: ""}
+  - {field: flags, from: 331, equals: "+9"}
+  - {field: tile_swaps, from: 331, equals: "1"}
+  - {field: heightmap_hash, from: 331, to: 652, equals: 289918036}
+  - {field: slot3.offset, from: 331, to: 699, equals: 17}
+  - {field: slot1.offset, from: 0, to: 331, equals: 0}
+  - {field: slot1.offset, from: 332, equals: 3}
+  - {field: flags, from: 653, equals: "+10"}
+  - {field: tile_swaps, from: 653, equals: "3"}
+  - {field: heightmap_hash, from: 653, to: 699, equals: 2374063700}
+  - {field: slot1.offset, from: 653, to: 699, equals: 13}
+  - {field: map_hash, from: 0, to: 699, equals: 2772604960}

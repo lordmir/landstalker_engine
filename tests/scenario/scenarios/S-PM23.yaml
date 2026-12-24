@@ -1,0 +1,21 @@
+# Room 114's warp pad (17, 19). The player jumps north-east from (17, 22) (B on frame 0): over the
+# pad from frame 21 (cy 318) in the air, landing at frame 23 (z 0). HandleFloorWarpPad needs them
+# standing on it (floortypes.asm:222-223: _chkStandingOnFloor, :534-541): frame 24, SND_WarpPad
+# (:255-260).
+id: S-PM23
+name: A warp pad jumped onto takes the player once they land
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 114
+behaviours: frozen
+player: {x: 280, y: 360, z: 0, facing: NE}
+frames: 40
+input:
+  - {frames: 1, buttons: [b]}
+  - {frames: 39, buttons: [up, right]}
+expect:
+  - {field: player.cy, from: 0, values: [360, 358, 356, 354, 352, 350, 348, 346, 344, 342, 340, 338, 336, 334, 332, 330, 328, 326, 324, 322, 320, 318, 316, 314, 314]}
+  - {field: player.z, from: 0, values: [4, 8, 11, 14, 17, 19, 21, 23, 25, 26, 27, 28, 27, 26, 25, 23, 21, 19, 17, 14, 11, 8, 4, 0, 0]}
+  - {field: floor_event, from: 0, to: 23, equals: none}
+  - {field: floor_event, from: 24, equals: WARP_PAD}
+  - {field: sounds, from: 24, equals: $4D}
+  - {field: frames, equals: 25}

@@ -1,13 +1,16 @@
 // physics_read_test: liblandstalker's read of the physics rules (SpriteData::GetPhysicsRules, which
 // the assets archive's entities/physics.yaml is written from) on the user's ROMs and disassembly,
 // design_v3 §4.6 and §9.7:
-// - each release's ROM gives §4.6's values and its own collision build options (FIX_COLL_1/2);
+// - each release's ROM gives §4.6's values and its own collision build options (FIX_COLL_1/2), and
+//   the floors' (the Nole staircase's moves, the goddess statue's heal), and the arrival's
+//   (SetPlayerArrivalZ: down a pit, up a ladder, carried up);
 // - the disassembly's entry point for the release gives the same YAML;
 // - a ROM whose code the read doesn't know (a changed byte in each place it reads) gives no rules,
 //   saying why;
 // - ApplyPhysicsRulesYaml refuses what the rules can't hold (and keys given twice), changing nothing;
 // - changed rules fit the ROM, are written back and read again the same, as is unchanged sprite
-//   data (its spawn rules' tables included);
+//   data (its spawn rules' tables included); and saved to a copy of the disassembly, read again
+//   the same;
 // - with an archive, the engine's reader (AssetSource) takes its physics.yaml, and refuses it with a
 //   key or a section given twice (the archive's other files as they are, read in memory).
 //
@@ -28,10 +31,13 @@
 #include <landstalker/main/SpriteData.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
+#include <sstream>
 #include <optional>
 #include <string>
 #include <utility>
@@ -77,6 +83,16 @@ namespace
     constexpr uint8_t PLAYER_HEIGHT = 31;
     constexpr std::array<uint8_t, SpriteData::FALL_STEP_COUNT> FALL_STEPS = {1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8};
     constexpr uint8_t FLAT_TOP_SPRITE = 28;
+    // HandleNoleStaircase and HandleGoddessStatue (floortypes.asm): the same in every release
+    constexpr Rules::StaircaseMove STAIRCASE_UP{8, 0x11, 0x1C, 0x70, 9, 0x90};
+    constexpr Rules::StaircaseMove STAIRCASE_DOWN{6, 0x11, 0x1C, 0x70, 2, 0x20};
+    constexpr uint16_t STATUE_EFFECT = 5;      // VFX_WHITE_FLASH
+    constexpr uint16_t STATUE_HEALTH = 0xFFFF; // all of it (AddHealth caps it)
+    constexpr uint16_t STATUE_SOUND = 0x5A;    // SND_HealthRecover2
+    // SetPlayerArrivalZ (mapload.asm): the same in every release. Down a pit half a level under the
+    // room's top (subi.b #$08), falling at $10 (move.w #$10,d2); up a ladder 1 over the floor
+    // (addq.b #1); carried up 7 more (addi.b #$07)
+    constexpr Rules::Arrival ARRIVAL{8, 0x10, 1, 7};
 
     // The shape of _neCollide (playermovement.asm) the read checks: the bne.s that picks the build
     // option at +8, the bcc.s to the commit at +14, and the test-and-push (_neHurtPush) 6 bytes
@@ -104,6 +120,30 @@ namespace
         CHECK_MSG(rules->flat_top_sprite == FLAT_TOP_SPRITE, Name(release, what + ": flat-top sprite"));
         CHECK_MSG(rules->non_hostile_test_blocks_permanent == release.blocks_permanent, Name(release, what + ": FIX_COLL_1"));
         CHECK_MSG(rules->overlapping_player_moves == release.moves, Name(release, what + ": FIX_COLL_2"));
+        CHECK_MSG(rules->staircase_up == STAIRCASE_UP, Name(release, what + ": the staircase's way up"));
+        CHECK_MSG(rules->staircase_down == STAIRCASE_DOWN, Name(release, what + ": the staircase's way down"));
+        CHECK_MSG(rules->statue_effect == STATUE_EFFECT && rules->statue_health == STATUE_HEALTH && rules->statue_sound == STATUE_SOUND,
+                  Name(release, what + ": the statue's heal"));
+        CHECK_MSG(rules->arrival == ARRIVAL, Name(release, what + ": the arrival"));
+    }
+
+    // Where bytes are in a section of rom (the first), or nullopt
+    std::optional<uint32_t> Find(const Rom& rom, const std::string& section, const std::vector<uint8_t>& bytes)
+    {
+        const auto range = rom.get_section(section);
+        for (uint32_t at = range.begin; at + bytes.size() <= range.end; ++at)
+        {
+            bool same = true;
+            for (std::size_t i = 0; i < bytes.size() && same; ++i)
+            {
+                same = rom.read<uint8_t>(at + static_cast<uint32_t>(i)) == bytes[i];
+            }
+            if (same)
+            {
+                return at;
+            }
+        }
+        return std::nullopt;
     }
 
     // The read of a copy of rom with patch applied gives no rules, and says why
@@ -145,6 +185,33 @@ namespace
         });
         // _neCollide's own test changed
         CheckRefused(rom, release, "a changed _neCollide", [&](Rom& r) { r.write<uint16_t>(NOP, ne); });
+        // HandleNoleStaircase's flattened x on the way up (addi.b #$0A,(g_PlayerXFlattened).l), one
+        // more than x - z / 16; and its camera y on the way down (addi.w #$230,(g_CameraFineY).l)
+        const auto x_flat = Find(rom, L::PHYS_NOLE_STAIRCASE_CODE, {0x06, 0x39, 0x00, 0x0A, 0x00, 0xFF, 0x11, 0x24});
+        const auto cam_y = Find(rom, L::PHYS_NOLE_STAIRCASE_CODE, {0x06, 0x79, 0x02, 0x30, 0x00, 0xFF, 0x12, 0x02});
+        CHECK_MSG(x_flat && cam_y, Name(release, "the staircase's flattened x and camera y operands are found"));
+        if (x_flat && cam_y)
+        {
+            CheckRefused(rom, release, "a staircase's flattened x not x - z / 16", [&](Rom& r) { r.write<uint8_t>(0x0B, *x_flat + 3); });
+            CheckRefused(rom, release, "a staircase's camera y not 16 y + z", [&](Rom& r) { r.write<uint16_t>(0x0231, *cam_y + 2); });
+        }
+        // HandleGoddessStatue's latch on another floor type (cmpi.b #$2F,d1)
+        const auto latch = Find(rom, L::PHYS_GODDESS_STATUE_CODE, {0x0C, 0x01, 0x00, 0x2E});
+        CHECK_MSG(latch.has_value(), Name(release, "the statue's latch is found"));
+        if (latch)
+        {
+            CheckRefused(rom, release, "a statue latched on another floor", [&](Rom& r) { r.write<uint8_t>(0x2F, *latch + 3); });
+        }
+        // SetPlayerArrivalZ: its addq.b #1,d1 made an addq.w (the count's opcode, its size bits
+        // changed), and its mode test changed (cmpi.b #$01,d0 made #$03)
+        const auto addq = Find(rom, L::PHYS_ARRIVAL_CODE, {0x52, 0x01, 0x42, 0x42});
+        const auto mode = Find(rom, L::PHYS_ARRIVAL_CODE, {0x0C, 0x00, 0x00, 0x01});
+        CHECK_MSG(addq && mode, Name(release, "the arrival's addq and mode test are found"));
+        if (addq && mode)
+        {
+            CheckRefused(rom, release, "an arrival addq.w", [&](Rom& r) { r.write<uint16_t>(0x5241, *addq); });
+            CheckRefused(rom, release, "an arrival mode test changed", [&](Rom& r) { r.write<uint8_t>(0x03, *mode + 3); });
+        }
     }
 
     // ApplyPhysicsRulesYaml on yaml: accepted or not, and when refused, the rules unchanged
@@ -193,20 +260,146 @@ namespace
         CheckApply(data, Replace(base, "  height: 31", "  height: 31\n  size: 10"), false, "a size given twice");
         CheckApply(data, base + "player:\n  size: 10\n  height: 40\n", false, "the player given twice");
         CheckApply(data, "player: [\n", false, "malformed YAML");
+        // The floors: a staircase move the code can't hold, keys missing or unknown, values past
+        // what their operands hold
+        const std::string up = "up: {sub_y: 8, x: 17, y: 28, z: 112, level: 9, floor: 144}";
+        const std::string down = "down: {sub_y: 6, x: 17, y: 28, z: 112, level: 2, floor: 32}";
+        const std::string statue = "goddess_statue: {effect: 5, health: 0xffff, sound: 0x5a}";
+        CheckApply(data, Replace(base, up, "up: {sub_y: 8, x: 17, y: 28, z: 120, level: 9, floor: 144}"), false,
+                   "a staircase z not a multiple of 16");
+        CheckApply(data, Replace(base, down, "down: {sub_y: 6, x: 17, y: 28, z: 288, level: 2, floor: 32}"), false,
+                   "a staircase z over 16 x");
+        CheckApply(data, Replace(base, up, "up: {sub_y: 8, x: 17, y: 250, z: 112, level: 9, floor: 144}"), false,
+                   "a staircase y + z / 16 over 255");
+        CheckApply(data, Replace(base, down, "down: {sub_y: 6, x: 17, y: 0, z: 0, level: 2, floor: 32}"), false,
+                   "a staircase heightmap move below 0");
+        CheckApply(data, Replace(base, up, "up: {sub_y: 256, x: 17, y: 28, z: 112, level: 9, floor: 144}"), false,
+                   "a staircase sub-position over a byte");
+        CheckApply(data, Replace(base, up, "up: {sub_y: 8, x: 17, y: 28, z: 112, floor: 144}"), false, "a staircase move without its level");
+        CheckApply(data, Replace(base, statue, "goddess_statue: {effect: 5, health: 0x10000, sound: 0x5a}"), false,
+                   "a statue's health over a word");
+        CheckApply(data, Replace(base, statue, "goddess_statue: {effect: 5, health: 0xffff}"), false, "a statue without its sound");
+        CheckApply(data, Replace(base, statue, statue + "\n  ice: {}"), false, "an unknown floor");
+        CheckApply(data, Replace(base, "floors:", "floorz:"), false, "no floors");
+        // The arrival: an addq's count (1-8), bytes, its keys
+        const std::string arrival = "arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 1, elevator_lift: 7}";
+        CheckApply(data, Replace(base, arrival, "arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 0, elevator_lift: 7}"), false,
+                   "a ladder's lift of 0");
+        CheckApply(data, Replace(base, arrival, "arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 9, elevator_lift: 7}"), false,
+                   "a ladder's lift of 9");
+        CheckApply(data, Replace(base, arrival, "arrival: {pit_drop: 256, pit_fall_rate: 0x10, climb_lift: 1, elevator_lift: 7}"), false,
+                   "a pit's drop over a byte");
+        CheckApply(data, Replace(base, arrival, "arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 1}"), false,
+                   "an arrival without its elevator lift");
+        CheckApply(data, Replace(base, arrival, "arrivals: {}"), false, "no arrival");
 
         // Changed rules: written back into a copy of the ROM, which reads them again the same
         std::string changed = Replace(base, "size: 8", "size: 10");
         changed = Replace(changed, "height: 31", "height: 40");
         changed = Replace(changed, steps, "[2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]");
-        CheckApply(data, changed, true, "a changed size, height and fall");
+        changed = Replace(changed, up, "up: {sub_y: 10, x: 20, y: 30, z: 160, level: 10, floor: 160}");
+        changed = Replace(changed, down, "down: {sub_y: 4, x: 3, y: 1, z: 48, level: 1, floor: 16}");
+        changed = Replace(changed, statue, "goddess_statue: {effect: 4, health: 0x100, sound: 0x5b}");
+        changed = Replace(changed, arrival, "arrival: {pit_drop: 24, pit_fall_rate: 3, climb_lift: 8, elevator_lift: 2}");
+        CheckApply(data, changed, true, "a changed size, height, fall, floors and arrival");
+        const auto& applied = *data.GetPhysicsRules();
+        CHECK_MSG(applied.staircase_up == (Rules::StaircaseMove{10, 20, 30, 160, 10, 160}) &&
+                      applied.staircase_down == (Rules::StaircaseMove{4, 3, 1, 48, 1, 16}) && applied.statue_effect == 4 &&
+                      applied.statue_health == 0x100 && applied.statue_sound == 0x5B,
+                  "us: the changed floors are applied");
+        CHECK_MSG(applied.arrival == (Rules::Arrival{24, 3, 8, 2}), "us: the changed arrival is applied");
         Rom copy(rom);
         data.RefreshPendingWrites(copy);
         CHECK_MSG(data.WillFitInRom(copy), "us: changed rules fit the ROM");
         data.InjectIntoRom(copy);
         const SpriteData reread(copy);
         CHECK_MSG(reread.GetPhysicsRules() == data.GetPhysicsRules(), "us: the changed rules read back the same");
+        // A ladder's lift of 8: the addq's count bits 0 (addq.b #8,d1 = $5001)
+        const auto addq8 = Find(copy, L::PHYS_ARRIVAL_CODE, {0x50, 0x01, 0x42, 0x42});
+        CHECK_MSG(addq8.has_value(), "us: a ladder's lift of 8 is written as addq.b #8,d1 ($5001)");
         const auto names = RoomNames(rom);
         CHECK_MSG(reread.GetEntitySpawnRulesYaml(names) == SpriteData(rom).GetEntitySpawnRulesYaml(names), "us: the spawn rules are kept");
+    }
+
+    // The disassembly's sources for one release, in a temporary directory removed when done
+    class DisassemblyCopy
+    {
+    public:
+        DisassemblyCopy(const std::filesystem::path& dir, const std::string& stem)
+            : root(std::filesystem::temp_directory_path() /
+                   ("physics_read_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())))
+        {
+            namespace fs = std::filesystem;
+            fs::remove_all(root);
+            fs::create_directories(root);
+            for (const char* folder : {"code", "assets_packed"})
+            {
+                fs::copy(dir / folder, root / folder, fs::copy_options::recursive);
+            }
+            for (const auto& file : {stem + ".asm", std::string("build.yaml")})
+            {
+                if (fs::exists(dir / file))
+                {
+                    fs::copy_file(dir / file, root / file);
+                }
+            }
+        }
+        ~DisassemblyCopy()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(root, ignored);
+        }
+        DisassemblyCopy(const DisassemblyCopy&) = delete;
+        DisassemblyCopy& operator=(const DisassemblyCopy&) = delete;
+
+        const std::filesystem::path root;
+    };
+
+    std::string ReadText(const std::filesystem::path& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        std::ostringstream text;
+        text << in.rdbuf();
+        return text.str();
+    }
+
+    // Changed floors saved to a copy of the disassembly (floortypes.asm) read back the same, the
+    // statue's effect and sound written as their constants; unchanged, the file is as it was
+    void CheckAsmSave(const std::filesystem::path& dir)
+    {
+        const DisassemblyCopy copy(dir, "landstalker_us");
+        const auto asm_file = copy.root / "landstalker_us.asm";
+        const auto floor_file = copy.root / Landstalker::RomLabels::Sprites::PHYS_FLOOR_FILE;
+        const std::string original = ReadText(floor_file);
+        {
+            SpriteData sprites(asm_file);
+            CHECK_MSG(sprites.Save(copy.root), "us asm: unchanged sprite data is saved");
+            CHECK_MSG(ReadText(floor_file) == original, "us asm: unchanged floors leave floortypes.asm as it was");
+        }
+        SpriteData sprites(asm_file);
+        std::string yaml = sprites.GetPhysicsRulesYaml();
+        yaml = Replace(yaml, "up: {sub_y: 8, x: 17, y: 28, z: 112, level: 9, floor: 144}",
+                       "up: {sub_y: 10, x: 20, y: 30, z: 160, level: 10, floor: 160}");
+        yaml = Replace(yaml, "goddess_statue: {effect: 5, health: 0xffff, sound: 0x5a}",
+                       "goddess_statue: {effect: 4, health: 0x100, sound: 0x5b}");
+        yaml = Replace(yaml, "arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 1, elevator_lift: 7}",
+                       "arrival: {pit_drop: 24, pit_fall_rate: 0x10, climb_lift: 5, elevator_lift: 7}");
+        std::string error;
+        CHECK_MSG(sprites.ApplyPhysicsRulesYaml(yaml, &error), "us asm: changed floors are accepted (" + error + ")");
+        CHECK_MSG(sprites.Save(copy.root), "us asm: the sprite data is saved");
+        const SpriteData again(asm_file);
+        CHECK_MSG(again.GetPhysicsRules() == sprites.GetPhysicsRules(), "us asm: the changed floors read back the same");
+        const std::string floortypes = ReadText(floor_file);
+        CHECK_MSG(floortypes.find("move.w\t#VFX_BLACK_FLASH,d0") != std::string::npos,
+                  "us asm: the statue's effect is written as its constant");
+        CHECK_MSG(floortypes.find("dc.w SND_DogTransform") != std::string::npos, "us asm: the statue's sound is written as its constant");
+        CHECK_MSG(floortypes.find("subi.w\t#$0280,(g_CameraFineY).l") != std::string::npos &&
+                      floortypes.find("addi.w\t#$230,(g_CameraFineY).l") != std::string::npos,
+                  "us asm: the staircase's way up is rewritten, its way down kept");
+        const std::string mapload = ReadText(copy.root / Landstalker::RomLabels::Sprites::PHYS_PLAYER_FILE);
+        CHECK_MSG(mapload.find("subi.b\t#$18,d1") != std::string::npos && mapload.find("addq.b\t#$05,d1") != std::string::npos &&
+                      mapload.find("move.w\t#$10,d2") != std::string::npos && mapload.find("addi.b\t#$07,d1") != std::string::npos,
+                  "us asm: the arrival's pit drop and ladder lift are rewritten, the rest kept");
     }
 
     // An archive's files, but for its entities/physics.yaml, which is the given text
@@ -257,6 +450,27 @@ namespace
             refused(std::string(yaml).insert(height, "  size: 30\n"), "the player's size twice");
         }
         refused(yaml + "player:\n  size: 30\n  height: 99\n", "the player twice");
+        // The floors: the engine's own limits (an effect it has, a sound in a byte) and keys
+        const auto statue = yaml.find("goddess_statue: {effect: 5, health: 0xffff, sound: 0x5a}");
+        CHECK_MSG(statue != std::string::npos, "the archive's physics.yaml has the statue's heal");
+        const auto refuses = [&](const std::string& from, const std::string& to, const std::string& what)
+        {
+            const auto at = yaml.find(from);
+            CHECK_MSG(at != std::string::npos, "the archive's physics.yaml has " + from);
+            if (at != std::string::npos)
+            {
+                const std::string error = open(std::string(yaml).replace(at, from.size(), to))->GetPhysicsError();
+                CHECK_MSG(!error.empty(), "the archive with " + what + " is refused");
+            }
+        };
+        refuses("effect: 5", "effect: 99", "a statue effect the engine hasn't");
+        refuses("sound: 0x5a", "sound: 0x100", "a statue sound over a byte");
+        refuses("z: 112, level: 9", "z: 70000, level: 9", "a staircase z over a word");
+        refuses("floors:", "floorz:", "no floors");
+        refuses("goddess_statue:", "goddess_statues:", "no statue");
+        const auto accepted = open(Replace(yaml, "effect: 5", "effect: 6"));
+        CHECK_MSG(accepted->GetPhysicsError().empty() && accepted->GetPhysicsRules().statue_effect == 6,
+                  "the archive with another statue effect is read");
     }
 
     // Unchanged sprite data, the spawn rules' tables (6 speeds, 8 drop chance words) and the physics
@@ -305,12 +519,14 @@ int main(int argc, char** argv)
             CheckValues(from_rom.GetPhysicsRules(), release, "the ROM");
             const SpriteData from_asm(dir / (stem + ".asm"));
             CheckValues(from_asm.GetPhysicsRules(), release, "the disassembly");
+            CHECK_MSG(from_asm.GetPhysicsRulesError().empty(), Name(release, "the disassembly's physics: " + from_asm.GetPhysicsRulesError()));
             CHECK_MSG(from_rom.GetPhysicsRulesYaml() == from_asm.GetPhysicsRulesYaml(), Name(release, "ROM and disassembly YAML agree"));
             CheckRomPatches(rom, release);
             CheckUnchangedFits(rom, release);
             if (std::string(release.name) == "us")
             {
                 CheckYaml(rom);
+                CheckAsmSave(dir);
             }
         }
         catch (const std::exception& e)

@@ -1,0 +1,34 @@
+# WaitForCondition $36 (spritebehaviours.asm:1735-1742) running condition $01 SomethingStandsOnMe
+# (triggeractions.asm TA_01) in Room021 (the Swamp Shrine's spiked floor room). Slot 5 (118:
+# WaitForFlagClear 8, ResetSwitch, WaitForCondition 1, ActivateSwitch, SetFlag 8, GoToInstruction 1)
+# waits at offset 4 while the player, dropped above it, falls; frame 5 the player lands on it
+# (underneath 5): the condition is met in that tick, and the script runs on in the same tick:
+# ActivateSwitch (faces south-west, sound $6C), SetFlag 8, back to WaitForFlagClear 8, which waits.
+# Slots 6 and 10 (98: WaitForFlagSet 8...), later in room order, see flag 8 in the same tick and
+# show. Without the condition run, slot 5 stops at WaitForCondition for good (unsupported) and
+# nothing follows.
+id: S-WC1
+name: Room 21's switch is pressed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 392, y: 504, z: 40, facing: NE}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot5.stop, from: 0, to: 39, equals: none}
+  - {field: slot5.offset, from: 0, to: 4, equals: 4}
+  - {field: slot5.facing, from: 0, to: 4, equals: 0}
+  - {field: player.underneath, from: 0, to: 4, equals: -1}
+  - {field: player.underneath, from: 5, to: 39, equals: 5}
+  - {field: slot5.offset, from: 5, to: 39, equals: 0}
+  - {field: slot5.cmd, from: 5, to: 39, equals: 0x46}
+  - {field: slot5.facing, from: 5, to: 39, equals: 128}
+  - {field: sounds, from: 0, to: 4, equals: ""}
+  - {field: sounds, from: 5, equals: "$6C"}
+  - {field: flags, from: 0, to: 4, equals: ""}
+  - {field: flags, from: 5, equals: "+8"}
+  - {field: flags, from: 6, to: 39, equals: ""}
+  - {field: slot6.state_flags, from: 0, to: 4, equals: 1}
+  - {field: slot6.state_flags, from: 5, to: 39, equals: 0}
+  - {field: slot10.state_flags, from: 5, to: 39, equals: 0}

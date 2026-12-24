@@ -42,6 +42,44 @@ struct PhysicsRules
         UNTESTED
     };
     OverlappingMoves overlapping_player_moves = OverlappingMoves::TEST_NON_HOSTILE;
+
+    // The spiral staircase's floor (HandleNoleStaircase, floortypes.asm) takes the player half a
+    // room up or down: up, facing south-west with their sub-position along y at sub_y (or
+    // sub_y + 1), to x + x, y - y, z + z; down, facing north-east, to x - x, y + y, z - z (x and y
+    // in cells, as bytes; z as a word). Their head moves with z, and the heightmap word of the cell
+    // they're over (GroundHeight) has its high byte set to level, its floor type kept; the floor
+    // under them (FloorHeight) is floor.
+    struct StaircaseMove
+    {
+        uint8_t sub_y = 0;
+        uint8_t x = 0;
+        uint8_t y = 0;
+        uint16_t z = 0;
+        uint8_t level = 0;
+        uint8_t floor = 0;
+    };
+    StaircaseMove staircase_up;
+    StaircaseMove staircase_down;
+    // The Goddess Statue's floor (HandleGoddessStatue): stepping onto it with less than full health
+    // shows this visual effect (VisualEffect::Id, VisualFXTable's index: 0-10), gives this much health
+    // (AddHealth) and plays this sound (Audio::PlayEffect's id)
+    uint8_t statue_effect = 0;
+    uint16_t statue_health = 0;
+    uint8_t statue_sound = 0;
+
+    // How high the player arrives in the room a room change loads (SetPlayerArrivalZ, mapload.asm):
+    // down a pit, pit_drop under the room's top (in a byte), falling at pit_fall_rate (its FallRate);
+    // up a ladder, climb_lift (1-8) above the highest floor under them (in a byte), not falling;
+    // carried up by a platform, elevator_lift more than their height above the last room's top,
+    // over the floor of the cell they're in (in a byte)
+    struct Arrival
+    {
+        uint8_t pit_drop = 0;
+        uint8_t pit_fall_rate = 0;
+        uint8_t climb_lift = 0;
+        uint8_t elevator_lift = 0;
+    };
+    Arrival arrival;
 };
 
 #endif // _PHYSICS_RULES_H_

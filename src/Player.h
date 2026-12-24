@@ -46,8 +46,15 @@ struct FloorEvent
     std::optional<std::vector<std::pair<int, int>>> opened_door;
     // Where the doorway leads. If the room's table has no entry for the cell, the game fades out
     // and back in to the same room, the player where they were, so this is the room they're in.
-    // For FALL, CLIMB and ELEVATOR, the room's destination for them.
+    // For FALL, CLIMB and ELEVATOR, the room's destination for them. As Player makes it, the room as
+    // the tables name it; RoomSession then replaces it with the story's variant of it
+    // (CheckForRoomTransition), unless the doorway had no entry, before it publishes the change.
     uint16_t room = 0;
+    // g_OriginalRoom as the change wrote it: the room as the tables named it, before RoomSession
+    // replaced it with the story's variant (LookupWarpDestination, roomwarps.asm:231; floortypes.asm:
+    // 295, :320, :341). Nothing for a doorway with no entry, which writes nothing; and until
+    // RoomSession has looked.
+    std::optional<uint16_t> original;
     // The cell to arrive on, for a door, stairs or a warp pad: nothing to stay put. (A fall, climb
     // or ride always keeps the player where they are.)
     std::optional<EntityPosition> arrival;
@@ -125,7 +132,21 @@ public:
     // The first part of a frame (1/60s): what the floor they're on does (ProcessFloorType), which
     // may be to start them walking through a doorway, or to change rooms. A pit or a platform's floor
     // depends on whether they stand on a sprite, as the last frame left it (none in a room's first).
+    // The Nole staircase's floor moves them half a room up or down (PhysicsRules::staircase_up and
+    // staircase_down); the Goddess Statue's says they reached it (ReachedStatue).
     std::optional<FloorEvent> BeginTick();
+    // The last BeginTick found them standing on a Goddess Statue's floor, come from a cell of another
+    // floor type (HandleGoddessStatue, floortypes.asm:504-512: the cell is then the one they came
+    // from, g_PrevGroundHeight, so only once a visit). What it does to their health is the caller's
+    // (the game state's: PhysicsRules::statue_effect, statue_health and statue_sound).
+    bool ReachedStatue() const { return reached_statue; }
+    // The floor type of the cell they're in, which ProcessFloorType dispatches on (Player_GroundType
+    // & $3F, floortypes.asm:4-8)
+    uint8_t GetFloorType() const;
+    // For a floor type BeginTick doesn't run the game's handler for yet (FloorTypeDispatch,
+    // floortypes.asm:11-59), that handler and what it does in the game; null for the floors it runs
+    // and those the game does nothing on. (RoomSession logs it.)
+    static const char* GetUnrunFloorHandler(uint8_t floor_type);
     // The rest of the frame, the room's sprites standing still: RunControls, RunMovement,
     // FollowSupportZ, FollowSupportXY, Animate
     void EndTick(const Joypad& pad);
@@ -162,6 +183,8 @@ public:
     // were, falling from just under the room's top; up a ladder, where they were, just above the
     // floor. Still walking, jumping, falling or climbing as they were, the animation stepped on once.
     void Arrive(const RoomGraphics& room, const FloorEvent& event);
+    // The room's map changed under them (its tile swaps): the heightmap they walk on from now
+    void SetMap(const RoomMap& room_map) { map = room_map; }
 
     const EntityPosition& GetPosition() const;
     // Where to draw them, and whether over all the map's tiles (see GetEntityAnchor and
@@ -171,11 +194,17 @@ public:
     // Which of their sprite's frames to show
     const SpritePose& GetPose() const;
     const State& GetState() const;
+    // g_ControllerPlayback as the game's word: the buttons held for the player high, the frames
+    // left low; and written as a room's load writes it (a room action's playback write)
+    uint16_t GetPlaybackWord() const { return static_cast<uint16_t>(state.playback_buttons << 8 | state.playback_timer); }
+    void SetPlaybackWord(uint16_t word) { PlayBack(static_cast<uint8_t>(word >> 8), static_cast<uint8_t>(word)); }
 
     // The sprites the player moves among, as the game's sprite table has them (see SpriteCollision):
     // element 0 is the player's body, which they keep in step with where they are and which they
     // stand on (its underneath); the rest are the room's entities', which a room's loader puts there
     // after Enter or Arrive (which leave the player's alone) and moves each frame
+    // overlap_parking_sprite: the spawn rules' (EntitySpawnRules), if any
+    void AddRoomSprite(const SpriteBody& sprite, std::optional<uint8_t> overlap_parking_sprite = std::nullopt);
     SpriteList& GetSprites();
     const SpriteList& GetSprites() const;
     // This frame's contact hit on them (g_PlayerPendingHit, Player_AttackStrength): queued by their
@@ -218,6 +247,8 @@ private:
     void Walk(Facing direction, int speed);
     // Walk's end (_xxFinish): facing direction, walking that way; nothing while riding, which ends it
     void FinishWalk(Facing direction);
+    // The Nole staircase's move, if they face up or down it at its sub-position (HandleNoleStaircase)
+    void RideStaircase();
     // Gravity, then a jump's rise (ProcessJumpAndFall)
     void JumpAndFall(const Joypad& pad);
     // How far the player falls this frame (ApplyGravityPlayer, gravity.asm), onto the heightmap or a
@@ -249,6 +280,9 @@ private:
     State state;
     PlayerAnimation animation;
     CollisionRules rules;
+    PhysicsRules::StaircaseMove staircase_up;
+    PhysicsRules::StaircaseMove staircase_down;
+    bool reached_statue = false; // See ReachedStatue
     SpriteList sprites;
     PendingHit hit;
     Joypad frame_pad; // The buttons RunControls read, for RunMovement

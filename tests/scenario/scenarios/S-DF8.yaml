@@ -1,0 +1,21 @@
+# Room337 without flag 407: its grey platform (slot 1, Behaviour891) spawns hidden (StateFlags 1)
+# and stays at WaitForFlagSet 407 ($42, offset 0). Hidden, it's no floor (GetSpriteFloorUnder tests
+# StateFlags, gravity.asm:184): the player dropped onto it falls on past its top without stopping,
+# to the floor (z 32, frame 19).
+id: S-DF8
+name: Room 337's grey platform stays hidden, and no floor, until flag 407 is set
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 337
+player: {x: 376, y: 440, z: 112, facing: NE}
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+expect:
+  - {field: slot1.stop, from: 0, to: 119, equals: none}
+  - {field: slot1.script, from: 0, to: 119, equals: 891}
+  - {field: slot1.state_flags, from: 0, to: 119, equals: 1}
+  - {field: slot1.offset, from: 0, to: 119, equals: 0}
+  - {field: slot1.cmd, from: 0, to: 119, equals: 0x42}
+  - {field: slot1.z, from: 0, to: 119, equals: 72}
+  - {field: player.z, from: 19, to: 119, equals: 32}
+  - {field: player.underneath, from: 13, to: 119, equals: -1}

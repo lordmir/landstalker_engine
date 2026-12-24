@@ -27,11 +27,69 @@
 //                                     # UpdateEntities, the default), or frozen: :37 is skipped, the
 //                                     # rest of the frame as it is (RoomSession::SetBehavioursFrozen)
 //   run_from: 30                      # optional, with run: frozen before this frame, run from it on
+//   enter: debug                      # optional: how the engine enters the room (RoomSession::
+//                                     # EnterMode): game (the default: LoadRoom_0's bookkeeping on
+//                                     # the state), or debug (Page Up and Down's browse: the
+//                                     # scratch flags cleared, not the story's bookkeeping)
+//   arrival: pit                      # optional: the player comes in as a room change brings them,
+//                                     # from the player's x/y/z (where they were in the room left):
+//                                     # pit, down a pit (LoadRoom_0's mode 1: SetPlayerArrivalZ,
+//                                     # then InitSprites; RoomSession::Enter with a FALL); none (the
+//                                     # default): standing at the player's z
 //   seed: 0x1234                      # optional: g_RNG as frame 0 starts (default 0), both sides
+//   previous_room: 810                # optional, with previous_music: the room the player was in
+//   previous_music: 0x1D              # before (the engine enters it first, at its start, in a game
+//                                     # load) and the track it played, which must be the engine's
+//                                     # then: g_BGM as this room's actions read it, the model's input
+//                                     # (LoadRoomMusic runs after them). Without them both read 0
+//   original_room: 630                # optional: g_OriginalRoom as the room loads, both sides
+//                                     # (default the room: entered by its own name)
+//   pad2: 0xE0                        # optional: the second pad held from the load on
+//                                     # (g_Controller2State), the model's alone: the engine never
+//                                     # holds it (decisions: no second pad)
+//   playback: 0x00FE                  # optional: g_ControllerPlayback as the room loads, the
+//                                     # model's alone: the engine's load starts none (it skips the
+//                                     # intro, whose input lock is $00FE). With pad2 or playback the
+//                                     # two sides load different rooms: their traces aren't
+//                                     # compared, and an expectation is one side's (side:)
+//   room_actions: false               # optional: the room loads without its room actions on both
+//                                     # sides (rooms/room_actions.yaml, the ROM's chain): a load the
+//                                     # game never makes, for a scenario about something else in a
+//                                     # room whose actions take away the sprites it uses
+//   flags: [0x139, 0x127]             # optional: the game's flags set in the new game before the
+//                                     # room loads (its tile swaps and the scripts read them); the
+//                                     # model takes g_Flags as the engine's state has it then
+//   items: {0x1D: 1}                  # optional: items carried in the new game (id: count; 0: carried
+//                                     # once and used up) before the room loads; the model takes
+//                                     # g_Inventory as the engine's state has it then
+//   health: 0x100                     # optional: the player's health in the new game (else its
+//                                     # own), both sides (a goddess statue heals only below the
+//                                     # maximum)
+//   flag_events:                      # optional: flags set or cleared before a frame's tick, on both
+//     - {frame: 10, set: [8], clear: []}   # sides, standing in for what sets them in the game (a
+//                                     # cutscene, WaitForCondition's AI): not in that frame's flags
 //   scripts:                          # optional: behaviour scripts in place of the archive's, by
 //     14: [Jump, {MoveTimed: {Ticks: 32}}]   # index, as entities/behaviours/ writes them (the
 //                                     # engine reads them from the archive, the model from
 //                                     # snapshot.py's encoding)
+//   lua:                              # optional: files under lua/ laid over the archive's (lua.yaml
+//     lua.yaml: |                     # and modules), on both sides (docs/lua_api.md)
+//       api: 1
+//       ...
+//   lua_conditions:                   # optional: Lua conditions by id, which the harness's
+//     200:                            # WaitForCondition binding runs (tests/lua/LuaConditionBinding.h)
+//       name: ViewProbe               # on both sides, until the condition files reach the engine (the
+//       lua: |                        # WaitForCondition step); any other id stays a command the
+//         return false                # engine doesn't run
+//   watch:                            # optional: trace fields compared frame by frame, for expect:
+//     flags: [0x3F0]                  # flag.<id> (0/1, the id as written here)
+//     vars: [n]                       # var.<name> (a lua.yaml variable)
+//     draw: [0, 7, 8]                 # draw.<N>: where sprite N (0 the player, else the 1-based slot)
+//                                     # is drawn among these, 0 in front of the others; -1 not drawn
+//                                     # (RoomSession::GetSprites). The engine's alone (model: false):
+//                                     # the model doesn't project or sort sprites
+//   view: {width: 640, height: 360}   # optional: the view the sprites are listed for (default the
+//                                     # game's screen, 320x224: RoomSession::SetViewSize)
 //   model: true                       # false: the engine alone
 //   model_snapshot: A-S2              # optional: the model runs that scenario's snapshot...
 //   model_slots: {20: 5}              # ...the engine's sprite 20 standing for the model's slot 5
@@ -42,13 +100,18 @@
 //     - {field: slot5.underneath, from: 1, to: 10, equals: 0}   # or values frame by frame;
 //     - {release: JP, field: pending_hit, from: 0, equals: none}   # optionally one release's only;
 //     - {field: player.action, mask: 0x1000, from: 0, to: 5, equals: 0}   # mask: the bits compared
+//     - {side: model, field: slot2.facing, from: 0, equals: 0xC0}   # side: engine or model, that
+//                                     # side's trace alone (by default both)
 //
-// Fields (Fields()): frames (the trace's length, compared once), rng, player.<cx|cy|z|head|facing|
-// action|fall_rate|jump_rate|speed|collided|underneath>, slot<N>.<z|z_end|fall_rate|action|underneath|
+// Fields (Fields()): frames (the trace's length, compared once), slots (the room's sprites before the
+// end of the list), rng, player.<cx|cy|z|head|facing|
+// action|fall_rate|jump_rate|speed|collided|underneath|floor|ground>, slot<N>.<z|z_end|fall_rate|action|underneath|
 // facing|animation|frame|hflip|cx|cy|speed|no_rotate|phase|jump_rate|state_flags|interact|x|y|script|
 // offset|cmd|param|stop> (N the list index: 1 the room's first entity), pending_hit (none or
 // strength/slot), pending_hit.strength, pending_hit.slot, pending_hit.code, floor_event (none or its
-// kind), floor_event.riding, floor_event.fall_sound, sounds (space-separated). Numbers compare as
+// kind), floor_event.riding, floor_event.fall_sound, floor_event.room, floor_event.original (none
+// if the change wrote none), sounds (space-separated), flags ("+313 -41"),
+// tile_swaps (space-separated), heightmap_hash, map_hash, and the watched flag.<id>, var.<name> and draw.<N>. Numbers compare as
 // numbers (0x0200 equals 512).
 // A field from an engine hook the engine hasn't (Trace.h) reads trace::HOOK_MISSING; stop's "" reads
 // "none".
@@ -85,9 +148,16 @@ namespace scenario
         uint16_t word = 0;
     };
 
+    struct FlagEvent
+    {
+        int frame = 0;
+        std::vector<int> set, clear;
+    };
+
     struct Expect
     {
         std::optional<std::string> release;
+        std::optional<std::string> side; // engine or model
         std::string field;
         int from = 0;
         std::optional<int> to;
@@ -113,7 +183,28 @@ namespace scenario
         bool behaviours = true;    // behaviours: run (else frozen)
         int run_from = 0;          // with run: the first frame the scripts run on
         uint16_t seed = 0;
+        bool debug_enter = false;  // enter: debug (else game)
+        std::optional<int> previous_room, previous_music;
+        std::optional<int> original_room;
+        uint8_t pad2 = 0;
+        uint16_t playback = 0;
+        bool room_actions = true;
+        bool pit_arrival = false;  // arrival: pit (else none)
+        std::vector<int> flags;
+        std::map<int, int> items;          // item id: count
+        std::optional<int> health;
+        std::vector<FlagEvent> flag_events;
         std::map<int, YAML::Node> scripts;
+        std::map<std::string, std::string> lua;   // lua/<path>: its text
+        struct LuaCondition
+        {
+            std::string name, text;
+        };
+        std::map<int, LuaCondition> lua_conditions;
+        std::vector<std::string> watch_flags;     // as written ("0x3F0")
+        std::vector<std::string> watch_vars;
+        std::vector<int> watch_draw;              // 0 the player, else 1-based slots
+        int view_width = 320, view_height = 224;  // RoomSession::GAME_SCREEN_*
         bool model = true;
         std::optional<std::string> model_snapshot;
         std::map<int, int> model_slots;
@@ -264,6 +355,73 @@ namespace scenario
             throw std::runtime_error(path + ": run_from is a frame from 0, with behaviours: run");
         }
         s.seed = static_cast<uint16_t>(root["seed"].as<int>(0));
+        const std::string enter = root["enter"].as<std::string>("game");
+        if (enter != "game" && enter != "debug")
+        {
+            throw std::runtime_error(path + ": enter is game or debug");
+        }
+        s.debug_enter = enter == "debug";
+        const std::string arrival = root["arrival"].as<std::string>("none");
+        if (arrival != "none" && arrival != "pit")
+        {
+            throw std::runtime_error(path + ": arrival is none or pit");
+        }
+        s.pit_arrival = arrival == "pit";
+        if (root["previous_room"].IsDefined() != root["previous_music"].IsDefined())
+        {
+            throw std::runtime_error(path + ": previous_room and previous_music go together");
+        }
+        if (root["previous_room"])
+        {
+            s.previous_room = root["previous_room"].as<int>();
+            s.previous_music = root["previous_music"].as<int>();
+            if (*s.previous_music < 0 || *s.previous_music > 0xFF)
+            {
+                throw std::runtime_error(path + ": previous_music is a byte");
+            }
+        }
+        if (root["original_room"])
+        {
+            s.original_room = root["original_room"].as<int>();
+        }
+        const int pad2 = root["pad2"].as<int>(0), playback = root["playback"].as<int>(0);
+        if (pad2 < 0 || pad2 > 0xFF || playback < 0 || playback > 0xFFFF)
+        {
+            throw std::runtime_error(path + ": pad2 is a byte, playback a word");
+        }
+        s.pad2 = static_cast<uint8_t>(pad2);
+        s.playback = static_cast<uint16_t>(playback);
+        s.room_actions = root["room_actions"].as<bool>(true);
+        for (const auto& flag : root["flags"])
+        {
+            s.flags.push_back(flag.as<int>());
+        }
+        for (const auto& item : root["items"])
+        {
+            s.items[item.first.as<int>()] = item.second.as<int>();
+        }
+        if (root["health"])
+        {
+            s.health = root["health"].as<int>();
+            if (*s.health < 0 || *s.health > 0xFFFF)
+            {
+                throw std::runtime_error(path + ": health is a word");
+            }
+        }
+        for (const auto& node : root["flag_events"])
+        {
+            FlagEvent event;
+            event.frame = node["frame"].as<int>();
+            for (const auto& flag : node["set"])
+            {
+                event.set.push_back(flag.as<int>());
+            }
+            for (const auto& flag : node["clear"])
+            {
+                event.clear.push_back(flag.as<int>());
+            }
+            s.flag_events.push_back(event);
+        }
         for (const auto& entry : root["scripts"])
         {
             const int index = entry.first.as<int>();
@@ -273,7 +431,43 @@ namespace scenario
             }
             s.scripts[index] = entry.second;
         }
+        for (const auto& entry : root["lua"])
+        {
+            s.lua[entry.first.as<std::string>()] = entry.second.as<std::string>();
+        }
+        for (const auto& entry : root["lua_conditions"])
+        {
+            const int id = entry.first.as<int>();
+            if (id < 0 || id > 255 || !entry.second["name"] || !entry.second["lua"])
+            {
+                throw std::runtime_error(path + ": lua_conditions: " + std::to_string(id) + " needs an id 0-255, name and lua");
+            }
+            s.lua_conditions[id] = {entry.second["name"].as<std::string>(), entry.second["lua"].as<std::string>()};
+        }
+        // (A scenario without watch: has none: indexing the missing node would throw)
+        const YAML::Node watch = root["watch"] ? root["watch"] : YAML::Node(YAML::NodeType::Map);
+        for (const auto& flag : watch["flags"])
+        {
+            s.watch_flags.push_back(flag.as<std::string>());
+        }
+        for (const auto& var : watch["vars"])
+        {
+            s.watch_vars.push_back(var.as<std::string>());
+        }
+        for (const auto& sprite : watch["draw"])
+        {
+            s.watch_draw.push_back(sprite.as<int>());
+        }
+        if (root["view"])
+        {
+            s.view_width = root["view"]["width"].as<int>();
+            s.view_height = root["view"]["height"].as<int>();
+        }
         s.model = root["model"].as<bool>(true);
+        if (s.model && !s.watch_draw.empty())
+        {
+            throw std::runtime_error(path + ": watch: draw needs model: false (the model doesn't sort sprites)");
+        }
         if (root["model_snapshot"])
         {
             s.model_snapshot = root["model_snapshot"].as<std::string>();
@@ -288,6 +482,14 @@ namespace scenario
             if (node["release"])
             {
                 e.release = node["release"].as<std::string>();
+            }
+            if (node["side"])
+            {
+                e.side = node["side"].as<std::string>();
+                if (*e.side != "engine" && *e.side != "model")
+                {
+                    throw std::runtime_error(path + ": expect side is engine or model");
+                }
             }
             e.field = node["field"].as<std::string>();
             e.from = node["from"].as<int>(0);
@@ -323,6 +525,7 @@ namespace scenario
         const auto num = [](int v) { return std::to_string(v); };
         const auto hook = [&](const std::optional<int>& v) { return v ? num(*v) : trace::HOOK_MISSING; };
         out["rng"] = num(f.rng);
+        out["slots"] = num(static_cast<int>(f.slots.size()));
         const trace::Player& p = f.player;
         out["player.cx"] = num(p.cx);
         out["player.cy"] = num(p.cy);
@@ -335,6 +538,8 @@ namespace scenario
         out["player.speed"] = num(p.speed);
         out["player.collided"] = trace::Bool(p.collided);
         out["player.underneath"] = num(p.underneath);
+        out["player.floor"] = num(p.floor);
+        out["player.ground"] = num(p.ground);
         for (std::size_t k = 0; k < f.slots.size(); ++k)
         {
             const trace::Slot& t = f.slots[k];
@@ -378,6 +583,8 @@ namespace scenario
         {
             out["floor_event.riding"] = trace::Bool(f.floor_event->riding);
             out["floor_event.fall_sound"] = trace::Bool(f.floor_event->fall_sound);
+            out["floor_event.room"] = num(f.floor_event->room);
+            out["floor_event.original"] = f.floor_event->original ? num(*f.floor_event->original) : "none";
         }
         std::string sounds;
         for (const std::string& sound : f.sounds)
@@ -385,6 +592,16 @@ namespace scenario
             sounds += (sounds.empty() ? "" : " ") + sound;
         }
         out["sounds"] = sounds;
+        out["effects"] = trace::Join(f.effects);
+        out["health"] = num(f.health);
+        out["flags"] = f.flags;
+        out["tile_swaps"] = trace::Join(f.tile_swaps);
+        out["heightmap_hash"] = std::to_string(f.heightmap_hash);
+        out["map_hash"] = std::to_string(f.map_hash);
+        for (const auto& [name, value] : f.watched)
+        {
+            out[name] = std::to_string(value);
+        }
         return out;
     }
 
@@ -419,14 +636,19 @@ namespace scenario
         return want == got;
     }
 
-    // The expectations' failures on a release's trace, each a line
+    // Whether the two sides load the room differently: an input the engine has no way to give
+    // (pad2, playback), so their traces aren't compared
+    inline bool ModelOnlyLoad(const Scenario& s) { return s.pad2 != 0 || s.playback != 0; }
+
+    // The expectations' failures on a release's trace (side's: engine or model), each a line
     inline std::vector<std::string> CheckExpectations(const Scenario& s, const std::string& release,
-                                                      const std::vector<trace::Frame>& frames)
+                                                      const std::vector<trace::Frame>& frames,
+                                                      const std::string& side = "engine")
     {
         std::vector<std::string> failures;
         for (const Expect& e : s.expect)
         {
-            if (e.release && *e.release != release)
+            if ((e.release && *e.release != release) || (e.side && *e.side != side))
             {
                 continue;
             }

@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "conditions/ConditionData.h"
+
 // The behaviour scripts as the game keeps them (SpriteBehaviourOffsets and SpriteBehaviourTable,
 // loadspritebehaviour.asm): every script's bytes back to back in id order, so that a script whose
 // last command moves on runs on into the next script's bytes, and an empty script is the next one.
@@ -73,6 +75,12 @@ public:
     // e.g. "Behaviour548 (Spiked ball loop) command 3, MoveRelative" or "Behaviour548 byte 5", for messages
     std::string Describe(uint32_t offset) const;
 
+    // The story flags script id's records name in its flag commands (SetFlag, ClearFlag,
+    // WaitForFlagSet, WaitForFlagClear: LoadFlagCmdArgs, spritebehaviours.asm:1764-1770, BehavParam
+    // * 8 + the third byte mod 8), in order, repeats kept. For the debug keys' flags (StateDebug::
+    // FlagsRoomReads); throws std::out_of_range for an id the program doesn't have.
+    std::vector<uint16_t> GetScriptFlags(std::size_t id) const;
+
 private:
     std::vector<uint8_t> bytes;
     std::vector<uint32_t> starts;  // By script
@@ -90,7 +98,7 @@ private:
 struct BehaviourSpawnRules
 {
     // An item whose behaviour's low byte (RoomEntity::behaviour & $FF) is 0 loads this script in
-    // place of its own (BHVS_SHOP_ITEM)
+    // place of its own (BHVS_ITEM)
     uint16_t item_behaviour = 0;
     // Each entity that loads stagger_behaviour has the stagger taken off its BehavParam (the byte
     // after its first command byte); the stagger, 0 as the room loads, then becomes
@@ -111,6 +119,12 @@ struct BehaviourData
     // entity whose type is at position n runs the nth pair of AI routines (RunEnemyAI) in place of
     // its script; one whose type isn't listed runs its script (UpdateEntities, DispatchEnemyAI)
     std::vector<uint8_t> enemy_ai_types;
+    // The sound ActivateSwitch plays (EB_ActivateSwitch's trap #0: entities/behaviour_rules.yaml's
+    // switch_sound, liblandstalker's SpriteData::GetBehaviourCodeRulesYaml), a sound command
+    uint8_t switch_sound = 0;
+    // The conditions WaitForCondition waits on (entities/behaviours/conditions/, ConditionData.h):
+    // every id a script waits on has one
+    Cond::ConditionSet conditions = {};
     // type's position in enemy_ai_types, or nullopt if it has no enemy AI
     std::optional<std::size_t> FindEnemyAi(uint16_t type) const;
 };

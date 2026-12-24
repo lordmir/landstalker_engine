@@ -1,0 +1,79 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Labyrinth · Wall patterns</title>
+<style>
+body{max-width:1120px;margin:36px auto;padding:0 18px;background:#101619;color:#e3eeef;font:15px/1.45 system-ui}
+strong,small{color:#78e0c1}h1,h2{letter-spacing:-.03em;margin:.4em 0}p{color:#b7cace;max-width:92ch}
+select,button{background:#203039;color:inherit;border:1px solid #47626b;border-radius:6px;font:inherit;padding:6px 10px;cursor:pointer}
+button:hover,button.active{border-color:#78e0c1;background:#21403e}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:6px 9px;border-bottom:1px solid #324147}td:first-child,th:first-child{text-align:left}
+canvas{image-rendering:pixelated;width:80px;background:#080e12}#gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(154px,1fr));gap:8px}
+article{background:#1b272d;text-align:center;border-radius:8px;padding:12px 4px}code{white-space:pre;display:block;margin:4px}
+.scroll{overflow:auto}section{margin:24px 0}summary{cursor:pointer;color:#78e0c1}
+</style>
+<small>LABYRINTH &nbsp; / &nbsp; TILESET 17</small>
+<h1>Wall patterns · 16×16</h1>
+<select id="scope"><option>49 Moss maps</option><option>Room 356</option></select>
+<select id="mode"><option>Foreground blocks</option><option>Background blocks</option><option>Upper 2×2 visible tiles</option><option>Lower 2×2 visible tiles</option><option>Straightened face</option></select>
+<p id="intro"></p>
+<div class="scroll"><table><thead><tr><th>Choose a band</th><th>Maps</th><th>Samples</th><th>Distinct</th><th>Most common</th><th>Top three</th><th>Top four</th></tr></thead><tbody id="counts"></tbody></table></div>
+<section><h2 id="heading"></h2><p>Up to twelve patterns by frequency. Each example gives a room, heightmap cell and band index from the top, starting at zero. Tile IDs follow screen order.</p><div id="gallery"></div></section>
+<section id="tests"><h2>Does position predict the pattern?</h2>
+<p>Each column adds one clue to the face direction and band type. Percentages show exact hits on maps excluded from training. The most common training pattern wins. Unseen combinations count as misses.</p>
+<div class="scroll"><table><thead><tr><th>Band</th><th>Base</th><th>Grid 16</th><th>Grid 32</th><th>World</th><th>Run 2</th><th>Run 4</th><th>Level</th><th>Blockset</th></tr></thead><tbody id="scores"></tbody></table></div></section>
+<h2>Spacing along the selected wall type</h2>
+<p>For each separation in cells, compare exact repeats against the expected rate if the same patterns were shuffled within each straight run. Only runs of four or more visible cells at the same elevation, depth and band are included.</p>
+<table><thead><tr><th>Distance</th><th>Pairs</th><th>Observed</th><th>Shuffled</th></tr></thead><tbody id="lags"></tbody></table>
+<details><summary>Sampling and coordinates</summary>
+<p>The source is 49 distinct maps with majority Moss interior artwork. The heightmap predicts exposed bands. We require all 256 face pixels to belong to the same band after geometric occlusion and at least 240 to have visible colour. Native blocks skip empty quartets and ignore sprite priority while preserving flips. They can include adjacent floor and wall artwork. Visible windows composite both layers with priority. Straightened faces follow the slope, excluding neighbours. All previews use room 356’s palette.</p>
+<p>Grid tests use the projected tile position within the cropped map planes modulo 16 or 32 pixels. Horizontal starts are always 16-pixel aligned. World uses parity of x, y and elevation. Run counts from the first retained cell. Level uses band index parity. Blockset uses the room’s secondary blockset. These are descriptive comparisons, with repeated placements weighted equally. They cannot establish the original selection algorithm.</p></details>
+<script>
+const reports=/*DATA*/;
+const $=id=>document.getElementById(id),pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—';
+let selected=2;
+function row(id,items){
+    const tr=$(id).insertRow();
+    for(const item of items){
+        const td=tr.insertCell();
+        if(item instanceof Node)td.append(item);else td.textContent=item;
+    }
+}
+function render(){
+    const mode=$('mode').selectedIndex,scope=$('scope').selectedIndex,r=reports[scope*5+mode];
+    $('intro').textContent=r.kept+' samples from '+r.total+' intact bands. '+[
+        'Foreground blocks take the lower two tile rows on left faces and the upper two on right faces.',
+        'Background blocks take the upper two rows on left faces and the lower two on right faces.',
+        'Top two tile rows, including the edge above the band.',
+        'Bottom two tile rows, including the edge below the band.',
+        'The 256 face pixels alone, shifted vertically by column to remove the slope.'][mode];
+    for(const id of ['counts','scores','gallery','lags'])$(id).replaceChildren();
+    $('tests').hidden=!!scope;
+    r.groups.forEach((g,i)=>{
+        const label=(g.side?'Right':'Left')+' · '+g.label,btn=document.createElement('button');
+        btn.textContent=label;btn.classList.toggle('active',i===selected);
+        btn.onclick=()=>{selected=i;render();};
+        const share=n=>pct(g.examples.slice(0,n).reduce((a,e)=>a+e.count,0),g.total);
+        row('counts',[btn,g.maps,g.total,g.distinct,share(1),share(3),share(4)]);
+        row('scores',[label,...g.scores.map(n=>pct(n,g.total))]);
+        if(i!==selected)return;
+        $('heading').textContent=label+' · '+g.total+' samples';
+        for(const e of g.examples){
+            const card=document.createElement('article'),c=document.createElement('canvas');
+            c.width=c.height=16;
+            const ctx=c.getContext('2d');
+            Array.from(e.pixels,(v,j)=>{
+                const n=parseInt(v,16),tile=j>>6;
+                if(!n)return;
+                ctx.fillStyle=r.palette[n];
+                ctx.fillRect(mode===4?j%16:8*(tile%2)+j%8,mode===4?j>>4:8*(tile>>1)+((j>>3)%8),1,1);
+            });
+            const [room,x,y,k]=e.first;
+            card.innerHTML='<code>'+e.words.split(',').map((w,i)=>(i===2?'\n':' ')+w).join('')+'</code><strong>'+e.count+' · '+pct(e.count,g.total)+'</strong><br>'+e.maps+' map(s)<br>Room '+room+'<br>('+x+', '+y+') · band '+k;
+            card.prepend(c);$('gallery').append(card);
+        }
+        g.lags.forEach(([n,h,s],j)=>row('lags',[j+1,n,pct(h,n),pct(s,n)]));
+    });
+}
+$('mode').onchange=$('scope').onchange=render;
+render();
+</script>

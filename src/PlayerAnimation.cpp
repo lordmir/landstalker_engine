@@ -29,7 +29,7 @@ void PlayerAnimation::Stand(Facing facing)
     pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
 }
 
-void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing)
+void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing, bool walk_backwards)
 {
     const uint16_t previous = previous_action;
     previous_action = action;
@@ -67,18 +67,22 @@ void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing)
         phase = 0;
     }
     // The phase counts up by the speed (2 when it's 0), rounded down to a multiple of it, in a
-    // byte; the frame steps when it was a multiple of 8: every 4 frames at walking speed
+    // byte; the frame steps when it was a multiple of 8: every 4 frames at walking speed, back a
+    // frame walking backwards (PlayerMove, playeranim.asm:142-171)
     const uint8_t step = static_cast<uint8_t>(speed) != 0 ? static_cast<uint8_t>(speed) : 2;
     const uint8_t old_phase = phase;
     phase = static_cast<uint8_t>((phase + step) & static_cast<uint8_t>(-step));
     if ((old_phase & 7) == 0)
     {
-        frame = (frame + 1) & 7;
+        frame = (frame + (walk_backwards ? 7 : 1)) & 7;
     }
-    // Walking: animation 2 facing away from the camera, 3 towards it, mirrored as standing is
-    pose.animation = towards_camera ? 3 : 2;
+    // Walking: animation 2 facing away from the camera, 3 towards it, mirrored as standing is; and
+    // walking backwards, as if they faced the other way (eori.b #DIR_FLIP, :173-177)
+    const Facing shown = walk_backwards ? static_cast<Facing>((static_cast<int>(facing) + 2) & 3) : facing;
+    const bool shown_towards_camera = shown == Facing::SOUTH_EAST || shown == Facing::SOUTH_WEST;
+    pose.animation = shown_towards_camera ? 3 : 2;
     pose.frame = frame;
-    pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
+    pose.hflip = shown == Facing::SOUTH_EAST || shown == Facing::NORTH_WEST;
 }
 
 void PlayerAnimation::Climb(Facing facing)

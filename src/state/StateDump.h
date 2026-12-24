@@ -17,8 +17,9 @@ struct DumpNames
 // The state as YAML, to read (the debug key's log): the location, health (with the hearts shown),
 // gold, status and play time; the equipment and the items carried (one carried with none as 0; one
 // never carried not listed); the flags set, each with its name if it has one, and every flags byte
-// that isn't 0, raw; the chests opened and rooms visited, by id; and the part that isn't saved
-// (transient). Keys come in that order, and ids in theirs. Numbers are hex (0x...) but counts.
+// that isn't 0, raw; the chests opened and rooms visited, by id; the engine's declared values (if
+// any: by key, in decimal); and the part that isn't saved (transient, its values too). Keys come in
+// that order, and ids in theirs. Numbers are hex (0x...) but counts and values.
 std::string DumpState(const GameState& state, const FlagNames& flag_names, const DumpNames& names = {});
 
 #endif // _STATE_DUMP_H_

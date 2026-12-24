@@ -8,9 +8,12 @@
 #include "VisualEffect.h"
 #include "RoomEntities.h"
 #include "RoomGraphics.h"
+#include "RoomTransitions.h"
 #include "PaletteAnimator.h"
 #include "SpriteGraphics.h"
 #include "TileAnimator.h"
+#include "rooms/RoomActions.h"
+#include "script/ScriptHost.h"
 #include "state/GameState.h"
 
 #include <cstdint>
@@ -18,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -30,7 +34,8 @@
 // with a sweep, or both fades with tree or Nole effects. The rest of the frame that started it
 // then runs in the new room. The inventory menu stops the game likewise (CheckForMenuOpen): the
 // fade to black, the menu for as long as it's open (see InMenu), then the fade in, and the rest of
-// the frame. So does an effect shown on its own (PlayEffect). The entities, tiles and colours don't
+// the frame. So does an effect shown on its own (PlayEffect), and a Goddess Statue's heal (its
+// flash, then the room's colours, then the rest of the frame). The entities, tiles and colours don't
 // animate while the game is stopped (the frame counter and the random numbers go on), and a fade or
 // an effect puts the room's own colours back. Nothing here draws or plays: each tick says what to
 // show and play (GetEvents, GetSprites, GetDarkness...), so it can be tested without a window.
@@ -41,8 +46,9 @@
 // player and the sprites in GameLoop's order (gameloop.asm), and records the player's contact hit
 // without applying it (Events::pending_hit).
 //
-// The game's state (GameState), if it has one, decides which entities show (RoomEntities::Reset),
-// which music each room starts (LoadRoomMusic: Events::music), and whether the menu may open; and
+// The game's state (GameState), if it has one, decides which entities show (RoomEntities::Spawn
+// and ApplyFlagTables), which music each room starts (LoadRoomMusic: Events::music), and whether
+// the menu may open; and
 // each room the game loads does its bookkeeping (GameRules::OnRoomLoad). The session shares the
 // state with its owner (main), which changes it between frames.
 class RoomSession
@@ -51,28 +57,42 @@ public:
     // Load a room by index; throws if it can't
     using RoomLoader = std::function<RoomGraphics(uint16_t)>;
     // Each room's entities spawn from entities (with none, a room has none), for state (see
-    // RoomEntities::Reset). The player and the entities move by physics (copied), the release's
+    // RoomEntities::Spawn). The player and the entities move by physics (copied), the release's
     // (AssetSource::GetPhysicsRules): there's no player without it. Rooms start music's tracks
     // (copied, AssetSource::GetRoomMusic: see Events::music), and warp pads take the tree warp
     // while its tree_warp_track plays. state may be null: no game state, so every flag is clear, no
     // item is hidden as a room loads, rooms start the track of their music index, and nothing is
     // kept of the rooms gone through.
+    // A room change goes to the story's variant of the room it leads to, by transitions (copied,
+    // AssetSource::GetRoomTransitions: see ResolveStoryRoom) and the state's flags: with none, or
+    // no state, to the room itself.
+    // The Goddess Statue's floor heals the player by physics' statue rules.
     RoomSession(RoomLoader loader, const PhysicsRules& physics, const RoomMusic& music, RoomEntities::Data entities = {},
-                std::shared_ptr<GameState> state = nullptr);
+                std::shared_ptr<GameState> state = nullptr, RoomTransitions transitions = {});
 
-    // How a room is entered from outside the game: as the game loads one (LoadRoom_0's bookkeeping,
-    // GameRules::OnRoomLoad, on the state), or for debugging (Page Up and Down, a reload after a
-    // flag is changed), which changes nothing in the state. Either starts the room's music as the
-    // state's flags choose it (Events::music).
+    // How a room is entered from outside the game: as the game loads one (GAME: LoadRoom_0's
+    // bookkeeping, GameRules::OnRoomLoad, on the state); or browsing to it for debugging (DEBUG:
+    // Page Up and Down), which keeps the story's state (no visit flag, no duel restore) but starts
+    // the room's own state afresh (GameRules::ClearRoomScratch), as every room load of the game
+    // does, its own debug room warps too (they go through LoadRoom_0): no scratch flag of the room
+    // left is carried in; or reloading it for debugging (DEBUG_RELOAD: after a flag is toggled),
+    // which changes nothing in the state, so that a scratch flag toggled shows. Each starts the
+    // room's music as the state's flags choose it (Events::music).
     enum class EnterMode
     {
         GAME,
         DEBUG,
+        DEBUG_RELOAD,
     };
     // Show this room, with the player standing in it (see Player::Enter), ending any room change
     void Enter(RoomGraphics room, EnterMode mode = EnterMode::GAME);
     // Or standing at start instead, which should be over the floor
     void Enter(RoomGraphics room, const EntityPosition& start, EnterMode mode = EnterMode::GAME);
+    // Or as a room change of arrival's kind brings them in: from start, where they were in the room
+    // left, placed as Player::Arrive places them (SetPlayerArrivalZ's mode: down a pit, half a level
+    // under the room's top, falling at $10), before the room's sprites. The room left is taken to be
+    // as high as this one (an ELEVATOR's rise keeps its height above it).
+    void Enter(RoomGraphics room, const EntityPosition& start, const FloorEvent& arrival, EnterMode mode = EnterMode::GAME);
     // No room
     void Leave();
 
@@ -94,6 +114,11 @@ public:
         std::size_t script_sound_count = 0;
         bool room_changed = false;   // GetRoom() has been loaded: show it (it may be the same room again)
         bool doors_opened = false;   // A door's graphic was cleared from GetRoom()'s map: show it again
+        // GetRoom()'s map (its layers and heightmap) changed: the scripts' tile swaps (tile_swaps),
+        // or the room's reload as the menu closes. Show it again.
+        bool map_changed = false;
+        // The triggers of the tile swaps the scripts applied this tick (TriggerTileSwap), in order
+        std::vector<uint8_t> tile_swaps;
         bool tiles_changed = false;  // An animation of the room's tiles moved on: see GetTileFrames
         bool palette_changed = false; // A colour of the room's palette changed: see GetPalette
         // The room to go to couldn't be loaded (why): the player is in no room now
@@ -104,7 +129,8 @@ public:
         // applied: nothing hurts the player yet.
         std::optional<PendingHit> pending_hit;
         // The floor started a room change this frame (Player::BeginTick): the rest of the game's
-        // frame waits for the new room
+        // frame waits for the new room, the story's variant of the one the floor leads to, and
+        // original says which that was (see ResolveStoryRoom)
         std::optional<FloorEvent> room_change;
         // Start opened the inventory menu this frame (CheckForMenuOpen): the screen fades to black,
         // then the menu shows (InMenu) until CloseMenu, then the room fades in and the rest of this
@@ -114,7 +140,8 @@ public:
         // PlayRoomMusic's track, the room's music index's as the flags change it, see
         // SelectRoomMusic), or none: no room, or the state's silent flag is set (the intro), when
         // the game starts nothing and the music playing goes on. Usually with room_changed; a load
-        // the Life Stock's beeps hold up (LIFE_STOCK_BEEPS) starts it on a later tick.
+        // the Life Stock's beeps hold up (its alarm, in the game's debug mode only) starts it on a
+        // later tick.
         std::optional<uint8_t> music;
     };
     const Events& GetEvents() const;
@@ -139,6 +166,9 @@ public:
     std::optional<uint8_t> GetMusic() const { return bgm; }
     // Whether the game is stopped: for a room change, the menu, or an effect PlayEffect started
     bool IsBusy() const;
+    // Whether the game is part-way through a frame that reached a Goddess Statue below full health
+    // (StartStatueHeal): stopped for its effect, or the rest of the frame still to run
+    bool IsStatueHealing() const { return pause == Pause::STATUE || resume == Pause::STATUE; }
     bool IsChangingRoom() const;
     const Player& GetPlayer() const;
     // The room's entities: their sprites and their own palettes (RoomEntities::GetPalettes), set
@@ -149,6 +179,24 @@ public:
     const SpriteList& GetBodies() const;
     // The room's entities' behaviour scripts, in the same order as GetEntities()
     const EntityBehaviours& GetBehaviours() const { return behaviours; }
+    // The room actions (RoomEntities::Data::room_actions) as the room last loaded ran them, at
+    // CheckFlags' point (ResetEntities): what they read and what they did. With none in the data,
+    // or no room loaded, ran is false and the rest empty.
+    struct RoomActionLoad
+    {
+        bool ran = false;
+        RoomAct::Inputs inputs;
+        // The records as InitialiseSprites left them (and a session_start run at this spawn), and
+        // as the room actions and room_spawn left them, before the flag tables; the story's flags
+        // as the room actions read them (with a state)
+        std::vector<SpawnRecord> spawned;
+        std::vector<SpawnRecord> after;
+        std::optional<FlagSet> flags;
+        SpriteBody player;                // the player as they arrived
+        uint16_t playback = 0;            // g_ControllerPlayback before them
+        RoomAct::Report report;
+    };
+    const RoomActionLoad& GetRoomActionLoad() const { return room_action_load; }
     // For debugging: no entity's script runs (the rest of each frame does)
     void SetBehavioursFrozen(bool frozen) { behaviours.SetFrozen(frozen); }
     bool AreBehavioursFrozen() const { return behaviours.IsFrozen(); }
@@ -167,19 +215,26 @@ public:
     // (LoadSprites, spriterender.asm: ProjectAllSprites, then SortSpritesByDepth): the player, then
     // the room's entities in order, each that isn't hidden (but see SetShowHiddenEntities) and is
     // where the game would project it (ProjectSpriteToScreen: on its screen, give or take a margin,
-    // the camera on the player) or would show in the view (see SetViewSize), sorted by depth. Made
-    // again on each game frame, after the entities' idle cycles step on and before the tiles
-    // animate, as the game does (UpdateFrames, LoadSprites, UpdateAnimTiles: GameLoop), and as a
-    // room is entered or loaded; kept as it is while a room change stops the game. Empty with no
-    // room.
+    // the camera on the player) or would show in the view (see SetViewSize), sorted by depth. The
+    // game also lists a sprite it culls or hides whose RF_LAYOUT_DIRTY is set (SpriteBody::
+    // layout_dirty: a turn this frame), for this frame alone (_offScreen, :177-182, clears it), and
+    // sorts it with the others, so it can change their order; it is shown only where it would be
+    // without the bit. Made again on each game frame, after the entities' idle cycles step on and
+    // before the tiles animate, as the game does (UpdateFrames, LoadSprites, UpdateAnimTiles:
+    // GameLoop), and as a room is entered or loaded; kept as it is while a room change stops the
+    // game. Empty with no room.
     const std::vector<ShownSprite>& GetSprites() const;
-    // The view the sprites are shown in, in game pixels, centred on the player's anchor. Where it's
-    // bigger than the game's screen (320x224), the sprites that would show in it beyond where the
-    // game projects them are listed too. Any sprite in the list can change how two others end up,
-    // however far from them it is (see SortSpritesByDepth), so the sprites the game lists are
-    // ordered among themselves alone, exactly as the game orders them; the others (and the hidden
-    // ones, when shown) take the places a sort of the whole list gives them, around those. Taken
-    // into account from the next frame.
+    // The view the sprites are shown in, in game pixels, centred on the player's anchor. Besides
+    // those the game lists, every sprite whose frame reaches into the view is shown, at any size of
+    // view, the game's screen (320x224) too: the game lists a sprite by its anchor alone (from 192
+    // pixels left of the player's to 191 right, 104 up to 127 down), so even at its size it leaves
+    // out some whose frames show at the edge. Showing them changes only what is drawn, never the
+    // game's play: they are not in the game's list, so not in its sort. Any sprite in the list can
+    // change how two others end up, however far from them it is (see SortSpritesByDepth), so the
+    // sprites the game lists are ordered among themselves alone, exactly as the game orders them;
+    // the others (and the hidden ones, when shown) go among those, each behind or in front of any
+    // the game always draws it behind or in front of, and otherwise where a sort of the whole list
+    // puts it (OrderWithUnlisted). Taken into account from the next frame.
     static constexpr int GAME_SCREEN_WIDTH = 320;
     static constexpr int GAME_SCREEN_HEIGHT = 224;
     void SetViewSize(int width, int height);
@@ -196,6 +251,12 @@ public:
     // The game's random numbers (g_RNG), which every tick moves on (see GameRandom), the frozen ones
     // too
     const GameRandom& GetRandom() const { return random; }
+    // A new game or a load: the session's Lua starts afresh (its globals gone, its modules run again
+    // at the next frame, the failed lua: room actions tried again). Also how a session gives up its
+    // Lua before another session's first room loads (main.cpp's Init: two hosts never live at once)
+    void RestartScripts();
+    // The session's Lua (null without scripts)
+    script::ScriptSession* GetScripts() const { return scripts.get(); }
     GameRandom& GetRandom() { return random; }
 
     // Frames the screen stays black while the next room loads. The game spends 17 frames at least
@@ -205,13 +266,18 @@ public:
     // Hold the black for this many frames instead (at least 1), from the next room change: e.g. 17,
     // the game's least, to keep in step with a model of it
     void SetLoadFrames(int frames);
-    // A room that places a Life Stock but has no sold flag, loaded with the maximum health below the
-    // spawn rules' limit, beeps this many times as it loads (InitialiseSprites' _lsBeepLoop,
-    // loadroomsprites.asm:149-158: move.w #$001D,d7; trap #0 SND_SwordHit; WaitUntilVBlank; dbf), a
-    // beep a frame, and its load takes that much longer: the room's music starts after them, as
-    // LoadRoomMusic follows InitSprites. Only as the game loads a room (a door, a pit...): Enter has
-    // no load time. (Code, the same in every release; the game skips it in its debug mode.)
-    static constexpr int LIFE_STOCK_BEEPS = 30;
+    // In the game's debug mode only (the state's rules' debug_mode_enable not negative: tst.w
+    // (DebugModeEnable).w; bmi.s _setBehaviour, loadroomsprites.asm:147-148, which every release's
+    // header, $FFFF, takes), a room that places a Life Stock but has no sold flag, loaded with the
+    // maximum health below the spawn rules' limit, sounds the spawn rules' Life Stock alarm for that
+    // Life Stock as it loads (RoomEntities::LifeStockAlarms; InitialiseSprites' _lsBeepLoop,
+    // loadroomsprites.asm:149-158: move.w #29,d7; trap #0 SND_SwordHit; WaitUntilVBlank; dbf in
+    // every release: EntitySpawnRules::life_stock_alarm_beeps and life_stock_alarm_sound), a beep a
+    // frame, and its load takes that much longer: the room's music starts after them, as
+    // LoadRoomMusic follows InitSprites. As the game loads a room (a door, a pit...), and as a room is
+    // entered as the game loads one (Enter's GAME and DEBUG: LoadRoom_0, from loading a game or the
+    // debug room warp, debugcheats.asm:78): the game stopped, the screen black, for the beeps and the
+    // frame that starts the music.
     static constexpr int DOOR_OPEN_FRAMES = 7;   // Sleep(6)
     static constexpr int FADE_FRAMES = 21;       // 7 steps of 3 frames
     static constexpr int WARP_PAD_FRAMES = VisualEffect::Duration(VisualEffect::Id::PAD);   // WarpPadFx
@@ -219,8 +285,9 @@ public:
     // Stop the game to show a visual effect from the next tick, for its Duration, or for frames
     // (at least 1) if given (a flash has none of its own: it holds the colours until it's over), with
     // its sounds; then the game goes on as it was. As the game's DoVisualEffect, called between game
-    // frames: e.g. by the scripts (the Nole warp, the Mir's red flash), the Goddess Statue's white
-    // flash, or the effects' preview. Nothing happens if the game is already stopped (IsBusy).
+    // frames: e.g. by the scripts (the Nole warp, the Mir's red flash) or the effects' preview (the
+    // Goddess Statue's white flash, part-way through a frame, is StartStatueHeal's). Nothing happens
+    // if the game is already stopped (IsBusy).
     void PlayEffect(VisualEffect::Id id, int frames = 0);
 
     // Whether Start would open the menu now (CheckForMenuOpen's tests): in a room, the game not
@@ -236,7 +303,9 @@ public:
     // frames), then the rest of the frame that opened it runs with no buttons (CheckForMenuOpen's
     // clr.b g_Controller1State). Any of A, B, C and Start still held are then ignored until let go
     // (an engine choice: a B held through the menu's close doesn't jump, nor a Start reopen it).
-    // The game reloads the room as the menu closes (LoadRoom); here it stays as it was.
+    // The game reloads the room as the menu closes (_cmReload, inventorymenu.asm:148-157: LoadRoom):
+    // its map is loaded again, with the swaps its flags apply (ReloadRoomMap), so a swap a
+    // behaviour script made is lost unless a flag now applies it; its entities stay as they were.
     void CloseMenu();
 private:
     // A step of a room change, which lasts some frames
@@ -249,8 +318,10 @@ private:
             WARP_EFFECT, // A warp pad's effect, the room changing
             LOAD,
             FADE_IN,
-            EFFECT,      // An effect on its own (PlayEffect)
+            EFFECT,      // An effect: on its own (PlayEffect), or the Goddess Statue's
             MENU,        // The menu shows, until CloseMenu
+            RESTORE,     // The room's own colours back after an effect, the game still stopped
+            ALARM,       // The Life Stock's alarm as a room is entered (Enter), the screen black
         };
         Kind kind;
         int frames;
@@ -268,6 +339,17 @@ private:
     void RunStep();
     // Load the room the player is going to, and put them in it
     void Load();
+    // The room change event asks for: the story's variant of its room (CheckForRoomTransition),
+    // with its original (FloorEvent::original, and the state's original_room), for the floors the
+    // game does it for. As the change starts, before it is published (Events::room_change).
+    void ResolveStoryRoom(FloorEvent& event);
+    // Enter's: arrival null for the player standing at start
+    void EnterAt(RoomGraphics new_room, const EntityPosition& start, const FloorEvent* arrival, EnterMode mode);
+    // The room just loaded sounds the Life Stock's alarm (RoomEntities::LifeStockAlarms, the spawn
+    // rules' beeps): its beeps to come, and the music held back for them. False if it doesn't.
+    bool StartLifeStockAlarm();
+    // A frame of the beeps, or once they're over the music they held back
+    void SoundLifeStockAlarm();
     void QueueSoundsOfTick();
     // A game frame after ProcessFloorType (GameLoop, gameloop.asm:25-49): the player's controls,
     // Start opening the menu, then ContinueGameFrame
@@ -279,13 +361,44 @@ private:
     // (UpdateFrames), the sprites listed (LoadSprites), the room's tiles animate (UpdateAnimTiles,
     // GameLoop), then the frame's sounds
     void FinishGameFrame();
-    // What the game does to the state as it loads a room (GAME), then the room's entities spawn,
-    // with their bodies, and its music is chosen
+    // What the game does to the state as it loads a room (GAME: GameRules::OnRoomLoad; DEBUG: its
+    // GameRules::ClearRoomScratch; DEBUG_RELOAD: nothing), then the room's map as it loads
+    // (LoadRoomParams): the tile swaps its flags apply (see ApplyRoomLoadTileSwaps), the map before
+    // them kept for the menu's reload. Before the player is put in it, which takes the map.
+    void LoadRoomMap(RoomGraphics& new_room, EnterMode mode);
+    // The room's map reloaded as the menu closes (LoadRoom: GetTilemap, CheckRoomGfxFlags): the
+    // scripts' tile swaps undone, those of the flags as they are now applied
+    void ReloadRoomMap();
+    // Then the room's entities spawn, with their bodies, and its music is chosen
     void LoadRoomState(EnterMode mode);
-    // The room's entities spawn, with their bodies
-    void ResetEntities();
+    // The room's entities spawn, the room actions change their records (a debug load, DEBUG or
+    // DEBUG_RELOAD, logs the flags they change), and their bodies follow
+    void ResetEntities(EnterMode mode);
+    // DoCustomRoomActions (RoomAct::Run) over the records Spawn made, each lua: entry in its place
+    // (RunLuaEntry), then the room_spawn hook (docs/lua_api.md, Room spawn), over the same world: the
+    // session's Lua made first if the archive lists modules (StartScripts)
+    void RunRoomActions(EnterMode mode);
+    // A lua: room action's body (entry, index in the list) as a Lua call over world (all or
+    // nothing): the session's host made if it isn't yet, open called with it (the load's dispatch).
+    // One that fails (its Lua didn't load or compile, a fault) is logged and not run again this
+    // session (lua_entries_failed); one the dispatch's total stopped is undone and logged once.
+    void RunLuaEntry(const RoomAct::Entry& entry, std::size_t index, RoomAct::SpawnWorld& world, const RoomAct::Inputs& inputs,
+                     const std::function<void(script::ScriptHost*)>& open);
+    // The session's Lua, if the archive lists modules, made now if it isn't yet; and session_start
+    // on world, once a host is there, if it hasn't run
+    void StartScripts(world::World& world);
+    // What the scripts' Lua reads besides the room (EntityBehaviours::SetSession)
+    EntityBehaviours::Session LuaSession() const;
     // List the sprites to show (see GetSprites)
     void ListSprites();
+    // The Goddess Statue the player reached (Player::ReachedStatue) heals them if their health is
+    // below the maximum (HandleGoddessStatue, floortypes.asm:513-528): the game stops for its effect
+    // (DoVisualEffect, then FlushDMACopyQueue: a frame), the room's colours back (another), then the
+    // health and the sound, and the rest of the frame (STATUE). Whether it did.
+    bool StartStatueHeal();
+    // Log the floor the player is on, if the game runs a handler for it that BeginTick doesn't
+    // (Player::GetUnrunFloorHandler): once per floor type in the session
+    void LogUnrunFloor();
     // Whether the game would list a sprite whose anchor is offset by (dx, dy) from the player's
     // (ProjectSpriteToScreen)
     static bool IsInGameWindow(int dx, int dy);
@@ -294,18 +407,43 @@ private:
 
     RoomLoader loader;
     RoomMusic music;
+    // The Goddess Statue's heal (PhysicsRules::statue_effect, statue_health, statue_sound)
+    VisualEffect::Id statue_effect = VisualEffect::Id::WHITE;
+    uint16_t statue_health = 0;
+    uint8_t statue_sound = 0;
+    RoomTransitions transitions;
     std::shared_ptr<GameState> state;
     std::optional<uint8_t> bgm; // g_BGM: see GetMusic
+    RoomActionLoad room_action_load;
     Player player;
     TileAnimator tiles;
     PaletteAnimator palettes;
     RoomEntities entities;
     EntityBehaviours behaviours;
+    // The archive's Lua (RoomEntities::Data::scripts): one VM for the game session, made as its
+    // first room's entities spawn if the scripts list modules (or, restarted, at the next frame),
+    // else at the first lua: room action or Lua condition (ScriptSession); null without scripts.
+    // Its hooks (events.on) run as it is made (session_start), as each room's entities spawn
+    // (room_spawn: RunRoomActions), as a room's first frame starts (room_load), as a room is left
+    // (room_leave) and after the entities each frame (frame): DispatchHook.
+    std::unique_ptr<script::ScriptSession> scripts;
+    bool scripts_started = false;     // session_start has run
+    bool room_load_pending = false;   // room_load runs at the room's first frame
+    // The lua: room actions (their indices in the list) that failed this session, passed over at
+    // later loads; those the dispatch's total stopped, logged once
+    std::set<std::size_t> lua_entries_failed;
+    std::set<std::size_t> lua_entries_logged;
+    uint64_t logged_floors = 0;       // the floor types LogUnrunFloor has logged, by bit
+    uint32_t room_serial = 0;         // the rooms entered (game.room_serial: an entity handle's room)
+    // A hook's functions on the room (no-op without a host or one registered), their sounds after
+    // the frame's
+    void DispatchHook(std::string_view hook, std::initializer_list<int64_t> args);
     std::vector<ShownSprite> sprites;
     int view_width = GAME_SCREEN_WIDTH;
     int view_height = GAME_SCREEN_HEIGHT;
     bool show_hidden = false;
     std::optional<RoomGraphics> room;
+    RoomMap loaded_map; // room's map as it was loaded, before the tile swaps
     uint16_t room_index = 0;
     Events events;
     // The room change: its steps still to come, the frame of the first, and where it leads
@@ -320,10 +458,11 @@ private:
         ROOM_CHANGE,
         MENU,
         EFFECT,
+        STATUE,
     };
     Pause pause = Pause::NONE;
-    // The room change or the menu is over, but the rest of the frame that started it still has to
-    // run (ROOM_CHANGE, MENU), or nothing (NONE)
+    // The room change, the menu or the statue's effect is over, but the rest of the frame that
+    // started it still has to run (ROOM_CHANGE, MENU, STATUE), or nothing (NONE)
     Pause resume = Pause::NONE;
     // CloseMenu was called: the menu's step ends with this tick
     bool menu_closed = false;
@@ -334,9 +473,10 @@ private:
     bool start_pressed = false; // Pressed on this tick, not the last
     int darkness = 0;
     int load_frames = LOAD_FRAMES;
-    // The Life Stock's beeps still to sound in the load step (LIFE_STOCK_BEEPS), and the music it
-    // holds back until they have
+    // The Life Stock's beeps still to sound in the load (or alarm) step, their sound, and the music
+    // it holds back until they have
     int load_beeps = 0;
+    uint8_t load_beep_sound = 0;
     std::optional<uint8_t> load_music;
     uint16_t frame_counter = 0;
     GameRandom random;

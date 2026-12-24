@@ -1,0 +1,27 @@
+# S-DF1, the player walking off south-east from frame 310, over the spike floor, out of the grey
+# platform's spawn box. ResetToInitParams (spritebehaviours.asm:1871-1899), retried each tick, finds
+# the spot clear in frame 325 (ValidateSpritePosition, gravity.asm:241-262): SF_HIDDEN cleared, on at
+# once (ProcessNextCmdImmediately) to MakeVisible (:583-585) and GoToInstruction 1, where it waits
+# for a rider again, drawn and solid at its spawn height (z 24). It comes back every time: no flag,
+# no room reload.
+id: S-DF3
+name: Room 21's grey platform comes back once the player has left its spawn box
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 376, z: 48, facing: NE}
+frames: 380
+input:
+  - {frames: 310, buttons: []}
+  - {frames: 30, buttons: [down]}
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot11.stop, from: 0, to: 379, equals: none}
+  - {field: player.z, from: 305, to: 379, equals: 16}
+  - {field: slot11.state_flags, from: 299, to: 324, equals: 1}
+  - {field: slot11.cmd, from: 299, to: 324, equals: 0x4D}
+  - {field: player.cy, from: 324, values: [406, 408]}
+  - {field: slot11.state_flags, from: 325, to: 379, equals: 0}
+  - {field: slot11.interact, from: 325, to: 379, equals: 0x01}
+  - {field: slot11.z, from: 325, to: 379, equals: 24}
+  - {field: slot11.offset, from: 325, to: 379, equals: 0}
+  - {field: slot11.cmd, from: 325, to: 379, equals: 0x36}

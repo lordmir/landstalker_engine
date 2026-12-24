@@ -52,6 +52,14 @@ if(EMSCRIPTEN)
     target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -lidbfs.js -sFORCE_FILESYSTEM=1 -sALLOW_MEMORY_GROWTH=1 "SHELL:--pre-js \"${ROM_PICKER_JS}\""
         "SHELL:--shell-file \"${WEB_SHELL}\"")
     set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${ROM_PICKER_JS}" "${WEB_SHELL}")
+    # The stack: Emscripten's default (64 KiB) overflows into the heap at Lua's own limit of nested C
+    # calls (LUAI_MAXCCALLS 200: gsub callbacks in gsub callbacks, measured), with the host's frames
+    # on top. 1 MiB holds them (docs/lua_api.md, Limits).
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -sSTACK_SIZE=1MB)
+endif()
+if(MSVC)
+    # The main thread's stack, for the same nesting natively: Windows gives 1 MiB, the others 8
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE /STACK:8388608)
 endif()
 add_compile_definitions(PROJECT_NAME="${CMAKE_PROJECT_NAME}")
 
@@ -187,6 +195,12 @@ option(DDS520_BUILD_TESTS "Build the engine's tests" OFF)
 if(DDS520_BUILD_TESTS AND NOT EMSCRIPTEN)
     enable_testing()
     add_subdirectory(tests)
+endif()
+# The Lua host's test alone on the web, for its determinism golden under node
+# (tests/lua/run_wasm_golden.sh)
+option(DDS520_BUILD_LUA_WASM_TEST "Build lua_host_test with Emscripten" OFF)
+if(DDS520_BUILD_LUA_WASM_TEST AND EMSCRIPTEN)
+    add_subdirectory(tests/lua)
 endif()
 
 if (WIN32)

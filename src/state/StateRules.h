@@ -33,6 +33,12 @@ struct GameStateRules
     uint16_t life_stock_max_health_gain = 0; // Its AddToMaxHealth
     uint16_t life_stock_health_gain = 0;     // Its AddHealth
     uint16_t hud_item = 0;          // The item whose count the HUD shows (UpdateEkeEkeHUD: move.b #ITM_EKEEKE,d0)
+    // The ROM header's DebugModeEnable word ($FFFF in every release), as the game's debug paths test
+    // it (tst.w (DebugModeEnable).w), each its own way: InitialiseSprites' Life Stock alarm plays
+    // unless it is negative (bmi.s, loadroomsprites.asm:147-148), PlayerTalk's debug menu only while
+    // it is clear (bne.s). Kept as the word, so each test reads it as the game's does. Rules made in
+    // code that don't set it aren't in the debug mode (the archive always gives it).
+    uint16_t debug_mode_enable = 0xFFFF;
     bool operator==(const GameStateRules&) const = default;
 };
 

@@ -1,0 +1,22 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #24 (customroomactions1.asm:344-355, customroomactions2.asm:5-23): with g_BGM
+# still the tree warp's track ($1D, the room before's: LoadRoomMusic runs later), unless the room is
+# a big-tree room (BigTreeLocations) or TREE_WARPS_OPEN (0x127) is clear, every hostile (IF_HOSTILE)
+# not invincible (CF_INVINCIBLE) is hidden, until the end of the list, which ends the chain.
+id: R-TW-0810
+name: "Tibor 6F after 7F with the warps open: the invincible spiked balls stay"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 810
+previous_room: 808
+previous_music: 0x1D
+flags: [0x127]
+player: {x: 520, y: 408, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot6.state_flags, mask: 1, from: 0, to: 3, equals: 0}
+  - {field: slot7.state_flags, mask: 1, from: 0, to: 3, equals: 0}
+  - {field: slot8.state_flags, mask: 1, from: 0, to: 3, equals: 0}
+  - {field: slot9.state_flags, mask: 1, from: 0, to: 3, equals: 0}

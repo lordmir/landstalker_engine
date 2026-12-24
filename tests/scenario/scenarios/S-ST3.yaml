@@ -1,0 +1,36 @@
+# ResetSwitch $4A, WaitForFlagClear $46, WaitForFlagSet $42 and ClearFlag $43
+# (spritebehaviours.asm:1753-1790, :1836-1847) in Room021 (the Swamp Shrine's spiked floor room).
+# Slots 4 and 5 (118: WaitForFlagClear 8, ResetSwitch, WaitForCondition 1...) pass the wait at once,
+# face north-east with no sound, and wait at WaitForCondition 1 (SomethingStandsOnMe: nothing stands
+# on them; offset 4; S-WC1 stands on one). Slots 6 and 10 (98: WaitForFlagSet 8, ShowWhenCollisionClear, Pause 150, Hide,
+# ClearFlag 8, back) wait hidden until flag 8 is set before frame 5's tick (in the game the switch
+# sets it), show, and 150 ticks later (frame 155) hide and clear the flag: both run the commands,
+# slot 6 clearing it first, and wait again.
+id: S-ST3
+name: Room 21's switches reset, its blocks wait on a flag and clear it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 392, y: 456, z: 32, facing: NE}
+flag_events:
+  - {frame: 5, set: [8], clear: []}
+frames: 170
+input:
+  - {frames: 170, buttons: []}
+expect:
+  - {field: slot4.offset, from: 0, to: 169, equals: 4}
+  - {field: slot4.facing, from: 0, to: 169, equals: 0}
+  - {field: slot4.stop, from: 0, to: 169, equals: none}
+  - {field: slot5.stop, from: 0, to: 169, equals: none}
+  - {field: slot5.offset, from: 0, to: 169, equals: 4}
+  - {field: sounds, from: 0, to: 169, equals: ""}
+  - {field: slot6.offset, from: 0, to: 4, equals: 0}
+  - {field: slot6.state_flags, from: 0, to: 4, equals: 1}
+  - {field: slot6.offset, from: 5, to: 153, equals: 4}
+  - {field: slot6.state_flags, from: 5, to: 154, equals: 0}
+  - {field: slot10.state_flags, from: 5, to: 154, equals: 0}
+  - {field: flags, from: 0, to: 154, equals: ""}
+  - {field: flags, from: 155, equals: "-8"}
+  - {field: slot6.offset, from: 155, to: 169, equals: 0}
+  - {field: slot6.state_flags, from: 155, to: 169, equals: 1}
+  - {field: slot10.offset, from: 155, to: 169, equals: 0}
+  - {field: slot10.state_flags, from: 155, to: 169, equals: 1}

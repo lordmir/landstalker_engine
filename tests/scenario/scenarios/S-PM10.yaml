@@ -1,0 +1,18 @@
+# Room 591's SW opening (20, 59), walked into from an odd cy (921) so that the player stops in it at
+# SubY 9 (cy 953, frame 15), facing SW, the pad then let go. HandleFloorDoorSW needs SubY above 9
+# (floortypes.asm:97-98: cmpi.b #$09; bls): no walk out, so the player stays at cy 953.
+id: S-PM10
+name: An SW opening at SubY 9 starts no walk
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 591
+behaviours: frozen
+player: {x: 328, y: 921, z: 128, facing: SW}
+frames: 40
+input:
+  - {frames: 16, buttons: [down, left]}
+  - {frames: 24, buttons: []}
+expect:
+  - {field: player.cy, from: 0, values: [923, 925, 927, 929, 931, 933, 935, 937, 939, 941, 943, 945, 947, 949, 951, 953]}
+  - {field: player.cy, from: 15, to: 39, equals: 953}
+  - {field: floor_event, from: 0, to: 39, equals: none}
+  - {field: frames, equals: 40}

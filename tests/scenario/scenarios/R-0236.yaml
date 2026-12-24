@@ -1,0 +1,18 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #18 (customroomactions1.asm:258-269): with VERLA_MINE_PATH_NPCS (0x140) set,
+# slot 1 to 0x0D,0x11 and slot 2 to 0x0D,0x15.
+id: R-0236
+name: "Room 236 with the mine path NPCs moved"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 236
+flags: [0x140]
+player: {x: 664, y: 280, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot1.x, from: 0, equals: 13}
+  - {field: slot1.y, from: 0, equals: 17}
+  - {field: slot2.x, from: 0, equals: 13}
+  - {field: slot2.y, from: 0, equals: 21}

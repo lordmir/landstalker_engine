@@ -1,0 +1,15 @@
+# A room's swap entries as it loads (RoomGfxSwapFlags, CheckRoomGfxFlags, mapflagchanges.asm:9-62):
+# Room637 (Mercator's west harbour) has one that always applies (trigger 0) and one by flag 313
+# (trigger 1): with 313 clear, only the first is made. S-ST10 sets the flag. The scripts are frozen.
+id: S-ST9
+name: Room 637 loads with its swap that always applies, its flag clear
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 637
+player: {x: 344, y: 552, z: 32, facing: NE}
+behaviours: frozen
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: heightmap_hash, from: 0, to: 2, equals: 3935761787}
+  - {field: map_hash, from: 0, to: 2, equals: 3182521975}

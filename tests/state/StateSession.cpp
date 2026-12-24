@@ -1,9 +1,10 @@
 // state_session_test: the game state in the player's session (RoomSession), on hand-made rooms:
-// what a room's load does to it (GameRules::OnRoomLoad: as the game enters a room, not for the
-// debug keys), which entities it hides as the room loads (the flag tables, and the items
-// InitialiseSprites parks at X $7F: loadroomsprites.asm:141-190), the music each room starts
+// what a room's load does to it (GameRules::OnRoomLoad: as the game enters a room; the debug keys'
+// browse only its GameRules::ClearRoomScratch, their reload none of it), which entities it hides as
+// the room loads (the flag tables, and the items InitialiseSprites parks at X $7F:
+// loadroomsprites.asm:141-190), the music each room starts
 // (LoadRoomMusic's flags) and the tree warp it chooses, the beeps of a Life Stock with no sold flag
-// as its room loads (loadroomsprites.asm:149-158), and the menu's lock. With no state, nothing
+// as its room loads in the game's debug mode only (loadroomsprites.asm:147-158), and the menu's lock. With no state, nothing
 // is hidden by the items and every flag is clear. Needs no ROM or archive: the rules and rooms here
 // are fixtures of the test, made up where the game's values don't matter.
 #include "../collision/Check.h"
@@ -13,6 +14,8 @@
 
 #include <cstdio>
 #include <memory>
+#include <numeric>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -47,9 +50,17 @@ namespace
         return music;
     }();
 
-    std::shared_ptr<GameState> MakeState()
+    // The ROM header's DebugModeEnable in every release: not the debug mode
+    constexpr uint16_t RELEASE_DEBUG_MODE_ENABLE = 0xFFFF;
+    // The spawn rules' Life Stock alarm: not the releases' (30 of SND_SwordHit $52), so that the
+    // engine is seen to take them from the rules
+    constexpr int ALARM_BEEPS = 12;
+    constexpr uint8_t ALARM_SOUND = 0x61;
+
+    std::shared_ptr<GameState> MakeState(uint16_t debug_mode_enable = RELEASE_DEBUG_MODE_ENABLE)
     {
         GameStateRules rules{512, 64, 512, 800, 0x01, 0x02F, 0xFFFF, 0x3200, LIFE_STOCK, 0x100, 0x100};
+        rules.debug_mode_enable = debug_mode_enable;
         auto state = std::make_shared<GameState>(std::make_shared<const GameStateRules>(rules), [](uint16_t item) -> uint8_t {
             return item == ITEM ? 2 : item == LIFE_STOCK ? 1 : 0;
         });
@@ -87,6 +98,8 @@ namespace
         rules->life_stock_item = LIFE_STOCK;
         rules->life_stock_max_health = LIFE_STOCK_MAX_HEALTH;
         rules->item_limit_exempt_room = EXEMPT_ROOM;
+        rules->life_stock_alarm_beeps = ALARM_BEEPS;
+        rules->life_stock_alarm_sound = ALARM_SOUND;
         auto sheet = std::make_shared<SpriteSheet>();
         sheet->frame_width = sheet->frame_height = 16;
         sheet->origin_x = sheet->origin_y = 8;
@@ -242,17 +255,47 @@ namespace
         CHECK(ByFlags(session)[0] && !Listed(session, 0));
     }
 
-    // A room's load as the game's (GAME) clears the scratch flags, restores the duel's health and
-    // marks the room visited; the debug keys' (DEBUG) change nothing
+    // A room's load as the game's (GAME) clears the scratch flags and the room-lifetime values,
+    // restores the duel's health and marks the room visited. Browsing to a room (DEBUG: Page Up and
+    // Down) clears the scratch flags and the room-lifetime values too, as every room load of the
+    // game does (LoadRoom_0, mapload.asm:161; the game's own room-stepping cheat goes through it,
+    // debugcheats.asm:78), but not the story's: so a room's switch flag isn't carried into the next
+    // room browsed to (room 22's block sank at once, carrying room 21's flag 8). The debug flag
+    // toggle's reload (DEBUG_RELOAD) changes nothing.
     void CheckRoomLoad()
     {
         auto state = MakeState();
         RoomSession session = MakeSession(state);
-        state->flags.SetByte(state->rules->scratch_flag_byte, 0xFF);
+        const uint16_t scratch = state->rules->scratch_flag_byte;
+        const auto fill = [&] {
+            state->flags.SetByte(scratch, 0xFF);
+            state->transient.room_values["lua.r"] = 5;
+            state->flags.Set(state->rules->duel_flag);
+            state->transient.temp_health = 0x300;
+        };
+        const auto filled = [&] {
+            return state->flags.Byte(scratch) == 0xFF && state->transient.room_values.contains("lua.r");
+        };
+        fill();
+        session.Enter(MakeRoom(ROOM, VILLAGE), START, RoomSession::EnterMode::DEBUG_RELOAD);
+        CHECK(filled() && !state->rooms_visited.IsSet(VISIT_FLAG) && state->flags.IsSet(state->rules->duel_flag));
+        session.Enter(MakeRoom(DESTINATION, VILLAGE), START, RoomSession::EnterMode::DEBUG);
+        CHECK(state->flags.Byte(scratch) == 0 && state->transient.room_values.empty());
+        CHECK(!state->rooms_visited.IsSet(VISIT_FLAG) && !state->rooms_visited.IsSet(DESTINATION_VISIT_FLAG));
+        CHECK(state->flags.IsSet(state->rules->duel_flag) && state->health != 0x300);
+        // Only the scratch byte: the flags either side of it are the story's
+        state->flags.SetByte(scratch - 1, 0xFF);
+        state->flags.SetByte(scratch + 1, 0xFF);
+        fill();
         session.Enter(MakeRoom(ROOM, VILLAGE), START, RoomSession::EnterMode::DEBUG);
-        CHECK(state->flags.Byte(state->rules->scratch_flag_byte) == 0xFF && !state->rooms_visited.IsSet(VISIT_FLAG));
+        CHECK(state->flags.Byte(scratch) == 0 && state->flags.Byte(scratch - 1) == 0xFF && state->flags.Byte(scratch + 1) == 0xFF);
+        state->flags.SetByte(scratch - 1, 0);
+        state->flags.SetByte(scratch + 1, 0);
+        state->flags.Clear(state->rules->duel_flag);
+        state->flags.SetByte(scratch, 0xFF);
+        state->transient.room_values["lua.r"] = 5;
         session.Enter(MakeRoom(ROOM, VILLAGE), START);
-        CHECK(state->flags.Byte(state->rules->scratch_flag_byte) == 0 && state->rooms_visited.IsSet(VISIT_FLAG));
+        CHECK(state->flags.Byte(scratch) == 0 && state->rooms_visited.IsSet(VISIT_FLAG) && state->transient.room_values.empty());
         // The duel: its flag set, the menu locked, the health parked
         state->flags.Set(state->rules->duel_flag);
         state->transient.menu_locked = true;
@@ -375,20 +418,34 @@ namespace
     }
 
     // A room that places a Life Stock but has no sold flag, loaded as the game loads it with the
-    // maximum health below the limit: LIFE_STOCK_BEEPS beeps, one a tick from the tick it loads,
-    // the load that much longer, and its music after them; the Life Stock stays. None with the
-    // sold flag there, at the limit, or for a room entered (Enter).
+    // maximum health below the limit: the Life Stock stays. Only in the game's debug mode (the
+    // rules' debug_mode_enable not negative: tst.w (DebugModeEnable).w; bmi.s, loadroomsprites.asm:
+    // 147-148) does it sound the spawn rules' alarm (ALARM_BEEPS of ALARM_SOUND), one a tick from the
+    // tick it loads, the load that much longer, and its music after them; for each such Life Stock;
+    // and entering the room as the game loads one (Enter), the game stopped as long. With a
+    // release's header ($FFFF), or any negative word, there are none, the load as with the sold
+    // flag: as the retail game loads Kazalt's shop (Room747), whose Life Stock has no sold flag.
+    // None either with the sold flag there, or at the limit.
     void CheckLifeStockBeeps()
     {
-        const auto session_for = [](std::shared_ptr<GameState> state, bool sold_flag)
+        // The room without a sold flag, with life_stocks Life Stocks (the second further down the
+        // column, after the others)
+        const auto unsold_room = [](uint16_t index, uint8_t track, int life_stocks)
         {
-            RoomSession session([sold_flag](uint16_t index) {
-                RoomGraphics room = MakeRoom(index, OVERWORLD);
-                if (!sold_flag)
-                {
-                    room.info.lifestock_flag.reset();
-                }
-                return room;
+            RoomGraphics room = MakeRoom(index, track);
+            room.info.lifestock_flag.reset();
+            for (int extra = 1; extra < life_stocks; ++extra)
+            {
+                RoomEntity entity = room.entities.back();
+                entity.position.y = static_cast<uint8_t>(entity.position.y + 1 + extra);
+                room.entities.push_back(entity);
+            }
+            return room;
+        };
+        const auto session_for = [&](std::shared_ptr<GameState> state, bool sold_flag, int life_stocks = 1)
+        {
+            RoomSession session([sold_flag, life_stocks, unsold_room](uint16_t index) {
+                return sold_flag ? MakeRoom(index, OVERWORLD) : unsold_room(index, OVERWORLD, life_stocks);
             }, MakePhysics(), MUSIC, MakeEntityData(), std::move(state));
             session.SetLoadFrames(17);
             return session;
@@ -398,7 +455,7 @@ namespace
             std::vector<int> ticks;
             for (const auto& [tick, sound] : trace.sounds)
             {
-                if (sound == SoundIds::SND_SWORD_HIT)
+                if (sound == ALARM_SOUND)
                 {
                     ticks.push_back(tick);
                 }
@@ -412,33 +469,87 @@ namespace
         const ChangeTrace reference = WalkOntoPad(with_flag);
         CHECK(beeps(reference).empty() && reference.music.size() == 1 && reference.music[0].first == reference.room_changed);
 
-        // Without: the beeps, a tick each from the load's first, then the music; 30 ticks longer
-        state = MakeState();
-        RoomSession without = session_for(state, false);
-        RoomGraphics unsold = MakeRoom(ROOM, VILLAGE);
-        unsold.info.lifestock_flag.reset();
-        without.Enter(unsold, EntityPosition{16, 16});
-        // Enter has no load time: no beeps
-        CHECK(without.GetEntities().LifeStockWithoutFlag() && without.GetEvents().sounds.empty());
-        const ChangeTrace trace = WalkOntoPad(without);
-        std::vector<int> expected;
-        for (int i = 0; i < RoomSession::LIFE_STOCK_BEEPS; ++i)
+        // Without, as every release's header has it ($FFFF), or any negative word: no beeps, the
+        // load as long as the reference's and the music as it shows; the Life Stock stays
+        for (const uint16_t word : {RELEASE_DEBUG_MODE_ENABLE, uint16_t{0x8000}})
         {
-            expected.push_back(trace.room_changed + i);
+            state = MakeState(word);
+            RoomSession release = session_for(state, false);
+            release.Enter(unsold_room(ROOM, VILLAGE, 1), EntityPosition{16, 16});
+            const ChangeTrace trace = WalkOntoPad(release);
+            CHECK_MSG(release.GetEntities().LifeStockWithoutFlag() && release.GetEntities().LifeStockAlarms() == 0,
+                      "debug_mode_enable " + std::to_string(word) + ": a Life Stock without a sold flag, no alarm");
+            CHECK_MSG(beeps(trace).empty() && trace.sounds == reference.sounds, "debug_mode_enable " + std::to_string(word) + ": no beeps");
+            CHECK_MSG(trace.room_changed == reference.room_changed && trace.music == reference.music && trace.ticks == reference.ticks,
+                      "debug_mode_enable " + std::to_string(word) + ": the load as with the sold flag");
+            CHECK(!ByItems(release)[4]);
         }
-        CHECK(trace.room_changed == reference.room_changed);
-        CHECK(beeps(trace) == expected);
-        CHECK((trace.music == std::vector<std::pair<int, uint8_t>>{{trace.room_changed + RoomSession::LIFE_STOCK_BEEPS, OVERWORLD}}));
-        CHECK_EQ(trace.ticks, reference.ticks + RoomSession::LIFE_STOCK_BEEPS);
-        CHECK(without.GetEntities().LifeStockWithoutFlag() && !ByItems(without)[4]);
 
-        // At the maximum health's limit: hidden, and no beeps (the health is tested first)
-        state = MakeState();
+        // In the debug mode (the word 0, or $7FFF: not negative): the beeps, a tick each from the
+        // load's first, then the music; 30 ticks longer for each Life Stock without the flag
+        for (const uint16_t word : {uint16_t{0}, uint16_t{0x7FFF}})
+        {
+            for (const int life_stocks : {1, 2})
+            {
+                const std::string what = "debug_mode_enable " + std::to_string(word) + ", " + std::to_string(life_stocks) + " Life Stocks: ";
+                state = MakeState(word);
+                RoomSession without = session_for(state, false, life_stocks);
+                without.Enter(unsold_room(ROOM, VILLAGE, life_stocks), EntityPosition{16, 16});
+                // Entered as the game loads a room, the alarm as LoadRoom_0 sounds it: the game stopped
+                // and the screen black for the beeps, a tick each from the first tick, then a tick
+                // that starts the music; then the game runs
+                CHECK_MSG(without.GetEntities().LifeStockAlarms() == life_stocks && without.GetEvents().sounds.empty() &&
+                              !without.GetEvents().music && without.IsBusy(),
+                          what + "entered: the alarm to come");
+                const int alarm = life_stocks * ALARM_BEEPS;
+                std::vector<int> entered_beeps;
+                std::vector<std::pair<int, uint8_t>> entered_music;
+                int ticks = 0;
+                for (; ticks < 1000 && without.IsBusy(); ++ticks)
+                {
+                    without.OnTick({});
+                    CHECK_MSG(ticks == alarm || without.GetDarkness() > 0, what + "entered: black through the beeps");
+                    for (const uint8_t sound : without.GetEvents().sounds)
+                    {
+                        if (sound == ALARM_SOUND)
+                        {
+                            entered_beeps.push_back(ticks);
+                        }
+                    }
+                    if (without.GetEvents().music)
+                    {
+                        entered_music.emplace_back(ticks, *without.GetEvents().music);
+                    }
+                }
+                std::vector<int> each_tick(static_cast<std::size_t>(alarm));
+                std::iota(each_tick.begin(), each_tick.end(), 0);
+                CHECK_MSG(entered_beeps == each_tick && ticks == alarm + 1 &&
+                              (entered_music == std::vector<std::pair<int, uint8_t>>{{alarm, VILLAGE}}),
+                          what + "entered: the beeps, then the music");
+                const ChangeTrace trace = WalkOntoPad(without);
+                const int count = life_stocks * ALARM_BEEPS;
+                std::vector<int> expected;
+                for (int i = 0; i < count; ++i)
+                {
+                    expected.push_back(trace.room_changed + i);
+                }
+                CHECK_MSG(trace.room_changed == reference.room_changed, what + "the room changes as without them");
+                CHECK_MSG(beeps(trace) == expected, what + "the beeps");
+                CHECK_MSG((trace.music == std::vector<std::pair<int, uint8_t>>{{trace.room_changed + count, OVERWORLD}}), what + "the music");
+                CHECK_MSG(trace.ticks == reference.ticks + count, what + "the load's length");
+                CHECK_MSG(without.GetEntities().LifeStockAlarms() == life_stocks && !ByItems(without)[4], what + "the Life Stock stays");
+            }
+        }
+
+        // At the maximum health's limit, even in the debug mode: hidden, and no beeps (the health is
+        // tested first)
+        state = MakeState(0);
         state->max_health = LIFE_STOCK_MAX_HEALTH;
         RoomSession at_limit = session_for(state, false);
         at_limit.Enter(MakeRoom(ROOM, VILLAGE), EntityPosition{16, 16});
         const ChangeTrace hidden = WalkOntoPad(at_limit);
-        CHECK(beeps(hidden).empty() && hidden.ticks == reference.ticks && ByItems(at_limit)[4]);
+        CHECK(beeps(hidden).empty() && hidden.ticks == reference.ticks && ByItems(at_limit)[4] &&
+              at_limit.GetEntities().LifeStockAlarms() == 0);
     }
 }
 

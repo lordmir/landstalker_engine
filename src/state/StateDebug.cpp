@@ -25,7 +25,8 @@ namespace StateDebug
     }
 
     std::vector<uint16_t> FlagsRoomReads(const GameState& state, const RoomGraphics& room, const RoomMusic& music,
-                                         uint8_t track)
+                                         uint8_t track, const std::vector<uint16_t>& script_flags,
+                                         const std::vector<uint16_t>& room_action_flags)
     {
         std::vector<uint16_t> flags;
         const auto add = [&](uint16_t flag)
@@ -35,6 +36,11 @@ namespace StateDebug
                 flags.push_back(flag);
             }
         };
+        // CheckFlags (loadroomsprites.asm:655-663): the room actions, then the entity tables
+        for (const uint16_t flag : room_action_flags)
+        {
+            add(flag);
+        }
         for (const auto& visibility : room.entity_flags.visibility)
         {
             add(visibility.flag);
@@ -59,6 +65,28 @@ namespace StateDebug
                     track = swap.plays;
                 }
             }
+        }
+        // CheckRoomGfxFlags (mapflagchanges.asm:10-90): the room's swap tables, then the tree warp's
+        const RoomTileSwapFlags& swaps = room.tile_swap_flags;
+        for (const auto* table : {&swaps.normal, &swaps.locked_doors})
+        {
+            for (const RoomTileSwapFlags::Entry& entry : *table)
+            {
+                if (entry.flag)
+                {
+                    add(*entry.flag);
+                }
+            }
+        }
+        if (swaps.tree_warp)
+        {
+            add(swaps.tree_warp->gate_flag);
+            add(swaps.tree_warp->flag);
+            add(static_cast<uint16_t>(swaps.tree_warp->flag + 1));
+        }
+        for (const uint16_t flag : script_flags)
+        {
+            add(flag);
         }
         return flags;
     }

@@ -95,18 +95,8 @@ namespace
     // enemy stats (GetEnemyStats: what touching it costs); on at once
     Flow MakeHostile(Context& c)
     {
-        SpriteBody& body = c.Body();
-        body.interact |= SpriteBody::IF_HOSTILE;
-        c.entity.spawn.interact |= SpriteBody::IF_HOSTILE;
         const EntityBehaviours::Data& data = c.GetData();
-        if (data.types && data.rules)
-        {
-            const auto type = data.types->find(c.entity.type);
-            if (type != data.types->end())
-            {
-                ApplyEnemyStats(body, type->second, *data.rules);
-            }
-        }
+        SetHostile(c.Body(), c.entity.spawn.interact, data.types.get(), c.entity.type, data.rules.get(), true);
         return Next(c, 1);
     }
 
@@ -114,9 +104,8 @@ namespace
     // at once
     Flow MakeNonHostile(Context& c)
     {
-        constexpr auto NOT_HOSTILE = static_cast<uint8_t>(~SpriteBody::IF_HOSTILE);
-        c.Body().interact &= NOT_HOSTILE;
-        c.entity.spawn.interact &= NOT_HOSTILE;
+        const EntityBehaviours::Data& data = c.GetData();
+        SetHostile(c.Body(), c.entity.spawn.interact, data.types.get(), c.entity.type, data.rules.get(), false);
         return Next(c, 1);
     }
 
@@ -191,7 +180,7 @@ namespace
     // $60 EB_FlashSpinAppear, $61 EB_FlashSpinDisappear (SB:2287-2326): on each tick whose count
     // (before DecayFlash's) masks to 0 (by $00, $01, $03 or $07 as the count passes $2C, $3C and $46:
     // slower and slower as it appears, faster as it disappears) a quarter turn clockwise, posed for
-    // the facing as it would spawn (SetSpriteRotationAnimFlags); then DecayFlash
+    // the facing (SetSpriteRotationAnimFlags: RoomEntities::SetRotationPose); then DecayFlash
     template <bool APPEAR> Flow FlashSpin(Context& c)
     {
         const uint8_t count = c.state.param;
@@ -203,6 +192,8 @@ namespace
             SpriteBody& body = c.Body();
             body.facing = static_cast<uint8_t>((body.facing + 0x40) & SpriteBody::FACING_MASK);
             c.state.rotation_pose = true;
+            SetSpriteRotationAnimFlags(c);
+            body.layout_dirty = true; // RF_LAYOUT_DIRTY (:2310)
         }
         return DecayFlash(c);
     }

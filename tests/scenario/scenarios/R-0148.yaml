@@ -1,0 +1,16 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #23 (customroomactions1.asm:332-343): with GOLAS_EYE_USED (0x156) set, slot 2
+# to 0x1B,0x2B.
+id: R-0148
+name: "Room 148 after Gola's Eye: slot 2 at 0x1B,0x2B"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 148
+flags: [0x156]
+player: {x: 504, y: 536, z: 128, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot2.x, from: 0, equals: 27}
+  - {field: slot2.y, from: 0, equals: 43}

@@ -75,6 +75,7 @@ namespace
         s.life_stock_max_health_gain = 0x100;
         s.life_stock_health_gain = 0x100;
         s.hud_item = 0;           // move.b #ITM_EKEEKE,d0 (UpdateEkeEkeHUD)
+        s.debug_mode_enable = 0xFFFF; // The ROM header's DebugModeEnable (header_<release>.asm: dc.w $FFFF)
         return s;
     }
     NewGame StockNewGame()
@@ -99,6 +100,12 @@ namespace
     constexpr uint8_t SPAWN_LIFE_STOCK_ITEM = 62;
     constexpr uint16_t SPAWN_LIFE_STOCK_MAX_HEALTH = 0x62FF;
     constexpr uint16_t ITEM_LIMIT_EXEMPT_ROOM = 421; // ROOM_PALACE_STAIRCASE
+    // InitSpritePositions' (loadroomsprites.asm:584)
+    constexpr uint8_t OVERLAP_PARKING_SPRITE = 0x18; // SpriteB_Ghost
+    // InitialiseSprites' Life Stock alarm (loadroomsprites.asm:149-158: move.w #29,d7; trap #0;
+    // dc.w SND_SwordHit; dbf)
+    constexpr uint32_t LIFE_STOCK_ALARM_BEEPS = 30;
+    constexpr uint16_t LIFE_STOCK_ALARM_SOUND = 0x52;
     // The flags.inc entries
     constexpr std::size_t FLAG_NAMES = 368;
 
@@ -132,6 +139,10 @@ namespace
         CHECK_MSG(spawn && spawn->life_stock_item == SPAWN_LIFE_STOCK_ITEM && spawn->life_stock_max_health == SPAWN_LIFE_STOCK_MAX_HEALTH &&
                       spawn->item_limit_exempt_room == ITEM_LIMIT_EXEMPT_ROOM,
                   Name(release, what + " gives the spawn rules' item limits"));
+        CHECK_MSG(spawn && spawn->overlap_parking_sprite == OVERLAP_PARKING_SPRITE,
+                  Name(release, what + " gives InitSpritePositions' overlap parking sprite (SpriteB_Ghost)"));
+        CHECK_MSG(spawn && spawn->life_stock_alarm_beeps == LIFE_STOCK_ALARM_BEEPS && spawn->life_stock_alarm_sound == LIFE_STOCK_ALARM_SOUND,
+                  Name(release, what + " gives the Life Stock alarm (30 of SND_SwordHit)"));
     }
 
     // A copy of rom with the word at label's start (a section) plus offset replaced
@@ -218,6 +229,13 @@ namespace
             // Its item sprite test is the item sprite's
             const SpriteData other_sprite(Patched(rom, LS::SPAWN_ITEM_LIMIT_CODE, 0x5A, 0x0024));
             CHECK_MSG(!other_sprite.GetEntitySpawnRules(), Name(release, "an item limit counting another sprite: no spawn rules"));
+            // InitSpritePositions' overlap test changed (the player's lift, its bne.s _chkGhost to a
+            // nop): no spawn rules; its sprite operand changed: read as it is
+            const SpriteData overlap(Patched(rom, LS::SPAWN_OVERLAP_CODE, 0x10));
+            CHECK_MSG(!overlap.GetEntitySpawnRules(), Name(release, "InitSpritePositions' overlap test changed: no spawn rules"));
+            const SpriteData other_ghost(Patched(rom, LS::SPAWN_OVERLAP_CODE, 0x34, 0x0011));
+            CHECK_MSG(other_ghost.GetEntitySpawnRules() && other_ghost.GetEntitySpawnRules()->overlap_parking_sprite == 0x11,
+                      Name(release, "another overlap parking sprite is read"));
             // A music flag past the game's (a flag byte past g_AdditionalFlags): no music
             const RoomData far_flag(Patched(rom, LR::ROOM_MUSIC_CODE, 0x06, 0x1040));
             CHECK_MSG(!far_flag.GetRoomMusic() && far_flag.GetRoomMusicError().find("flags") != std::string::npos,
@@ -239,7 +257,7 @@ namespace
         for (const auto& label : {LR::ROOM_MUSIC_CODE, LR::STATE_LOAD_GAME_NEW, LR::STATE_CLEAR_GAME_DATA, LR::STATE_LOAD_ROOM,
                  LR::STATE_SET_ROOM_VISITED, LR::STATE_TEMP_HEALTH_RESTORE, LR::STATE_GET_ITEM_QTY, LR::STATE_SET_ITEM_QTY,
                  LR::STATE_ADD_GOLD, LR::STATE_SWORD_CHARGE, LR::STATE_GET_ITEM, LR::STATE_INTRO_CONSUME, LR::STATE_INTRO_END,
-                 LR::STATE_INIT_LOAD_GAME, LR::STATE_HUD_ITEM, LS::SPAWN_ITEM_LIMIT_CODE})
+                 LR::STATE_INIT_LOAD_GAME, LR::STATE_HUD_ITEM, LR::STATE_DEBUG_MODE_ENABLE, LS::SPAWN_ITEM_LIMIT_CODE, LS::SPAWN_OVERLAP_CODE})
         {
             const auto section = rom.get_section(label);
             CHECK_MSG(copy.read_array<uint8_t>(section.begin, section.size()) == rom.read_array<uint8_t>(section.begin, section.size()),
@@ -257,6 +275,7 @@ namespace
         s.life_stock_item = 61;
         s.life_stock_max_health_gain = 0x200;
         s.life_stock_health_gain = 0x180;
+        s.debug_mode_enable = 0x0000; // The debug mode
         return s;
     }
     NewGame ChangedNewGame()
@@ -291,6 +310,9 @@ namespace
         spawn.life_stock_item = 60;
         spawn.life_stock_max_health = 0x4000;
         spawn.item_limit_exempt_room = 7;
+        spawn.overlap_parking_sprite = 0x11;
+        spawn.life_stock_alarm_beeps = 0x10000;
+        spawn.life_stock_alarm_sound = 0x5B;
         CHECK_MSG(sprites.SetEntitySpawnRules(spawn), "us: changed item limits are accepted");
         Rom copy(rom);
         rooms.RefreshPendingWrites(copy);
@@ -304,9 +326,19 @@ namespace
         CHECK_MSG(again.GetNewGameRules() == ChangedNewGame(), "us: the changed new game reads back the same");
         CHECK_MSG(again.GetRoomMusic() == rooms.GetRoomMusic(), "us: the changed music flags read back the same");
         CHECK_MSG(sprites_again.GetEntitySpawnRules() == sprites.GetEntitySpawnRules(), "us: the changed item limits read back the same");
+        CHECK_MSG(copy.read<uint16_t>(copy.get_section(LS::SPAWN_OVERLAP_CODE).begin + 0x34) == 0x0011,
+                  "us: the overlap parking sprite is written into cmpi.b #imm,InitSpriteGraphic(a1)");
+        // 65536 beeps: the dbf's word $FFFF
+        const uint32_t item_limit = copy.get_section(LS::SPAWN_ITEM_LIMIT_CODE).begin;
+        CHECK_MSG(copy.read<uint16_t>(item_limit + 0x20) == 0xFFFF && copy.read<uint16_t>(item_limit + 0x24) == 0x005B,
+                  "us: the alarm is written into move.w #beeps - 1,d7 and the trap's dc.w");
         // The flag operand is the bit and its byte's address (bclr #b,(g_Flags+n).l)
         const uint32_t duel = copy.get_section(LR::STATE_TEMP_HEALTH_RESTORE).begin;
         CHECK_MSG(copy.read<uint16_t>(duel + 2) == 5 && copy.read<uint32_t>(duel + 4) == 0xFF103F, "us: the duel flag is written as bit 5 of $FF103F");
+        // DebugModeEnable is the header's word at $210, the bytes around it as they were
+        CHECK_MSG(copy.read<uint16_t>(0x210) == 0x0000 && copy.read_array<uint8_t>(0x200, 0x10) == rom.read_array<uint8_t>(0x200, 0x10) &&
+                      copy.read<uint16_t>(0x212) == rom.read<uint16_t>(0x212),
+                  "us: DebugModeEnable is written into the header's word at $210");
     }
 
     template <class Data>
@@ -415,6 +447,12 @@ namespace
                    "a new game's facing no code sets");
         CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "y: 0x18, sub_x: 0x08,", "y: 0x18,"), false, "a new game without its sub-position");
         CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "hud_item: 0", "hud_item: 1"), false, "another HUD item");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "debug_mode_enable: 0xFFFF", "debug_mode_enable: 0x10000"), false,
+                   "a DebugModeEnable past a word");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "debug_mode_enable: 0xFFFF", "debug_mode: 0xFFFF"), false,
+                   "the state without DebugModeEnable");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "debug_mode_enable: 0xFFFF", "debug_mode_enable: 0"), true,
+                   "the debug mode's DebugModeEnable");
         CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "scratch_flags: 0x01", "scratch_flags: 0x40"), false,
                    "a scratch byte past the flags");
         CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "health: 0x3FF  #", "health: 0x400  #"), true, "a new game's health");
@@ -441,6 +479,27 @@ namespace
         CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, "life_stock_item: 62", "life_stock_item: 256"), false,
                    "a Life Stock item past a byte");
         CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, "Room421", "Room139"), true, "another exempt room");
+        CHECK_MSG(spawn_yaml.find("overlap_parking_sprite: SpriteGfx024") != std::string::npos,
+                  "us: the spawn rules YAML gives the overlap parking sprite");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, "overlap_parking_sprite: SpriteGfx024", "overlap_parking_sprite: SpriteGfx017"),
+                   true, "another overlap parking sprite");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, "overlap_parking_sprite: SpriteGfx024", "overlap_parking_sprite: NoSprite"),
+                   false, "an overlap parking sprite there isn't");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, "overlap_parking_sprite: SpriteGfx024", ""), false,
+                   "no overlap parking sprite");
+        const std::string alarm = "life_stock_alarm: {beeps: 30, sound: 0x52}";
+        CHECK_MSG(spawn_yaml.find(alarm) != std::string::npos, "us: the spawn rules YAML gives the Life Stock alarm");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, alarm, "life_stock_alarm: {beeps: 65536, sound: 0x52}"), true,
+                   "65536 beeps");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, alarm, "life_stock_alarm: {beeps: 0, sound: 0x52}"), false,
+                   "no beeps");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, alarm, "life_stock_alarm: {beeps: 65537, sound: 0x52}"), false,
+                   "beeps past a dbf's word");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, alarm, "life_stock_alarm: {beeps: 30, sound: 0x10000}"), false,
+                   "a sound past a word");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, alarm, "life_stock_alarm: {beeps: 30}"), false,
+                   "an alarm without its sound");
+        CheckApply(sprites, apply_spawn, get_spawn, Replace(spawn_yaml, alarm, ""), false, "no alarm");
     }
 
     std::string ReadText(const std::filesystem::path& path)
@@ -498,23 +557,33 @@ namespace
     {
         const DisassemblyCopy copy(dir, "landstalker_us");
         const auto asm_file = copy.root / "landstalker_us.asm";
+        // The header the US entry point includes, which defines DebugModeEnable
+        const std::string header_file = "code/system/header_us.asm";
         std::map<std::string, std::string> before;
         for (const auto& file : CodeFiles())
         {
             before[file] = ReadText(copy.root / file);
         }
+        before[header_file] = ReadText(copy.root / header_file);
         {
             RoomData rooms(asm_file);
             SpriteData sprites(asm_file);
             CHECK_MSG(rooms.Save(copy.root) && sprites.Save(copy.root), "us asm: unchanged data is saved");
-            for (const auto& file : CodeFiles())
+            for (const auto& [file, text] : before)
             {
-                CHECK_MSG(ReadText(copy.root / file) == before[file], "us asm: unchanged data leaves " + file + " as it was");
+                CHECK_MSG(ReadText(copy.root / file) == text, "us asm: unchanged data leaves " + file + " as it was");
             }
         }
         {
             RoomData rooms(asm_file);
             SpriteData sprites(asm_file);
+            // Without them (the disassembly's code unread: the release checks have said so) there is
+            // nothing to change
+            CHECK_MSG(rooms.GetRoomMusic() && sprites.GetEntitySpawnRules(), "us asm: the disassembly's music flags and spawn rules read");
+            if (!rooms.GetRoomMusic() || !sprites.GetEntitySpawnRules())
+            {
+                return;
+            }
             CHECK_MSG(rooms.SetGameStateRules(ChangedState()), "us asm: changed state rules are accepted");
             CHECK_MSG(rooms.SetNewGameRules(ChangedNewGame()), "us asm: a changed new game is accepted");
             CHECK_MSG(rooms.SetRoomMusic(ChangedMusic(*rooms.GetRoomMusic())), "us asm: changed music flags are accepted");
@@ -522,6 +591,9 @@ namespace
             spawn.life_stock_item = 60;
             spawn.life_stock_max_health = 0x4000;
             spawn.item_limit_exempt_room = 7;
+            spawn.overlap_parking_sprite = 0x11;
+            spawn.life_stock_alarm_beeps = 3;
+            spawn.life_stock_alarm_sound = 0x5A;
             CHECK_MSG(sprites.SetEntitySpawnRules(spawn), "us asm: changed item limits are accepted");
             CHECK_MSG(rooms.Save(copy.root), "us asm: the room data is saved");
             CHECK_MSG(sprites.Save(copy.root), "us asm: the sprite data is saved");
@@ -551,6 +623,21 @@ namespace
             CHECK_MSG(mapload.find("#$04,(Player_SubX).l") != std::string::npos && mapload.find("#$0B,(Player_SubY).l") != std::string::npos,
                       "us asm: the new game's sub-position is written into InitLoadGameState");
             CHECK_MSG(spawn_code.find("#$0007,(g_CurrentRoom).l") != std::string::npos, "us asm: the exempt room is written in hex");
+            CHECK_MSG(spawn_code.find("#SpriteB_GhostGen,InitSpriteGraphic(a1)") != std::string::npos,
+                      "us asm: the overlap parking sprite is written as its constant");
+            CHECK_MSG(spawn_code.find("#$0002,d7") != std::string::npos && spawn_code.find("dc.w SND_HealthRecover2") != std::string::npos,
+                      "us asm: the alarm's count is written in hex, its sound as its constant");
+            // DebugModeEnable's dc.w in the header, the rest of the file as it was
+            const std::string header = ReadText(copy.root / header_file);
+            const std::string stock_line = "DebugModeEnable:\tdc.w $FFFF";
+            const auto at = before[header_file].find(stock_line);
+            CHECK_MSG(at != std::string::npos, "us asm: " + header_file + " defines DebugModeEnable as dc.w $FFFF");
+            if (at != std::string::npos)
+            {
+                std::string expected = before[header_file];
+                expected.replace(at, stock_line.size(), "DebugModeEnable:\tdc.w $0000");
+                CHECK_MSG(header == expected, "us asm: DebugModeEnable is written into the header's dc.w ($0000), nothing else");
+            }
         }
     }
 
@@ -640,6 +727,9 @@ namespace
         const auto& spawn = assets->GetEntitySpawnRules();
         CHECK_MSG(spawn.life_stock_item == SPAWN_LIFE_STOCK_ITEM && spawn.life_stock_max_health == SPAWN_LIFE_STOCK_MAX_HEALTH &&
                       spawn.item_limit_exempt_room == ITEM_LIMIT_EXEMPT_ROOM, where + "the spawn rules' item limits are the game's");
+        CHECK_MSG(spawn.overlap_parking_sprite == OVERLAP_PARKING_SPRITE, where + "the spawn rules' overlap parking sprite is the game's ghost");
+        CHECK_MSG(spawn.life_stock_alarm_beeps == static_cast<int>(LIFE_STOCK_ALARM_BEEPS) && spawn.life_stock_alarm_sound == LIFE_STOCK_ALARM_SOUND,
+                  where + "the spawn rules' Life Stock alarm is the game's");
         const auto room = assets->GetRoom(596);
         CHECK_MSG(room.info.visit_flag == uint16_t{492} && room.info.lifestock_flag == uint16_t{352}, where + "Room596's visit and Life Stock flags");
         const auto no_flags = assets->GetRoom(0);
@@ -695,6 +785,10 @@ namespace
             CheckRefused(one_room->GetEntitiesError(), spawn_file, where + "an exempt room there isn't");
             const auto no_key = ArchiveOverlay::Open(zip, {{spawn_file, Replace(spawn_text, "life_stock_max_health:", "max_health:")}});
             CheckRefused(no_key->GetEntitiesError(), spawn_file, where + "a spawn rule key there isn't");
+            const auto loud = ArchiveOverlay::Open(zip, {{spawn_file, Replace(spawn_text, "sound: 0x52", "sound: 0x100")}});
+            CheckRefused(loud->GetEntitiesError(), spawn_file, where + "an alarm sound past a byte");
+            const auto silent = ArchiveOverlay::Open(zip, {{spawn_file, Replace(spawn_text, "beeps: 30", "beeps: 0")}});
+            CheckRefused(silent->GetEntitiesError(), spawn_file, where + "an alarm of no beeps");
         }
         {
             // A room's flags past the state's: the room is refused

@@ -1,0 +1,39 @@
+# Down a pit into room 407. Room 406's pit at cell (46, 56), into room 407 (top 240: Z 232), over
+# its raft (slot 1, z 208-215 as it spawns, sinking a unit or more a frame: its script). They fall 8
+# on frame 0 and on frame 1 (224, 216); on frame 2 the raft's top is 212, so they drop only to 213
+# and stand on it, the rate cleared (GetDropDistance and ProcessGravity, gravity.asm:33-52, the
+# arrival's $11 no different), and land (its sound on frame 3). They ride it down to frame 24 (Z
+# 94); then it goes (parked) and they fall from rest onto the pit at level 5 (80) on frame 33, which
+# takes them on to room 408 on frame 34.
+# The player comes down the pit (arrival: pit) as LoadRoom_0 (mapload.asm:157-184) brings them
+# (HandleFloorPit's mode 1, floortypes.asm:305): x and y kept, Z half a level under the room's top
+# (SetPlayerArrivalZ, :195-200: g_RoomMaxHeight - 8, in a byte), FallRate $10 (:197, :242).
+# _zApply's HitBoxZEnd is a byte add (:239-240), but InitSprites' InitSpritePositions works the
+# player's box out again before anything reads it (CalcSpriteHitbox, loadroomsprites.asm:563: Z +
+# $1F - 1, a word add): so the head is Z + 30 from the start (tests/reference/ArrivalRom.cpp runs
+# the ROMs' own code). They fall at the arrival's rate ($11 after the first frame's ProcessGravity,
+# 8 a frame) until a floor stops them. The same in every release (no conditional in these routines).
+id: S-PA5
+name: Down a pit from room 406 into room 407, arriving at Z 232
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 407
+arrival: pit
+player: {x: 744, y: 904, z: 0, facing: NE}
+frames: 35
+input:
+  - {frames: 35, buttons: []}
+expect:
+  - {field: frames, equals: 35}
+  - {field: player.z, from: 0, values: [224, 216, 213, 211]}
+  - {field: player.head, from: 0, values: [254, 246, 243, 241]}
+  - {field: player.fall_rate, from: 0, values: [17, 17, 0, 0]}
+  - {field: player.underneath, from: 0, values: [-1, -1]}
+  - {field: player.underneath, from: 2, to: 24, equals: 1}
+  - {field: slot1.z_end, from: 2, equals: 212}
+  - {field: sounds, from: 3, equals: land}
+  - {field: player.z, from: 24, equals: 94}
+  - {field: player.underneath, from: 25, to: 34, equals: -1}
+  - {field: player.z, from: 33, to: 34, equals: 80}
+  - {field: floor_event, from: 0, to: 33, equals: none}
+  - {field: floor_event, from: 34, equals: PIT}
+  - {field: floor_event.room, from: 34, equals: 408}

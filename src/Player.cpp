@@ -18,8 +18,6 @@ namespace
 
     // JumpRate: a frame count in bits 0-4
     constexpr uint8_t RATE_COUNT_MASK = 0x1F;
-    // Arriving down a pit: falling as if for 16 frames already, at full speed (SetPlayerArrivalZ)
-    constexpr uint8_t FALL_RATE_ARRIVAL = 0x10;
     // The player's MovedDirFlags: every step sets its direction's bit and nothing clears them
     // (playermovement.asm:380, :512, :638, :803), so from the first step on GetDropDistance always
     // looks at the heightmap again (design §7.1). An accepted deviation: after power-on the game's
@@ -52,6 +50,11 @@ namespace
     constexpr uint8_t FLOOR_ELEVATOR = 0x0F;         // Where a platform can carry them to the room above
     constexpr uint8_t FLOOR_LOCKED_DOOR_SE = 0x26;   // As FLOOR_DOOR_SE, but a door (not done yet) may block it
     constexpr uint8_t FLOOR_LOCKED_DOOR_SW = 0x27;
+    // And two that move or heal the player
+    constexpr uint8_t FLOOR_NOLE_STAIRCASE = 0x28;   // The spiral staircase in King Nole's palace
+    constexpr uint8_t FLOOR_GODDESS_STATUE = 0x2E;
+    // HandleNoleStaircase only looks at SubY's high bits (andi.b #$FE)
+    constexpr uint8_t STAIRCASE_SUB_Y_MASK = 0xFE;
 
     // The joypad's bits, as the game's held buttons have them (CTRLBF_*, controls.inc)
     constexpr uint8_t BUTTON_UP = 0x01;
@@ -78,6 +81,8 @@ namespace
 
 Player::Player(const PhysicsRules& physics)
     : rules(MakeCollisionRules(physics))
+    , staircase_up(physics.staircase_up)
+    , staircase_down(physics.staircase_down)
     , sprites(1)
 {
 }
@@ -106,9 +111,40 @@ void Player::Enter(const RoomGraphics& room, const EntityPosition& start)
     animation.Reset(position.facing);
 }
 
+void Player::AddRoomSprite(const SpriteBody& sprite, std::optional<uint8_t> overlap_parking_sprite)
+{
+    sprites.push_back(sprite);
+    // InitSpritePositions (loadroomsprites.asm:559-586) validates each visible sprite.
+    // On collision a1 names the collider, while the stack still holds the new sprite.
+    // If it hit the player, lift their feet onto its top before checking the next sprite.
+    // Another sprite in the way that spawned drawn with overlap_parking_sprite (_chkGhost:
+    // InitSpriteGraphic(a1), which nothing has changed since it spawned) has the new sprite moved
+    // off screen (MoveSpriteOffscreen(a5)). (A floor in the way leaves a1 0, and the test reads ROM
+    // $4B, $C8 or $C2, the game's ghost in no release: so never.)
+    const int index = static_cast<int>(sprites.size()) - 1;
+    if (sprite.parked != SpriteBody::Parked::NO || (sprite.state_flags & SpriteBody::SF_HIDDEN))
+    {
+        return;
+    }
+    const int collider = CheckForCollision(sprites, index, sprite.box);
+    if (collider == 0)
+    {
+        position.z = static_cast<uint16_t>(sprite.box.z_end + 1);
+        state.head = (position.z & 0xFF00) | ((position.z + rules.player_height - 1) & 0xFF);
+        SyncBody();
+    }
+    else if (collider > 0 && overlap_parking_sprite && sprites[static_cast<std::size_t>(collider)].graphic == *overlap_parking_sprite)
+    {
+        MoveSpriteOffscreen(sprites.back());
+    }
+}
+
 void Player::ResetBody()
 {
-    // Its box from where they are (CalcSpriteHitbox, a word add), the room's sprites to come
+    // Its box from where they are (CalcSpriteHitbox, a word add), the room's sprites to come. As a
+    // room loads, SetPlayerArrivalZ's head is a byte add (_zApply, mapload.asm:239-240), but
+    // InitSpritePositions works the player's box out again before anything reads it
+    // (loadroomsprites.asm:563): a word add, here too (tests/reference/ArrivalRom.cpp, S-PA1 to 11)
     sprites.resize(1);
     InitPlayerBody(Body(), rules);
     state.head = static_cast<uint16_t>(position.z + rules.player_height - 1);
@@ -137,6 +173,8 @@ void Player::SyncBody()
     body.jump_rate = state.jump_rate;
     body.floor_height = static_cast<uint8_t>(state.floor);
     body.moved_dir_flags = MOVED_ALL_DIRECTIONS;
+    // Player_RotationAndSize's facing bits (RotationAndSize >> 6), which a condition or a script reads
+    body.facing = static_cast<uint8_t>(static_cast<int>(position.facing) << 6);
 }
 
 void Player::ReadBody()
@@ -260,9 +298,9 @@ std::optional<FloorEvent> Player::RidingFloorEvent()
     switch (floor.kind)
     {
     case RidingFloor::Kind::PIT:
-        // Into the room below, as the story has it (CheckForRoomTransition: no story here, so the
-        // room itself). The game plays the fall's sound unless they're standing on a sprite, then
-        // fades out (see RoomSession).
+        // Into the room below (which RoomSession takes to the story's variant of it:
+        // CheckForRoomTransition, floortypes.asm:295-297). The game plays the fall's sound unless
+        // they're standing on a sprite, then fades out (see RoomSession).
         event.kind = FloorEvent::Kind::FALL;
         event.room = *fall_destination;
         event.riding = !floor.fall_sound;
@@ -283,6 +321,7 @@ std::optional<FloorEvent> Player::RidingFloorEvent()
 
 std::optional<FloorEvent> Player::BeginTick()
 {
+    reached_statue = false;
     if (!map)
     {
         return std::nullopt;
@@ -386,8 +425,87 @@ std::optional<FloorEvent> Player::BeginTick()
     case FLOOR_LADDER_NE:
     case FLOOR_ELEVATOR:
         return RidingFloorEvent();
-    default:
+    case FLOOR_NOLE_STAIRCASE:
+        RideStaircase();
         return std::nullopt;
+    case FLOOR_GODDESS_STATUE:
+        // Not from another of its cells, as they came to it or since they were last here (the cell
+        // left: g_PrevGroundHeight), and standing on it (not jumping over it): the cell they're in
+        // becomes the one they came from, so it works once a visit, whatever their health
+        // (HandleGoddessStatue, floortypes.asm:504-512)
+        if ((state.previous_ground & FLOOR_TYPE_MASK) == FLOOR_GODDESS_STATUE || !IsStandingOnFloor())
+        {
+            return std::nullopt;
+        }
+        state.previous_ground = state.ground;
+        reached_statue = true;
+        return std::nullopt;
+    default:
+        // (Those whose handler isn't run yet: GetUnrunFloorHandler)
+        return std::nullopt;
+    }
+}
+
+void Player::RideStaircase()
+{
+    // HandleNoleStaircase (floortypes.asm:400-454): facing south-west (up) or north-east (down) at
+    // the move's sub-position, they move by it at once, their head with them; the cell's height
+    // byte becomes the move's level, its type kept (so they're on the staircase's floor still), and
+    // the floor under them the move's. The game also moves what follows from where they are, by as
+    // much: their hitbox, heightmap pointer and flattened position (worked out from where they are
+    // here), and the camera (which keeps to the player here).
+    const bool up = position.facing == Facing::SOUTH_WEST;
+    if (!up && position.facing != Facing::NORTH_EAST)
+    {
+        return;
+    }
+    const PhysicsRules::StaircaseMove& move = up ? staircase_up : staircase_down;
+    if ((position.sub_y & STAIRCASE_SUB_Y_MASK) != move.sub_y)
+    {
+        return;
+    }
+    // X and Y are bytes (addi.b, subi.b), Z and the head words
+    const int sign = up ? 1 : -1;
+    position.x = static_cast<uint8_t>(position.x + sign * move.x);
+    position.y = static_cast<uint8_t>(position.y - sign * move.y);
+    position.z = static_cast<uint16_t>(position.z + sign * move.z);
+    state.head = static_cast<uint16_t>(state.head + sign * move.z);
+    state.ground = static_cast<uint16_t>(move.level << 8 | (state.ground & 0xFF));
+    state.floor = move.floor;
+    SyncBody();
+}
+
+uint8_t Player::GetFloorType() const
+{
+    return static_cast<uint8_t>(state.ground & FLOOR_TYPE_MASK);
+}
+
+const char* Player::GetUnrunFloorHandler(uint8_t floor_type)
+{
+    // The floor types FloorTypeDispatch (floortypes.asm:11-59) sends to a handler of their own that
+    // BeginTick doesn't run (floors.inc). The damage floors only queue the hit
+    // (g_PlayerPendingHit $80, Player_AttackStrength), which the game's ProcessPlayerDamage
+    // (combat.asm:785-840: health, knockback, the hurt timer) takes: the engine has no player
+    // damage yet (Events::pending_hit is recorded only).
+    switch (floor_type)
+    {
+    case 0x10: // FLOOR_SPIKES
+        return "HandleFloorSpikes (floortypes.asm:378-392): a contact hit of strength $100 whenever the player "
+               "stands on the floor itself (_chkStandingOnFloor, :534-541), unless Iron Boots are worn";
+    case 0x19: // FLOOR_SWAMP
+        return "HandleFloorSwamp (floortypes.asm:382-392): a contact hit of strength $100 whenever the player "
+               "stands on the floor itself (_chkStandingOnFloor, :534-541)";
+    case 0x29: // FLOOR_LAVA
+        return "HandleLava (floortypes.asm:372-392): a contact hit of strength $500 whenever the player stands on "
+               "the floor itself (_chkStandingOnFloor, :534-541), unless Fireproof Boots are worn";
+    case 0x2A: // FLOOR_ICE_NE
+    case 0x2B: // FLOOR_ICE_SE
+    case 0x2C: // FLOOR_ICE_SW
+    case 0x2D: // FLOOR_ICE_NW
+        return "HandleIceNE/SE/SW/NW (floortypes.asm:458-500): the player slides (input playback $36-$39), "
+               "unless Snow Spikes are worn";
+    default:
+        return nullptr;
     }
 }
 
@@ -574,8 +692,10 @@ void Player::Animate()
     {
         return;
     }
-    // The animation steps by the speed, which a wall slows (UpdatePlayerSprite, playeranim.asm)
-    animation.OnTick(state.action, state.speed, position.facing);
+    // The animation steps by the speed, which a wall slows (UpdatePlayerSprite, playeranim.asm), and
+    // backwards if a script has them walk backwards (their CombatFlags, which only scripts and
+    // conditions set: the room's load clears them)
+    animation.OnTick(state.action, state.speed, position.facing, (Body().combat_flags & SpriteBody::CF_WALK_BACKWARDS) != 0);
 }
 
 void Player::OnTick(const Joypad& pad)
@@ -617,33 +737,35 @@ void Player::Arrive(const RoomGraphics& room, const FloorEvent& event)
         break;
     }
     case FloorEvent::Kind::FALL:
-        // Down a pit: where they were, half a level under the room's top (in a byte, so a room
-        // whose top is level 0 has them at 248), already falling fast. The floor under them is
-        // found as they fall.
+        // Down a pit: where they were, the physics' drop under the room's top (in a byte: in every
+        // release half a level, so a room whose top is level 0 has them at 248), already falling at
+        // its fall rate (in every release as if for 16 frames already, at full speed). The floor
+        // under them is found as they fall.
         SetRoom(room);
         state.ground = GetCell();
-        position.z = (max_z - LEVEL_HEIGHT / 2) & 0xFF;
-        state.fall_rate = FALL_RATE_ARRIVAL;
+        position.z = (max_z - rules.arrival.pit_drop) & 0xFF;
+        state.fall_rate = rules.arrival.pit_fall_rate;
         break;
     case FloorEvent::Kind::CLIMB:
     {
-        // Up a ladder: where they were, a step above the highest floor under them, however high,
-        // not falling (and still climbing: so they hang there, or climb on)
+        // Up a ladder: where they were, the physics' lift (in every release 1) above the highest
+        // floor under them, however high (in a byte), not falling (and still climbing: so they hang
+        // there, or climb on)
         SetRoom(room);
         state.ground = GetCell();
         const int floor = GetFloorUnder(ANY_FLOOR);
-        position.z = (floor & 0xFF00) | ((floor + 1) & 0xFF);
+        position.z = (floor & 0xFF00) | ((floor + rules.arrival.climb_lift) & 0xFF);
         state.fall_rate = 0;
         break;
     }
     case FloorEvent::Kind::ELEVATOR:
     {
         // Carried up: where they were, as far above the floor of the cell they're in as they were
-        // above the last room's top, and a little more
+        // above the last room's top, and the physics' lift more (in every release 7; in a byte)
         SetRoom(room);
         state.ground = GetCell();
         const int floor = RoomMap::GetCellHeight(state.ground) * LEVEL_HEIGHT;
-        position.z = (floor + (position.z - old_max_z) + 7) & 0xFF;
+        position.z = (floor + (position.z - old_max_z) + rules.arrival.elevator_lift) & 0xFF;
         state.floor = floor;
         break;
     }

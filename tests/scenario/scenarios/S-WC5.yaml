@@ -1,0 +1,35 @@
+# WaitForCondition $36 (spritebehaviours.asm:1735-1742) on condition $74 Sprite2Moved (TA_74,
+# triggeractions.asm: Sprite2's cell against g_TriggerSprite2LastPos, which it then updates; the
+# condition file's declared session value last_pos) in Room664 (Mercator's casino, the roulette).
+# Slot 3 (746: WaitForFlagSet 9, WaitForCondition 116, PlaySound $42, Pause 1, GoToInstruction 2)
+# passes the flag (set before frame 0's tick) and is met at once (the ball's cell (18, 20) isn't the
+# remembered (0, 0)): sound $42, then each tick it waits while the ball stays on its cell. The ball
+# (slot 2, its script replaced by Pause 4, MoveTimed 40, Pause 0) rolls south-west from frame 3, and
+# each cell it enters (frames 11, 27, 43) meets the condition again: sound $42 in that tick. Without
+# the condition run, slot 3 stops at WaitForCondition and no sound plays.
+id: S-WC5
+name: Room 664's roulette ball moves
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 664
+player: {x: 344, y: 296, z: 16, facing: NE}
+flag_events:
+  - {frame: 0, set: [9], clear: []}
+scripts:
+  745: [{Pause: {Ticks: 4}}, {MoveTimed: {Ticks: 40}}, {Pause: {Ticks: 0}}]
+frames: 60
+input:
+  - {frames: 60, buttons: []}
+expect:
+  - {field: slot3.stop, from: 0, to: 59, equals: none}
+  - {field: sounds, from: 0, equals: "$42"}
+  - {field: sounds, from: 1, to: 10, equals: ""}
+  - {field: sounds, from: 11, equals: "$42"}
+  - {field: sounds, from: 12, to: 26, equals: ""}
+  - {field: sounds, from: 27, equals: "$42"}
+  - {field: sounds, from: 28, to: 42, equals: ""}
+  - {field: sounds, from: 43, equals: "$42"}
+  - {field: sounds, from: 44, to: 59, equals: ""}
+  - {field: slot3.offset, from: 1, to: 10, equals: 3}
+  - {field: slot3.cmd, from: 1, to: 10, equals: 0x36}
+  - {field: slot2.y, from: 0, to: 10, equals: 20}
+  - {field: slot2.y, from: 11, to: 26, equals: 21}

@@ -152,12 +152,14 @@ void HideSprite(SpriteBody& body)
 void InitPlayerBody(SpriteBody& player, const CollisionRules& rules)
 {
     // andi.b #$C1 / ori.b #size, move.b #height (mapload.asm:372-374); StateFlags cleared (:377);
-    // SpriteUnderneath $FFFF (:394)
+    // SpriteUnderneath $FFFF (:394); CombatFlags cleared (:398), so walking backwards
+    // (CF_WALK_BACKWARDS) ends with the room
     player.parked = SpriteBody::Parked::NO;
     player.size = rules.player_size;
     player.height = rules.player_height;
     player.state_flags = 0;
     player.underneath = -1;
+    player.combat_flags = 0;
 }
 
 int CollisionDetect(const SpriteList& list, int mover, const SpriteBox& box)

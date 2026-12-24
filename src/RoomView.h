@@ -38,11 +38,27 @@ public:
     // on frame 0 (the tileset's own tiles). Throws if its textures can't be made, leaving the old
     // room showing.
     void SetRoom(const RoomGraphics& room);
+    // Show the map of the room shown (SetRoom's) as it is now, its cells changed (a tile swap, a
+    // door's graphic cleared): only the blocks that differ from those shown are drawn again, and
+    // the camera, the sprites, the palettes and the tile animations' frames stay as they are. A map
+    // of another size or place is set as SetRoom sets it, the camera kept. Throws as SetRoom does.
+    void RefreshMap(const RoomGraphics& room);
     // Show each of the room's tile animations on this frame (in RoomGraphics::animations' order; one
     // left out shows frame 0): only the tiles that change are drawn again. Cheap when nothing changes.
     void SetTileFrames(const std::vector<int>& frames);
     // Show no room, and hide the sprites
     void Clear();
+
+    // Whether to leave out the blocks of the room's view masks (RoomGraphics::view_masks,
+    // rooms/view_masks.yaml): where it keeps its tile swaps' sources, which the original game never
+    // shows and a view bigger than its screen would. On unless turned off. Drawing alone: the room,
+    // its map and everything else that reads it are unchanged. Takes effect as a room is set, or at
+    // the next RefreshMap, which then sets the room again (the camera kept).
+    void SetViewMasking(bool on);
+    bool IsViewMasking() const { return mask_view; }
+    // The blocks left out of the room shown, in both layers (each layer's cells once; block 0, blank,
+    // not counted)
+    int CountMaskedBlocks() const { return masked_blocks; }
 
     // Sprites: frames of sprite sheets, each given to the view under a key of the caller's choosing
     // (say, the game's sprite graphic id), shown in a palette (see SpritePaletteRef). Sheets and
@@ -190,6 +206,9 @@ private:
     Colours ToColours(const PaletteColours& palette, int darkness) const;
     // Send the part of a layer part's image in rect to its texture again
     void UpdateLayerPart(LayerPart part, const SDL_Rect& rect);
+    // Send pixels (pitch bytes a row) to area of a layer part's texture, coloured as the room's
+    // palette is shown; false if SDL can't (SDL_GetError says why)
+    bool UploadLayerPixels(LayerPart part, const SDL_Rect& area, const uint8_t* pixels, int pitch);
     // Make the textures again from the images kept for them (32-bit textures, after a fade step)
     void RecolourTextures();
     // Throws if image can't be a texture: it has no size, or is bigger than the renderer allows
@@ -251,6 +270,14 @@ private:
     // of each layer part's image that may be in them, to colour again when they change
     uint16_t animated_colours = 0;
     std::array<SDL_Rect, LAYER_PART_COUNT> animated_colour_areas{};
+    // The map whose blocks are drawn (its layers and place: no heightmap; the view masks' blocks
+    // blank when they are left out), for RefreshMap
+    RoomMap shown_map;
+    // Whether the view masks' blocks are left out (SetViewMasking), whether that changed since the
+    // room was set, and how many the room shown has left out
+    bool mask_view = true;
+    bool mask_setting_changed = false;
+    int masked_blocks = 0;
     int width = 0;
     int height = 0;
     // The point of the room's layer images in the middle of the view, in game pixels

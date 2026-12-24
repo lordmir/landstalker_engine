@@ -2,8 +2,15 @@
 #include "ArchiveRules.h"
 #include "AssetFiles.h"
 #include "BehaviourScripts.h"
+#include "ConditionFiles.h"
 #include "IndexedPng.h"
+#include "RoomActionFiles.h"
 #include "RomFiles.h"
+#include "ScriptFiles.h"
+#include "TileSwaps.h"
+#include "ViewMaskFiles.h"
+#include "VisualEffect.h"
+#include "YamlBlock.h"
 
 #include <landstalker/2d_maps/Tilemap2DRLE.h>
 #include <landstalker/blockset/BlocksetCmp.h>
@@ -520,6 +527,9 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
         ReadRoomEffects();
         room_music = ReadRoomMusic();
         kazalt_warp_palette = ReadKazaltWarpPalette();
+        ReadTileSwapRules();
+        view_masks = ViewMaskFiles::Read(files->ReadText(ViewMaskFiles::PATH), room_names, files->GetName());
+        room_transitions = ReadRoomTransitionTable();
     }
     catch (const std::exception& e)
     {
@@ -527,6 +537,9 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
         room_effects.clear();
         room_music.reset();
         kazalt_warp_palette.clear();
+        tile_swap_rules.reset();
+        view_masks.clear();
+        room_transitions.clear();
         rooms_error = e.what();
     }
     try
@@ -601,6 +614,59 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
         new_game.reset();
         flag_names.clear();
         state_error = e.what();
+    }
+    // The room actions have their own error, as they name the rooms and the state's flags
+    try
+    {
+        if (room_names.empty())
+        {
+            throw std::runtime_error("the rooms can't be read: " + rooms_error);
+        }
+        if (!state_rules)
+        {
+            throw std::runtime_error("the game state can't be read: " + state_error);
+        }
+        room_actions = RoomActionFiles::Read(files->ReadText(RoomActionFiles::PATH), room_names, static_cast<int>(state_rules->flags),
+            files->GetName());
+    }
+    catch (const std::exception& e)
+    {
+        room_actions.reset();
+        room_actions_error = std::string("The room actions (") + RoomActionFiles::PATH + ") in " + files->GetName() + " can't be read: " + e.what();
+    }
+    // The scripts (lua/) have their own error: the rest works without them. flag("NAME") reads the
+    // state's flag names, so they come after it.
+    try
+    {
+        script::ScriptLibrary library = ScriptFiles::ReadScriptLibrary(*files, flag_names);
+        library.release = region; // engine.release: the manifest's source region
+        scripts = std::make_shared<const script::ScriptLibrary>(std::move(library));
+    }
+    catch (const std::exception& e)
+    {
+        scripts.reset();
+        scripts_error = std::string("The scripts (lua/) in ") + files->GetName() + " can't be loaded:\n" + e.what();
+    }
+    // And the scripts' flags must be among the state's
+    try
+    {
+        CheckBehaviourFlags();
+        // And the conditions' flags and items (ConditionFiles::CheckLimits)
+        if (state_rules && behaviours)
+        {
+            ConditionFiles::CheckLimits(behaviours->conditions, state_rules->flags, state_rules->inventory_items);
+        }
+        // And each Lua condition's text, against the archive's Lua (script::CheckLuaCondition): one
+        // that can't run, or any at all when the Lua didn't load, refuses the behaviours
+        if (behaviours)
+        {
+            ConditionFiles::CheckLua(behaviours->conditions, scripts.get(), scripts_error);
+        }
+    }
+    catch (const std::exception& e)
+    {
+        behaviours.reset();
+        behaviours_error = e.what();
     }
 }
 
@@ -715,8 +781,22 @@ uint8_t AssetSource::GetTalkSoundEffect(uint16_t id) const
     {
         return strings.talk_sfx[id - SPECIAL_CHARACTER_BASE];
     }
-    // Other characters' voices depend on their sprite (SpriteIdToTalkSfx), not yet extracted
+    // Another character's voice is their sprite's (SpriteIdToTalkSfx), which the room gives: the
+    // type of its first entity that talks as them, EntityType::talk_sfx (entities.yaml)
     return 0;
+}
+
+std::shared_ptr<const RoomAct::RoomActionList> GameRoomActions(const std::shared_ptr<const AssetSource>& assets)
+{
+    if (assets->GetRoomCount() == 0)
+    {
+        return nullptr;
+    }
+    if (!assets->GetRoomActionsError().empty())
+    {
+        throw std::runtime_error("No game can be played from " + assets->GetDescription() + ": " + assets->GetRoomActionsError());
+    }
+    return std::shared_ptr<const RoomAct::RoomActionList>(assets, &assets->GetRoomActions());
 }
 
 std::shared_ptr<const AssetSource> OpenAssetSource(const std::filesystem::path& path)
@@ -1204,6 +1284,14 @@ RoomGraphics AssetSource::GetRoom(uint16_t index) const
     out.doors = ReadRoomDoors(room, path + " in " + files->GetName());
     out.entities = ReadRoomEntities(room, path + " in " + files->GetName());
     out.entity_flags = ReadRoomEntityFlags(room, path + " in " + files->GetName());
+    ReadRoomTileSwaps(room, out, path + " in " + files->GetName());
+    CheckRoomTileSwapScripts(out, path + " in " + files->GetName());
+    // The blocks the view leaves out (drawing only), inside the map as its swaps grew it
+    if (const auto masks = view_masks.find(index); masks != view_masks.end())
+    {
+        ViewMaskFiles::Check(out, masks->second, name + " in " + files->GetName());
+        out.view_masks = masks->second;
+    }
     // Its bit of the rooms visited, and its Life Stock's sold flag: -1 for none (RoomToYaml)
     for (const auto& [key, flag] : { std::pair{"room_visit_flag", &out.info.visit_flag}, std::pair{"lifestock_flag", &out.info.lifestock_flag} })
     {
@@ -1213,19 +1301,17 @@ RoomGraphics AssetSource::GetRoom(uint16_t index) const
             *flag = static_cast<uint16_t>(value);
         }
     }
+    // Whether a big tree here takes the tree warp (BigTreeLocations, RoomToYaml)
+    out.info.has_warp_tree = RequireBool(room, "has_warp_tree", path + " in " + files->GetName());
     CheckRoomFlags(out, path + " in " + files->GetName());
     // A room that stands in for another as the story goes on (a variant) has its own warps, then
-    // the other room's, its "original" (LoadAllWarps, roomwarps.asm): the destination of the last
-    // of its room_transitions with on_flag_set: false, the entries for the rooms it is the variant
-    // of (GetOriginalRoomNum's lookup, from this room's side)
-    const uint16_t original = ReadOriginalRoom(room, index, path + " in " + files->GetName());
+    // the other room's, its "original" (LoadAllWarps, roomwarps.asm:5-14): GetOriginalRoomNum's,
+    // from the table read at open
+    const uint16_t original = OriginalRoom(room_transitions, index);
     out.info.original = original;
-    if (original == index)
-    {
-        out.info.fall_destination = ReadRoomDestination(room, "fall_destination", path + " in " + files->GetName());
-        out.info.climb_destination = ReadRoomDestination(room, "climb_destination", path + " in " + files->GetName());
-    }
-    else
+    out.info.fall_destination = ReadRoomDestination(room, "fall_destination", path + " in " + files->GetName());
+    out.info.climb_destination = ReadRoomDestination(room, "climb_destination", path + " in " + files->GetName());
+    if (original != index)
     {
         const std::string& original_name = room_names[original];
         const std::string original_path = "rooms/" + original_name + ".yaml";
@@ -1240,8 +1326,9 @@ RoomGraphics AssetSource::GetRoom(uint16_t index) const
             const auto original_warps = ReadRoomWarps(original_room, original, original_path + " in " + files->GetName());
             out.warps.insert(out.warps.end(), original_warps.begin(), original_warps.end());
             // Where its pits and ladders lead are the original's too (LoadFallClimbDests looks them
-            // up for GetOriginalRoomNum's room): the variant's own keys are never used. (In the
-            // game's data, several variants have none where their original has one.)
+            // up for GetOriginalRoomNum's room): the variant's own keys, read above so that a bad one
+            // is refused all the same, are never used. (In the game's data, several variants have
+            // none where their original has one.)
             out.info.fall_destination = ReadRoomDestination(original_room, "fall_destination", original_path + " in " + files->GetName());
             out.info.climb_destination = ReadRoomDestination(original_room, "climb_destination", original_path + " in " + files->GetName());
         }
@@ -1378,41 +1465,138 @@ std::vector<std::vector<uint16_t>> AssetSource::ReadPaletteAnimationSteps(const 
     return steps;
 }
 
-uint16_t AssetSource::ReadOriginalRoom(const YAML::Node& room, uint16_t index, const std::string& where) const
+RoomTransitions AssetSource::ReadRoomTransitionTable() const
 {
-    // RoomToYaml's flags.room_transitions, each { flag: 3, on_flag_set: false, destination: Room185 }
-    const YAML::Node flags = room["flags"];
-    const YAML::Node list = flags && flags.IsMap() ? flags["room_transitions"] : YAML::Node();
-    uint16_t original = index;
-    if (!list || !list.IsSequence())
+    // RoomToYaml's flags.room_transitions in each room's file, each { flag: 145, on_flag_set: true,
+    // destination: Room056, order: 26 }: every entry of the game's RoomTransitionLookup naming the
+    // room, in the table's order. on_flag_set true: this room is the entry's room, and destination
+    // its variant; false: this room is the variant, and destination the room it stands in for. An
+    // entry is in both its rooms' files (in one only if they're the same room), with its place in
+    // the table, order: merged by it, the lists give the table back exactly.
+    struct Found
     {
-        return original;
-    }
-    for (std::size_t i = 0; i < list.size(); ++i)
+        RoomTransition entry;
+        bool from_room = false;    // Seen in its room's file
+        bool from_variant = false; // In its variant's
+        std::string where;         // Where first seen
+    };
+    std::map<int, Found> found;
+    for (std::size_t index = 0; index < room_names.size(); ++index)
     {
-        const YAML::Node entry = list[i];
-        const std::string context = where + ": flags.room_transitions[" + std::to_string(i) + "]";
-        if (!entry.IsMap() || !entry["on_flag_set"] || !entry["destination"] || !entry["destination"].IsScalar())
+        const std::string& name = room_names[index];
+        const std::string path = "rooms/" + name + ".yaml";
+        const std::string file = path + " in " + files->GetName();
+        // Its flags.room_transitions alone, found by the lines' indentation (FindYamlBlock): the
+        // whole file parsed takes a good half second for all the rooms, this a tenth of it. A file
+        // not in the plain form RoomToYaml writes (or whose block doesn't parse) is parsed whole.
+        const std::string text = files->ReadText(path);
+        // (A function, as assigning a YAML::Node assigns to the node it refers to)
+        const auto read_list = [&]() -> YAML::Node
         {
-            throw std::runtime_error(context + " needs on_flag_set and destination");
-        }
-        bool on_flag_set = true;
-        if (!YAML::convert<bool>::decode(entry["on_flag_set"], on_flag_set))
+            if (const auto block = FindYamlBlock(text, {name, "flags", "room_transitions"}))
+            {
+                try
+                {
+                    const YAML::Node entry = YAML::Load(*block);
+                    if (entry.IsMap() && entry["room_transitions"])
+                    {
+                        return entry["room_transitions"];
+                    }
+                }
+                catch (const YAML::Exception&)
+                {
+                }
+            }
+            const YAML::Node yaml = ParseYamlText(text, *files, path);
+            const YAML::Node room = yaml.IsMap() ? yaml[name] : YAML::Node();
+            if (!room || !room.IsMap())
+            {
+                throw std::runtime_error(file + " has no " + name);
+            }
+            const YAML::Node flags = room["flags"];
+            return flags && flags.IsMap() ? flags["room_transitions"] : YAML::Node();
+        };
+        const YAML::Node list = read_list();
+        // Required, as RoomToYaml writes it ([] for none), so that each file says what the room takes
+        // part in
+        if (!list || !list.IsSequence())
         {
-            throw std::runtime_error(context + ".on_flag_set is not true or false");
+            throw std::runtime_error(file + ": flags.room_transitions must be a list ([] for none)");
         }
-        if (on_flag_set)
+        std::optional<int> last;
+        for (std::size_t i = 0; i < list.size(); ++i)
         {
-            continue;
+            const YAML::Node entry = list[i];
+            const std::string context = file + ": flags.room_transitions[" + std::to_string(i) + "]";
+            if (!entry.IsMap())
+            {
+                throw std::runtime_error(context + " must be a map");
+            }
+            RequireKeys(entry, {"flag", "on_flag_set", "destination", "order"}, context);
+            // flag: byte * 8 + bit of g_Flags (a byte offset of 0-255, as the table's byte holds it);
+            // checked against the state's flags with it (ReadGameState)
+            const auto flag = static_cast<uint16_t>(RequireInt(entry, "flag", 0, 0x7FF, context));
+            const bool on_flag_set = RequireBool(entry, "on_flag_set", context);
+            const YAML::Node destination = entry["destination"];
+            const auto other = destination.IsScalar() ? std::find(room_names.begin(), room_names.end(), destination.Scalar())
+                                                      : room_names.end();
+            if (other == room_names.end())
+            {
+                throw std::runtime_error(context + ".destination must be a room in rooms/rooms.yaml");
+            }
+            const int order = RequireInt(entry, "order", 0, 0xFFFF, context);
+            if (last && order <= *last)
+            {
+                throw std::runtime_error(context + ".order, " + std::to_string(order) + ", isn't past the one before it, " +
+                    std::to_string(*last) + ": the list must be in the table's order");
+            }
+            last = order;
+            const auto here = static_cast<uint16_t>(index);
+            const auto there = static_cast<uint16_t>(other - room_names.begin());
+            const RoomTransition transition{on_flag_set ? here : there, on_flag_set ? there : here, flag};
+            const auto [at, added] = found.try_emplace(order, Found{transition, false, false, context});
+            Found& seen = at->second;
+            if (seen.entry != transition)
+            {
+                throw std::runtime_error(context + " (order " + std::to_string(order) + ") isn't the entry " + seen.where +
+                    " gives that order: " + room_names[seen.entry.room] + " to " + room_names[seen.entry.variant] + " on flag " +
+                    std::to_string(seen.entry.flag));
+            }
+            if (!on_flag_set && transition.room == transition.variant)
+            {
+                throw std::runtime_error(context + ": an entry whose destination is its own room is written once, with "
+                    "on_flag_set: true");
+            }
+            bool& side = on_flag_set ? seen.from_room : seen.from_variant;
+            if (side)
+            {
+                throw std::runtime_error(context + " (order " + std::to_string(order) + ") is " + seen.where + "'s entry again");
+            }
+            side = true;
         }
-        const auto destination = std::find(room_names.begin(), room_names.end(), entry["destination"].Scalar());
-        if (destination == room_names.end())
-        {
-            throw std::runtime_error(context + ".destination \"" + entry["destination"].Scalar() + "\" is not a room in rooms/rooms.yaml");
-        }
-        original = static_cast<uint16_t>(destination - room_names.begin());
     }
-    return original;
+    RoomTransitions table;
+    table.reserve(found.size());
+    for (const auto& [order, seen] : found)
+    {
+        // Each in both its rooms' files, so that either file says all of what the room takes part in
+        if (!seen.from_room || (!seen.from_variant && seen.entry.room != seen.entry.variant))
+        {
+            const uint16_t missing = seen.from_room ? seen.entry.variant : seen.entry.room;
+            throw std::runtime_error(seen.where + " (order " + std::to_string(order) + ") isn't in rooms/" + room_names[missing] +
+                ".yaml's flags.room_transitions too");
+        }
+        // Each entry's place in the table, 0 to the count less one, as liblandstalker writes them and
+        // its import checks them (it keeps each entry where it stands): so a ROM made from the
+        // archive has the table in this order
+        if (order != static_cast<int>(table.size()))
+        {
+            throw std::runtime_error(seen.where + " (order " + std::to_string(order) + "): the orders must be each entry's place "
+                "in the table, 0 to " + std::to_string(found.size() - 1) + ", but no entry is order " + std::to_string(table.size()));
+        }
+        table.push_back(seen.entry);
+    }
+    return table;
 }
 
 std::optional<uint16_t> AssetSource::ReadRoomDestination(const YAML::Node& room, const char* key, const std::string& where) const
@@ -1723,6 +1907,15 @@ const EquipmentRules& AssetSource::GetEquipmentRules() const
     return *equipment_rules;
 }
 
+const RoomAct::RoomActionList& AssetSource::GetRoomActions() const
+{
+    if (!room_actions)
+    {
+        throw std::runtime_error(room_actions_error);
+    }
+    return *room_actions;
+}
+
 const RoomMusic& AssetSource::GetRoomMusic() const
 {
     if (!room_music)
@@ -1855,6 +2048,233 @@ void AssetSource::CheckRoomFlags(const RoomGraphics& room, const std::string& wh
     {
         check(flag, state_rules->flags, "flags.sacred_trees' flag", "flags");
     }
+    for (const auto& [list, what] : { std::pair{&room.tile_swap_flags.normal, "flags.tileswaps' flag"},
+        std::pair{&room.tile_swap_flags.locked_doors, "flags.locked_door_tileswaps' flag"} })
+    {
+        for (const auto& entry : *list)
+        {
+            check(entry.flag, state_rules->flags, what, "flags");
+        }
+    }
+    if (const auto& tree_warp = room.tile_swap_flags.tree_warp)
+    {
+        // It tests the flag and the next (CheckTreeWarpFlags)
+        check(static_cast<uint16_t>(tree_warp->flag + 1), state_rules->flags, "flags.tree_warps' flag + 1", "flags");
+        check(tree_warp->gate_flag, state_rules->flags, "rooms/tile_swaps.yaml's tree_warp gate_flag", "flags");
+    }
+}
+
+void AssetSource::CheckBehaviourFlags() const
+{
+    // Only against a state that could be read, with the scripts: without either, nothing runs them
+    if (!state_rules || !behaviours)
+    {
+        return;
+    }
+    // LoadFlagCmdArgs (SB:1764-1770): the byte after the command byte and the bit mod 8. The game
+    // would read or write RAM past its flags (the inventory, the chests opened, the rooms visited)
+    // for a flag past them: refused, never wrapped.
+    const BehaviourProgram& program = behaviours->program;
+    for (uint32_t offset = 0; offset < program.GetSize(); ++offset)
+    {
+        if (!program.IsRecordStart(offset))
+        {
+            continue;
+        }
+        const BehaviourProgram::Command* command = program.GetCommand(program.GetByte(offset));
+        if (!command || (command->name != "SetFlag" && command->name != "ClearFlag" && command->name != "WaitForFlagSet" &&
+                         command->name != "WaitForFlagClear"))
+        {
+            continue;
+        }
+        const int flag = program.GetByte(offset + 1) * 8 + (program.GetByte(offset + 2) & 7);
+        if (flag >= state_rules->flags)
+        {
+            throw std::runtime_error("entities/behaviours/: " + program.Describe(offset) + " names flag " + std::to_string(flag) +
+                ", past state/state.yaml's " + std::to_string(state_rules->flags) + " flags");
+        }
+    }
+}
+
+void AssetSource::CheckRoomTileSwapScripts(const RoomGraphics& room, const std::string& where) const
+{
+    // Only with the scripts: without them nothing runs them
+    if (!behaviours)
+    {
+        return;
+    }
+    // EB_TriggerTileSwap (SB:2035-2042) passes BehavParam << 3 (a byte) to DoTileSwap, whose
+    // LoadTileSwap (mapflagchanges.asm:130-151) looks for the room's swap with byte $E that less 8:
+    // trigger (param - 1) & 31. With none the game hangs (it beeps for ever): refused, for each of
+    // the room's entities' scripts, every record of it.
+    const BehaviourProgram& program = behaviours->program;
+    for (std::size_t i = 0; i < room.entities.size(); ++i)
+    {
+        const uint16_t script = room.entities[i].behaviour;
+        if (script >= program.GetScriptCount())
+        {
+            continue;
+        }
+        const uint32_t start = program.GetScriptStart(script);
+        const uint32_t end = start + static_cast<uint32_t>(program.GetScriptSize(script));
+        for (uint32_t offset = start; offset < end; ++offset)
+        {
+            const BehaviourProgram::Command* command = program.IsRecordStart(offset) ? program.GetCommand(program.GetByte(offset)) : nullptr;
+            if (!command || command->name != "TriggerTileSwap")
+            {
+                continue;
+            }
+            const auto trigger = static_cast<uint8_t>((static_cast<uint8_t>(program.GetByte(offset + 1) << 3) - 8) >> 3 & 0x1F);
+            if (!std::any_of(room.tile_swaps.begin(), room.tile_swaps.end(), [trigger](const RoomTileSwap& swap) { return swap.trigger == trigger; }))
+            {
+                throw std::runtime_error(where + ": entities[" + std::to_string(i) + "] runs " + program.Describe(offset) +
+                    ", which applies tile swap " + std::to_string(trigger) + ": the room hasn't one (the game would hang there)");
+            }
+        }
+    }
+}
+
+void AssetSource::ReadTileSwapRules()
+{
+    // { tree_warp: { gate_flag: 0x127, trigger: 0 }, clears_pending_block_copies: true }
+    const std::string path = "rooms/tile_swaps.yaml";
+    const std::string where = path + " in " + files->GetName();
+    const YAML::Node root = ParseYaml(*files, path);
+    if (!root.IsMap())
+    {
+        throw std::runtime_error(where + " has no tile swap rules");
+    }
+    RequireKeys(root, {"tree_warp", "clears_pending_block_copies"}, where);
+    const YAML::Node tree_warp = RequireMap(root, "tree_warp", where);
+    RequireKeys(tree_warp, {"gate_flag", "trigger"}, where + ": tree_warp");
+    TileSwapRules rules;
+    // A flag as the code's operand names it (TestFlag: a byte of g_Flags and a bit)
+    rules.tree_warp_gate_flag = static_cast<uint16_t>(RequireInt(tree_warp, "gate_flag", 0, 0x7FF, where + ": tree_warp"));
+    rules.tree_warp_trigger = static_cast<uint8_t>(RequireInt(tree_warp, "trigger", 0, 0x1F, where + ": tree_warp"));
+    // FIX_TS_GLITCH (DoTileSwap, spriterender.asm:1096-1119): whether the game zeroes
+    // g_PendingBlockCopies while it queues a swap's blocks, so that an HBlank in the middle of it
+    // sends nothing, rather than the copies queued before and then, a frame later, stale entries
+    // (docs/assets_format.md). The engine draws the map as it is, with no queue
+    rules.clears_pending_block_copies = RequireBool(root, "clears_pending_block_copies", where);
+    tile_swap_rules = rules;
+}
+
+void AssetSource::ReadRoomTileSwaps(const YAML::Node& room, RoomGraphics& out, const std::string& where) const
+{
+    // RoomToYaml's tileswaps: each {trigger: 0, active: true, map: {src_x, src_y, dst_x, dst_y, width,
+    // height}, heightmap: {...}, mode: 2}, as liblandstalker's TileSwap holds the game's TileSwaps
+    // entry (mapflagchanges.asm): the map's cells as the entry has them, the heightmap's 12 less
+    // (the heightmap's first cell, RoomMap::HEIGHTMAP_OFFSET), the sizes 1 more (dbf counts). An
+    // inactive one isn't in the game's table. Each byte is one the game sign-extends (ext.w:
+    // GetMapOffsets and GetHeightmapCoordOffset, spriterender.asm:1364-1385; the sizes,
+    // mapflagchanges.asm:105-108 and 119-122), so a cell is 0-$7F and a size 1-$80. The game's
+    // buffers are 74 cells square (ram.inc:2106-2108), and a copy past them would run on into the
+    // buffer's next row; the engine's map space is as wide as its maps (left up to $3F, 64 cells),
+    // so there it copies cells of that space, which GrowMapForTileSwaps makes room for.
+    constexpr int MAX_CELL = 0x7F;
+    constexpr int MAX_SIZE = 0x80;
+    const YAML::Node swaps = RequireList(room, "tileswaps", where);
+    for (std::size_t i = 0; i < swaps.size(); ++i)
+    {
+        const YAML::Node entry = swaps[i];
+        const std::string context = where + ": tileswaps[" + std::to_string(i) + "]";
+        if (!entry.IsMap())
+        {
+            throw std::runtime_error(context + " is not a map");
+        }
+        RequireKeys(entry, {"trigger", "active", "map", "heightmap", "mode"}, context);
+        RoomTileSwap swap;
+        swap.trigger = static_cast<uint8_t>(RequireInt(entry, "trigger", 0, 0x1F, context));
+        swap.mode = static_cast<RoomTileSwap::Mode>(RequireInt(entry, "mode", 0, 2, context));
+        for (const auto& [key, copy, offset] : { std::tuple{"map", &swap.map, 0}, std::tuple{"heightmap", &swap.heightmap,
+            static_cast<int>(RoomMap::HEIGHTMAP_OFFSET)} })
+        {
+            const YAML::Node node = RequireMap(entry, key, context);
+            const std::string copy_context = context + "." + key;
+            RequireKeys(node, {"src_x", "src_y", "dst_x", "dst_y", "width", "height"}, copy_context);
+            copy->src_x = RequireInt(node, "src_x", 0, MAX_CELL - offset, copy_context) + offset;
+            copy->src_y = RequireInt(node, "src_y", 0, MAX_CELL - offset, copy_context) + offset;
+            copy->dst_x = RequireInt(node, "dst_x", 0, MAX_CELL - offset, copy_context) + offset;
+            copy->dst_y = RequireInt(node, "dst_y", 0, MAX_CELL - offset, copy_context) + offset;
+            copy->width = RequireInt(node, "width", 1, MAX_SIZE, copy_context);
+            copy->height = RequireInt(node, "height", 1, MAX_SIZE, copy_context);
+        }
+        if (RequireBool(entry, "active", context))
+        {
+            out.tile_swaps.push_back(swap);
+        }
+    }
+
+    // The flags' tables (RoomToYaml): tileswaps and locked_door_tileswaps, each {flag, always,
+    // tileswap_index}: liblandstalker's index, the entry's byte 3 >> 3, plus 1. The game applies the
+    // swap whose trigger is ((byte 3 & $78) >> 3) - 1 (CheckForGraphicSwapFlags' andi.b #$78, then
+    // LoadTileSwap's subi.b #$08). tree_warps: [{flag, destination}], the room's one entry.
+    const YAML::Node flags = RequireMap(room, "flags", where);
+    const auto check_trigger = [&](uint8_t trigger, const std::string& context)
+    {
+        if (!FindTileSwap(out.tile_swaps, trigger))
+        {
+            throw std::runtime_error(context + " applies tile swap " + std::to_string(trigger) +
+                ", which the room hasn't (the game would hang as the room loads)");
+        }
+    };
+    for (const auto& [key, table] : { std::pair{"tileswaps", &out.tile_swap_flags.normal},
+        std::pair{"locked_door_tileswaps", &out.tile_swap_flags.locked_doors} })
+    {
+        const YAML::Node list = RequireList(flags, key, where + ": flags");
+        for (std::size_t i = 0; i < list.size(); ++i)
+        {
+            const YAML::Node entry = list[i];
+            const std::string context = where + ": flags." + key + "[" + std::to_string(i) + "]";
+            if (!entry.IsMap())
+            {
+                throw std::runtime_error(context + " is not a map");
+            }
+            RequireKeys(entry, {"flag", "always", "tileswap_index"}, context);
+            RoomTileSwapFlags::Entry added;
+            if (!RequireBool(entry, "always", context))
+            {
+                added.flag = static_cast<uint16_t>(RequireInt(entry, "flag", 0, 0x7FF, context));
+            }
+            const int index = RequireInt(entry, "tileswap_index", 1, 32, context) - 1;
+            added.trigger = static_cast<uint8_t>((((index & 0x0F) << 3) - 8) >> 3 & 0x1F);
+            check_trigger(added.trigger, context);
+            table->push_back(added);
+        }
+    }
+    const YAML::Node tree_warps = RequireList(flags, "tree_warps", where + ": flags");
+    if (tree_warps.size() > 1)
+    {
+        throw std::runtime_error(where + ": flags.tree_warps has more than one entry");
+    }
+    if (tree_warps.size() == 1)
+    {
+        const std::string context = where + ": flags.tree_warps[0]";
+        const YAML::Node entry = tree_warps[0];
+        if (!entry.IsMap())
+        {
+            throw std::runtime_error(context + " is not a map");
+        }
+        RequireKeys(entry, {"flag", "destination"}, context);
+        RoomTileSwapFlags::TreeWarp tree_warp;
+        tree_warp.flag = static_cast<uint16_t>(RequireInt(entry, "flag", 0, 0x7FE, context));
+        if (tree_warp.flag & 1)
+        {
+            throw std::runtime_error(context + ": flag must be even (the game tests it and the next, in one byte)");
+        }
+        tree_warp.gate_flag = tile_swap_rules->tree_warp_gate_flag;
+        tree_warp.trigger = tile_swap_rules->tree_warp_trigger;
+        check_trigger(tree_warp.trigger, context);
+        out.tile_swap_flags.tree_warp = tree_warp;
+    }
+    try
+    {
+        GrowMapForTileSwaps(out.map, out.tile_swaps);
+    }
+    catch (const std::exception& e)
+    {
+        throw std::runtime_error(where + ": " + e.what());
+    }
 }
 
 void AssetSource::ReadGameState()
@@ -1862,7 +2282,7 @@ void AssetSource::ReadGameState()
     // RoomData::GetGameStateRulesYaml, every key required: { flags: 512, inventory_items: 64,
     // chests: 512, rooms_visited: 800, room_load: { scratch_flags: 0x01, duel_flag: 0x02F },
     // gold_limit: 0xFFFF, sword_charge_full: 0x3200, life_stock: { item: 62, max_health_gain: 0x100,
-    // health_gain: 0x100 }, hud_item: 0 }
+    // health_gain: 0x100 }, hud_item: 0, debug_mode_enable: 0xFFFF }
     const std::string state_path = "state/state.yaml";
     const std::string state_where = state_path + " in " + files->GetName();
     const YAML::Node state = ParseYaml(*files, state_path);
@@ -1871,7 +2291,7 @@ void AssetSource::ReadGameState()
         throw std::runtime_error(state_where + " has no game state");
     }
     RequireKeys(state, {"flags", "inventory_items", "chests", "rooms_visited", "room_load", "gold_limit", "sword_charge_full",
-        "life_stock", "hud_item"}, state_where);
+        "life_stock", "hud_item", "debug_mode_enable"}, state_where);
     GameStateRules rules;
     // The bit blocks are whole bytes (as the game saves them), and there is at least one of each
     const auto bits = [&](const char* key)
@@ -1899,6 +2319,7 @@ void AssetSource::ReadGameState()
     rules.life_stock_max_health_gain = static_cast<uint16_t>(RequireInt(life_stock, "max_health_gain", 0, 0xFFFF, state_where + ": life_stock"));
     rules.life_stock_health_gain = static_cast<uint16_t>(RequireInt(life_stock, "health_gain", 0, 0xFFFF, state_where + ": life_stock"));
     rules.hud_item = static_cast<uint16_t>(RequireInt(state, "hud_item", 0, rules.inventory_items - 1, state_where));
+    rules.debug_mode_enable = static_cast<uint16_t>(RequireInt(state, "debug_mode_enable", 0, 0xFFFF, state_where));
 
     // RoomData::GetNewGameRulesYaml, every key required: { location: {room: Room139, x: 0x3E,
     // y: 0x18, sub_x: 0x08, sub_y: 0x08, z: 0x90, floor: 0x90, facing: NE}, health: 0x3FF,
@@ -2073,6 +2494,17 @@ void AssetSource::ReadGameState()
             }
         }
     }
+    // And the room transitions' (RoomSession reads them as rooms change, and FlagSet::IsSet would
+    // throw past its count then)
+    for (const RoomTransition& entry : room_transitions)
+    {
+        if (entry.flag >= rules.flags)
+        {
+            throw std::runtime_error("rooms/" + room_names[entry.room] + ".yaml in " + files->GetName() + ": flags.room_transitions' flag " +
+                std::to_string(entry.flag) + " (to " + room_names[entry.variant] + ") is past " + state_path + "'s " +
+                std::to_string(rules.flags) + " flags");
+        }
+    }
     state_rules = rules;
     new_game = std::move(out);
     flag_names = std::move(named);
@@ -2166,6 +2598,15 @@ const std::vector<std::array<uint16_t, 2>>& AssetSource::GetKazaltWarpPalette() 
     return kazalt_warp_palette;
 }
 
+bool AssetSource::GetTileSwapsClearPendingBlockCopies() const
+{
+    if (!tile_swap_rules)
+    {
+        throw std::runtime_error(rooms_error);
+    }
+    return tile_swap_rules->clears_pending_block_copies;
+}
+
 std::vector<std::array<uint16_t, 2>> AssetSource::ReadKazaltWarpPalette() const
 {
     const std::string name = "KazaltWarpPalette";
@@ -2230,7 +2671,8 @@ EntitySpawnRules AssetSource::ReadEntitySpawnRules() const
     // animation_flags_offset: {animation_flags: 3, offset: 2},
     // spawn_poses: { SpriteGfx024: {animation: 2, frame: 0, flip_with_facing: true}, ... },
     // item_drop_chances: [64, 128, 256, 512, 1024, 2048, 0, 1], life_stock_item: 62,
-    // life_stock_max_health: 0x62FF, item_limit_exempt_room: Room421 }
+    // life_stock_max_health: 0x62FF, item_limit_exempt_room: Room421, overlap_parking_sprite: SpriteGfx024,
+    // life_stock_alarm: {beeps: 30, sound: 0x52} }
     const std::string path = "entities/spawn_rules.yaml";
     const std::string where = path + " in " + files->GetName();
     const YAML::Node root = ParseYaml(*files, path);
@@ -2240,7 +2682,8 @@ EntitySpawnRules AssetSource::ReadEntitySpawnRules() const
     }
     // (behaviours is the behaviour scripts': ReadBehaviours)
     CheckKeys(root, {"speeds", "first_item_type", "item", "chest", "wide_sprite_centring", "animation_flags_offset",
-        "spawn_poses", "item_drop_chances", "behaviours", "life_stock_item", "life_stock_max_health", "item_limit_exempt_room"}, where);
+        "spawn_poses", "item_drop_chances", "behaviours", "life_stock_item", "life_stock_max_health", "item_limit_exempt_room",
+        "overlap_parking_sprite", "life_stock_alarm"}, where);
     EntitySpawnRules rules;
     const auto read_list = [&](const char* key, auto& out, int maximum)
     {
@@ -2322,6 +2765,13 @@ EntitySpawnRules AssetSource::ReadEntitySpawnRules() const
             (rooms_error.empty() ? std::string() : " (which couldn't be read: " + rooms_error + ")"));
     }
     rules.item_limit_exempt_room = static_cast<uint16_t>(exempt - room_names.begin());
+    rules.overlap_parking_sprite = FindSprite(root["overlap_parking_sprite"], "overlap_parking_sprite", where);
+    const YAML::Node alarm = RequireMap(root, "life_stock_alarm", where);
+    const std::string alarm_where = where + ": life_stock_alarm";
+    RequireKeys(alarm, {"beeps", "sound"}, alarm_where);
+    // A dbf loop's count, one more than its word; the sound ids the engine plays (a byte)
+    rules.life_stock_alarm_beeps = static_cast<int>(RequireInt(alarm, "beeps", 1, 0x10000, alarm_where));
+    rules.life_stock_alarm_sound = static_cast<uint8_t>(RequireInt(alarm, "sound", 0, 0xFF, alarm_where));
     return rules;
 }
 
@@ -2330,7 +2780,10 @@ PhysicsRules AssetSource::ReadPhysicsRules() const
     // SpriteData::GetPhysicsRulesYaml, every key required: { player: { size: 8, height: 31 },
     // gravity: { fall_steps: [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8] },
     // hitbox: { flat_top_sprite: SpriteGfx028 }, collision: { non_hostile_test_blocks_permanent: true,
-    // overlapping_player_moves: test_non_hostile } }
+    // overlapping_player_moves: test_non_hostile }, floors: { nole_staircase: { up: { sub_y: 8, x: 17,
+    // y: 28, z: 112, level: 9, floor: 144 }, down: {...} }, goddess_statue: { effect: 5,
+    // health: 0xffff, sound: 0x5a } }, arrival: { pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 1,
+    // elevator_lift: 7 } }
     const std::string path = "entities/physics.yaml";
     const std::string where = path + " in " + files->GetName();
     const YAML::Node root = ParseYaml(*files, path);
@@ -2339,7 +2792,7 @@ PhysicsRules AssetSource::ReadPhysicsRules() const
         throw std::runtime_error(where + " has no physics rules");
     }
     // Every key is required, and no other is known
-    RequireKeys(root, {"player", "gravity", "hitbox", "collision"}, where);
+    RequireKeys(root, {"player", "gravity", "hitbox", "collision", "floors", "arrival"}, where);
     PhysicsRules rules;
 
     const YAML::Node player = RequireMap(root, "player", where);
@@ -2394,6 +2847,40 @@ PhysicsRules AssetSource::ReadPhysicsRules() const
     {
         throw std::runtime_error(collision_where + ": overlapping_player_moves must be test_non_hostile or untested");
     }
+
+    const YAML::Node floors = RequireMap(root, "floors", where);
+    const std::string floors_where = where + ": floors";
+    RequireKeys(floors, {"nole_staircase", "goddess_statue"}, floors_where);
+    const YAML::Node staircase = RequireMap(floors, "nole_staircase", floors_where);
+    const std::string staircase_where = floors_where + ": nole_staircase";
+    RequireKeys(staircase, {"up", "down"}, staircase_where);
+    for (const auto& [key, move] : {std::pair{"up", &rules.staircase_up}, std::pair{"down", &rules.staircase_down}})
+    {
+        const YAML::Node node = RequireMap(staircase, key, staircase_where);
+        const std::string move_where = staircase_where + ": " + key;
+        RequireKeys(node, {"sub_y", "x", "y", "z", "level", "floor"}, move_where);
+        move->sub_y = static_cast<uint8_t>(RequireInt(node, "sub_y", 0, 0xFF, move_where));
+        move->x = static_cast<uint8_t>(RequireInt(node, "x", 0, 0xFF, move_where));
+        move->y = static_cast<uint8_t>(RequireInt(node, "y", 0, 0xFF, move_where));
+        move->z = static_cast<uint16_t>(RequireInt(node, "z", 0, 0xFFFF, move_where));
+        move->level = static_cast<uint8_t>(RequireInt(node, "level", 0, 0xFF, move_where));
+        move->floor = static_cast<uint8_t>(RequireInt(node, "floor", 0, 0xFF, move_where));
+    }
+    const YAML::Node statue = RequireMap(floors, "goddess_statue", floors_where);
+    const std::string statue_where = floors_where + ": goddess_statue";
+    RequireKeys(statue, {"effect", "health", "sound"}, statue_where);
+    // VisualFXTable's effects (VisualEffect::Id), and the sound ids the engine plays (a byte)
+    rules.statue_effect = static_cast<uint8_t>(RequireInt(statue, "effect", 0, VisualEffect::ID_COUNT - 1, statue_where));
+    rules.statue_health = static_cast<uint16_t>(RequireInt(statue, "health", 0, 0xFFFF, statue_where));
+    rules.statue_sound = static_cast<uint8_t>(RequireInt(statue, "sound", 0, 0xFF, statue_where));
+
+    const YAML::Node arrival = RequireMap(root, "arrival", where);
+    const std::string arrival_where = where + ": arrival";
+    RequireKeys(arrival, {"pit_drop", "pit_fall_rate", "climb_lift", "elevator_lift"}, arrival_where);
+    rules.arrival.pit_drop = static_cast<uint8_t>(RequireInt(arrival, "pit_drop", 0, 0xFF, arrival_where));
+    rules.arrival.pit_fall_rate = static_cast<uint8_t>(RequireInt(arrival, "pit_fall_rate", 0, 0xFF, arrival_where));
+    rules.arrival.climb_lift = static_cast<uint8_t>(RequireInt(arrival, "climb_lift", 1, 8, arrival_where)); // addq's count
+    rules.arrival.elevator_lift = static_cast<uint8_t>(RequireInt(arrival, "elevator_lift", 0, 0xFF, arrival_where));
     return rules;
 }
 
@@ -2482,6 +2969,29 @@ BehaviourData AssetSource::ReadBehaviours() const
             data.enemy_ai_types.push_back(static_cast<uint8_t>(*type));
         }
     }
+
+    // entities/behaviour_rules.yaml (SpriteData::GetBehaviourCodeRulesYaml): { switch_sound: 0x6C },
+    // a sound command (the engine's sound queue takes a byte)
+    {
+        const std::string path = "entities/behaviour_rules.yaml";
+        const std::string where = path + " in " + files->GetName();
+        const YAML::Node root = ParseYaml(*files, path);
+        if (!root.IsMap())
+        {
+            throw std::runtime_error(where + " has no behaviour rules");
+        }
+        RequireKeys(root, {"switch_sound"}, where);
+        data.switch_sound = static_cast<uint8_t>(RequireInt(root, "switch_sound", 0, 0xFF, where));
+    }
+
+    // entities/behaviours/conditions/ (ScriptData::GetConditionsYaml): WaitForCondition's
+    // conditions, read strictly; every id a script waits on must have one
+    data.conditions = ConditionFiles::Read([this](const std::string& path) -> std::optional<std::string>
+    {
+        const auto bytes = files->Read(path);
+        return bytes ? std::optional<std::string>(std::string(bytes->begin(), bytes->end())) : std::nullopt;
+    }, files->GetName());
+    ConditionFiles::CheckWaits(data.program, data.conditions);
     return data;
 }
 

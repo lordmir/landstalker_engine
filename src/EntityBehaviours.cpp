@@ -1,8 +1,12 @@
 #include "EntityBehaviours.h"
 
 #include "BehaviourContext.h"
+#include "EngineWorld.h"
 #include "EntityPlacement.h"
+#include "SpawnRecord.h"
+#include "state/FlagSet.h"
 
+#include <algorithm>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -56,6 +60,39 @@ namespace behaviour
         options.passes_player = c.move_to_target >= 0 && c.state.cmd == c.move_to_target;
         return MoveSpriteForward(c.bodies, c.self, c.heightmap, c.hit, options);
     }
+
+    void SetSpriteRotationAnimFlags(Context& c)
+    {
+        const auto& rules = c.GetData().rules;
+        if (!rules)
+        {
+            return;
+        }
+        SpriteBody& body = c.Body();
+        const auto special = rules->spawn_poses.find(body.graphic);
+        if (special != rules->spawn_poses.end() && !special->second.flip_with_facing)
+        {
+            // move.b #$40,CombatFlags(a1): CF_ALT_ANIM_BANK alone (RoomEntities' alt_bank, which
+            // such a sprite always has)
+            body.combat_flags = 0;
+        }
+    }
+
+    void RefreshSpriteFacing(Context& c)
+    {
+        // AC_FRAME_DIRTY and RF_LAYOUT_DIRTY (spritebehaviours.asm:484-485)
+        c.state.refresh_pose = true;
+        c.Body().layout_dirty = true;
+        SetSpriteRotationAnimFlags(c);
+    }
+
+    void RefreshFacingIfRotatable(Context& c)
+    {
+        if (!(c.Body().interact & SpriteBody::IF_NO_ROTATE))
+        {
+            RefreshSpriteFacing(c);
+        }
+    }
 }
 
 namespace
@@ -70,21 +107,6 @@ namespace
     // rounds), so a block that runs in one tick is never taken for a loop; one that is run again
     // from its RepeatBegin within the tick comes back to the same counts.
     constexpr uint8_t LOOP_VISITS = 4;
-
-    // RefreshSpriteFacing (SB:479-485): its pose is reset for its facing (AC_FRAME_DIRTY, which
-    // UpdateFrames sees this frame: _resetFrame gives the pose SetSpriteRotationAnimFlags would)
-    void RefreshSpriteFacing(Context& c)
-    {
-        c.state.refresh_pose = true;
-    }
-    // RefreshFacingIfRotatable (SB:464-469): unless it keeps to one orientation
-    void RefreshFacingIfRotatable(Context& c)
-    {
-        if (!(c.Body().interact & SpriteBody::IF_NO_ROTATE))
-        {
-            RefreshSpriteFacing(c);
-        }
-    }
 
     // $00 EB_Pause (SB:40-47): the count down, then on to the next command next tick
     Flow Pause(Context& c)
@@ -545,12 +567,13 @@ namespace
         case Stop::UNSUPPORTED: return "stopped: a command the engine doesn't run yet";
         case Stop::LOOP: return "this tick went round a loop the game would never leave, and was undone";
         case Stop::END: return "stopped: its script left the behaviour table";
+        case Stop::FAULT: return "stopped: its Lua failed (see the log)";
         default: return "";
         }
     }
 }
 
-EntityBehaviours::EntityBehaviours(Data data_in)
+EntityBehaviours::EntityBehaviours(Data data_in, const std::vector<ExtraBinding>& extra)
     : data(std::move(data_in))
 {
     if (!data.behaviours)
@@ -563,6 +586,23 @@ EntityBehaviours::EntityBehaviours(Data data_in)
     std::vector<Binding> all(std::begin(BINDINGS), std::end(BINDINGS));
     const std::vector<Binding>& more = MoreBindings();
     all.insert(all.end(), more.begin(), more.end());
+    const std::vector<Binding>& state_bindings = StateBindings();
+    all.insert(all.end(), state_bindings.begin(), state_bindings.end());
+    const std::vector<Binding>& condition_bindings = ConditionBindings();
+    all.insert(all.end(), condition_bindings.begin(), condition_bindings.end());
+    conditions = std::make_shared<const cond::Table>(data.behaviours->conditions);
+    // The tests' handlers for commands the engine doesn't bind yet: after the engine's, so its own
+    // win (the first match by name)
+    for (const ExtraBinding& binding : extra)
+    {
+        const bool bound = std::any_of(all.begin(), all.end(), [&](const Binding& b) { return b.name == binding.name; });
+        if (bound)
+        {
+            Log("The engine binds behaviour command " + binding.name + " itself: the extra handler given for it is unused");
+            continue;
+        }
+        all.push_back(Binding{binding.name, binding.size, binding.run});
+    }
     for (int id = 0; id < static_cast<int>(handlers.size()); ++id)
     {
         const BehaviourProgram::Command* command = program.GetCommand(static_cast<uint8_t>(id));
@@ -632,55 +672,26 @@ void EntityBehaviours::Clear()
     entities.clear();
 }
 
-void EntityBehaviours::Reset(const RoomGraphics& room, SpriteList& bodies)
+std::vector<BehaviourState> EntityBehaviours::LoadSpawnScripts(const BehaviourData& behaviours, const EntitySpawnRules* rules,
+                                                               const RoomGraphics& room,
+                                                               const std::function<void(const std::string&)>& log)
 {
-    Clear();
-    if (!HasData())
-    {
-        return;
-    }
-    room_name = room.info.name.empty() ? "Room " + std::to_string(room.info.index) : room.info.name;
-    const BehaviourProgram& program = data.behaviours->program;
-    const BehaviourSpawnRules& spawn = data.behaviours->spawn;
+    const BehaviourProgram& program = behaviours.program;
+    const BehaviourSpawnRules& spawn = behaviours.spawn;
+    const std::string name = room.info.name.empty() ? "Room " + std::to_string(room.info.index) : room.info.name;
+    std::vector<BehaviourState> scripts;
+    scripts.reserve(room.entities.size());
     // g_BehavPhaseStagger, cleared as the room loads (loadroomsprites.asm:51)
     uint8_t stagger = 0;
-    entities.reserve(room.entities.size());
-    for (std::size_t k = 0; k < room.entities.size() && k + 1 < bodies.size(); ++k)
+    for (std::size_t k = 0; k < room.entities.size(); ++k)
     {
         const RoomEntity& placed = room.entities[k];
-        SpriteBody& body = bodies[k + 1];
-        Entity& entity = entities.emplace_back();
-        entity.type = placed.type;
-        // _saveInitState (:530) keeps InteractFlags as InitialiseSprites left them (a chest's are
-        // IF_NO_ROTATE alone)
-        entity.enemy_ai = data.behaviours->FindEnemyAi(placed.type).has_value();
-        entity.spawn = Entity::Spawn{body.cell_x, body.cell_y, static_cast<uint8_t>(body.centre_x & 0x0F),
-                                     static_cast<uint8_t>(body.centre_y & 0x0F), body.facing, body.size, body.height,
-                                     body.graphic, body.interact, body.box.z, body.combat_flags};
-        if (body.parked != SpriteBody::Parked::NO)
-        {
-            // Parked as it loaded (RoomEntities::GetBody): by the flag tables (HideSprite, after
-            // _saveInitState), or for want of its sprite, where the room has it, wide sprites
-            // centred as InitialiseSprites centres them; by the item rules (before it), at X $7F, Y
-            // the room's
-            EntityPosition at = placed.position;
-            if (data.rules)
-            {
-                CentreWideSprite(at, body.size, data.rules->wide_min_size, data.rules->wide_offset);
-            }
-            if (body.parked == SpriteBody::Parked::XY)
-            {
-                entity.spawn.cell_x = at.x;
-                entity.spawn.cell_y = at.y;
-            }
-            entity.spawn.sub_x = static_cast<uint8_t>(at.sub_x);
-            entity.spawn.sub_y = static_cast<uint8_t>(at.sub_y);
-        }
-        // The script (:193-206): an item whose behaviour's low byte is 0 has the shop item's. Then
+        BehaviourState& state = scripts.emplace_back();
+        // The script (:193-206): an item whose behaviour's low byte is 0 has the room item's (BHVS_ITEM). Then
         // one whose BehaviourLUTIndex is still 0 (cleared, :131) has its own (:407-409): an item
         // rule of 0 so leaves such an item its behaviour.
         uint16_t index = placed.behaviour;
-        if (data.rules && placed.type >= data.rules->first_item_type && (index & 0xFF) == 0)
+        if (rules && placed.type >= rules->first_item_type && (index & 0xFF) == 0)
         {
             index = spawn.item_behaviour;
         }
@@ -688,13 +699,16 @@ void EntityBehaviours::Reset(const RoomGraphics& room, SpriteList& bodies)
         {
             index = placed.behaviour;
         }
-        BehaviourState& state = entity.state;
         if (index >= program.GetScriptCount())
         {
             // The room's reader takes no such script: a guard
             state.ptr = static_cast<uint32_t>(program.GetSize());
             state.stopped = Stop::END;
-            Log(Name(k) + " has behaviour " + std::to_string(index) + ", which the program hasn't: it runs no script");
+            if (log)
+            {
+                log(name + "'s entity " + std::to_string(k) + " has behaviour " + std::to_string(index) +
+                    ", which the program hasn't: it runs no script");
+            }
         }
         else
         {
@@ -709,7 +723,32 @@ void EntityBehaviours::Reset(const RoomGraphics& room, SpriteList& bodies)
             state.param = static_cast<uint8_t>(state.param - stagger);
             stagger = static_cast<uint8_t>((stagger + spawn.stagger_step) & spawn.stagger_mask);
         }
-        body.behaviour_param = state.Word();
+    }
+    return scripts;
+}
+
+void EntityBehaviours::Reset(const RoomGraphics& room, const std::vector<SpawnRecord>& records, SpriteList& bodies)
+{
+    Clear();
+    if (!HasData())
+    {
+        return;
+    }
+    room_name = room.info.name.empty() ? "Room " + std::to_string(room.info.index) : room.info.name;
+    entities.reserve(records.size());
+    for (std::size_t k = 0; k < records.size() && k + 1 < bodies.size(); ++k)
+    {
+        const SpawnRecord& record = records[k];
+        Entity& entity = entities.emplace_back();
+        entity.type = record.type;
+        entity.enemy_ai = data.behaviours->FindEnemyAi(record.type).has_value();
+        // _saveInitState (:524-537), before CheckFlags: a record the flag tables hid keeps the place
+        // the room has it at, one the item rules hid X $7F, and one the overlap parking moves
+        // (InitSpritePositions, after) the place it spawned at
+        entity.spawn = record.init;
+        // Its script as the spawn loaded it, and as CheckFlags' passes left its word
+        entity.state = record.script;
+        bodies[k + 1].behaviour_param = entity.state.Word();
     }
 }
 
@@ -753,6 +792,8 @@ void EntityBehaviours::Run(SpriteList& bodies, const HeightmapCells& heightmap, 
                            const CollisionRules& rules, uint8_t vblank_in)
 {
     sounds.clear();
+    tile_swaps.clear();
+    swap_journal.writes.clear();
     if (frozen || !HasData())
     {
         return;
@@ -813,7 +854,7 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
     {
         return;
     }
-    if (state.stopped == Stop::UNSUPPORTED || state.stopped == Stop::END)
+    if (state.stopped == Stop::UNSUPPORTED || state.stopped == Stop::END || state.stopped == Stop::FAULT)
     {
         return;
     }
@@ -825,8 +866,13 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
     const BehaviourState state_before = state;
     const Entity::Spawn spawn_before = entities[index].spawn;
     const SpriteBody body_before = bodies[static_cast<std::size_t>(self)];
-    // And the others' speeds SetEntitySpeed writes (Context::SetSpeed)
-    speeds_written.clear();
+    // And what it writes outside its sprite: the others' speeds SetEntitySpeed writes
+    // (Context::SetSpeed), the flags (WriteFlag) and its Lua's writes (EngineWorld)
+    journal.Clear();
+    const TickJournal::Mark journal_before = journal.Here(sounds, random);
+    // And the map's cells (TriggerTileSwap)
+    const std::size_t swap_writes_before = swap_journal.writes.size();
+    const std::size_t tile_swaps_before = tile_swaps.size();
     const GameRandom random_before = random;
     const PendingHit hit_before = hit;
     const std::size_t sounds_before = sounds.size();
@@ -855,14 +901,13 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
             state = state_before;
             state.stopped = Stop::LOOP;
             entities[index].spawn = spawn_before;
-            for (auto written = speeds_written.rbegin(); written != speeds_written.rend(); ++written)
-            {
-                bodies[written->first].speed = written->second;
-            }
+            journal.RollBack(journal_before, bodies, sounds, random);
             bodies[static_cast<std::size_t>(self)] = body_before;
             random = random_before;
             hit = hit_before;
             sounds.resize(sounds_before);
+            swap_journal.Undo(swap_writes_before);
+            tile_swaps.resize(tile_swaps_before);
             if (FirstTime("loop " + std::to_string(entry)))
             {
                 data.log(program.Describe(entry) + " starts a tick that goes round a loop the game would never leave (it "
@@ -886,6 +931,80 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
             return;
         }
     }
+}
+
+bool EntityBehaviours::IsFlagSet(uint16_t flag)
+{
+    if (!flags || flag >= flags->Count())
+    {
+        if (FirstTime("flag read " + std::to_string(flag)))
+        {
+            data.log("A behaviour script reads flag " + std::to_string(flag) + (flags ? ", past the game's " +
+                     std::to_string(flags->Count()) + " flags" : std::string(" with no game state")) + ": it reads clear");
+        }
+        return false;
+    }
+    return flags->IsSet(flag);
+}
+
+void EntityBehaviours::WriteFlag(uint16_t flag, bool set)
+{
+    if (!flags || flag >= flags->Count())
+    {
+        if (FirstTime("flag write " + std::to_string(flag)))
+        {
+            data.log("A behaviour script " + std::string(set ? "sets" : "clears") + " flag " + std::to_string(flag) +
+                     (flags ? ", past the game's " + std::to_string(flags->Count()) + " flags" : std::string(" with no game state")) +
+                     ": nothing changes");
+        }
+        return;
+    }
+    journal.Flag(*flags, flag);
+    set ? flags->Set(flag) : flags->Clear(flag);
+}
+
+bool EntityBehaviours::TriggerTileSwap(uint8_t trigger)
+{
+    if (!tile_swapper || !tile_swapper(trigger, swap_journal))
+    {
+        return false;
+    }
+    tile_swaps.push_back(trigger);
+    return true;
+}
+
+std::string EntityBehaviours::Describe(std::size_t index, const SpriteList& bodies) const
+{
+    std::string text = Describe(index);
+    if (!HasData() || index >= entities.size() || index + 1 >= bodies.size())
+    {
+        return text;
+    }
+    const BehaviourState& state = entities[index].state;
+    const BehaviourProgram::Command* command = data.behaviours->program.GetCommand(state.cmd);
+    if (!command || command->name != "WaitForCondition")
+    {
+        return text;
+    }
+    const cond::Compiled* condition = conditions->Find(state.param);
+    if (!condition)
+    {
+        return text + ": no condition " + std::to_string(state.param);
+    }
+    // Read only, over copies (EngineWorld reads a handler's Context; nothing here is written)
+    SpriteList view = bodies;
+    BehaviourState state_copy = state;
+    Entity entity = entities[index];
+    const HeightmapCells no_heightmap;
+    const CollisionRules no_rules{};
+    GameRandom random;
+    PendingHit hit{};
+    std::vector<uint8_t> no_sounds;
+    Context context{data.behaviours->program, state_copy, entity.spawn, view, static_cast<int>(index) + 1, no_heightmap,
+                    no_rules, random, hit, move_timed, move_to_target, entity, vblank, no_sounds,
+                    const_cast<EntityBehaviours&>(*this)};
+    const EngineWorld world(context);
+    return text + ": " + condition->label + ": " + cond::Explain(*condition->condition, world, static_cast<int>(index));
 }
 
 std::string EntityBehaviours::Describe(std::size_t index) const

@@ -1,0 +1,35 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #24 (customroomactions1.asm:344-355, customroomactions2.asm:5-23): with g_BGM
+# still the tree warp's track ($1D, the room before's: LoadRoomMusic runs later), unless the room is
+# a big-tree room (BigTreeLocations) or TREE_WARPS_OPEN (0x127) is clear, every hostile (IF_HOSTILE)
+# not invincible (CF_INVINCIBLE) is hidden, until the end of the list, which ends the chain.
+id: R-TW-0813-closed
+name: "Tibor 3F after 7F with the warps closed: its ghosts stay"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 813
+previous_room: 808
+previous_music: 0x1D
+player: {x: 328, y: 520, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot2.x, from: 0, equals: 26}
+  - {field: slot2.y, from: 0, equals: 20}
+  - {field: slot2.state_flags, mask: 1, from: 0, equals: 0}
+  - {field: slot3.x, from: 0, equals: 21}
+  - {field: slot3.y, from: 0, equals: 24}
+  - {field: slot3.state_flags, mask: 1, from: 0, equals: 0}
+  - {field: slot4.x, from: 0, equals: 25}
+  - {field: slot4.y, from: 0, equals: 23}
+  - {field: slot4.state_flags, mask: 1, from: 0, equals: 0}
+  - {field: slot5.x, from: 0, equals: 36}
+  - {field: slot5.y, from: 0, equals: 31}
+  - {field: slot5.state_flags, mask: 1, from: 0, equals: 0}
+  - {field: slot6.x, from: 0, equals: 36}
+  - {field: slot6.y, from: 0, equals: 36}
+  - {field: slot6.state_flags, mask: 1, from: 0, equals: 0}
+  - {field: slot7.x, from: 0, equals: 32}
+  - {field: slot7.y, from: 0, equals: 32}
+  - {field: slot7.state_flags, mask: 1, from: 0, equals: 0}

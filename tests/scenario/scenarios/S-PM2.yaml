@@ -1,0 +1,22 @@
+# A NW doorway with a door graphic (room 37, warp to 76 at (18, 18); DoorTable's entry for the room
+# at map (18, 18), size 0): the doorway cell (18, 18) is $0404 (FLOOR_DOOR_NW, level 4). Walking
+# north-west from (20, 18) the player reaches SubX 6 at frame 16 (cx 294); at frame 17
+# HandleFloorDoorNW takes them once SubX is under 7 (floortypes.asm:115-117) and CheckForDoorNW
+# (doors.asm:16-31, :50-151) finds the entry at the doorway's near corner: SND_DoorLock, then Sleep 6
+# (floortypes.asm:118-121), so the frame ends there, DoorWarp's SND_Door after it.
+id: S-PM2
+name: A NW doorway with a door opens it at SubX 6, before the frame's step
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 37
+behaviours: frozen
+player: {x: 328, y: 296, z: 64, facing: NW}
+frames: 40
+input:
+  - {frames: 40, buttons: [up, left]}
+expect:
+  - {field: player.cx, from: 0, values: [326, 324, 322, 320, 318, 316, 314, 312, 310, 308, 306, 304, 302, 300, 298, 296, 294, 294]}
+  - {field: player.cy, from: 0, to: 17, equals: 296}
+  - {field: floor_event, from: 0, to: 16, equals: none}
+  - {field: floor_event, from: 17, equals: DOOR}
+  - {field: sounds, from: 17, equals: $58}
+  - {field: frames, equals: 18}

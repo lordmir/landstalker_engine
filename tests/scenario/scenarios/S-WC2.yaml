@@ -1,0 +1,30 @@
+# WaitForCondition $36 (spritebehaviours.asm:1735-1742) on an item gate in Room651 (Mercator Crypt,
+# the armlet room), the armlet carried (items: g_Inventory's nibble for $1F). Slot 3 (361:
+# WaitForCondition 58 HasArmlet, SetFlag 166, Pause 0; TA_3A, triggeractions.asm: GetItemInventoryQty)
+# is met in frame 0's tick and sets flag 166 (CRYPT_BOSS_DEAD) at once; slot 4 (555:
+# WaitForFlagClear 166, ShowWhenCollisionClear, SetFlag 8...), later in room order, sees it set in
+# the same tick and stays hidden, waiting. Slot 2 (557) waits at WaitForCondition 98 AnyLiveEnemy:
+# no entity is hostile, so its answer (not met) doesn't need their health, which the engine doesn't
+# keep, and it waits rather than stopping. S-WC3 is the same room without the armlet. Without the
+# condition run, slot 3 stops for good at WaitForCondition and flag 166 is never set (slot 4 then
+# shows and sets flag 8, as in S-WC3).
+id: S-WC2
+name: Room 651's armlet gate, the armlet carried
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 651
+player: {x: 344, y: 344, z: 0, facing: NE}
+items: {0x1F: 1}
+frames: 10
+input:
+  - {frames: 10, buttons: []}
+expect:
+  - {field: flags, from: 0, equals: "+166"}
+  - {field: flags, from: 1, to: 9, equals: ""}
+  - {field: slot3.offset, from: 0, to: 9, equals: 5}
+  - {field: slot3.cmd, from: 0, to: 9, equals: 0x00}
+  - {field: slot3.stop, from: 0, to: 9, equals: none}
+  - {field: slot4.offset, from: 0, to: 9, equals: 0}
+  - {field: slot4.state_flags, from: 0, to: 9, equals: 1}
+  - {field: slot2.cmd, from: 0, to: 9, equals: 0x36}
+  - {field: slot2.param, from: 0, to: 9, equals: 98}
+  - {field: slot2.stop, from: 0, to: 9, equals: none}

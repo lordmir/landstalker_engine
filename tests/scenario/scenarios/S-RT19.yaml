@@ -1,0 +1,23 @@
+# Room 601 (Gumi) with flag 20 set, which would take a room change to 601 to 602 (entry 5), and the
+# cell (39, 40) made FLOOR_DOOR_NE ($0601, level 6): no WarpTbl entry has the cell. The player starts
+# on it at SubY 8 and walks NE: at frame 1 HandleFloorDoorNE takes them (floortypes.asm:64-66), but
+# LookupWarpDestination finds no entry (roomwarps.asm:223-246) and writes neither g_OriginalRoom nor
+# g_CurrentRoom: LoadRoom_0 loads Room601 again, as it is, CheckForRoomTransition never called.
+id: S-RT19
+name: "A doorway with no warp loads its room again, not the story's"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 601
+behaviours: frozen
+player: {x: 632, y: 648, z: 96, facing: NE}
+flags: [20]
+cells:
+  - {x: 39, y: 40, word: 0x0601}
+frames: 30
+input:
+  - {frames: 30, buttons: [up, right]}
+expect:
+  - {field: floor_event, from: 0, to: 0, equals: none}
+  - {field: floor_event, from: 1, equals: DOOR}
+  - {field: floor_event.room, from: 1, equals: 601}
+  - {field: floor_event.original, from: 1, equals: none}
+  - {field: frames, equals: 2}

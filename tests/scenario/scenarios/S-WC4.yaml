@@ -1,0 +1,31 @@
+# WaitForCondition $36 (spritebehaviours.asm:1735-1742) on a flag gate in Room082 (Mercator Castle
+# B2F, the pot elevator puzzle): slot 10 (586: WaitForCondition 95 ScratchFlags0to3Set, SetFlag 124,
+# PlaySound $74, Pause 0; TA_5F, triggeractions.asm: flags 8-11 all set) waits while three of the
+# four flags are set (frame 6's event), and is met in frame 12's tick, when the fourth is: flag 124
+# set and sound $74 in that tick. Slot 1 (585: WaitForFlagSet 124, ShowWhenCollisionClear...), earlier
+# in room order, sees flag 124 a tick later: shown from frame 13. The flags stand in for the pots on
+# the four switches (slots 6-9). Without the condition run, slot 10 stops at WaitForCondition and
+# flag 124 is never set.
+id: S-WC4
+name: Room 82's gate opens on its four scratch flags
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 82
+player: {x: 456, y: 440, z: 0, facing: NE}
+flag_events:
+  - {frame: 6, set: [8, 9, 10], clear: []}
+  - {frame: 12, set: [11], clear: []}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+expect:
+  - {field: slot10.stop, from: 0, to: 19, equals: none}
+  - {field: slot10.offset, from: 0, to: 11, equals: 0}
+  - {field: slot10.cmd, from: 0, to: 11, equals: 0x36}
+  - {field: slot10.offset, from: 12, to: 19, equals: 7}
+  - {field: flags, from: 0, to: 11, equals: ""}
+  - {field: flags, from: 12, equals: "+124"}
+  - {field: flags, from: 13, to: 19, equals: ""}
+  - {field: sounds, from: 0, to: 11, equals: ""}
+  - {field: sounds, from: 12, equals: "$74"}
+  - {field: slot1.state_flags, from: 0, to: 12, equals: 1}
+  - {field: slot1.state_flags, from: 13, to: 19, equals: 0}

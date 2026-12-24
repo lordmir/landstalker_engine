@@ -1,0 +1,52 @@
+# The state commands' order and timing, in Room647 with its first four slots' scripts replaced
+# (spritebehaviours.asm:1753-1790 flags, :1836-1847 switches, :2035-2043 tile swaps). Frame 0: slot
+# 1 (1000) waits on flag 496; slot 2 (1001) sets 496 and goes on in the same tick (SetFlag ends no
+# tick) to wait on 497; slot 3 (1002) sets 497 and resets its switch (from south-west to north-east,
+# silently); slot 4 (1003), a later slot, sees 497 set in the same frame and waits for it to clear.
+# Frame 1: slot 1, an earlier slot, sees 496 now, swaps 4 (the heightmap) and turns its switch
+# south-west with the switch sound ($6C, entities/behaviour_rules.yaml), and so does slot 2 (497):
+# two sounds. Slot 1 keeps to one orientation (no_rotate), but RefreshSpriteFacing poses it for its
+# facing all the same (animation 1).
+# Without Room647's room action (room_actions: false): in the game it always takes some of these
+# slots away (customroomactions1.asm: the list ended at slot 2, or slots 1-2 or 3-4 hidden).
+id: S-ST11
+name: Flags set and waited on across slots, switches and a swap, in Room 647
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 647
+room_actions: false
+scripts:
+  1000: [{WaitForFlagSet: {Flag: 496}}, {TriggerTileSwap: {Trigger: 4}}, ActivateSwitch, {Pause: {Ticks: 0}}]
+  1001: [{SetFlag: {Flag: 496}}, {WaitForFlagSet: {Flag: 497}}, ActivateSwitch, {Pause: {Ticks: 0}}]
+  1002: [{SetFlag: {Flag: 497}}, ResetSwitch, {Pause: {Ticks: 0}}]
+  1003: [{WaitForFlagClear: {Flag: 497}}, {ClearFlag: {Flag: 496}}, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 1, behaviour: 1000}
+  - {slot: 2, behaviour: 1001}
+  - {slot: 3, behaviour: 1002, facing: SW}
+  - {slot: 4, behaviour: 1003}
+player: {x: 408, y: 600, z: 32, facing: NE}
+frames: 6
+input:
+  - {frames: 6, buttons: []}
+expect:
+  - {field: flags, from: 0, equals: "+496 +497"}
+  - {field: flags, from: 1, to: 5, equals: ""}
+  - {field: slot1.offset, from: 0, equals: 0}
+  - {field: slot2.offset, from: 0, equals: 3}
+  - {field: slot3.offset, from: 0, to: 5, equals: 4}
+  - {field: slot3.facing, from: 0, to: 5, equals: 0}
+  - {field: slot4.offset, from: 0, to: 5, equals: 0}
+  - {field: slot4.cmd, from: 0, to: 5, equals: 0x46}
+  - {field: tile_swaps, from: 0, equals: ""}
+  - {field: sounds, from: 0, equals: ""}
+  - {field: heightmap_hash, from: 0, equals: 103688980}
+  - {field: tile_swaps, from: 1, equals: "4"}
+  - {field: sounds, from: 1, equals: "$6C $6C"}
+  - {field: sounds, from: 2, to: 5, equals: ""}
+  - {field: heightmap_hash, from: 1, to: 5, equals: 2374063700}
+  - {field: slot1.offset, from: 1, to: 5, equals: 6}
+  - {field: slot1.facing, from: 1, to: 5, equals: 128}
+  - {field: slot1.animation, from: 1, to: 5, equals: 1}
+  - {field: slot2.offset, from: 1, to: 5, equals: 7}
+  - {field: slot2.facing, from: 1, to: 5, equals: 128}
+  - {field: slot2.animation, from: 1, to: 5, equals: 1}

@@ -1,0 +1,25 @@
+# D-R179-platforms-wide in the game's own 320x224 screen: the game lists the player and slots 1-5
+# and 8, not 7 (ProjectSpriteToScreen, spriterender.asm:126-182: slot 7's anchor 208 pixels left
+# of the player's, past the 192 it lists to), and the engine draws the same. The engine's alone:
+# the model doesn't project or sort sprites.
+id: D-R179-platforms-game
+name: Room 179's yellow platforms on the game's screen
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 179
+player: {x: 458, y: 442, z: 80, facing: NW}
+flags: [0x025, 0x079, 0x1D8, 0x1D9]
+items: {0x1D: 0}
+flag_events:
+  - {frame: 0, set: [0x00A], clear: []}
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+watch:
+  draw: [0, 7, 8]
+model: false
+expect:
+  - {field: frames, equals: 120}
+  - {field: slot8.z, from: 119, equals: 112}
+  - {field: draw.7, from: 0, to: 119, equals: -1}
+  - {field: draw.8, from: 0, to: 119, equals: 1}
+  - {field: draw.0, from: 0, to: 119, equals: 0}

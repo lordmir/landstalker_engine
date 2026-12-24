@@ -112,6 +112,32 @@ RoomLayerImage ComposeRoomLayer(const RoomGraphics& room, RoomLayer layer, TileP
     return image;
 }
 
+RoomLayerImage ComposeRoomBlock(const RoomGraphics& room, RoomLayer layer, TilePriority priority, int x, int y)
+{
+    RoomLayerImage image;
+    image.width = image.height = ROOM_BLOCK_PIXELS;
+    image.pixels.assign(static_cast<std::size_t>(image.width) * image.height, 0);
+    const RoomMap& map = room.map;
+    const auto& cells = layer == RoomLayer::FOREGROUND ? map.foreground : map.background;
+    const std::size_t cell = static_cast<std::size_t>(y) * map.width + x;
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height || cell >= cells.size() || cells[cell] == 0 ||
+        cells[cell] >= room.blocks.size())
+    {
+        return image;
+    }
+    const RoomBlock& block = room.blocks[cells[cell]];
+    for (int t = 0; t < 4; ++t)
+    {
+        const bool high = (block.tiles[t] & RoomBlock::PRIORITY) != 0;
+        if ((priority == TilePriority::LOW && high) || (priority == TilePriority::HIGH && !high))
+        {
+            continue;
+        }
+        DrawTile(image, room.tileset, block.tiles[t], (t % 2) * TILE_SIZE, (t / 2) * TILE_SIZE);
+    }
+    return image;
+}
+
 std::vector<RoomTilePlacement> FindRoomLayerTiles(const RoomGraphics& room, RoomLayer layer, TilePriority priority,
     int first_tile, int tile_count)
 {

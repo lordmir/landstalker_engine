@@ -31,18 +31,33 @@ public:
     // they can't be: by default, files that aren't an archive or a ROM.
     virtual std::vector<uint8_t> MakeArchive() const;
 
+    // A file's size, nullopt if there is no such file (by default, by reading it)
+    virtual std::optional<std::size_t> Size(const std::string& path) const;
+    // The names in a folder ("" the top; no trailing '/'), sorted, a folder's ending in '/';
+    // nullopt if there is no such folder, or the files can't be listed (by default: a ROM's)
+    virtual std::optional<std::vector<std::string>> List(const std::string& folder) const;
+    // Whether path ("" the top), read, stays within the files: a folder's has no symbolic link on
+    // any part of it, no part that is a Windows device's name or has a ':' (a drive) or '\', and
+    // stays under the folder. By default true (a ZIP's entries are found by name).
+    virtual bool IsContained(const std::string& path) const;
+
     // Throw, naming the file, if it is missing
     std::vector<uint8_t> ReadRequired(const std::string& path) const;
     std::string ReadText(const std::string& path) const;
 };
 
-// A folder's files
+// A folder's files. A path with a root ("/x", and on Windows "C:/x", "C:x", "//server/share") names
+// none of them: appended to the folder it would replace it. List leaves out the names no contained
+// path can name (links, dot files, a Windows device's, one with ':' or '\\': IsContained).
 class FolderFiles : public AssetFiles
 {
 public:
     explicit FolderFiles(std::filesystem::path folder);
     std::optional<std::vector<uint8_t>> Read(const std::string& path) const override;
     std::string GetName() const override;
+    std::optional<std::size_t> Size(const std::string& path) const override;
+    std::optional<std::vector<std::string>> List(const std::string& folder) const override;
+    bool IsContained(const std::string& path) const override;
 
 private:
     std::filesystem::path folder;
@@ -57,6 +72,8 @@ public:
     ~ZipFiles() override;
     std::optional<std::vector<uint8_t>> Read(const std::string& path) const override;
     std::string GetName() const override;
+    std::optional<std::size_t> Size(const std::string& path) const override;
+    std::optional<std::vector<std::string>> List(const std::string& folder) const override;
     // The ZIP file itself
     std::vector<uint8_t> MakeArchive() const override;
 

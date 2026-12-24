@@ -1,0 +1,27 @@
+# A pit in a story variant (room 208, the Thieves' Hideout's upper entrance room without water,
+# which RoomTransitionLookup makes room 207's variant on flag 3). The archive gives 208 no
+# fall_destination of its own, 207 has Room185: the game never reads a variant's, as
+# LoadFallClimbDests looks the room up with FindRoomDest, keyed on GetOriginalRoomNum(g_CurrentRoom)
+# (roomwarps.asm:249-279, :316-337), so 208's pits lead to 185. Walking south-east along row 21 at
+# level 1 (z 16), the player reaches the pit cell (39, 21) ($0007: level 0, FLOOR_PIT) and stops
+# against the wall past it (cx 632, frame 23), drops to level 0 (frames 24-32) and, standing on it
+# at frame 33, HandleFloorPit (floortypes.asm:290-308: _chkStandingOnFloor, g_RoomFallDest not
+# negative, SND_Fall as they don't stand on a sprite) takes them down.
+id: S-PM4
+name: A variant room's pit leads where its original room's does
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 208
+behaviours: frozen
+player: {x: 584, y: 344, z: 16, facing: SE}
+frames: 40
+input:
+  - {frames: 40, buttons: [right]}
+expect:
+  - {field: player.cx, from: 0, values: [586, 588, 590, 592, 594, 596, 598, 600, 602, 604, 606, 608, 610, 612, 614, 616, 618, 620, 622, 624, 626, 628, 630, 632]}
+  - {field: player.cx, from: 23, to: 33, equals: 632}
+  - {field: player.z, from: 23, values: [16, 15, 14, 13, 11, 9, 7, 5, 2, 0, 0]}
+  - {field: floor_event, from: 0, to: 32, equals: none}
+  - {field: floor_event, from: 33, equals: PIT}
+  - {field: floor_event.riding, from: 33, equals: "false"}
+  - {field: floor_event.fall_sound, from: 33, equals: "true"}
+  - {field: frames, equals: 34}

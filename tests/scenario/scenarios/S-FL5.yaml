@@ -1,0 +1,18 @@
+# As S-FL3, jumping as they start: they pass over both of the statue's cells in the air and land
+# beyond them (frame 24, cell (27,25)), so HandleGoddessStatue never finds them standing
+# (_chkStandingOnFloor, floortypes.asm:509-510) and never heals. The same in every release.
+id: S-FL5
+name: A goddess statue jumped over
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 342
+health: 0x100
+player: {x: 392, y: 408, z: 48, facing: SE}
+frames: 30
+input:
+  - {frames: 1, buttons: [b, down, right]}
+  - {frames: 29, buttons: [down, right]}
+expect:
+  - {field: health, from: 0, to: 29, equals: 256}
+  - {field: effects, from: 0, to: 29, equals: ""}
+  - {field: player.cx, from: 24, values: [442]}
+  - {field: player.z, from: 24, values: [48]}

@@ -1,0 +1,21 @@
+# Room 592's open floor at level 0, the cell (35, 38) made FLOOR_WARP_NE ($000D).
+# The player walks south-east along row 38 at SubY 8, crossing into the cell at frame 11 (cx 560):
+# ProcessFloorType takes its floor type at frame 12.
+# _warpExitNE returns at SubY 8 (floortypes.asm:201-202: cmpi.b #$08; bcc): they walk on through
+# it.
+id: S-PM17
+name: A NE edge exit crossed sideways at SubY 8 doesn't
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+behaviours: frozen
+player: {x: 536, y: 616, z: 0, facing: SE}
+frames: 30
+input:
+  - {frames: 30, buttons: [down, right]}
+cells:
+  - {x: 35, y: 38, word: 0x000D}
+expect:
+  - {field: player.cx, from: 0, values: [538, 540, 542, 544, 546, 548, 550, 552, 554, 556, 558, 560, 562, 564, 566, 568, 570, 572, 574, 576, 578, 580, 582, 584, 586, 588, 590, 592, 594, 596]}
+  - {field: player.cy, from: 0, to: 29, equals: 616}
+  - {field: floor_event, from: 0, to: 29, equals: none}
+  - {field: frames, equals: 30}

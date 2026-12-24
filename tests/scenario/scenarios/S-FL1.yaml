@@ -1,0 +1,26 @@
+# HandleNoleStaircase (floortypes.asm:400-454) up, in Room421 (King Nole's palace, the spiral
+# staircase): walking south-west down the lower flight's level-2 cells into the $28 cell (40,53),
+# the frame after their sub-position reaches 8 (frame 7 ends at y 856: cell 53, 8) ProcessFloorType
+# moves them X +$11, Y -$1C, Z +$70 at once (physics.yaml's floors.nole_staircase.up): frame 8
+# starts at (57,25) level 9 (cx 920, cy 408, z 144, head +$70) and walks on (cy 410): the floor under
+# them (FloorHeight) $90, their cell's GroundHeight word level 9 with its type ($28) kept, until they
+# walk into the next cell ($0800). Off the top flight's $28 row they drop onto its level-8 cells.
+# The same in every release.
+id: S-FL1
+name: Up the Nole staircase
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 421
+player: {x: 648, y: 840, z: 32, facing: SW}
+frames: 24
+input:
+  - {frames: 24, buttons: [down, left]}
+expect:
+  - {field: player.cy, from: 6, values: [854, 856, 410, 412]}
+  - {field: player.cx, from: 0, to: 7, equals: 648}
+  - {field: player.cx, from: 8, to: 23, equals: 920}
+  - {field: player.z, from: 0, to: 7, equals: 32}
+  - {field: player.z, from: 8, to: 15, equals: 144}
+  - {field: player.head, from: 7, values: [62, 174]}
+  - {field: player.floor, from: 6, values: [32, 32, 144, 144]}
+  - {field: player.ground, from: 6, values: [0x0228, 0x0228, 0x0928, 0x0928, 0x0928, 0x0800]}
+  - {field: floor_event, from: 0, to: 23, equals: none}

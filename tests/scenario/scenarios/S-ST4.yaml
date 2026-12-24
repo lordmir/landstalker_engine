@@ -1,0 +1,32 @@
+# ResetSwitch $4A and the flag waits (spritebehaviours.asm:1753-1790, :1836-1847) in Room799 (Helga's
+# Hut's first challenge): slots 1-9 (687-695: WaitForFlagClear n, ResetSwitch, Hide, WaitForFlagSet
+# n, ...) find their flags clear, reset, hide and wait, all in frame 0's tick (offset 5); slot 10
+# (696: WaitForFlagSet 137, ShowWhenCollisionClear, WaitForCondition 1, ...), hidden as the room
+# loads, waits until 137 is set before frame 10's tick, when it shows and reaches WaitForCondition
+# (offset 4, which the engine doesn't run yet); slot 7 (691) waits on flag 12, set before frame
+# 20's tick: it shows, and stops at its WaitForCondition (offset 9).
+id: S-ST4
+name: Room 799's switches reset and hide, and show as their flags are set
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 799
+player: {x: 328, y: 344, z: 16, facing: NE}
+flag_events:
+  - {frame: 10, set: [137], clear: []}
+  - {frame: 20, set: [12], clear: []}
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: slot1.offset, from: 0, to: 29, equals: 5}
+  - {field: slot1.state_flags, from: 0, to: 29, equals: 1}
+  - {field: slot9.offset, from: 0, to: 29, equals: 5}
+  - {field: slot9.state_flags, from: 0, to: 29, equals: 1}
+  - {field: slot7.offset, from: 0, to: 19, equals: 5}
+  - {field: slot7.state_flags, from: 0, to: 19, equals: 1}
+  - {field: slot7.offset, from: 20, to: 29, equals: 9}
+  - {field: slot7.state_flags, from: 20, to: 29, equals: 0}
+  - {field: slot10.offset, from: 0, to: 9, equals: 0}
+  - {field: slot10.state_flags, from: 0, to: 9, equals: 1}
+  - {field: slot10.offset, from: 10, to: 29, equals: 4}
+  - {field: slot10.state_flags, from: 10, to: 29, equals: 0}
+  - {field: flags, from: 0, to: 29, equals: ""}

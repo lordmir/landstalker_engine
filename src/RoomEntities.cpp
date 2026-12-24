@@ -237,7 +237,7 @@ SpritePaletteRef RoomEntities::GetPalette(const RoomEntity& placed, const Entity
     return SpritePaletteRef::Own(static_cast<int>(palettes.size() - 1));
 }
 
-void RoomEntities::Reset(const RoomGraphics& room, const GameState* state)
+void RoomEntities::Spawn(const RoomGraphics& room, const GameState* state)
 {
     Clear();
     if (!HasData())
@@ -263,33 +263,69 @@ void RoomEntities::Reset(const RoomGraphics& room, const GameState* state)
         const GameRules::ItemHideRules hide_rules{rules.life_stock_item, rules.life_stock_max_health, rules.item_limit_exempt_room};
         const GameRules::ItemHides hides = GameRules::LoadTimeItemHides(*state, hide_rules, room.info.index, items, room.info.lifestock_flag);
         parked_items = hides.parked_x;
-        // The game beeps as it loads such a room (unless in its debug mode), and keeps the item:
-        // RoomSession plays the beeps for a room the game loads
+        // The game keeps the item; only in its debug mode (the state's rules' debug_mode_enable not
+        // negative) does it beep as it loads such a room: RoomSession plays those for a room the
+        // game loads
         life_stock_without_flag = hides.life_stock_without_flag;
+        life_stock_alarms = hides.life_stock_alarms;
         if (life_stock_without_flag)
         {
             Log(room_name + " places a Life Stock but has no sold flag (no lifestock_flag: LifestockSoldFlags has no "
-                "entry for it): it stays, and the game beeps as the room loads");
+                "entry for it): it stays" + (life_stock_alarms > 0 ? ", and the game (in its debug mode) beeps as the room loads"
+                                                                     : std::string()));
         }
     }
+    // Each loads its script as it spawns (LoadSpriteBehaviour, the phase stagger), before CheckFlags
+    const std::vector<BehaviourState> scripts =
+        EntityBehaviours::LoadSpawnScripts(*data.behaviours, data.rules.get(), room, [this](const std::string& message) { Log(message); });
     entities.reserve(room.entities.size());
+    records.reserve(room.entities.size());
     for (std::size_t index = 0; index < room.entities.size(); ++index)
     {
         const RoomEntity& placed = room.entities[index];
         Entity& entity = entities.emplace_back();
+        SpawnRecord& record = records.emplace_back();
         entity.type = placed.type;
         entity.position = placed.position;
         entity.hidden = placed.invisible;
-        entity.hidden_by_flags = IsHiddenByFlags(room.entity_flags, static_cast<int>(index), state ? &state->flags : nullptr);
         entity.hidden_by_items = parked_items[index];
         entity.parked = entity.hidden_by_items;
         entity.speed = placed.speed >= 0 && static_cast<std::size_t>(placed.speed) < rules.speeds.size() ? rules.speeds[placed.speed] : 0;
+        record.type = placed.type;
+        record.palette = static_cast<uint8_t>(placed.palette & 3);
+        record.script = scripts[index];
+        // Its record, and the Init* fields _saveInitState copies from it, last (:524-537): one that
+        // can't be drawn keeps the place the room has it at and nothing else (GetBody parks it)
+        const auto save_init = [&record, &entity, &placed]()
+        {
+            record.x = entity.position.x;
+            record.y = entity.position.y;
+            record.sub_x = static_cast<uint8_t>(entity.position.sub_x);
+            record.sub_y = static_cast<uint8_t>(entity.position.sub_y);
+            record.z = static_cast<uint16_t>(entity.position.z);
+            if (entity.hidden_by_items)
+            {
+                // move.b #$7F,X(a1) (:162, :189), before _centreWide: Y as the room has it, centred
+                record.parked = SpriteBody::Parked::X;
+                record.hidden_by_items = true;
+                // _centreWide's addq.b #1,(a1) on that $7F makes it $80, which ends the list
+                // (no release's item sprite is wide)
+                if (entity.position.x > placed.position.x)
+                {
+                    record.ends_list = true;
+                }
+            }
+            record.init = EntityBehaviours::Entity::Spawn{record.parked == SpriteBody::Parked::X ? ITEM_PARKED_CELL : record.x,
+                                                          record.y, record.sub_x, record.sub_y, record.facing, record.size,
+                                                          record.height, record.graphic, record.interact, record.z, record.combat};
+        };
         const std::string which = room_name + "'s entity " + std::to_string(index);
 
         const auto type = types.find(placed.type);
         if (type == types.end())
         {
             Log(which + " isn't shown: there's no entity type " + std::to_string(placed.type) + " in entities/entities.yaml");
+            save_init();
             continue;
         }
         // Items are drawn with the item sprite, whatever their type's says (InitialiseSprites never
@@ -300,6 +336,7 @@ void RoomEntities::Reset(const RoomGraphics& room, const GameState* state)
         if (!entity.sheet)
         {
             Log("Entities drawn with sprite " + std::to_string(entity.sprite) + " aren't shown: it can't be read");
+            save_init();
             continue;
         }
         const SpriteSheet& sheet = *entity.sheet;
@@ -314,6 +351,7 @@ void RoomEntities::Reset(const RoomGraphics& room, const GameState* state)
         entity.pose = GetSpawnPose(placed, item, sheet, entity.sprite);
         entity.spawn_hflip = entity.pose.hflip;
         entity.idle_cycle = (sheet.animation_flags & SpriteSheet::ANIM_ONE_IDLE_FRAME) == 0;
+        entity.animation_flags = sheet.animation_flags;
         CentreWideSprite(entity.position, sheet.size, rules.wide_min_size, rules.wide_offset);
         entity.high_priority = IsSpriteHighPriority(room.map, entity.position, sheet.size);
         entity.palette = GetPalette(placed, type->second, room);
@@ -326,33 +364,189 @@ void RoomEntities::Reset(const RoomGraphics& room, const GameState* state)
                 ", nor one to stand in for it");
         }
         entity.drawable = true;
+
+        // Its sprite struct's fields (:52-125, :258, :385-427, :455-470)
+        record.graphic = entity.sprite;
+        record.size = static_cast<uint8_t>(entity.size);
+        record.height = static_cast<uint8_t>(entity.height);
+        record.facing = static_cast<uint8_t>(static_cast<int>(placed.position.facing) << 6);
+        // InteractFlags (:80-102), a chest's IF_NO_ROTATE alone (:258)
+        const bool liftable = !placed.no_pickup;
+        if (entity.sprite == rules.chest_sprite)
+        {
+            record.interact = IF_NO_ROTATE;
+        }
+        else
+        {
+            record.interact = static_cast<uint8_t>((placed.hostile ? SpriteBody::IF_HOSTILE : 0) | (liftable ? SpriteBody::IF_LIFTABLE : 0) |
+                                                   (placed.has_dialogue ? IF_TALKABLE : 0) | (placed.no_friction ? IF_FRICTIONLESS : 0) |
+                                                   (placed.no_rotate || (liftable && placed.speed == 0) ? IF_NO_ROTATE : 0));
+        }
+        // StateFlags (:395-400), FallRate's no-gravity bit, and _chkStatic's for a sprite that doesn't
+        // move and can't be picked up (:385-386, :420-427: BehavParam is still 0 there)
+        record.state_flags = static_cast<uint8_t>((placed.invisible ? SpriteBody::SF_HIDDEN : 0) | (placed.not_solid ? SF_NOT_SOLID : 0));
+        if (placed.no_gravity || (entity.speed == 0 && !(record.interact & SpriteBody::IF_LIFTABLE)))
+        {
+            record.fall_rate = FALL_RATE_NO_GRAVITY;
+        }
+        // A hostile one's stats (GetEnemyStats, :455-459): CF_INVINCIBLE
+        if (record.interact & SpriteBody::IF_HOSTILE)
+        {
+            SpriteBody stats;
+            ApplyEnemyStats(stats, type->second, rules);
+            record.combat = stats.combat_flags;
+        }
+        save_init();
+    }
+}
+
+void RoomEntities::ApplyFlagTables(const RoomGraphics& room, const FlagSet* flags)
+{
+    // CheckRoomFlagsToHideSprites (roomspriteflags.asm:62-166): HideSpriteAtD0 on each entity the
+    // visibility and one-time tables name, by index, past the end of the list too
+    for (std::size_t index = 0; index < records.size(); ++index)
+    {
+        if (IsHiddenByFlags(room.entity_flags, static_cast<int>(index), flags))
+        {
+            HideRecord(records[index]);
+        }
+    }
+    // CheckFlagsToHideMultipleSprites (:177-195): the room's first entry alone (FindNextRoomFlagMatch),
+    // and with its flag set, $FFFF over the X:Y of the record it names, which ends the list there:
+    // the cleared room's entities from it on are gone. (With FIX_SPRITE_HIDE the game writes $FFFF
+    // over every later slot too, which ends the list at the same record. The two builds differ only
+    // once a later write brings the list back past it: a HideSprite of the record named, which
+    // CheckSacredTreeFlags could make, and the engine doesn't apply the locked doors, the switches or
+    // the sacred trees yet: RoomEntityFlags.)
+    const auto& multiple = room.entity_flags.multiple_entity_hides;
+    if (!multiple.empty() && flags && flags->IsSet(multiple.front().flag) &&
+        static_cast<std::size_t>(multiple.front().entity) < records.size())
+    {
+        records[static_cast<std::size_t>(multiple.front().entity)].ends_list = true;
+    }
+}
+
+void RoomEntities::Place(const RoomGraphics& room)
+{
+    // The walks of the sprite table stop at the end of the list (InitSpritePositions' bmi.s, and
+    // every walk after it): the entities after it are out of the room
+    entities.resize(EndOfList(records));
+    for (std::size_t index = 0; index < entities.size(); ++index)
+    {
+        Entity& entity = entities[index];
+        const SpawnRecord& record = records[index];
+        entity.hidden_by_flags = record.hidden_by_flags;
+        entity.hidden_by_items = record.hidden_by_items;
+        entity.parked = record.parked != SpriteBody::Parked::NO && !record.hidden_by_flags;
+        // A room action's retype: drawn as its record now says, its pose as it spawned
+        if (record.layout_dirty)
+        {
+            Retype(index, room);
+        }
+        if (!entity.drawable)
+        {
+            continue;
+        }
+        entity.hidden = record.state_flags & SpriteBody::SF_HIDDEN;
+        // Its facing as its record has it, posed for it where a room action set it
+        // (SetSpriteRotationAnimFlags, parked or not); a retype's RotationAndSize doesn't pose it
+        entity.position.facing = static_cast<Facing>(record.facing >> 6);
+        if (record.pose_refresh)
+        {
+            SetRotationPose(index);
+        }
+        // Where its record has it, unless parked (one hidden is drawn where it spawned, if at all)
+        if (record.parked != SpriteBody::Parked::NO)
+        {
+            continue;
+        }
+        if (record.x != entity.position.x || record.y != entity.position.y || record.sub_x != entity.position.sub_x ||
+            record.sub_y != entity.position.sub_y || record.z != entity.position.z)
+        {
+            entity.position.x = record.x;
+            entity.position.y = record.y;
+            entity.position.sub_x = record.sub_x;
+            entity.position.sub_y = record.sub_y;
+            entity.position.z = record.z;
+            entity.high_priority = IsSpriteHighPriority(room.map, entity.position, entity.size);
+        }
+    }
+}
+
+void RoomEntities::Retype(std::size_t index, const RoomGraphics& room)
+{
+    Entity& entity = entities.at(index);
+    const SpawnRecord& record = records.at(index);
+    const std::string which = (room.info.name.empty() ? "room " + std::to_string(room.info.index) : room.info.name) +
+                              "'s entity " + std::to_string(index);
+    // InitRoomSpriteGfx and LoadSprites draw it with its SpriteGraphic (RF_LAYOUT_DIRTY reloads its
+    // tiles), InitSpritePalettes loads the palette its SpriteType has in the line its TileSource
+    // selects (spritepaletteload.asm:21-50), InitSpritePositions takes its size and height: all
+    // after CheckFlags. Its pose, AnimFlags, stats and script stay as it spawned.
+    entity.sprite = record.graphic;
+    entity.sheet = data.sheets ? data.sheets(entity.sprite) : nullptr;
+    if (!entity.sheet)
+    {
+        entity.drawable = false;
+        Log(which + " isn't shown: a room action draws it with sprite " + std::to_string(entity.sprite) + ", which can't be read");
+        return;
+    }
+    entity.drawable = true;
+    entity.size = record.size;
+    entity.height = record.height;
+    // Its palette line the record's (palette select 3); the palette looked up by its new type
+    RoomEntity placed = index < room.entities.size() ? room.entities[index] : RoomEntity{};
+    placed.palette = record.palette;
+    const auto type = data.types->find(record.type);
+    if (type == data.types->end())
+    {
+        // GetSpritePalette finds nothing for it in SpritePaletteLUT: none is loaded
+        Log(which + " is drawn without its own colours: a room action makes it entity type " + std::to_string(record.type) +
+            ", which isn't in entities/entities.yaml");
+    }
+    entity.palette = GetPalette(placed, type != data.types->end() ? type->second : EntityType{}, room);
+    if (!ChooseSheetFrame(*entity.sheet, entity.pose))
+    {
+        Log(which + " isn't shown: sprite " + std::to_string(entity.sprite) + " has no frame " + std::to_string(entity.pose.frame) +
+            " in animation " + std::to_string(entity.pose.animation) + ", nor one to stand in for it");
     }
 }
 
 void RoomEntities::Clear()
 {
     entities.clear();
+    records.clear();
     palettes.clear();
     life_stock_without_flag = false;
+    life_stock_alarms = 0;
 }
 
-bool RoomEntities::OnTick()
+bool RoomEntities::OnTick(const SpriteList& bodies)
 {
     // UpdateSpriteFrame (spriteanimation.asm:32-133, :172-301, :366-415) for each entity but those
     // parked out of the room (UpdateFrames skips them at X $7F: the flag tables hid them, or a pit
     // took them), for what it did this frame and the last: no attacking, damage or pick-up poses
     // yet. A pose a command reset (frame_dirty) is reset here, and LoadSprites, after the update,
-    // clears every sprite's mark (spriterender.asm:177-186, :340-344), parked or not.
-    bool changed = false;
-    for (Entity& entity : entities)
+    // clears every sprite's mark (spriterender.asm:177-186, :340-344), parked or not, but a hidden
+    // one's that it lists for RF_LAYOUT_DIRTY (see frame_dirty).
+    const auto load_sprites = [&bodies](Entity& entity, std::size_t index)
     {
-        if (!entity.drawable || entity.hidden_by_flags || entity.parked)
+        const SpriteBody* body = index + 1 < bodies.size() ? &bodies[index + 1] : nullptr;
+        if (!body || !body->layout_dirty || !(body->state_flags & SpriteBody::SF_HIDDEN))
         {
             entity.frame_dirty = false;
+        }
+    };
+    bool changed = false;
+    for (std::size_t index = 0; index < entities.size(); ++index)
+    {
+        Entity& entity = entities[index];
+        if (!entity.drawable || entity.hidden_by_flags || entity.parked)
+        {
+            load_sprites(entity, index);
             continue;
         }
-        const SpriteSheet& sheet = *entity.sheet;
-        const uint8_t flags = sheet.animation_flags;
+        const uint8_t flags = entity.animation_flags;
         const SpritePose before = entity.pose;
         const uint16_t previous = entity.previous_action;
         const uint16_t action = entity.action;
@@ -443,9 +637,8 @@ bool RoomEntities::OnTick()
                                entity.walk_backwards ? Round(entity.position.facing) : entity.position.facing);
             }
         }
-        // LoadSprites, after the update, clears every sprite's mark (spriterender.asm:177-186,
-        // :340-344)
-        entity.frame_dirty = false;
+        // LoadSprites, after the update, clears the mark (spriterender.asm:177-186, :340-344)
+        load_sprites(entity, index);
         changed = changed || entity.pose.animation != before.animation || entity.pose.frame != before.frame ||
                   entity.pose.hflip != before.hflip;
     }
@@ -455,9 +648,9 @@ bool RoomEntities::OnTick()
 SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, const CollisionRules& rules) const
 {
     const Entity& entity = entities.at(index);
-    const RoomEntity& placed = room.entities.at(index);
+    const SpawnRecord& record = records.at(index);
     SpriteBody body;
-    body.box.z = static_cast<uint16_t>(entity.position.z);
+    body.box.z = record.z;
     const auto cells = [&map = room.map](int x, int y) { return map.GetHeightmapCell(x, y); };
     if (!entity.sheet || !data.rules)
     {
@@ -467,66 +660,59 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
         return body;
     }
     const EntitySpawnRules& spawn = *data.rules;
-    body.graphic = entity.sprite;
-    body.size = static_cast<uint8_t>(entity.size);
-    body.height = static_cast<uint8_t>(entity.height);
-    // InteractFlags (:80-102), a chest's IF_NO_ROTATE alone (:258)
-    const bool liftable = !placed.no_pickup;
-    if (entity.sprite == spawn.chest_sprite)
-    {
-        body.interact = IF_NO_ROTATE;
-    }
-    else
-    {
-        body.interact = static_cast<uint8_t>((placed.hostile ? SpriteBody::IF_HOSTILE : 0) | (liftable ? SpriteBody::IF_LIFTABLE : 0) |
-                                             (placed.has_dialogue ? IF_TALKABLE : 0) | (placed.no_friction ? IF_FRICTIONLESS : 0) |
-                                             (placed.no_rotate || (liftable && placed.speed == 0) ? IF_NO_ROTATE : 0));
-    }
-    // StateFlags (:395-400), FallRate's no-gravity bit, and _chkStatic's for a sprite that doesn't
-    // move and can't be picked up (:385-386, :420-427: BehavParam is still 0 there)
-    body.state_flags = static_cast<uint8_t>((placed.invisible ? SpriteBody::SF_HIDDEN : 0) | (placed.not_solid ? SF_NOT_SOLID : 0));
-    if (placed.no_gravity || (entity.speed == 0 && !(body.interact & SpriteBody::IF_LIFTABLE)))
-    {
-        body.fall_rate = FALL_RATE_NO_GRAVITY;
-    }
-    // Its facing and speed (RotationAndSize, Speed: :52-70, :121-125)
-    body.facing = static_cast<uint8_t>(static_cast<int>(entity.position.facing) << 6);
+    // The record's fields (Spawn), its facing and speed (RotationAndSize, Speed: :52-70, :121-125)
+    body.graphic = record.graphic;
+    body.size = record.size;
+    body.height = record.height;
+    body.interact = record.interact;
+    body.state_flags = record.state_flags;
+    body.fall_rate = record.fall_rate;
+    body.combat_flags = record.combat;
+    body.facing = record.facing;
     body.speed = entity.speed;
-    // A hostile one's stats (GetEnemyStats, :455-459): its AttackStrength, and whether it is permanent
+    // RF_LAYOUT_DIRTY: a room action's retype set it
+    body.layout_dirty = record.layout_dirty;
+    // A hostile one's stats (GetEnemyStats, :455-459): its AttackStrength, and whether it is
+    // permanent, by the type it spawned as (InitialiseSprites looks them up before CheckFlags). Its
+    // CombatFlags are the record's, CF_INVINCIBLE as Spawn's GetEnemyStats set it: a room action's
+    // facing on an ambush sprite has since cleared it (_initAmbush's move.b #$40,CombatFlags)
     if ((body.interact & SpriteBody::IF_HOSTILE) && data.types)
     {
-        const auto type = data.types->find(placed.type);
+        const auto type = data.types->find(entity.type);
         if (type != data.types->end())
         {
             ApplyEnemyStats(body, type->second, spawn);
+            body.combat_flags = record.combat;
         }
     }
-    // The flag tables' hiding (CheckFlags, HideSprite) comes first (InitSprites, :7-10), and then
-    // InitSpritePositions skips a sprite at X $7F (:559-560): a hidden one's box is never worked out,
-    // left as ClearSpriteTable's zeros under HideSprite's $7F bytes, its z as the room has it. An
-    // item the item rules hid has only its X byte at $7F (move.b #$7F,X(a1), :162, :189): its Y
-    // byte the room's, no SF_HIDDEN, and likewise no box.
-    // Anything else gets its box where it stands (InitSpritePositions, :551-598, CalcSpriteHitbox).
-    if (entity.hidden_by_flags)
+    // InitSpritePositions skips a sprite at X $7F (:559-560): a hidden one's box is never worked
+    // out, left as ClearSpriteTable's zeros under HideSprite's $7F bytes (MoveSpriteOffscreen: its
+    // SF_HIDDEN is the record's), its z as the room has it. An item the item rules hid has only its X
+    // byte at $7F (move.b #$7F,X(a1), :162, :189): its Y byte the record's, no SF_HIDDEN, and likewise
+    // no box. Anything else gets its box where it stands (InitSpritePositions, :551-598,
+    // CalcSpriteHitbox).
+    if (record.parked == SpriteBody::Parked::XY)
     {
-        HideSprite(body);
+        MoveSpriteOffscreen(body);
         return body;
     }
-    if (entity.hidden_by_items)
+    if (record.parked == SpriteBody::Parked::X)
     {
-        body.parked = SpriteBody::Parked::X;
+        // Its Y byte $7F too (X:Y $7F7F written by bytes: a mod's Lua at spawn), parked by Y as well,
+        // which FindSpritesUnderneath tests (cmpi.b #$7F, playermovement.asm:1166), its box none still
+        body.parked = record.y == ITEM_PARKED_CELL ? SpriteBody::Parked::XY : SpriteBody::Parked::X;
         body.cell_x = ITEM_PARKED_CELL;
-        body.cell_y = placed.position.y;
+        body.cell_y = record.y;
         return body;
     }
-    CalcSpriteHitbox(body, entity.position.x, entity.position.y, entity.position.sub_x, entity.position.sub_y, cells, rules);
+    CalcSpriteHitbox(body, record.x, record.y, record.sub_x, record.sub_y, cells, rules);
     return body;
 }
 
 void RoomEntities::Walk(Entity& entity, uint16_t previous)
 {
     // LoadWalkAnimFrame (spriteanimation.asm:197-301)
-    const uint8_t flags = entity.sheet->animation_flags;
+    const uint8_t flags = entity.animation_flags;
     std::size_t first = 0;
     uint8_t frames = 0;
     uint8_t step = 0;
@@ -585,7 +771,33 @@ void RoomEntities::SetRotationPose(std::size_t index)
     {
         return;
     }
-    entity.pose = GetRotationPose(*entity.sheet, entity.sprite, entity.position.facing, entity.no_rotate);
+    // SetSpriteRotationAnimFlags (loadroomsprites.asm:283-326). A sprite given an ambush pose (the
+    // spawn rules' poses that don't flip with facing: the mimic's and the mushroom's) takes it again,
+    // its flip as it was (_initAmbush, :299-312: its CombatFlags are EntityBehaviours'). The ghost's
+    // pose isn't this function's (InitSpritePositions sets it at spawn alone).
+    const EntitySpawnRules& rules = *data.rules;
+    const auto special = rules.spawn_poses.find(entity.sprite);
+    if (special != rules.spawn_poses.end() && !special->second.flip_with_facing)
+    {
+        entity.pose.animation = special->second.animation;
+        entity.pose.frame = special->second.frame;
+        return;
+    }
+    // Away from the camera or towards it unless it keeps to one orientation, the animation offset,
+    // frame 0, and mirrored by its facing unless its sprite keeps to one orientation (AF_SINGLE_ORIENT:
+    // its flip left as it was) (:284-296, :316-324)
+    const uint8_t flags = entity.animation_flags;
+    const Facing facing = entity.position.facing;
+    entity.pose.animation = IsFacingCamera(facing) && !entity.no_rotate ? 1 : 0;
+    if (flags == rules.animation_offset_flags)
+    {
+        entity.pose.animation += rules.animation_offset;
+    }
+    entity.pose.frame = 0;
+    if (!(flags & SpriteSheet::ANIM_NO_ROTATE))
+    {
+        entity.pose.hflip = IsMirroredFacing(facing);
+    }
 }
 
 void RoomEntities::FlipAsSpawned(std::size_t index)
@@ -614,6 +826,12 @@ void RoomEntities::Sync(std::size_t index, const SpriteBody& body, const RoomMap
     entity.frame_dirty = entity.frame_dirty || reset_pose;
     entity.no_draw = body.interact & SpriteBody::IF_NO_DRAW;
     entity.walk_backwards = body.combat_flags & SpriteBody::CF_WALK_BACKWARDS;
+    // RefreshSpriteFacing posed it at once (SetSpriteRotationAnimFlags), which UpdateFrames' reset
+    // (frame_dirty) stands for, but UpdateFrames skips a parked sprite (a turn, then DespawnEntity)
+    if (reset_pose && (entity.parked || entity.hidden_by_flags))
+    {
+        SetRotationPose(index);
+    }
     if (entity.parked || !entity.sheet)
     {
         return;

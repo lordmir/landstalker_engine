@@ -1,0 +1,23 @@
+# Room 031 (Mercator Castle, outside the gate), the gate's NE doorway (41-42, 31: $0301, FLOOR_DOOR_NE
+# at level 3) to Room055, the Entrance Hall: its WarpTbl entry (LoadWarps, roomwarps.asm:31-190).
+# The player starts on it at SubY 8 and walks NE: at frame 1 HandleFloorDoorNE takes them at SubY 6
+# (floortypes.asm:64-66), DoorWarp's LookupWarpDestination (roomwarps.asm:218-246) finds the entry
+# for their cell, writes Room055 to g_OriginalRoom (:231) and the story's room to g_CurrentRoom
+# (:232-233). CheckForRoomTransition (roomwarps.asm:286-308) goes through RoomTransitionLookup once, in order, each entry whose room is the room so far and whose flag is set replacing it: 55 to 56 on 145 (the banquet), 56 or 55 to 57 on 191 (back from Mir's
+# Tower), 57, 56 or 55 to 58 on 261 (empty), in that order (entries 26-31).
+id: S-RT5
+name: "The Entrance Hall once empty: Room058 straight from 55"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 31
+behaviours: frozen
+player: {x: 664, y: 504, z: 48, facing: NE}
+flags: [261]
+frames: 30
+input:
+  - {frames: 30, buttons: [up, right]}
+expect:
+  - {field: floor_event, from: 0, to: 0, equals: none}
+  - {field: floor_event, from: 1, equals: DOOR}
+  - {field: floor_event.room, from: 1, equals: 58}
+  - {field: floor_event.original, from: 1, equals: 55}
+  - {field: frames, equals: 2}

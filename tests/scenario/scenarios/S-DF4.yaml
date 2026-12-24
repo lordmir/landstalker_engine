@@ -1,0 +1,38 @@
+# Room137 (King Nole's Palace, the timed boulder trap room): slot 3, a type 90 platform at z 72
+# (speed 1), Behaviour625 as Room021's grey platform (S-DF1), over a level 0 floor. The player lands
+# on it in frame 12; it sinks from frame 42 (gravity's fall rate climbing to 16) onto the floor (z 0)
+# in frame 59, flashes (DecayFlash, spritebehaviours.asm:2262-2283) to frame 135, undrawn (InteractFlags
+# $40) but still carrying the player at z 8, then Pause 180. ResetToInitParams in frame 315 puts it
+# back at z 72: the player, on its top (z 8), isn't in that box, so it isn't hidden (:1890-1899) and
+# runs on at once to MakeVisible and GoToInstruction 1 - where SomethingStandsOnMe
+# (triggeractions.asm:69-86) is met in that same tick, as the frame's FindSpritesUnderneath
+# (gameloop.asm:35, before UpdateEntities) still has the player on it. So Pause 30 again from frame
+# 316 while the player falls to the floor (z 0, frame 322), and from frame 346 it sinks onto the
+# player's head (z 31, frame 359) and flashes out once more.
+id: S-DF4
+name: Room 137's platform sinks to the floor, flashes, and comes back down on the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 137
+player: {x: 376, y: 568, z: 112, facing: NE}
+frames: 440
+input:
+  - {frames: 440, buttons: []}
+expect:
+  - {field: slot3.stop, from: 0, to: 439, equals: none}
+  - {field: slot3.script, from: 0, to: 439, equals: 625}
+  - {field: player.underneath, from: 12, to: 316, equals: 3}
+  - {field: slot3.z, from: 41, values: [72, 71, 69, 67, 65, 62, 59, 56, 53, 49, 45, 41, 36, 31, 26, 20, 13, 5, 0]}
+  - {field: slot3.cmd, from: 59, to: 134, equals: 0x5F}
+  - {field: player.z, from: 59, to: 316, equals: 8}
+  - {field: slot3.interact, from: 135, to: 315, equals: 0x40}
+  - {field: slot3.state_flags, from: 0, to: 439, equals: 0}
+  - {field: slot3.cmd, from: 315, values: [0x4D]}
+  - {field: slot3.z, from: 316, to: 345, equals: 72}
+  - {field: slot3.interact, from: 316, to: 358, equals: 0x00}
+  - {field: slot3.offset, from: 316, to: 344, equals: 2}
+  - {field: player.underneath, from: 317, to: 439, equals: -1}
+  - {field: player.z, from: 316, values: [8, 7, 6, 5, 3, 1, 0]}
+  - {field: player.z, from: 322, to: 439, equals: 0}
+  - {field: slot3.z, from: 359, to: 439, equals: 31}
+  - {field: slot3.cmd, from: 359, to: 434, equals: 0x5F}
+  - {field: slot3.interact, from: 435, to: 439, equals: 0x40}

@@ -1,0 +1,43 @@
+# A Lua condition's writes undone with a tick that loops (the engine's same-tick guard, LOOP_VISITS:
+# the game would never leave it), in Room001 with its seven entities and a crate injected after them.
+# Slot 8 (WaitForCondition 203, GoToInstruction 1): 203 is met every time, so the tick goes round for
+# good. Its writes: entity(0)'s gravity turned over, flag F ($1FE: no flag name has it, and Room001
+# reads only flags 1 and 52) set, vars.n counted, sound $59. Each tick is undone (the engine's
+# TickJournal, the model's copies of its RAM): no script sound, F clear, n 0, slot 1's fall rate as
+# its own (gravity untouched), and slot 8 stopped "loop" every frame.
+id: S-LUA2
+name: A looping tick undoes its Lua condition's writes
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+lua:
+  lua.yaml: |
+    api: 1
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: []
+    variables:
+      n: {type: u8, lifetime: session, initial: 0}
+lua_conditions:
+  203:
+    name: Spin
+    lua: |
+      entity(0).gravity = not entity(0).gravity
+      set_flag(0x1FE)
+      vars.n = vars.n + 1
+      sound(0x59)
+      return true
+scripts:
+  48: [{WaitForCondition: {Condition: 203}}, {GoToInstruction: {Command: 1}}]
+entities:
+  - {inject: {type: 22, x: 424, y: 488, z: 32, facing: NE, speed: 1, behaviour: 48, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 12
+input:
+  - {frames: 12, buttons: []}
+watch:
+  flags: [0x1FE]
+  vars: [n]
+expect:
+  - {field: slot8.stop, from: 0, to: 11, equals: loop}
+  - {field: sounds, from: 0, to: 11, equals: ""}
+  - {field: flag.0x1FE, from: 0, to: 11, equals: 0}
+  - {field: var.n, from: 0, to: 11, equals: 0}

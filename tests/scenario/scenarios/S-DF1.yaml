@@ -1,0 +1,45 @@
+# Map198 is Room021's map in all six releases (the Swamp Shrine's spiked floor room; Room021 and
+# Behaviour625 are the same in each). Its grey platform (slot 11, type 93, speed 1, over a spike
+# floor: cells $0110, level 1, FLOOR_SPIKES) runs Behaviour625: WaitForCondition 1, Pause 30,
+# EnableGravity, MoveDownUntilCollision, DecayFlash 0, DisableGravity, Pause 180,
+# ResetToInitParams, MakeVisible, GoToInstruction 1. The player, dropped onto it, lands in frame 8
+# (underneath 11): SomethingStandsOnMe (triggeractions.asm:69-86) is met and Pause 30
+# (spritebehaviours.asm:40-46) runs to frame 37; EnableGravity (:1744-1746) and
+# MoveDownUntilCollision (:1676-1712) sink it from z 24 onto the spike floor (z 16) by frame 42, the
+# player riding it down to z 24. DecayFlash (:2262-2283) flips IF_NO_DRAW 27 times and leaves it
+# undrawn (InteractFlags $41) from frame 118 - but IF_NO_DRAW is drawing only (ProjectSpriteToScreen,
+# spriterender.asm:127-130): collision and support test StateFlags alone (CollisionDetect,
+# collision.asm:36; CheckForCollision :84; GetSpriteFloorUnder, gravity.asm:184), so the player
+# stands on it, unseen, through DisableGravity and Pause 180. Only in frame 299 does it despawn:
+# ResetToInitParams (:1871-1899) puts it back at z 24, where the player now is, so
+# ValidateSpritePosition fails, SF_HIDDEN is set (StateFlags 1: not drawn and not solid) and the
+# command stays, retried each tick. The player falls from frame 300 onto the spike floor (z 16,
+# frame 305) and, standing in its spawn box, keeps it hidden. (There the game's HandleFloorSpikes,
+# floortypes.asm:378-392, hurts them: the engine has no player damage yet and logs the floor it
+# doesn't run, unrun_floors_test.)
+id: S-DF1
+name: Room 21's grey platform sinks, flashes out, and despawns under the player when it resets
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 376, z: 48, facing: NE}
+frames: 330
+input:
+  - {frames: 330, buttons: []}
+expect:
+  - {field: slot11.stop, from: 0, to: 329, equals: none}
+  - {field: slot11.script, from: 0, to: 329, equals: 625}
+  - {field: player.underneath, from: 0, to: 7, equals: -1}
+  - {field: player.underneath, from: 8, to: 299, equals: 11}
+  - {field: slot11.z, from: 37, values: [24, 23, 21, 19, 17, 16]}
+  - {field: slot11.z, from: 42, to: 298, equals: 16}
+  - {field: player.z, from: 42, to: 299, equals: 24}
+  - {field: slot11.cmd, from: 42, to: 117, equals: 0x5F}
+  - {field: slot11.interact, from: 118, to: 298, equals: 0x41}
+  - {field: slot11.state_flags, from: 0, to: 298, equals: 0}
+  - {field: slot11.cmd, from: 298, to: 329, equals: 0x4D}
+  - {field: slot11.z, from: 299, to: 329, equals: 24}
+  - {field: slot11.interact, from: 299, to: 329, equals: 0x01}
+  - {field: slot11.state_flags, from: 299, to: 329, equals: 1}
+  - {field: player.underneath, from: 300, to: 329, equals: -1}
+  - {field: player.z, from: 299, values: [24, 23, 22, 21, 19, 17, 16]}
+  - {field: player.z, from: 305, to: 329, equals: 16}

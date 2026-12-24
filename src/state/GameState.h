@@ -8,8 +8,10 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <string>
 
 // The player's progress, as the game saves it (the blocks SaveGameRamPtrs lists, savegame.asm),
 // sized by the archive's rules, and the little the game keeps between rooms that it doesn't save
@@ -18,14 +20,8 @@
 //
 // Not kept, because the game works it out again: the player's defence (UpdatePlayerDefence, from
 // the armour worn, at every room load and every change of equipment: GameRules::PlayerDefence). Not
-// kept yet, as nothing reads them: the attack strength (Player_AttackStrength), the clock
-// (g_FrameCount...: play_frames counts the engine's frames), and the original room (g_OriginalRoom).
-// That one is saved state, not RoomInfo::original of the room: SaveGameRamPtrs saves it, and the
-// game writes it on its own (the warps' LookupWarpDestination, only when a WarpTbl entry matches;
-// falls, ladders, _massanRescue, the debug menu, dialogue scripts, and the intro's CSA_0112, which
-// leaves it ROOM_INTRO_5 when the game proper starts in room 148, which has no warps). It needs a
-// field of its own before saves, the speakers' RoomDialogueTable lookup, shop prices or the island
-// map read it.
+// kept yet, as nothing reads them: the attack strength (Player_AttackStrength) and the clock
+// (g_FrameCount...: play_frames counts the engine's frames).
 struct GameState
 {
     // rules: not null, its hud_item and life_stock_item among its inventory_items
@@ -56,7 +52,24 @@ struct GameState
     uint8_t status = 0;
     // Where the player is: written when asked (GameRules::CaptureLocation), not as they move
     StateLocation location;
+    // g_OriginalRoom: the room a room change asked for, before the story's variant replaced it
+    // (CheckForRoomTransition), which the game finds a room's speakers by (RoomDialogueTable,
+    // scriptfuncs_speaker.asm:157-160), and its shop prices and island map place. Saved
+    // (SaveGameRamPtrs). Written only where the game writes it: RoomSession, as a warp whose
+    // WarpTbl entry matched (LookupWarpDestination, roomwarps.asm:231), a pit, a platform or a
+    // ladder (floortypes.asm:295, :320, :341) changes rooms; and main's debug flag toggle (as the
+    // debug map menu, debugmenu.asm:272). A reload with no entry, a room entered from outside the
+    // game, the menu's reload and a new game leave it as it was. Not RoomInfo::original, which
+    // the table fixes per room (GetOriginalRoomNum): they differ where a warp leads into a variant
+    // directly (187 to 186), or at the 660/661 cycle.
+    uint16_t original_room = 0;
     uint32_t play_frames = 0;
+
+    // The engine's own declared values, which the game hasn't: by key, "lua.<name>" for the
+    // archive's Lua variables (lua/lua.yaml, docs/lua_api.md). A key that isn't there has its
+    // declaration's initial value, so a new game starts with none. These are saved with the game.
+    using Values = std::map<std::string, int64_t, std::less<>>;
+    Values values;
 
     // Kept between rooms but not saved
     struct Transient
@@ -65,6 +78,10 @@ struct GameState
         uint16_t temp_health = 0;  // Player_TempHealth: the health the dojo's duel parks
         // The inventory menu can't be opened (g_LockPlayerActions bit LPA_NO_MENU, lockactions.inc)
         bool menu_locked = false;
+        // Declared values (as values above) kept from the game's start, or a load, to its end; and
+        // those back to their initial values as each room loads (GameRules::ClearRoomScratch)
+        Values values;
+        Values room_values;
         bool operator==(const Transient&) const = default;
     } transient;
 

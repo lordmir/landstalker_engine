@@ -18,6 +18,163 @@ SpriteHitbox GetSpriteHitbox(const EntityPosition& position, int size)
     return box;
 }
 
+namespace
+{
+    // _overlapOrderFix's test (spriterender.asm:898-912), a at the earlier place and b at the later:
+    // whether it swaps them. Unsigned 16-bit, in this order.
+    bool SwapsPlaces(const SpriteHitbox& a, const SpriteHitbox& b)
+    {
+        if (a.x_start >= b.x_end || a.y_start >= b.y_end)
+        {
+            return false; // A is nearer the camera than B, along x or y (:898-903)
+        }
+        if (a.x_end <= b.x_start || a.y_end <= b.y_start)
+        {
+            return true; // B is nearer the camera than A (:904-909)
+        }
+        return a.z < b.z; // They overlap: the lower drawn behind (:910-912)
+    }
+}
+
+bool IsDrawnInFront(std::size_t a, std::size_t b, const std::vector<SpriteHitbox>& boxes)
+{
+    // A rider in front of what it stands on (_riderOrderFix), whatever the boxes say
+    if (boxes[a].underneath == static_cast<int>(b))
+    {
+        return true;
+    }
+    if (boxes[b].underneath == static_cast<int>(a))
+    {
+        return false;
+    }
+    return SwapsPlaces(boxes[b], boxes[a]) && !SwapsPlaces(boxes[a], boxes[b]);
+}
+
+std::vector<std::size_t> OrderWithUnlisted(const std::vector<std::size_t>& game_order, const std::vector<std::size_t>& all,
+                                           const std::vector<SpriteHitbox>& boxes)
+{
+    // The order wanted where nothing says otherwise: a sort of them all, the places it gives the
+    // game's sprites taken by those in the game's order
+    std::vector<std::size_t> wanted = all;
+    SortSpritesByDepth(wanted, boxes);
+    std::vector<bool> is_game(boxes.size(), false);
+    for (const std::size_t index : game_order)
+    {
+        is_game.at(index) = true;
+    }
+    auto next_game = game_order.begin();
+    for (std::size_t& index : wanted)
+    {
+        if (is_game[index])
+        {
+            index = *next_game++;
+        }
+    }
+    // What must be drawn in front of what: each of the game's in front of the next in its order,
+    // and each pair with one of the others in it that IsDrawnInFront says (but not two of the
+    // game's: its order decides those). Then from the front, each time the first in wanted that
+    // has nothing left to be drawn in front of it.
+    const std::size_t count = wanted.size();
+    std::vector<std::vector<bool>> in_front(count, std::vector<bool>(count, false)); // [i][j]: wanted[i] before wanted[j]
+    std::vector<std::size_t> place_of(boxes.size());
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        place_of[wanted[i]] = i;
+    }
+    for (std::size_t g = 1; g < game_order.size(); ++g)
+    {
+        in_front[place_of[game_order[g - 1]]][place_of[game_order[g]]] = true;
+    }
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        for (std::size_t j = 0; j < count; ++j)
+        {
+            if (i != j && !(is_game[wanted[i]] && is_game[wanted[j]]) && IsDrawnInFront(wanted[i], wanted[j], boxes))
+            {
+                in_front[i][j] = true;
+            }
+        }
+    }
+    std::vector<std::size_t> waiting(count, 0); // How many not yet placed must be in front of each
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        for (std::size_t j = 0; j < count; ++j)
+        {
+            waiting[j] += in_front[i][j];
+        }
+    }
+    std::vector<bool> placed(count, false);
+    std::vector<std::size_t> order;
+    order.reserve(count);
+    std::size_t games_placed = 0;
+    // Which of those not yet placed one not yet placed must be in front of, at one remove or more
+    const auto reaches = [&](std::size_t from)
+    {
+        std::vector<bool> reached(count, false);
+        std::vector<std::size_t> next{from};
+        while (!next.empty())
+        {
+            const std::size_t i = next.back();
+            next.pop_back();
+            for (std::size_t j = 0; j < count; ++j)
+            {
+                if (in_front[i][j] && !placed[j] && !reached[j])
+                {
+                    reached[j] = true;
+                    next.push_back(j);
+                }
+            }
+        }
+        return reached;
+    };
+    while (order.size() < count)
+    {
+        std::size_t pick = count;
+        for (std::size_t i = 0; i < count && pick == count; ++i)
+        {
+            if (!placed[i] && waiting[i] == 0)
+            {
+                pick = i;
+            }
+        }
+        if (pick == count)
+        {
+            // Every one left must be behind another left: they say one must be in front of another
+            // and that one in front of it again (in a ring). The first that the game's order lets
+            // come next whose every one left that must be in front of it is in a ring with it
+            // (it must be in front of that one too, at one remove or more) breaks it: only pairs
+            // in a ring go the wrong way round. (In a ring that nothing outside it must be in front of, every one
+            // is such, the game's next among them if any.)
+            for (std::size_t i = 0; i < count && pick == count; ++i)
+            {
+                if (placed[i] || (is_game[wanted[i]] && wanted[i] != game_order[games_placed]))
+                {
+                    continue;
+                }
+                // Everything left that must be in front of it is in its ring
+                const std::vector<bool> reached = reaches(i);
+                bool source = true;
+                for (std::size_t j = 0; j < count && source; ++j)
+                {
+                    source = placed[j] || !in_front[j][i] || reached[j];
+                }
+                if (source)
+                {
+                    pick = i;
+                }
+            }
+        }
+        placed[pick] = true;
+        games_placed += is_game[wanted[pick]];
+        order.push_back(wanted[pick]);
+        for (std::size_t j = 0; j < count; ++j)
+        {
+            waiting[j] -= in_front[pick][j];
+        }
+    }
+    return order;
+}
+
 void SortSpritesByDepth(std::vector<std::size_t>& front_first, const std::vector<SpriteHitbox>& boxes)
 {
     // The game's list ends at 16 sprites (the player and 15 more), and is compared up to its end; the
@@ -29,22 +186,7 @@ void SortSpritesByDepth(std::vector<std::size_t>& front_first, const std::vector
         for (std::size_t j = i + 1; j < count; ++j)
         {
             // A is the sprite at i now: after a swap, the one swapped in
-            const SpriteHitbox& a = boxes[front_first[i]];
-            const SpriteHitbox& b = boxes[front_first[j]];
-            bool swap = false;
-            if (a.x_start >= b.x_end || a.y_start >= b.y_end)
-            {
-                swap = false; // A is nearer the camera than B, along x or y
-            }
-            else if (a.x_end <= b.x_start || a.y_end <= b.y_start)
-            {
-                swap = true; // B is nearer the camera than A
-            }
-            else
-            {
-                swap = a.z < b.z; // They overlap: the lower drawn behind
-            }
-            if (swap)
+            if (SwapsPlaces(boxes[front_first[i]], boxes[front_first[j]]))
             {
                 std::swap(front_first[i], front_first[j]);
             }

@@ -13,7 +13,8 @@
 //   MakeNonHostile; WaitSpriteNotHostile and SetEntitySpeed on another room slot, on one past the
 //   game's 15 (a room of 20), and on one past the room's entities (logged);
 // - EnableWalkBackwards: the walk pose turned round, the cycle counting down; DisableWalkBackwards;
-// - DecayFlash's flips and end; FlashSpinAppear's quarter turns, posed as it would spawn;
+// - DecayFlash's flips and end; FlashSpinAppear's quarter turns, posed as SetSpriteRotationAnimFlags
+//   poses them (no ghost's spawn pose; an ambush keeps its flip and loses its combat flags);
 // - PlaySound: the frame's sounds after the player's (its landing's too), music logged.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
@@ -33,7 +34,15 @@ namespace
 
     constexpr uint16_t TYPE = 1;
     constexpr uint16_t ENEMY_TYPE = 2; // A type with enemy stats (but no enemy AI)
+    constexpr uint16_t GHOST_TYPE = 3;  // Drawn with GHOST_SPRITE
+    constexpr uint16_t AMBUSH_TYPE = 4; // Drawn with AMBUSH_SPRITE, with enemy stats
     constexpr uint8_t SPRITE = 1;
+    // Sprites with spawn poses: the ghost's (flipped with its facing) and an ambush's (not)
+    constexpr uint8_t GHOST_SPRITE = 2;
+    constexpr uint8_t AMBUSH_SPRITE = 3;
+    constexpr uint8_t GHOST_ANIMATION = 2;
+    constexpr uint8_t AMBUSH_ANIMATION = 6;
+    constexpr uint8_t AMBUSH_FRAME = 3;
     constexpr int HEIGHT = 16;
     constexpr int ATTACK = 3;
 
@@ -67,6 +76,7 @@ namespace
         FLASH_SPIN_APPEAR = 0x47,
         FLASH_SPIN_DISAPPEAR = 0x48,
         PLAY_SOUND = 0x49,
+        TURN_180_IMMEDIATE = 0x4A,
     };
     BehaviourProgram::Commands MakeCommands()
     {
@@ -97,6 +107,7 @@ namespace
         c[FLASH_SPIN_APPEAR] = BehaviourProgram::Command{"FlashSpinAppear", 2, 0};
         c[FLASH_SPIN_DISAPPEAR] = BehaviourProgram::Command{"FlashSpinDisappear", 2, 0};
         c[PLAY_SOUND] = BehaviourProgram::Command{"PlaySound", 2, 0};
+        c[TURN_180_IMMEDIATE] = BehaviourProgram::Command{"Turn180Immediate", 1, 0};
         return c;
     }
 
@@ -127,6 +138,8 @@ namespace
         HIDE_SHOW_NEXT, // Hide, Pause 1, ShowWhenCollisionClear, Pause 0
         WAIT,           // Pause 200
         WAIT_SLOT_17,   // WaitSpriteNotHostile 17, SetEntitySpeed 17 2, Pause 0
+        HOSTILE_SPIN,   // MakeHostile, FlashSpinAppear 0, Pause 0
+        TURN_DESPAWN,   // Turn180Immediate, DespawnEntity
         SCRIPT_COUNT,
     };
     constexpr uint16_t TARGET_X = 21 * 16;
@@ -158,6 +171,8 @@ namespace
         s[HIDE_SHOW_NEXT] = {HIDE, PAUSE, 1, SHOW_WHEN_CLEAR, PAUSE, 0};
         s[WAIT] = {PAUSE, 200};
         s[WAIT_SLOT_17] = {WAIT_NOT_HOSTILE, 17, SET_ENTITY_SPEED, 17, 2, PAUSE, 0};
+        s[HOSTILE_SPIN] = {MAKE_HOSTILE, FLASH_SPIN_APPEAR, 0, PAUSE, 0};
+        s[TURN_DESPAWN] = {TURN_180_IMMEDIATE, DESPAWN};
         return s;
     }
 
@@ -185,10 +200,16 @@ namespace
         EntityType enemy{"Enemy", SPRITE, {}, {}, 0, {}, {}};
         enemy.enemy_stats = EntityType::EnemyStats{0xFF, ATTACK, 0, 0, 0, 0};
         (*types)[ENEMY_TYPE] = enemy;
+        (*types)[GHOST_TYPE] = EntityType{"Ghost", GHOST_SPRITE, {}, {}, 0, {}, {}};
+        EntityType ambush{"Ambush", AMBUSH_SPRITE, {}, {}, 0, {}, {}};
+        ambush.enemy_stats = enemy.enemy_stats;
+        (*types)[AMBUSH_TYPE] = ambush;
         auto rules = std::make_shared<EntitySpawnRules>();
         rules->first_item_type = 0xC0;
         rules->item_sprite = SPRITE;
         rules->speeds = {0, 1, 2, 4, 8, 0, 0, 0};
+        rules->spawn_poses[GHOST_SPRITE] = {GHOST_ANIMATION, 0, true};
+        rules->spawn_poses[AMBUSH_SPRITE] = {AMBUSH_ANIMATION, AMBUSH_FRAME, false};
         auto sheet = std::make_shared<SpriteSheet>();
         sheet->frame_width = sheet->frame_height = 16;
         sheet->origin_x = sheet->origin_y = 8;
@@ -201,7 +222,8 @@ namespace
         data.behaviours = MakeBehaviours();
         data.types = types;
         data.rules = rules;
-        data.sheets = [sheet](uint8_t id) { return id == SPRITE ? sheet : nullptr; };
+        data.sheets = [sheet](uint8_t id)
+        { return id == SPRITE || id == GHOST_SPRITE || id == AMBUSH_SPRITE ? sheet : nullptr; };
         data.log = [](const std::string& message) { logs.push_back(message); };
         return data;
     }
@@ -705,6 +727,49 @@ namespace
         CHECK_EQ(s.Body(0).facing, static_cast<uint8_t>((turned + 0x40) & SpriteBody::FACING_MASK));
     }
 
+    // FlashSpin's pose is SetSpriteRotationAnimFlags': a ghost's is its facing's, not its spawn
+    // pose; an ambush takes its ambush pose again, its flip as it was, and its combat flags go
+    // (invincible no longer)
+    void CheckFlashSpinPoses()
+    {
+        RoomGraphics room = MakeRoom();
+        RoomEntity ghost = MakeEntity(20, 20, SPIN);
+        ghost.type = GHOST_TYPE;
+        room.entities.push_back(ghost);
+        RoomEntity ambush = MakeEntity(23, 20, HOSTILE_SPIN);
+        ambush.type = AMBUSH_TYPE;
+        room.entities.push_back(ambush);
+        Session s(std::move(room));
+        CHECK_EQ(s.Entity(0).pose.animation, GHOST_ANIMATION);
+        CHECK_EQ(s.Entity(1).pose.animation, AMBUSH_ANIMATION);
+        CHECK_EQ(s.Entity(1).pose.frame, AMBUSH_FRAME);
+        CHECK(!s.Entity(1).pose.hflip);
+        s.Tick();
+        CHECK(s.Body(0).facing == SpriteBody::FACING_SE);
+        CHECK_EQ(s.Entity(0).pose.animation, 1u);
+        CHECK(s.Entity(0).pose.hflip);
+        CHECK(s.Body(1).facing == SpriteBody::FACING_SE);
+        CHECK(s.Body(1).interact & SpriteBody::IF_HOSTILE);
+        CHECK_EQ(s.Body(1).combat_flags, 0);
+        CHECK_EQ(s.Entity(1).pose.animation, AMBUSH_ANIMATION);
+        CHECK_EQ(s.Entity(1).pose.frame, AMBUSH_FRAME);
+        CHECK(!s.Entity(1).pose.hflip);
+    }
+
+    // A turn posed at once (RefreshSpriteFacing), though DespawnEntity parks it in the same tick
+    void CheckTurnThenDespawn()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, TURN_DESPAWN));
+        Session s(std::move(room));
+        CHECK_EQ(s.Entity(0).pose.animation, 0u);
+        s.Tick();
+        CHECK(s.Body(0).parked != SpriteBody::Parked::NO);
+        CHECK(s.Body(0).facing == SpriteBody::FACING_SW);
+        CHECK_EQ(s.Entity(0).pose.animation, 1u);
+        CHECK(!s.Entity(0).pose.hflip);
+    }
+
     // The sounds after the player's, the music logged
     void CheckSound()
     {
@@ -765,6 +830,8 @@ int main()
     CheckBackwards();
     CheckDecayFlash();
     CheckFlashSpin();
+    CheckFlashSpinPoses();
+    CheckTurnThenDespawn();
     CheckSound();
     std::printf("behaviour_commands_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;

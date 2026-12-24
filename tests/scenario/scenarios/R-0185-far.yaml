@@ -1,0 +1,19 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #6 (customroomactions1.asm:67-77): Player_Y at or above 0x24 hides slot 8,
+# below it slot 6.
+id: R-0185-far
+name: "Room 185 entered with Y 0x24: slot 8 hidden"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 185
+player: {x: 856, y: 584, z: 0, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot8.x, from: 0, equals: 127}
+  - {field: slot8.y, from: 0, equals: 127}
+  - {field: slot8.state_flags, mask: 1, from: 0, equals: 1}
+  - {field: slot6.x, from: 0, equals: 53}
+  - {field: slot6.y, from: 0, equals: 37}
+  - {field: slot6.state_flags, mask: 1, from: 0, equals: 0}

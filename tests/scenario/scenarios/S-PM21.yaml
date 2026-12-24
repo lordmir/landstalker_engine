@@ -1,0 +1,23 @@
+# Room 114's warp pad (17, 19: $0008, level 0). The player starts on it: g_PrevGroundHeight is the
+# pad's word, as for a player who arrived on it (Player::Enter; the game latches the word the warp
+# left them on), so HandleFloorWarpPad does nothing (floortypes.asm:217-221). Walking south-west off
+# it (frames 0-9) latches the pad's word as they cross into (17, 20) (_swApply's move.w
+# GroundHeight,g_PrevGroundHeight, playermovement.asm:588-606); walking back north-east latches
+# (17, 20)'s word as they cross back (_neApply, :331-346, frame 16), so at frame 17 the pad takes
+# them, standing on it (:222-224): SND_WarpPad, then the pad's effect (:255-260).
+id: S-PM21
+name: A warp pad stood on from the start takes the player only once they step off and on again
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 114
+behaviours: frozen
+player: {x: 280, y: 312, z: 0, facing: SW}
+frames: 40
+input:
+  - {frames: 10, buttons: [down, left]}
+  - {frames: 30, buttons: [up, right]}
+expect:
+  - {field: player.cy, from: 0, values: [314, 316, 318, 320, 322, 324, 326, 328, 330, 332, 330, 328, 326, 324, 322, 320, 318, 318]}
+  - {field: floor_event, from: 0, to: 16, equals: none}
+  - {field: floor_event, from: 17, equals: WARP_PAD}
+  - {field: sounds, from: 17, equals: $4D}
+  - {field: frames, equals: 18}

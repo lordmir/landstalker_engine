@@ -1,0 +1,76 @@
+# Room240's four spiked balls left alone for more than a full cycle of the room: lcm(128, 136) = 2176
+# frames (b548's loop is 2 * (42 + 22) = 128 frames at 8 a step; b549's and b550's 2 * (20 + 48) and
+# 2 * (28 + 40) = 136 at 4). Slot 4 (b550, z 16) goes round its loop, its corners on the same frames
+# each 136 (27, 67, 95, 135, and again 2176 frames on), and never lands on slot 2 (z 0 to 15): with
+# the room's own timing the two never meet. Slots 2, 3 and 4 repeat every 2176 frames from frame 0.
+# Slot 1 (z 16) does pass over the low balls: standing on a low ball's top (FindSpriteUnderneath,
+# gravity.asm:272-342: its HitBoxZEnd one under slot 1's Z) for two frames, it is carried with it one
+# step each frame (MoveSpritesWithPlatforms, spritebehaviours.asm:2338-2405, at the carrier's speed and
+# walk direction, 4 across) as well as walking its own step. Four rides a cycle: on slot 3 on frames
+# 303-304 (carried NW, x -8) and 1209-1210 (SE, x +8), on slot 2 on frames 1391-1392 (SE, x +8) and
+# 2297-2298 (NW, x -8). The last one misses in the first cycle: slot 1 starts at x 272, 8 less than
+# the 280 those three rides leave it at by frame 2176, so on frames 121-122 it passes beside slot 2,
+# not over it. Slot 1's first frames so differ from the same frames a cycle on (x 8 less on frames
+# 0-121), and it repeats every 2176 frames only from frame 2299 on. Its loop moves 8 across and back,
+# no further.
+# A ball the player holds back (no ProcessPlayerDamage yet, combat.asm:785-837, to knock the player
+# away) can leave the room's timing: S-R240C shows what then happens to slot 4.
+id: S-R240
+name: Room240's spiked balls go round for a full cycle of the room
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 240
+player: {x: 216, y: 224, z: 0, facing: SW}
+frames: 2320
+input:
+  - {frames: 2320, buttons: []}
+expect:
+  - {field: slot1.stop, from: 0, to: 2319, equals: none}
+  - {field: slot2.stop, from: 0, to: 2319, equals: none}
+  - {field: slot3.stop, from: 0, to: 2319, equals: none}
+  - {field: slot4.stop, from: 0, to: 2319, equals: none}
+  # slot 4's corners, the first cycle and 2176 frames on
+  - {field: slot4.cy, from: 27, equals: 248}
+  - {field: slot4.cx, from: 27, to: 28, values: [344, 348]}
+  - {field: slot4.cx, from: 67, equals: 504}
+  - {field: slot4.cy, from: 67, to: 68, values: [248, 252]}
+  - {field: slot4.cy, from: 95, equals: 360}
+  - {field: slot4.cx, from: 95, to: 96, values: [504, 500]}
+  - {field: slot4.cx, from: 135, equals: 344}
+  - {field: slot4.cy, from: 135, to: 136, values: [360, 356]}
+  - {field: slot4.cy, from: 2203, equals: 248}
+  - {field: slot4.cx, from: 2203, to: 2204, values: [344, 348]}
+  - {field: slot4.cx, from: 2243, equals: 504}
+  - {field: slot4.cy, from: 2271, equals: 360}
+  - {field: slot4.cx, from: 2311, equals: 344}
+  - {field: slot4.cy, from: 2311, to: 2312, values: [360, 356]}
+  # slots 2, 3 and 4 never stand on anything; slot 4 is never held (a MoveRelative step each frame)
+  - {field: slot2.underneath, from: 0, to: 2319, equals: -1}
+  - {field: slot3.underneath, from: 0, to: 2319, equals: -1}
+  - {field: slot4.underneath, from: 0, to: 2319, equals: -1}
+  # slot 1 over slot 3 twice, then over slot 2 twice: carried; on nothing between the four rides, and
+  # not on frames 121-122 of the first cycle, where the fourth one comes 2176 frames on
+  - {field: slot1.underneath, from: 302, values: [-1, 3, 3, -1]}
+  - {field: slot1.cx, from: 302, values: [600, 596, 592, 592]}
+  - {field: slot1.cy, from: 302, values: [352, 344, 336, 328]}
+  - {field: slot1.underneath, from: 1208, values: [-1, 3, 3, -1]}
+  - {field: slot1.cx, from: 1208, values: [592, 596, 600, 600]}
+  - {field: slot1.cy, from: 1208, values: [272, 264, 256, 248]}
+  - {field: slot1.underneath, from: 1390, values: [-1, 2, 2, -1]}
+  - {field: slot1.cx, from: 1390, values: [264, 268, 272, 272]}
+  - {field: slot1.cy, from: 1390, values: [256, 264, 272, 280]}
+  - {field: slot1.underneath, from: 2296, values: [-1, 2, 2, -1]}
+  - {field: slot1.cx, from: 2296, values: [272, 268, 264, 264]}
+  - {field: slot1.cy, from: 2296, values: [336, 344, 352, 360]}
+  - {field: slot1.underneath, from: 0, to: 302, equals: -1}
+  - {field: slot1.underneath, from: 305, to: 1208, equals: -1}
+  - {field: slot1.underneath, from: 1211, to: 1390, equals: -1}
+  - {field: slot1.underneath, from: 1393, to: 2296, equals: -1}
+  - {field: slot1.underneath, from: 2299, to: 2319, equals: -1}
+  # the first cycle's slot 1, 8 west of the same frames a cycle on until the fourth ride (frames
+  # 2296-2299 above: 272, 268, 264, 264), the same from then on
+  - {field: slot1.cx, from: 0, equals: 272}
+  - {field: slot1.cx, from: 2176, equals: 280}
+  - {field: slot1.cx, from: 120, to: 123, values: [264, 264, 264, 264]}
+  - {field: slot1.cx, from: 2319, equals: 392}
+  - {field: slot1.cx, from: 143, equals: 392}
+  - {field: pending_hit, from: 0, to: 2319, equals: none}

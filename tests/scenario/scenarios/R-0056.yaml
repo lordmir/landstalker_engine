@@ -1,0 +1,18 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #12 (customroomactions1.asm:159-170): with CASTLE_GUARDS_MOVED (0x0A0) set,
+# slot 1 to 0x22,0x18 and slot 2 to 0x25,0x18.
+id: R-0056
+name: "Room 56 with the castle guards moved"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 56
+flags: [0x0A0]
+player: {x: 488, y: 296, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot1.x, from: 0, equals: 34}
+  - {field: slot1.y, from: 0, equals: 24}
+  - {field: slot2.x, from: 0, equals: 37}
+  - {field: slot2.y, from: 0, equals: 24}

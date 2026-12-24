@@ -1,0 +1,19 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #17 (customroomactions1.asm:239-256): with HARBOUR_SUNSTONE_SCENE (0x155)
+# clear, the player at X 0x24 or less and facing NE (the facing kept from before the room), slot 1
+# turns SW and clr.w BehavParam clears BehavParam and BehavCmd: its script word is 0 (EB_NULL), so
+# its script stands.
+id: R-0644-scene
+name: "Room 644 entered at X 0x24 facing NE: slot 1 turned SW, its script word cleared"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 644
+player: {x: 584, y: 488, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot1.facing, from: 0, to: 3, equals: 128}
+  - {field: slot1.cmd, from: 0, to: 3, equals: 0}
+  - {field: slot1.param, from: 0, to: 3, equals: 0}
+  - {field: slot1.offset, from: 0, to: 3, equals: 0}

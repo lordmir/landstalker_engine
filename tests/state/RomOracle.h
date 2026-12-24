@@ -65,6 +65,9 @@ namespace rom_oracle
         GameRules::ItemHideRules hides;
         uint16_t silent_while_flag = 0;
         std::array<RoomMusic::Swap, 2> swaps{};
+        // InitialiseSprites' Life Stock alarm: its dbf count + 1, and its trap #0 sound
+        int life_stock_alarm_beeps = 0;
+        uint16_t life_stock_alarm_sound = 0;
     };
 
     class Reader
@@ -237,9 +240,18 @@ namespace rom_oracle
             v.new_game.intro_end.flags_cleared = {Flag(a.csa_0113 + 42, a.csa_0113 + 44, "CSA_0113")};
 
             // InitialiseSprites (loadroomsprites.asm)
-            Expect(a.spawn_lifestock, "0c00 00?? 66?? 0c79 ???? 00ff 547e 64??", "InitialiseSprites");
+            // ... then jsr j_CheckIfLifestockSold; bcc.s _lsSoldChk; tst.w (DebugModeEnable).w; bmi.s
+            // _setBehaviour; the beeps (move.w #29,d7; trap #0; dc.w SND_SwordHit; jsr
+            // j_WaitUntilVBlank; dbf d7): the word the alarm tests is the header's at the tst.w's
+            // absolute short address; the alarm's beeps the dbf count + 1, its sound the trap's word
+            Expect(a.spawn_lifestock,
+                   "0c00 00?? 66?? 0c79 ???? 00ff 547e 64?? 4eb9 0000 04a0 64?? 4a78 ???? 6b?? 3e3c ???? 4e40 ???? 4eb9 ???? ???? 51cf fff4",
+                   "InitialiseSprites");
             v.hides.life_stock_item = B(a.spawn_lifestock + 3);
             v.hides.life_stock_max_health = W(a.spawn_lifestock + 8);
+            v.state.debug_mode_enable = W(W(a.spawn_lifestock + 0x1A));
+            v.life_stock_alarm_beeps = W(a.spawn_lifestock + 0x20) + 1;
+            v.life_stock_alarm_sound = W(a.spawn_lifestock + 0x24);
             Expect(a.spawn_staircase, "0c79 ???? 00ff 1204 67??", "InitialiseSprites");
             v.hides.item_limit_exempt_room = W(a.spawn_staircase + 2);
 

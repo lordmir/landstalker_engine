@@ -25,8 +25,8 @@ bool IsArchiveBehaviourCommand(int id)
     case Type::THROWN_OBJECT:
     case Type::PUT_DOWN_OBJECT:
     case Type::LOOT:
-    case Type::THROWN_SHOP_ITEM:
-    case Type::PUT_DOWN_SHOP_ITEM:
+    case Type::THROWN_ITEM:
+    case Type::PUT_DOWN_ITEM:
         return false;
     default:
         return true;

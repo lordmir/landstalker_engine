@@ -1,0 +1,19 @@
+# Starting on room 34's own pit (cell (31,32), level 0, as S-PA2 lands on it): frame 0's
+# ProcessFloorType (HandleFloorPit) takes them down to room 32 at once, with the fall's sound, so
+# the frame runs nothing after it (gameloop.asm:24) and HandleDirectionalInput never sets
+# g_PlayerSpeed: it is still the room before's as frame 0 ends, the engine's walking speed (2), which
+# the model starts from too (PlayerStart::speed). The same in every release.
+id: S-PA14
+name: Down room 34's pit on frame 0, the player's speed carried over
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 34
+player: {x: 504, y: 520, z: 0, facing: NE}
+frames: 5
+input:
+  - {frames: 5, buttons: []}
+expect:
+  - {field: frames, equals: 1}
+  - {field: floor_event, from: 0, equals: PIT}
+  - {field: floor_event.room, from: 0, equals: 32}
+  - {field: floor_event.fall_sound, from: 0, equals: true}
+  - {field: player.speed, from: 0, equals: 2}

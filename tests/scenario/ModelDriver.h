@@ -30,16 +30,43 @@
 //   B hex...                              SpriteBehaviourOffsets ++ SpriteBehaviourTable, in order
 //   E type...                             EnemyTable's sprite ids, in order
 //   T hex...                              EnemyStats' 6-byte records, without the $FF that ends them
+//   I hex...                              InputPlayback (playbackinput.asm): the whole table
+//   D x y size                            a DoorTable entry of the room (doors.asm): its X and Y,
+//                                         map space, and its size (the DoorSizes pair it names)
+//   M room track                          the room's index and the track it plays (RoomMusicLUT of
+//                                         its music index, mapload.asm:305-307), for g_CurrentRoom
+//                                         and g_BGM
+//   G intro_byte intro_bit village village_byte village_bit village_plays overworld overworld_byte
+//     overworld_bit overworld_plays nole_room tree_track
+//                                         the code's operands: LoadRoomMusic's (mapload.asm:302-322:
+//                                         TestFlag FLAG_INTRO_IN_PROGRESS, then each swap's track,
+//                                         TestFlag and track played), _warpGo's ROOM_NOLE_WARP and
+//                                         _padWarp's SND_MusicTreeWarp (floortypes.asm:231, :256)
+//   L x y fg bg                           a cell of the room's map layers (g_ForegroundBlocks and
+//                                         g_BackgroundBlocks), map space, its two words (0 if absent)
+//   W hex                                 a TileSwaps entry (mapflagchanges.asm), 16 bytes: the
+//                                         release's whole table, in order, to its end marker
+//   Q table hex                           an entry (4 bytes) of RoomGfxSwapFlags (table 0),
+//                                         LockedDoorGfxSwapFlags (1) or TreeWarpGfxSwapFlags (2), in
+//                                         order, to its end marker
+//   K byte bit                            CheckTreeWarpFlags' gate flag (its TestFlag's operands: the
+//                                         g_Flags byte and the bit)
 // (AnimationIndex and AnimationFrame in the game's units: 4 a step; BehavCmd and BehavParam as
 // LoadSpriteBehaviour and the phase stagger leave them)
 
 #include "Trace.h"
 #include "behav_model.h"
+#include "behav_state_model.h"
+#include "ram_story.h"
+// The release's own DoCustomRoomActions, run as CheckFlags runs it (ROM bytes alone)
+#include "../rooms/RoomActionOracle.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -70,6 +97,15 @@ namespace scenario
         std::vector<uint8_t> behaviours; // SpriteBehaviourOffsets ++ SpriteBehaviourTable
         std::vector<uint16_t> enemy_types;
         std::vector<uint8_t> enemy_stats; // EnemyStats' 6-byte records (T), for MakeHostile
+        std::vector<uint8_t> input_playback;           // InputPlayback's bytes (I)
+        std::vector<std::array<int, 3>> doors;         // DoorTable's entries (D): X, Y, size
+        int room = -1, track = -1;                     // M
+        std::vector<int> code_operands;                // G
+        std::vector<std::array<int, 4>> layers;        // L: x, y, foreground, background
+        std::vector<std::array<uint8_t, 16>> tile_swaps;   // W
+        std::array<lsbs::FlagTable, 3> swap_flags;     // Q
+        int gate_byte = 0, gate_bit = 0;               // K
+        Ram::RoomTables room_tables;                   // U
     };
 
     // Reads a snapshot, or says why it can't
@@ -139,13 +175,88 @@ namespace scenario
                     snapshot.enemy_types.push_back(static_cast<uint16_t>(type));
                 }
             }
-            else if (kind == 'T')
+            else if (kind == 'T' || kind == 'I')
             {
                 std::string hex;
                 in >> hex;
+                std::vector<uint8_t>& bytes = kind == 'T' ? snapshot.enemy_stats : snapshot.input_playback;
                 for (std::size_t i = 0; i + 1 < hex.size(); i += 2)
                 {
-                    snapshot.enemy_stats.push_back(static_cast<uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+                    bytes.push_back(static_cast<uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+                }
+            }
+            else if (kind == 'D')
+            {
+                int x = 0, y = 0, size = 0;
+                in >> x >> y >> size;
+                snapshot.doors.push_back({x, y, size});
+            }
+            else if (kind == 'M')
+            {
+                in >> snapshot.room >> snapshot.track;
+            }
+            else if (kind == 'G')
+            {
+                int value = 0;
+                while (in >> value)
+                {
+                    snapshot.code_operands.push_back(value);
+                }
+            }
+            else if (kind == 'L')
+            {
+                std::array<int, 4> cell{};
+                in >> cell[0] >> cell[1] >> cell[2] >> cell[3];
+                snapshot.layers.push_back(cell);
+            }
+            else if (kind == 'W' || kind == 'Q')
+            {
+                int table = 0;
+                if (kind == 'Q')
+                {
+                    in >> table;
+                }
+                std::string hex;
+                in >> hex;
+                const std::size_t size = kind == 'W' ? 16 : 4;
+                if (hex.size() != size * 2 || table < 0 || table > 2)
+                {
+                    error = path + ": a " + std::string(1, kind) + " record that isn't " + std::to_string(size) + " bytes";
+                    return false;
+                }
+                std::array<uint8_t, 16> bytes{};
+                for (std::size_t i = 0; i < size; ++i)
+                {
+                    bytes[i] = static_cast<uint8_t>(std::stoi(hex.substr(i * 2, 2), nullptr, 16));
+                }
+                if (kind == 'W')
+                {
+                    snapshot.tile_swaps.push_back(bytes);
+                }
+                else
+                {
+                    snapshot.swap_flags[static_cast<std::size_t>(table)].push_back({bytes[0], bytes[1], bytes[2], bytes[3]});
+                }
+            }
+            else if (kind == 'K')
+            {
+                in >> snapshot.gate_byte >> snapshot.gate_bit;
+            }
+            else if (kind == 'U')
+            {
+                int which = -1;
+                std::string hex;
+                in >> which >> hex;
+                Ram::RoomTables& t = snapshot.room_tables;
+                std::vector<uint8_t>* const tables[] = {&t.transitions, &t.fall, &t.climb, &t.exits};
+                if (which < 0 || which > 3 || hex.size() % 2)
+                {
+                    error = path + ": a U record that isn't a table's bytes";
+                    return false;
+                }
+                for (std::size_t i = 0; i + 1 < hex.size(); i += 2)
+                {
+                    tables[which]->push_back(static_cast<uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
                 }
             }
         }
@@ -167,6 +278,12 @@ namespace scenario
     {
         int cx = 0, cy = 0, z = 0;
         uint8_t facing = DIR_NE;
+        // LoadRoom_0's arrival mode (SetPlayerArrivalZ, with the room left as high as this one), or
+        // none: Z as given
+        std::optional<uint8_t> arrival_mode;
+        // g_PlayerSpeed as frame 0 starts: the room before's (the game doesn't set it as a room
+        // loads), which the caller gives as the engine's start has it
+        uint16_t speed = 0;
     };
 
     // Why an entity's script no longer runs, or didn't finish its tick (POLICY: see the top)
@@ -175,6 +292,18 @@ namespace scenario
         NONE,
         UNSUPPORTED, // reached a command the engine doesn't run yet: for good
         LOOP,        // this frame's tick went round a loop, undone (cleared as each UpdateEntities starts)
+        FAULT,       // a Lua condition failed (an error, its budget, no boolean): for good, its writes undone
+    };
+
+    // What the scenario's Lua hook made of a WaitForCondition ($36): NONE, not a Lua condition (the
+    // command stays one the engine doesn't run); else the call's outcome
+    enum class LuaResult : uint8_t
+    {
+        NONE,
+        NOT_MET,
+        MET,
+        FAULT,
+        UNSUPPORTED,
     };
 
     // The model's world: not copyable (the RAM reads the heightmap through a reference)
@@ -183,7 +312,7 @@ namespace scenario
         lsbm::BRam r;
         Config config;
         Snapshot room;
-        int count = 0; // the player and the room's sprites
+        int count = 0; // the player and the room's sprites, to the end of the list as the room loaded
         // :37 UpdateEntities runs (the scenario's behaviours: run), else it's skipped (frozen)
         bool behaviours = true;
         // POLICY: the most times a tick runs any one record (with the same RepeatCount) before it is
@@ -193,10 +322,33 @@ namespace scenario
         int loop_visits = 4;
         std::array<Stop, 16> stop{}; // by slot
         std::set<std::string> notes; // what the model met that the engine logs once
+        // The RAM the state commands reach (the flags, the map's buffers, the tile swaps), and the
+        // buffers' trace hashes as the last frame left them
+        lsbs::StateRam state;
+        uint32_t heightmap_hash = 0, map_hash = 0;
+        // The scenario's Lua conditions (scenario_test: the same host code as the engine's, on a
+        // RamWorld over this RAM), by $36's param; and the story they read besides the flags
+        std::function<LuaResult(World&, int slot, uint8_t id)> lua;
+        reference::Story story;
+        // Slots a Lua condition stopped (FAULT or UNSUPPORTED): never run again, as the engine's
+        std::array<bool, 16> lua_stopped{};
         World() = default;
         World(const World&) = delete;
         World& operator=(const World&) = delete;
     };
+
+    // The room's 74x74 heightmap and map layers as the RAM holds them, hashed (trace::HashHeightmap,
+    // HashLayers) into w's hashes
+    inline void HashMap(World& w)
+    {
+        w.heightmap_hash = trace::HashHeightmap([&](int x, int y) {
+            const std::size_t o = static_cast<std::size_t>(y * GridHeightmap::kStride + x * 2);
+            return static_cast<uint16_t>(w.room.heightmap.bytes[o] << 8 | w.room.heightmap.bytes[o + 1]);
+        });
+        w.map_hash = trace::HashLayers([&](bool background, int x, int y) {
+            return (background ? w.state.bg : w.state.fg)[static_cast<std::size_t>(y * lsbs::StateRam::kStrideCells + x)];
+        });
+    }
 
     // The commands the engine runs (POLICY): the first behaviour step's (design §1.5, challenge's
     // scope): Pause, MoveTimed, the turns and set-dirs, MoveRelative, GoToInstruction,
@@ -237,7 +389,10 @@ namespace scenario
                // Disable/EnableWalkBackwards, SetTargetPosition to PlaySound
                cmd == 0x0E || cmd == 0x0F || cmd == 0x26 || cmd == 0x2C || cmd == 0x33 || cmd == 0x3E ||
                cmd == 0x44 || cmd == 0x45 || cmd == 0x47 || cmd == 0x48 || cmd == 0x51 || cmd == 0x52 ||
-               cmd == 0x53 || cmd == 0x54 || (cmd >= 0x5B && cmd <= 0x62);
+               cmd == 0x53 || cmd == 0x54 || (cmd >= 0x5B && cmd <= 0x62) ||
+               // the state's: SetFlag, WaitForFlagSet, ClearFlag, WaitForFlagClear, ActivateSwitch,
+               // ResetSwitch, TriggerTileSwap
+               cmd == 0x41 || cmd == 0x42 || cmd == 0x43 || cmd == 0x46 || cmd == 0x49 || cmd == 0x4A || cmd == 0x57;
     }
 
     // Where BehaviourLUTPtr is, as the trace gives it: the script whose bytes hold it (-1 past them all)
@@ -256,6 +411,91 @@ namespace scenario
             start += length;
         }
         return {-1, offset - start};
+    }
+
+    // What the room's load reads besides the snapshot, the flags and the player: the inputs of
+    // CheckFlags' DoCustomRoomActions (customroomactions1.asm and 2, loadroomsprites.asm:655-663),
+    // which InitSprites runs after InitialiseSprites and before the flag tables; and where those
+    // tables end the list (the model has no flag tables: the caller says, as for Make's hidden
+    // list). The chain is the
+    // release's own code, run on the model's RAM by the 68000 interpreter
+    // (tests/rooms/RoomActionOracle.h: it reads the ROM's bytes alone, not the archive's
+    // room_actions.yaml and not the engine), so the model needs no hand copy of its 36 branches.
+    struct RoomLoad
+    {
+        // The release's chain; none: not run (the room loads as if it changed nothing)
+        const room_action_oracle::Oracle* room_actions = nullptr;
+        // g_BGM as the chain reads it: still the track the room before played (LoadRoomMusic runs
+        // after InitSprites, mapload.asm:184), the tree-warp clearing's key; 0 before any has played
+        uint8_t previous_bgm = 0;
+        // g_OriginalRoom: the room asked for, before its story variant was chosen (a room change
+        // writes it, ResolveStoryRoom); none: the room itself, as if entered by its own name
+        std::optional<uint16_t> original_room;
+        // g_Controller2State, the second pad (A+C+Start, $E0, keeps room 665's racers as they are);
+        // held so from the load on
+        uint8_t pad2 = 0;
+        // g_ControllerPlayback as the room loads ($00FE: the new game's input lock, mapload.asm:149,
+        // which room 751's entry releases)
+        uint16_t playback = 0;
+        // The slot whose X:Y CheckFlagsToHideMultipleSprites overwrites with $FFFF (the room's
+        // multiple hides, roomspriteflags.asm:177-195, after the hidden list's HideSprites), which
+        // ends the list there; none: the tables end nothing
+        std::optional<int> tables_end;
+    };
+
+    // CheckFlags' bsr.s DoCustomRoomActions (loadroomsprites.asm:655-663) on the model's RAM: the
+    // sprite table from Player_X, g_Flags, g_CurrentRoom, g_OriginalRoom, g_BGM, the pads and
+    // g_ControllerPlayback copied into the interpreter's RAM, the chain run with a5 = Sprite1_X, and
+    // every byte it wrote put back. A write anywhere else is one the model doesn't keep: an error.
+    inline void RunRoomActions(World& w, const RoomLoad& load)
+    {
+        namespace ram = cond_oracle::ram;
+        namespace at = room_action_oracle::address;
+        lsbm::BRam& r = w.r;
+        cond_oracle::RamState state;
+        for (std::size_t i = 0; i < r.spr.size(); ++i)
+        {
+            state.ram.SetU8(ram::PLAYER_X + static_cast<uint32_t>(i), r.spr[i]);
+        }
+        const std::size_t flag_bytes = std::min<std::size_t>(w.state.flagRam.size(), ram::FLAG_BYTES);
+        for (std::size_t i = 0; i < flag_bytes; ++i)
+        {
+            state.ram.SetU8(ram::FLAGS + static_cast<uint32_t>(i), w.state.flagRam[i]);
+        }
+        state.ram.SetU16(at::CURRENT_ROOM, r.currentRoom);
+        state.ram.SetU16(at::ORIGINAL_ROOM, r.originalRoom);
+        state.ram.SetU8(at::BGM, load.previous_bgm);
+        state.ram.SetU8(at::CONTROLLER1_STATE, r.controller1);
+        state.ram.SetU8(at::CONTROLLER2_STATE, r.controller2);
+        state.ram.SetU16(ram::CONTROLLER_PLAYBACK, r.controllerPlayback);
+        const cond_oracle::Result result = load.room_actions->Run(state);
+        for (const cond_oracle::RamWrite& write : result.writes)
+        {
+            for (int i = 0; i < write.size; ++i)
+            {
+                const uint32_t address = write.address + static_cast<uint32_t>(i);
+                const uint8_t value = static_cast<uint8_t>(write.new_value >> (8 * (write.size - 1 - i)));
+                if (address >= ram::PLAYER_X && address < ram::PLAYER_X + r.spr.size())
+                {
+                    r.spr[address - ram::PLAYER_X] = value;
+                }
+                else if (address >= ram::FLAGS && address < ram::FLAGS + flag_bytes)
+                {
+                    w.state.flagRam[address - ram::FLAGS] = value;
+                }
+                else if (address == ram::CONTROLLER_PLAYBACK || address == ram::CONTROLLER_PLAYBACK_TIMER)
+                {
+                    const int shift = address == ram::CONTROLLER_PLAYBACK ? 8 : 0;
+                    r.controllerPlayback = static_cast<uint16_t>((r.controllerPlayback & ~(0xFF << shift)) | (value << shift));
+                }
+                else
+                {
+                    char where[64];
+                    std::snprintf(where, sizeof(where), "$%06X (at $%06X)", address, write.pc);
+                    throw std::runtime_error(std::string("the room actions wrote ") + where + ", which the model doesn't keep");
+                }
+            }
+        }
     }
 
     inline void PutSlot(Ram& r, int slot, const Snapshot::Row& row)
@@ -314,9 +554,18 @@ namespace scenario
     // snapshot's BehavCmd and BehavParam (snapshot.py's, from the same asm) must be what it loads.
     // seed: g_RNG as the first frame starts. parked_x: the items InitialiseSprites parks as it goes
     // (the model has no game state: the caller says which), their X byte $7F (move.b #$7F,X(a1),
-    // :162, :189), before _saveInitState captures it (InitX), and before CheckFlags.
+    // :162, :189), before _saveInitState captures it (InitX), and before CheckFlags. flags: the
+    // first bytes of g_Flags as the room loads (the model has no game state: the caller says, after
+    // LoadRoom_0's bookkeeping), which choose the tile swaps the room's flags apply as its map loads
+    // (CheckRoomGfxFlags, before the player and the sprites are placed), which the room actions read
+    // and write, and which the scripts read. load: the room actions' other inputs, and the chain,
+    // run after the player is placed (InitPlayerForRoom, SetPlayerArrivalZ) and before the hidden
+    // list's HideSprites (CheckFlags: DoCustomRoomActions, then the tables). The sprites the room
+    // has are then those before the end of the list (X byte bit 7, which the chain's end_list
+    // writes): every walk of the table stops there, the trace's too.
     inline void Make(World& w, const Config& config, const PlayerStart& p, const std::vector<int>& hidden = {},
-                     uint16_t seed = 0, const std::vector<int>& parked_x = {})
+                     uint16_t seed = 0, const std::vector<int>& parked_x = {}, const std::vector<uint8_t>& flags = {},
+                     const RoomLoad& load = {})
     {
         w.config = config;
         lsbm::BRam& r = w.r;
@@ -326,6 +575,7 @@ namespace scenario
         r.config = config;
         r.rng = seed;
         w.stop.fill(Stop::NONE);
+        w.lua_stopped.fill(false);
         w.notes.clear();
         r.ClearSpriteTable();
         int last = 0;
@@ -365,8 +615,78 @@ namespace scenario
         }
         r.roomMinHeight = uint8_t(w.room.min_height);
         r.roomMaxHeight = uint8_t(w.room.max_height);
-        r.roomFallDest = w.room.fall ? 1 : 0xFFFF;
-        r.roomClimbDest = w.room.climb ? 1 : 0xFFFF;
+        // The room as LoadRoom_0 leaves it (mapload.asm): g_CurrentRoom; g_OriginalRoom as the load
+        // gives it, else as if it had been entered by its own name (a change into a variant would
+        // have written the original's);
+        // the warps (LoadAllWarps) and the pit's and ladder's rooms (LoadFallClimbDests), from the
+        // ROM's tables, which the archive's must agree with; and g_Flags, which the changes read
+        r.currentRoom = static_cast<uint16_t>(w.room.room);
+        r.originalRoom = load.original_room.value_or(r.currentRoom);
+        r.controller2 = load.pad2;
+        r.controllerPlayback = load.playback;
+        r.roomTables = &w.room.room_tables;
+        r.flags = w.state.flagRam.data();
+        lsgm::LoadAllWarps(r);
+        lsgm::LoadFallClimbDests(r);
+        if (!(r.roomFallDest & 0x8000) != w.room.fall || !(r.roomClimbDest & 0x8000) != w.room.climb)
+        {
+            throw std::runtime_error("the ROM's fall or climb destination (RoomFallDestination, RoomClimbDestination) "
+                                     "isn't the archive's (the R record)");
+        }
+        // What the floors that lead to other rooms read (ProcessFloorType): InputPlayback,
+        // DoorTable's entries for the room (CheckForDoorNE/NW's loop, doors.asm:78-94: up to $20,
+        // X and Y in the low 6 bits of their bytes), g_CurrentRoom against ROOM_NOLE_WARP and g_BGM
+        // against SND_MusicTreeWarp (the release's operands: G)
+        r.inputPlayback = w.room.input_playback;
+        r.inputPlaybackAddr = 0;
+        r.doorAt = [&doors = w.room.doors](uint8_t x, uint8_t y)
+        {
+            for (std::size_t k = 0; k < doors.size() && k < 0x20; ++k)
+            {
+                if ((doors[k][0] & 0x3F) == x && (doors[k][1] & 0x3F) == y)
+                {
+                    return doors[k][2];
+                }
+            }
+            return -1;
+        };
+        // The door's graphic cleared from the map's foreground (g_ForegroundBlocks: the state's)
+        r.clearForegroundBlock = [&state = w.state](uint16_t offset)
+        {
+            if (offset / 2u < state.fg.size())
+            {
+                state.fg[offset / 2u] = 0;
+            }
+        };
+        if (w.room.code_operands.size() != 12)
+        {
+            throw std::runtime_error("the snapshot has no G record of 12 operands");
+        }
+        const std::vector<int>& g = w.room.code_operands;
+        // (g_Flags as the room loads: flags, which go into the state's below)
+        const auto flag_set = [&flags](int byte, int bit)
+        { return byte >= 0 && static_cast<std::size_t>(byte) < flags.size() && ((flags[byte] >> bit) & 1); };
+        r.noleWarpRoom = w.room.room == g[10];
+        // g_BGM as the room's load leaves it (LoadRoomMusic, mapload.asm:302-322): its track with the
+        // story's swaps; while the intro's flag is set, the track before it, which the harness hasn't
+        // (none plays: the engine's session starts with none either)
+        int bgm = w.room.track;
+        if (flag_set(g[0], g[1]))
+        {
+            bgm = -1;
+        }
+        else
+        {
+            if (bgm == g[2] && flag_set(g[3], g[4]))   // :308-312
+            {
+                bgm = g[5];
+            }
+            if (bgm == g[6] && flag_set(g[7], g[8]))   // :315-319
+            {
+                bgm = g[9];
+            }
+        }
+        r.treeWarpMusic = bgm == g[11];
         // The player (InitPlayerForRoom: size 8, height $1F, nothing underneath); MovedDirFlags $0F as
         // after any step (design §7.1). An accepted deviation, the engine's too (MOVED_ALL_DIRECTIONS,
         // Player.cpp): after power-on the game's are 0 until the first step, and GetDropDistance uses
@@ -377,12 +697,52 @@ namespace scenario
         r.sb(off::SubX, uint8_t(p.cx & 15));
         r.sb(off::SubY, uint8_t(p.cy & 15));
         r.sb(off::RotationAndSize, uint8_t(p.facing | 8));
+        r.playerSpeed = p.speed;
         r.sb(off::Height, 0x1F);
         r.sw(off::Z, uint16_t(p.z));
         r.sw(off::SpriteUnderneath, 0xFFFF);
         r.sb(off::MovedDirFlags, 0x0F);
         r.sb(off::AnimCtrl, 0x01);
         r.heightmap = [&heightmap = w.room.heightmap](uint16_t rel) { return heightmap(rel); };
+        // The state's RAM: g_Flags, the map layers (the snapshot's cells; 0 elsewhere, as ExtractMap
+        // pads them) and the heightmap, g_CurrentRoom and the ROM's tile swaps; the room's flags'
+        // swaps (LoadRoomParams' CheckRoomGfxFlags, mapload.asm:474); the commands through the hook
+        w.state = lsbs::StateRam{};
+        for (std::size_t i = 0; i < flags.size() && i < w.state.flagRam.size(); ++i)
+        {
+            w.state.flagRam[i] = flags[i];
+        }
+        for (const auto& cell : w.room.layers)
+        {
+            if (cell[0] >= 0 && cell[1] >= 0 && cell[0] < lsbs::StateRam::kStrideCells && cell[1] < lsbs::StateRam::kStrideCells)
+            {
+                const std::size_t at = static_cast<std::size_t>(cell[1] * lsbs::StateRam::kStrideCells + cell[0]);
+                w.state.fg[at] = static_cast<uint16_t>(cell[2]);
+                w.state.bg[at] = static_cast<uint16_t>(cell[3]);
+            }
+        }
+        w.state.heightmap = &w.room.heightmap;
+        w.state.currentRoom = static_cast<uint16_t>(w.room.room);
+        w.state.tileSwaps = w.room.tile_swaps;
+        lsbs::CheckRoomGfxFlags(w.state, w.room.swap_flags[0], w.room.swap_flags[1], w.room.swap_flags[2], w.room.gate_byte,
+                                w.room.gate_bit);
+        if (w.state.hung)
+        {
+            throw std::runtime_error("the room's flags apply a tile swap the room hasn't: the game hangs as it loads");
+        }
+        r.unmodelled = [&state = w.state](lsbm::BRam& m, uint32_t a5, uint8_t cmd) { return lsbs::Dispatch(m, state, a5, cmd); };
+        HashMap(w);
+        if (p.arrival_mode)
+        {
+            // LoadRoom_0 (mapload.asm:167-170): the player's box where they were, then their arrival
+            CalcSpriteHitbox(r, kPlayer);
+            SetPlayerArrivalZ(r, *p.arrival_mode, r.roomMaxHeight);
+        }
+        // CheckFlags (loadroomsprites.asm:655-663): the room actions, then the tables' hides
+        if (load.room_actions)
+        {
+            RunRoomActions(w, load);
+        }
         for (const int slot : hidden)
         {
             if (slot >= 1 && slot < w.count)
@@ -390,7 +750,24 @@ namespace scenario
                 HideSprite(r, static_cast<uint32_t>(slot) * SPRITE_SIZE);
             }
         }
+        if (load.tables_end && *load.tables_end >= 1 && *load.tables_end <= 15)
+        {
+            r.Terminate(*load.tables_end);
+        }
         InitSpritePositions(r, config);
+        for (int slot = 1; slot < w.count && slot <= 15; ++slot)
+        {
+            if (r.b(static_cast<uint32_t>(slot) * SPRITE_SIZE + off::X) & 0x80)
+            {
+                w.count = slot;
+                break;
+            }
+        }
+        // g_PrevGroundHeight as if they'd arrived on the cell they start on (the game's is the last
+        // cell left, or the floor a warp latched: _doorEnter, HandleFloorWarpPad), so a warp pad or
+        // an exit under them waits for them to leave it and come back (the engine's start too,
+        // Player::Enter)
+        r.prevGroundHeight = r.w(off::GroundHeight);
     }
 
     // UpdateSpriteFrame without behaviours (spriteanimation.asm)
@@ -615,11 +992,22 @@ namespace scenario
         const uint32_t a5 = static_cast<uint32_t>(slot) * SPRITE_SIZE;
         if (DespawnSpriteInPit(m, a5)) return; // :8 (pops OnTick's return)
         lsbm::UpdateCarriedSpritePos(m, a5);   // :9
+        if (w.lua_stopped[static_cast<std::size_t>(slot)])
+        {
+            return; // a Lua condition stopped it for good (the engine's Tick returns at once)
+        }
         // What a loop undoes (POLICY)
         const auto spr = m.spr;
         const uint16_t rng = m.rng;
         const uint8_t pending_before = m.playerPendingHit;
         const std::size_t log_size = m.log.size();
+        // And the state's: the flags, the map's buffers (saved by the tick's first swap) and its log
+        const auto flags_before = w.state.flagRam;
+        const std::size_t state_log_size = w.state.log.size();
+        // And the Lua conditions' declared values
+        const reference::Story story_before = w.story;
+        w.state.saved.reset();
+        w.state.saveBeforeSwap = true;
         std::map<uint64_t, int> visits; // by record and repeat count (as the engine's LOOP_VISITS)
         for (;;)                               // ProcessNextCmd :11-15
         {
@@ -634,12 +1022,44 @@ namespace scenario
                 m.rng = rng;
                 m.playerPendingHit = pending_before;
                 m.log.resize(log_size);
+                w.state.flagRam = flags_before;
+                w.state.log.resize(state_log_size);
+                w.story = story_before;
+                if (w.state.saved)
+                {
+                    w.state.fg = w.state.saved->fg;
+                    w.state.bg = w.state.saved->bg;
+                    w.state.heightmap->bytes = w.state.saved->heightmap;
+                    w.state.saved.reset();
+                }
                 w.stop[static_cast<std::size_t>(slot)] = Stop::LOOP;
                 w.notes.insert("slot " + std::to_string(slot) + ": a same-tick loop");
                 return;
             }
+            // $36 EB_WaitForCondition (spritebehaviours.asm:1735-1742) with a Lua condition: met, on 2
+            // and the next command at once (bra.w ProcessNextCmdImmediately_2); not met, the tick ends
+            // on the record (_wfcRts); a failure stops the sprite for good
+            const LuaResult lua = cmd == 0x36 && w.lua ? w.lua(w, slot, uint8_t(word >> 8)) : LuaResult::NONE;
+            if (lua == LuaResult::MET)
+            {
+                lsbm::LoadNextCmd(m, a5, 2);
+                continue;
+            }
+            if (lua == LuaResult::FAULT || lua == LuaResult::UNSUPPORTED)
+            {
+                w.stop[static_cast<std::size_t>(slot)] = lua == LuaResult::FAULT ? Stop::FAULT : Stop::UNSUPPORTED;
+                w.lua_stopped[static_cast<std::size_t>(slot)] = true;
+                w.notes.insert("slot " + std::to_string(slot) + ": Lua condition " + std::to_string(word >> 8) +
+                               (lua == LuaResult::FAULT ? " failed" : " needs what the engine doesn't keep"));
+                break;
+            }
+            if (lua == LuaResult::NOT_MET)
+            {
+                break;
+            }
             if (!EngineCommand(cmd))
             {
+                w.state.saveBeforeSwap = false;
                 w.stop[static_cast<std::size_t>(slot)] = Stop::UNSUPPORTED;
                 w.notes.insert("slot " + std::to_string(slot) + ": command " + std::to_string(cmd) + " not run");
                 return;
@@ -657,7 +1077,14 @@ namespace scenario
             {
                 m.playerPendingHit = pending;
             }
-            if (!more) return;
+            if (!more) break;
+        }
+        w.state.saveBeforeSwap = false;
+        w.state.saved.reset();
+        if (w.state.hung)
+        {
+            w.notes.insert("slot " + std::to_string(slot) + ": a tile swap the room hasn't (the game hangs)");
+            w.state.hung = false;
         }
     }
 
@@ -696,6 +1123,9 @@ namespace scenario
         FloorTransitionResult floor;
         std::vector<std::string> log; // the model's sounds and hits, in order
         bool riding = false;          // at :24
+        std::string flags;            // g_Flags' changes (trace::FlagChanges)
+        std::vector<int> tile_swaps;  // the triggers of the frame's tile swaps, in order
+        int vblanks = 0;              // the VBlanks the frame waited for besides its own (Ram::vblanks)
     };
 
     // One frame of step 1 (GameLoop, gameloop.asm:23-49, without the action button :31)
@@ -706,12 +1136,24 @@ namespace scenario
         r.playerPendingHit = 0; // the engine's per-frame rule (design minor 8)
         r.sw(off::AttackStrength, 0);
         r.log.clear();
+        w.state.log.clear();
+        const auto flags_before = w.state.flagRam;
         out.riding = !(r.w(off::SpriteUnderneath) & 0x8000);
-        out.floor = ProcessFloorTypeRiding(r); // :24
+        // The player's health as the story has it (the goddess statue's heal reads and writes it)
+        r.sw(off::CurrentHealth, static_cast<uint16_t>(w.story.health));
+        r.sw(off::MaxHealth, static_cast<uint16_t>(w.story.max_health));
+        out.floor = ProcessFloorType(r); // :24
+        w.story.health = r.w(off::CurrentHealth);
+        // The VBlanks it waited for (the goddess statue's), each moving g_RNG and the frame count on
+        // before the rest of the frame
+        out.vblanks = r.vblanks;
+        r.rng = static_cast<uint16_t>(r.rng + r.vblanks);
+        r.vblankCounterLow = static_cast<uint8_t>(r.vblankCounterLow + r.vblanks);
+        r.vblanks = 0;
         if (out.floor.kind == FloorTransition::None)
         {
             r.sw(off::QueuedAction, uint16_t(r.playerAction() & 0x1000)); // :25
-            r.controller1 = pad;                                          // :26
+            ProcessControlScript(r, pad);                                 // :26
             ProcessJumpAndFall(r);                                        // :30
             HandleDirectionalInput(r, w.config);                          // :32
             for (uint32_t a = kSprite1; a < kEndOfSpriteTable; a += SPRITE_SIZE) // :33 HandleAttack
@@ -743,6 +1185,28 @@ namespace scenario
             LoadSpritesClearDirty(r);                                           // :46
         }
         out.log = r.log;
+        std::vector<uint16_t> set, cleared;
+        for (std::size_t i = 0; i < w.state.flagRam.size(); ++i)
+        {
+            for (int bit = 0; bit < 8; ++bit)
+            {
+                const bool was = (flags_before[i] >> bit) & 1, is = (w.state.flagRam[i] >> bit) & 1;
+                if (was != is)
+                {
+                    (is ? set : cleared).push_back(static_cast<uint16_t>(i * 8 + bit));
+                }
+            }
+        }
+        out.flags = trace::FlagChanges(set, cleared);
+        for (const std::string& entry : w.state.log)
+        {
+            if (entry.rfind("TileSwap:", 0) == 0)
+            {
+                out.tile_swaps.push_back(std::stoi(entry.substr(9)));
+            }
+        }
+        // Every frame, not only on a reported swap (as the engine side does)
+        HashMap(w);
         ++r.rng; // VBlank (interrupts.asm): every frame, a room change's too
         return out;
     }
@@ -756,7 +1220,8 @@ namespace scenario
         const auto underneath = [](uint16_t word) { return (word & 0x8000) ? -1 : word / int(SPRITE_SIZE); };
         t.player = {r.w(off::CentreX), r.w(off::CentreY), r.w(off::Z), r.w(off::HitBoxZEnd),
                     r.b(off::RotationAndSize) & DIR_MASK, r.playerAction(), r.b(off::FallRate), r.b(off::JumpRate),
-                    r.playerSpeed, btstb(r.playerStatus, STATUS_COLLIDED), underneath(r.w(off::SpriteUnderneath))};
+                    r.playerSpeed, btstb(r.playerStatus, STATUS_COLLIDED), underneath(r.w(off::SpriteUnderneath)),
+                    r.b(off::FloorHeight), r.w(off::GroundHeight)};
         for (int slot = 1; slot < w.count && slot <= 15; ++slot)
         {
             const uint32_t a = uint32_t(slot) * SPRITE_SIZE;
@@ -781,7 +1246,10 @@ namespace scenario
             const auto [script, offset] = LocateScript(r, lsbm::rl(r, a + off::BehaviourLUTPtr));
             const Stop stop = w.stop[static_cast<std::size_t>(slot)];
             s.bhv = trace::Behaviour{script, offset, r.b(a + off::BehavCmd), r.b(a + off::BehavParam),
-                                     stop == Stop::UNSUPPORTED ? "unsupported" : stop == Stop::LOOP ? "loop" : ""};
+                                     stop == Stop::UNSUPPORTED ? "unsupported"
+                                     : stop == Stop::LOOP      ? "loop"
+                                     : stop == Stop::FAULT     ? "fault"
+                                                               : ""};
             t.slots.push_back(s);
         }
         int attacker = -1;
@@ -790,6 +1258,10 @@ namespace scenario
             if (entry.rfind("ContactDamage:", 0) == 0)
             {
                 attacker = std::stoi(entry.substr(14));
+            }
+            else if (entry.rfind("VFX:", 0) == 0)
+            {
+                t.effects.push_back(std::stoi(entry.substr(4)));
             }
             else if (entry == "SND_Jump")
             {
@@ -814,12 +1286,21 @@ namespace scenario
         {
             t.pending_hit = trace::Hit{r.w(off::AttackStrength), attacker, r.playerPendingHit};
         }
+        t.health = static_cast<int>(w.story.health);
+        t.flags = out.flags;
+        t.tile_swaps = out.tile_swaps;
+        t.heightmap_hash = w.heightmap_hash;
+        t.map_hash = w.map_hash;
         if (out.floor.kind != FloorTransition::None)
         {
             const char* kind = out.floor.kind == FloorTransition::PitFall    ? "PIT"
                                : out.floor.kind == FloorTransition::Elevator ? "ELEVATOR"
-                                                                             : "CLIMB";
-            t.floor_event = trace::FloorEvent{kind, out.riding, out.floor.fallSound};
+                               : out.floor.kind == FloorTransition::Climb    ? "CLIMB"
+                               : out.floor.kind == FloorTransition::Stairs   ? "STAIRS"
+                               : out.floor.kind == FloorTransition::WarpPad  ? "WARP_PAD"
+                                                                             : "DOOR";
+            t.floor_event = trace::FloorEvent{kind, out.riding, out.floor.fallSound, out.floor.room,
+                                              out.floor.original ? std::optional<int>(*out.floor.original) : std::nullopt};
         }
         return t;
     }

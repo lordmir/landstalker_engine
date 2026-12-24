@@ -29,8 +29,9 @@ public:
     // Standing, facing this way, as on arriving in a room
     void Reset(Facing facing);
     // One frame (1/60s): action is what the player did (0 if nothing), speed the game's walking
-    // speed (g_PlayerSpeed), facing the way they face afterwards
-    void OnTick(uint16_t action, int speed, Facing facing);
+    // speed (g_PlayerSpeed), facing the way they face afterwards; walking backwards (their
+    // CombatFlags' CF_WALK_BACKWARDS), the walk cycle steps back and is drawn facing the other way
+    void OnTick(uint16_t action, int speed, Facing facing, bool walk_backwards = false);
     const SpritePose& GetPose() const;
     // The action given at the last frame (0 after Reset)
     uint16_t GetPreviousAction() const;

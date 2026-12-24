@@ -71,7 +71,7 @@ namespace
 
     constexpr std::array<const char*, 6> RELEASES = {"us", "eur", "de", "fr", "jp", "beta"};
 
-    // InitialiseSprites (loadroomsprites.asm): move.w #BHVS_SHOP_ITEM,d2; cmpi.w #$0001,d0;
+    // InitialiseSprites (loadroomsprites.asm): move.w #BHVS_ITEM,d2; cmpi.w #$0001,d0;
     // addq.b #$03,(g_BehavPhaseStagger).l; andi.b #$0F,(g_BehavPhaseStagger).l
     constexpr uint16_t ITEM_BEHAVIOUR = 2;
     constexpr uint16_t STAGGER_BEHAVIOUR = 1;
@@ -389,7 +389,7 @@ namespace
         CHECK_MSG(data.WillFitInRom(copy), "us: changed sprite data fits the ROM");
         data.InjectIntoRom(copy);
         const SpriteData reread(copy);
-        CHECK_MSG(reread.GetEntitySpawnRules() == data.GetEntitySpawnRules() && reread.GetEntitySpawnRules()->item_behaviour == 0x3FF &&
+        CHECK_MSG(reread.GetEntitySpawnRules() && reread.GetEntitySpawnRules() == data.GetEntitySpawnRules() && reread.GetEntitySpawnRules()->item_behaviour == 0x3FF &&
                       reread.GetEntitySpawnRules()->stagger_behaviour == 7 && reread.GetEntitySpawnRules()->stagger_step == 8 &&
                       reread.GetEntitySpawnRules()->stagger_mask == 7,
                   "us: the changed behaviours read back the same");
@@ -465,6 +465,12 @@ namespace
         const DisassemblyCopy copy(dir, "landstalker_us");
         const auto asm_file = copy.root / "landstalker_us.asm";
         SpriteData sprites(asm_file);
+        // Without them (the disassembly's code unread: CheckValues has said so) there is nothing to change
+        CHECK_MSG(sprites.GetEntitySpawnRules() && sprites.GetEnemyAiTypes(), "us asm: the disassembly's spawn rules and enemy AI types read");
+        if (!sprites.GetEntitySpawnRules() || !sprites.GetEnemyAiTypes())
+        {
+            return;
+        }
         auto rules = *sprites.GetEntitySpawnRules();
         rules.item_behaviour = 3;
         rules.stagger_behaviour = 4;

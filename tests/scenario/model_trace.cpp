@@ -4,6 +4,7 @@
 //
 //   model_trace SNAPSHOT --player CX CY Z FACING [--release US|JP|BETA] [--frames N]
 //               [--input RUNS] [--set SLOT FIELD VALUE]... [--cell X Y WORD]... [--seed N] [--frozen]
+//               [--flag ID]... [--rom ROM [--bgm TRACK] [--original-room ROOM] [--pad2 STATE] [--playback WORD]]
 //
 // CX CY: the player's centre in sixteenths; FACING: NE, SE, SW or NW. RUNS: FRAMES:BUTTONS,... with
 // BUTTONS up+down+left+right+a+b+c or empty (the last run lasts to the end). --set overrides a
@@ -11,16 +12,23 @@
 // state, speed, graphic, interact, fall, cmd, param, attack, drop, gold, dialogue, combat, type,
 // animflags, anim, frame, hflip, behaviour (which also sets cmd and param to its first two bytes: set
 // param after it for behaviour 1's stagger). --cell sets a heightmap cell's word (map space). --seed
-// sets g_RNG as the first frame starts; --frozen skips the behaviour scripts (:37).
+// sets g_RNG as the first frame starts; --frozen skips the behaviour scripts (:37). --flag sets a flag
+// in g_Flags as the room loads. --rom runs the release's own room actions (DoCustomRoomActions, from
+// that ROM: ModelDriver.h's RoomLoad) as the room loads, on g_BGM as the room before left it
+// (--bgm, default 0), g_OriginalRoom (--original-room, default the room), the second pad (--pad2)
+// and g_ControllerPlayback (--playback); without it the room loads as if they changed nothing.
 // Example (design A-S2): model_trace Room022.txt --player 552 616 16 SW --frames 20
 //   --input 3:,1:b,16:down+right
 
 #include "ModelDriver.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <string>
+#include <vector>
 
 using namespace scenario;
 
@@ -30,7 +38,8 @@ namespace
     {
         std::fprintf(stderr,
                      "usage: %s SNAPSHOT --player CX CY Z FACING [--release US|JP|BETA] [--frames N] "
-                     "[--input RUNS] [--set SLOT FIELD VALUE]... [--cell X Y WORD]...\n",
+                     "[--input RUNS] [--set SLOT FIELD VALUE]... [--cell X Y WORD]... [--seed N] [--frozen] [--flag ID]... "
+                     "[--rom ROM [--bgm TRACK] [--original-room ROOM] [--pad2 STATE] [--playback WORD]]\n",
                      program);
         return 2;
     }
@@ -150,6 +159,9 @@ int main(int argc, char** argv)
         int frames = 30;
         std::string runs;
         uint16_t seed = 0;
+        std::vector<uint8_t> flags;
+        RoomLoad load;
+        std::unique_ptr<const room_action_oracle::Oracle> room_actions;
         for (int i = 2; i < argc; ++i)
         {
             const std::string arg = argv[i];
@@ -197,6 +209,37 @@ int main(int argc, char** argv)
             {
                 world.behaviours = false;
             }
+            else if (arg == "--flag")
+            {
+                const int flag = std::stoi(next(), nullptr, 0);
+                if (flag < 0 || flag >= 0x800)
+                {
+                    throw std::runtime_error("--flag " + std::to_string(flag) + " isn't a flag");
+                }
+                flags.resize(std::max<std::size_t>(flags.size(), static_cast<std::size_t>(flag >> 3) + 1));
+                flags[static_cast<std::size_t>(flag >> 3)] |= static_cast<uint8_t>(1u << (flag & 7));
+            }
+            else if (arg == "--rom")
+            {
+                room_actions = std::make_unique<const room_action_oracle::Oracle>(cond_oracle::LoadRom(next()));
+                load.room_actions = room_actions.get();
+            }
+            else if (arg == "--bgm")
+            {
+                load.previous_bgm = static_cast<uint8_t>(std::stoi(next(), nullptr, 0));
+            }
+            else if (arg == "--original-room")
+            {
+                load.original_room = static_cast<uint16_t>(std::stoi(next(), nullptr, 0));
+            }
+            else if (arg == "--pad2")
+            {
+                load.pad2 = static_cast<uint8_t>(std::stoi(next(), nullptr, 0));
+            }
+            else if (arg == "--playback")
+            {
+                load.playback = static_cast<uint16_t>(std::stoi(next(), nullptr, 0));
+            }
             else if (arg == "--cell")
             {
                 const int x = std::stoi(next());
@@ -213,12 +256,14 @@ int main(int argc, char** argv)
         {
             return Usage(argv[0]);
         }
-        Make(world, config, start, {}, seed);
+        Make(world, config, start, {}, seed, {}, flags, load);
         const std::vector<uint8_t> pads = Pads(runs, frames);
+        int extra_vblanks = 0;
         for (int frame = 0; frame < frames; ++frame)
         {
-            world.r.vblankCounterLow = static_cast<uint8_t>(frame); // as scenario_test counts frames
+            world.r.vblankCounterLow = static_cast<uint8_t>(frame + extra_vblanks); // as scenario_test counts frames
             const FrameOut out = Frame(world, pads[static_cast<std::size_t>(frame)]);
+            extra_vblanks += out.vblanks;
             std::printf("%s\n", trace::ToJson(Capture(world, out, frame)).c_str());
             if (out.floor.kind != FloorTransition::None)
             {

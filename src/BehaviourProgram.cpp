@@ -160,6 +160,23 @@ std::string BehaviourProgram::Describe(uint32_t offset) const
     return text + " command " + std::to_string(location->command) + ", " + GetCommand(bytes[offset])->name;
 }
 
+std::vector<uint16_t> BehaviourProgram::GetScriptFlags(std::size_t id) const
+{
+    std::vector<uint16_t> flags;
+    const uint32_t start = GetScriptStart(id);
+    const uint32_t end = start + static_cast<uint32_t>(GetScriptSize(id));
+    for (uint32_t offset = start; offset < end; ++offset)
+    {
+        const Command* command = IsRecordStart(offset) ? GetCommand(GetByte(offset)) : nullptr;
+        if (command && (command->name == "SetFlag" || command->name == "ClearFlag" || command->name == "WaitForFlagSet" ||
+                        command->name == "WaitForFlagClear"))
+        {
+            flags.push_back(static_cast<uint16_t>(GetByte(offset + 1) * 8 + (GetByte(offset + 2) & 7)));
+        }
+    }
+    return flags;
+}
+
 std::optional<std::size_t> BehaviourData::FindEnemyAi(uint16_t type) const
 {
     const auto found = std::find(enemy_ai_types.begin(), enemy_ai_types.end(), type);

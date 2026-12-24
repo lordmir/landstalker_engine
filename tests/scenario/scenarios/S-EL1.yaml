@@ -1,0 +1,26 @@
+# The Verla Mine elevator from room 257 (B2F) down to 261 (B3F): the ride (the arrival: S-EL5; across
+# the room change: tests/ElevatorRooms.cpp). 257's platform (slot 1: type 76, height 8, script 244: up
+# 144, down 224, up 80) stands at (26.5, 24.5), z 24, over pit cells of level 1; the player starts on
+# it (z 32), no buttons. It carries them up to 176 (frame 143), pauses, then down. On frame 334 they
+# stand at the pit floor's height (16; the platform's top 15, under it): ProcessFloorType
+# (gameloop.asm:24) takes the pit (HandleFloorPit, floortypes.asm:290-308) to 261 (roomfalldests.bin),
+# riding (Player_SpriteUnderneath set), so with no fall sound (:298-301). The same in every release.
+id: S-EL1
+name: Verla Mine elevator, 257 down to 261, the ride
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 257
+player: {x: 424, y: 392, z: 32, facing: NE}
+frames: 400
+input:
+  - {frames: 400, buttons: []}
+expect:
+  - {field: frames, equals: 335}
+  - {field: player.underneath, from: 0, to: 334, equals: 1}
+  - {field: player.z, from: 0, values: [33, 34, 35, 36]}
+  - {field: player.z, from: 143, equals: 176}
+  - {field: player.z, from: 334, equals: 16}
+  - {field: slot1.z_end, from: 334, equals: 15}
+  - {field: floor_event, from: 0, to: 333, equals: none}
+  - {field: floor_event, from: 334, equals: PIT}
+  - {field: floor_event.riding, from: 334, equals: "true"}
+  - {field: floor_event.fall_sound, from: 334, equals: "false"}

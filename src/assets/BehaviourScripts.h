@@ -22,7 +22,7 @@ BehaviourProgram::Commands GetBehaviourCommands();
 
 // Whether an archive's script may hold command byte id. The game's own code puts an entity on the
 // five commands of a carried object being thrown or put down and of a dropped item ($10 ThrownObject,
-// $16 PutDownObject, $2D Loot, $2F ThrownShopItem, $32 PutDownShopItem: their handlers work on what
+// $16 PutDownObject, $2D Loot, $2F ThrownItem, $32 PutDownItem: their handlers work on what
 // that code set up), and no release's scripts hold them; any other command liblandstalker knows may
 // be held.
 bool IsArchiveBehaviourCommand(int id);

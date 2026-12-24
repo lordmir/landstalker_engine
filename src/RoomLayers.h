@@ -46,6 +46,13 @@ int GetBlockPixelY(const RoomMap& map, int x, int y);
 // matter. A block or tile index out of range draws as blank.
 RoomLayerImage ComposeRoomLayer(const RoomGraphics& room, RoomLayer layer, TilePriority priority = TilePriority::ALL);
 
+// The block at layer cell (x, y) as ComposeRoomLayer draws it, alone: the 16x16 square of the
+// layer's image it covers (from GetBlockPixelX, GetBlockPixelY), its tiles with the given priority
+// drawn and every other pixel 0. Blocks tessellate, so this is all of that square, and drawing it
+// over the image replaces the block there (a block 0, or one out of range, is blank).
+RoomLayerImage ComposeRoomBlock(const RoomGraphics& room, RoomLayer layer, TilePriority priority, int x, int y);
+inline constexpr int ROOM_BLOCK_PIXELS = 16; // A block's width and height: 2x2 tiles
+
 // A tile as ComposeRoomLayer draws it: its tile word, at (x, y) (top-left) in the layer's image
 struct RoomTilePlacement
 {

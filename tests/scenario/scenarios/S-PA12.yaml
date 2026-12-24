@@ -1,0 +1,35 @@
+# Down a pit into room 261. The Verla Mine elevator, 257 down to 261, the arrival as the game makes
+# it (S-EL5 starts there standing): down the pit, Z 224 - 8 = 216 (SetPlayerArrivalZ mode 1),
+# FallRate $10, inside 261's first platform (slot 1: z 216-223, sinking a unit a frame).
+# InitSpritePositions lifts them onto its top (loadroomsprites.asm:572-581: Z = its HitBoxZEnd + 1 =
+# 224, the head in a byte of Z's: 254). On frame 0 ProcessJumpAndFall runs before
+# FindSpritesUnderneath (gameloop.asm:29, :35): GetDropDistance finds the platform's top at their
+# feet, so ProcessGravity clears the rate without a drop (gravity.asm:33-52); then they ride it
+# down, a unit a frame, exactly as S-EL5 does from a standing start.
+# The player comes down the pit (arrival: pit) as LoadRoom_0 (mapload.asm:157-184) brings them
+# (HandleFloorPit's mode 1, floortypes.asm:305): x and y kept, Z half a level under the room's top
+# (SetPlayerArrivalZ, :195-200: g_RoomMaxHeight - 8, in a byte), FallRate $10 (:197, :242).
+# _zApply's HitBoxZEnd is a byte add (:239-240), but InitSprites' InitSpritePositions works the
+# player's box out again before anything reads it (CalcSpriteHitbox, loadroomsprites.asm:563: Z +
+# $1F - 1, a word add): so the head is Z + 30 from the start (tests/reference/ArrivalRom.cpp runs
+# the ROMs' own code). They fall at the arrival's rate ($11 after the first frame's ProcessGravity,
+# 8 a frame) until a floor stops them. The same in every release (no conditional in these routines).
+id: S-PA12
+name: Down a pit from room 257 into room 261, arriving at Z 216
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 261
+arrival: pit
+player: {x: 424, y: 392, z: 0, facing: NE}
+frames: 90
+input:
+  - {frames: 90, buttons: []}
+expect:
+  - {field: frames, equals: 90}
+  - {field: player.underneath, from: 0, to: 89, equals: 1}
+  - {field: player.z, from: 0, values: [223, 222, 221, 220]}
+  - {field: player.head, from: 0, equals: 253}
+  - {field: slot1.z_end, from: 0, equals: 222}
+  - {field: player.z, from: 89, equals: 134}
+  - {field: slot1.z_end, from: 89, equals: 133}
+  - {field: player.fall_rate, from: 0, to: 89, equals: 0}
+  - {field: floor_event, from: 0, to: 89, equals: none}

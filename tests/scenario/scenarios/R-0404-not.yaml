@@ -1,0 +1,14 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #32 (customroomactions2.asm:131-138): with LABYRINTH_IFRIT_DEAD (0x1C5) clear,
+# slot 1 stays invisible as it spawned.
+id: R-0404-not
+name: "Room 404 without LABYRINTH_IFRIT_DEAD: slot 1 stays invisible"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 404
+player: {x: 552, y: 472, z: 48, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot1.state_flags, mask: 1, from: 0, equals: 1}

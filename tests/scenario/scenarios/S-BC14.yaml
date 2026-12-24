@@ -5,8 +5,8 @@
 # runs at once), the block's end loaded at every frame's end; frame 256 the count runs out (on into
 # Pause 0). Slot 3 (b50: RepeatBegin 0, TurnCWImmediate, RepeatEnd, RepeatBegin 6, PlaySound 65,
 # TurnCWImmediate, RepeatEnd, Pause 0) runs both blocks in frame 0, neither ending a tick: 256 quarter
-# turns (its facing as it was), then 6 more with a sound each (turned round: the sounds all queued,
-# trap #0 keeping 4), on into Pause 0 that frame. Each round runs with another RepeatCount, so the
+# turns (its facing as it was), then 6 more with a sound each (turned round from NE to SW: the sounds
+# all queued, trap #0 keeping 4), on into Pause 0 that frame. Each round runs with another RepeatCount, so the
 # same-tick guard doesn't take the blocks for a loop.
 # Slot 4 (b51: Hide, ShowWhenCollisionClear, Pause 0) hides at once and waits while slot 5 (moved on
 # to it; b52: MoveTimed 30) overlaps it: shown on frame 8. Slot 9 (an orc, b53: Pause 3,
@@ -41,6 +41,7 @@ expect:
   - {field: slot3.stop, from: 0, to: 259, equals: none}
   - {field: slot3.offset, from: 0, to: 259, equals: 10}
   - {field: slot3.cmd, from: 0, to: 259, equals: 0}
+  - {field: slot3.facing, from: 0, to: 259, equals: 128}
   - {field: sounds, from: 0, values: ["$41 $41 $41 $41 $41 $41", ""]}
   - {field: sounds, from: 1, to: 259, equals: ""}
   - {field: slot4.state_flags, from: 0, to: 7, equals: 1}

@@ -704,20 +704,102 @@ static void test_InitSpritePositions() {
     SpawnSpec s = at(0x14, 0x14);
     s.height = 0x10;
     Spawn(w.r, 1, s);
-    w.r.sb(0x80 + off::InitSpriteGraphic, SpriteB_Ghost);  // ghost on a barrier -> parked (:583-586)
-    Spawn(w.r, 2, s);                                       // non-ghost on the same barrier -> stays
+    // A ghost on a barrier stays: a floor block leaves a1 = 0 (gravity.asm:262-265), so _chkGhost
+    // tests InitSpriteGraphic(a1) = ROM byte $4B ($C8), not the sprite's own graphic (:583-586)
+    w.r.sb(0x80 + off::InitSpriteGraphic, SpriteB_Ghost);
+    Spawn(w.r, 2, s);                                       // in the ghost (the collider a1) -> parked
     Spawn(w.r, 3, s);
     w.r.sb(0x180 + off::InitSpriteGraphic, SpriteB_Ghost);
     w.r.sb(0x180 + off::StateFlags, 1);                     // hidden ghost -> not validated (:567-568)
     w.r.Terminate(4);
     InitSpritePositions(w.r, w.c);
-    CHECK_EQ(w.b(0x80 + off::X), 0x7F);
-    CHECK_EQ(w.b(0x80 + off::Y), 0x7F);
-    CHECK_EQ(w.b(0x80 + off::HitBoxXStart), 0x7F);   // high byte only (enemyaicommon.asm:14)
-    CHECK_EQ(w.b(0x80 + off::HitBoxYStart), 0x01);   // Y box untouched: $148-8+1 = $141 -> high byte $01
-    CHECK_EQ(w.b(0x100 + off::X), 0x14);
+    CHECK_EQ(w.b(0x80 + off::X), 0x14);
+    CHECK_EQ(w.b(0x100 + off::X), 0x7F);
+    CHECK_EQ(w.b(0x100 + off::Y), 0x7F);
+    CHECK_EQ(w.b(0x100 + off::HitBoxXStart), 0x7F);  // high byte only (enemyaicommon.asm:14)
+    CHECK_EQ(w.b(0x100 + off::HitBoxYStart), 0x01);  // Y box untouched: $148-8+1 = $141 -> high byte $01
     CHECK_EQ(w.b(0x180 + off::X), 0x14);
     CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 0x1E);
+
+    s = at(0x10, 0x10);
+    s.height = 8;
+    Spawn(w.r, 1, s);
+    w.r.Terminate(2);
+    InitSpritePositions(w.r, w.c);
+    CHECK_EQ(w.w(kPlayer + off::Z), 8);
+    CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 38);
+}
+
+// SetPlayerArrivalZ (mapload.asm:194-243), then InitSprites' InitSpritePositions, as LoadRoom_0 runs
+// them (:169-171). The player at (16,16) centre, height $1F.
+static void test_SetPlayerArrivalZ() {
+    // Mode 1 (a pit), g_RoomMaxHeight 0: d1 = 0 - 8 in a byte = $F8 (:195-198), FallRate $10
+    // (:197, :242); _zApply's head is a byte add (:239-240): $F8 + $1F - 1 = $116 -> $0016. Then
+    // InitSpritePositions' CalcSpriteHitbox on the player (loadroomsprites.asm:563, a word add):
+    // $0116, before anything reads the byte add's.
+    {
+        World w;
+        w.r.ClearSpriteTable();
+        w.player(0x10, 0x10, 8, 8, 0x30);
+        w.r.Terminate(1);
+        w.r.roomMaxHeight = 0x00;
+        SetPlayerArrivalZ(w.r, 1, 0xE0);
+        CHECK_EQ(w.w(kPlayer + off::Z), 0xF8);
+        CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 0x0016);
+        CHECK_EQ(w.b(kPlayer + off::FallRate), 0x10);
+        InitSpritePositions(w.r, w.c);
+        CHECK_EQ(w.w(kPlayer + off::Z), 0xF8);
+        CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 0x0116);
+        // Max $F0: Z $E8, head $E8 + $1E = $106 -> $0006, then $0106
+        w.player(0x10, 0x10, 8, 8, 0x30);
+        w.r.roomMaxHeight = 0xF0;
+        SetPlayerArrivalZ(w.r, 1, 0xE0);
+        CHECK_EQ(w.w(kPlayer + off::Z), 0xE8);
+        CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 0x0006);
+        InitSpritePositions(w.r, w.c);
+        CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 0x0106);
+    }
+    // Mode 3 (a ladder, any mode but 0-2): the highest floor under them, cell height 2 -> $20
+    // (GetHighestFloorUnder, :201-206), + 1 in a byte = $21 (:224); FallRate 0 (:225); head
+    // $21 + $1E = $3F (:239-241).
+    {
+        World w;
+        w.hm.set(0x10, 0x10, 0x02);
+        w.player(0x10, 0x10, 8, 8, 0x05);
+        w.r.sb(kPlayer + off::FallRate, 0x0A);
+        SetPlayerArrivalZ(w.r, 3, 0);
+        CHECK_EQ(w.w(kPlayer + off::Z), 0x21);
+        CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 0x3F);
+        CHECK_EQ(w.b(kPlayer + off::FallRate), 0x00);
+    }
+    // Mode 0 (a door): Z $35 over FloorHeight $10 keeps its $25 (:229-232) over the new floor,
+    // cell height 3 -> $30 (:233-234): Z $55, FloorHeight $30; FallRate kept (:235); head $73
+    {
+        World w;
+        w.hm.set(0x10, 0x10, 0x03);
+        w.player(0x10, 0x10, 8, 8, 0x35);
+        w.r.sb(kPlayer + off::FloorHeight, 0x10);
+        w.r.sb(kPlayer + off::FallRate, 0x07);
+        SetPlayerArrivalZ(w.r, 0, 0);
+        CHECK_EQ(w.w(kPlayer + off::Z), 0x55);
+        CHECK_EQ(w.b(kPlayer + off::FloorHeight), 0x30);
+        CHECK_EQ(w.b(kPlayer + off::FallRate), 0x07);
+        CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 0x73);
+    }
+    // Mode 2 (an elevator): Z $E1 in a room whose top was $E0 (d3): d2 = 1 (:211-212); the cell's
+    // height byte 1 << 4 = $10 is FloorHeight (:213-216); Z $10 + 1 + 7 = $18 (:217-220, :238);
+    // FallRate kept; head $18 + $1E = $36
+    {
+        World w;
+        w.hm.set(0x10, 0x10, 0x01);
+        w.player(0x10, 0x10, 8, 8, 0xE1);
+        w.r.sb(kPlayer + off::FallRate, 0x03);
+        SetPlayerArrivalZ(w.r, 2, 0xE0);
+        CHECK_EQ(w.w(kPlayer + off::Z), 0x18);
+        CHECK_EQ(w.b(kPlayer + off::FloorHeight), 0x10);
+        CHECK_EQ(w.b(kPlayer + off::FallRate), 0x03);
+        CHECK_EQ(w.w(kPlayer + off::HitBoxZEnd), 0x36);
+    }
 }
 
 static void test_FloorTransitions() {
@@ -775,6 +857,275 @@ static void test_FloorTransitions() {
     // $40 <= $40 -> none (:313-315)
     l.r.sw(kPlayer + off::Z, 0x40);
     CHECK(ProcessFloorTypeRiding(l.r).kind == FloorTransition::None);
+}
+
+// The floors that lead to other rooms, floortypes.asm:64-225, with PlaybackInput
+// (playbackinput.asm:7-22), ProcessControlScript (gameloop.asm:69-104) and CheckForDoorNE/NW
+// (doors.asm:15-100). The InputPlayback bytes here are test data of the table's shape (sequences
+// 0-3, each to its $80): the scenarios read the release's from its ROM.
+static bool LoggedSound(const Ram& r, uint8_t id) {
+    for (const std::string& e : r.log) if (e == "Sound:" + std::to_string(id)) return true;
+    return false;
+}
+static void test_DoorFloors() {
+    const std::vector<uint8_t> playback = {0x0A, 0x12, 0x80, 0x05, 0x11, 0x80, 0x09, 0x11, 0x80, 0x06, 0x12, 0x80};
+    {
+        // NE doorway at ($10,$10), level 0: only once SubY is under 7 (:65-66 bcc), then the walk
+        // through (sequence 2, :73-76), the latch and the turn (:129-130) and SND_Door (:146-147)
+        World w;
+        w.r.inputPlayback = playback;
+        w.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR_NE);
+        w.player(0x10, 0x10, 8, 7);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        CHECK(w.r.log.empty());
+        w.player(0x10, 0x10, 8, 6);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::Door);
+        CHECK(LoggedSound(w.r, SND_Door));
+        CHECK(!LoggedSound(w.r, SND_DoorLock));
+        CHECK_EQ(w.r.controllerPlayback, 0x0911);
+        CHECK_EQ(w.r.prevGroundHeight, FLOOR_DOOR_NE);
+        CHECK(w.r.playerStatus & (1 << STATUS_FLIP_DIR));
+        // The walk: 16 frames of up-right, then the pad's again as the $80 ends it (:77-79, :91)
+        int held = 0;
+        for (int f = 0; f < 20; ++f) {
+            ProcessControlScript(w.r, CTRLBF_B);
+            if (w.r.controller1 == 0x09) ++held;
+        }
+        CHECK_EQ(held, 16);
+        CHECK_EQ(w.r.controllerPlayback, 0);
+        CHECK_EQ(w.r.controller1, CTRLBF_B);
+    }
+    {
+        // A door's graphic: the run of NE door cells back along -X to its near corner ($0F,$10),
+        // whose DoorTable entry is found: SND_DoorLock, then Sleep 6 (:67-70), so DoorWarp's sound
+        // comes after the frame's VBlank
+        World w;
+        w.r.inputPlayback = playback;
+        w.hm.set(0x0F, 0x10, 0x00, FLOOR_DOOR_NE);
+        w.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR_NE);
+        int asked_x = -1, asked_y = -1;
+        // (size 1, DoorSizes' {4, 1}: two columns of four blocks)
+        w.r.doorAt = [&](uint8_t x, uint8_t y) { asked_x = x; asked_y = y; return x == 0x0F && y == 0x10 ? 1 : -1; };
+        std::vector<uint16_t> cleared;
+        w.r.clearForegroundBlock = [&](uint16_t offset) { cleared.push_back(offset); };
+        w.player(0x10, 0x10, 8, 2);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::Door);
+        CHECK_EQ(asked_x, 0x0F);
+        CHECK_EQ(asked_y, 0x10);
+        CHECK(LoggedSound(w.r, SND_DoorLock));
+        CHECK(!LoggedSound(w.r, SND_Door));
+        // _doorFound (doors.asm:103-133): the first block at row $10 - 4 - 0 (NE: + 0) = $0C and
+        // column $0F - 4 - 0 + 1 = $0C, so $0C * $94 + $0C * 2; ClearDoorColumn's blocks $96 apart up
+        // the column, the next column 2 bytes on (NE's d5)
+        const std::vector<uint16_t> door_blocks{0x708, 0x79E, 0x834, 0x8CA, 0x70A, 0x7A0, 0x836, 0x8CC};
+        CHECK(cleared == door_blocks);
+    }
+    {
+        // NW: the run back along -Y to the corner ($10,$0F) at level 2, size 0 (one column of four);
+        // row $0F - 4 - 2 + 1 = $0A, column $10 - 4 - 2 + 1 = $0B
+        World w;
+        w.r.inputPlayback = playback;
+        w.hm.set(0x10, 0x0F, 0x02, FLOOR_DOOR_NW);
+        w.hm.set(0x10, 0x10, 0x02, FLOOR_DOOR_NW);
+        w.r.doorAt = [&](uint8_t x, uint8_t y) { return x == 0x10 && y == 0x0F ? 0 : -1; };
+        std::vector<uint16_t> cleared;
+        w.r.clearForegroundBlock = [&](uint16_t offset) { cleared.push_back(offset); };
+        w.player(0x10, 0x10, 2, 8, 0x20);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::Door);
+        const std::vector<uint16_t> door_blocks{0x5DE, 0x674, 0x70A, 0x7A0};
+        CHECK(cleared == door_blocks);
+        CHECK(LoggedSound(w.r, SND_DoorLock));
+    }
+    {
+        // NW doorway: SubX under 7 (:116-117); sequence 1 whatever the playback (:124-125)
+        World w;
+        w.r.inputPlayback = playback;
+        w.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR_NW);
+        w.player(0x10, 0x10, 7, 8);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        w.player(0x10, 0x10, 6, 8);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::Door);
+        CHECK_EQ(w.r.controllerPlayback, 0x0511);
+    }
+    {
+        // SE opening: past SubX 9 (:80-81 bls) facing SE (:82-85): no room change, the walk out
+        // (sequence 0) and the turn; the latch first (:86)
+        World w;
+        w.r.inputPlayback = playback;
+        w.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR_SE);
+        w.player(0x10, 0x10, 9, 8, 0, DIR_SE);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        CHECK_EQ(w.r.controllerPlayback, 0);
+        w.player(0x10, 0x10, 10, 8, 0, DIR_NE);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        CHECK_EQ(w.r.controllerPlayback, 0);
+        w.player(0x10, 0x10, 10, 8, 0, DIR_SE);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        CHECK_EQ(w.r.controllerPlayback, 0x0A12);
+        CHECK_EQ(w.r.prevGroundHeight, FLOOR_DOOR_SE);
+        CHECK(w.r.playerStatus & (1 << STATUS_FLIP_DIR));
+        // A cutscene's held input ($00FE): latched, but no walk and no turn (:87-88)
+        World h;
+        h.r.inputPlayback = playback;
+        h.hm.set(0x10, 0x10, 0x00, FLOOR_LOCKED_DOOR_SE);
+        h.player(0x10, 0x10, 10, 8, 0, DIR_SE);
+        h.r.controllerPlayback = 0x00FE;
+        CHECK(ProcessFloorType(h.r).kind == FloorTransition::None);
+        CHECK_EQ(h.r.controllerPlayback, 0x00FE);
+        CHECK_EQ(h.r.prevGroundHeight, FLOOR_LOCKED_DOOR_SE);
+        CHECK(!(h.r.playerStatus & (1 << STATUS_FLIP_DIR)));
+    }
+    {
+        // SW opening (:96-110): held input skips the walk only; latch and turn either way
+        World w;
+        w.r.inputPlayback = playback;
+        w.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR_SW);
+        w.player(0x10, 0x10, 8, 10, 0, DIR_SW);
+        w.r.controllerPlayback = 0x00FE;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        CHECK_EQ(w.r.controllerPlayback, 0x00FE);
+        CHECK(w.r.playerStatus & (1 << STATUS_FLIP_DIR));
+        w.r.controllerPlayback = 0;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        CHECK_EQ(w.r.controllerPlayback, 0x0612);
+    }
+    {
+        // FLOOR_DOOR: when the walk has 2 frames left (:188-189), unless the last floor latched
+        // was a warp pad (:207-210)
+        World w;
+        w.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR);
+        w.player(0x10, 0x10);
+        w.r.controllerPlayback = 0x0603;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        w.r.controllerPlayback = 0x0602;
+        w.r.prevGroundHeight = FLOOR_WARP;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        w.r.prevGroundHeight = FLOOR_DOOR_SW;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::Door);
+        CHECK_EQ(w.r.prevGroundHeight, FLOOR_DOOR);
+        // Held input: not if the last floor latched was a doorway's (_chkCameFromDoor :176-183)
+        w.r.log.clear();
+        w.r.controllerPlayback = 0x00FE;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        w.r.prevGroundHeight = FLOOR_DOOR_SE;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::Door);
+    }
+    {
+        // The edge exits: SubY (NE) or SubX (NW) under 8 (:195-202), not off a warp pad
+        World w;
+        w.hm.set(0x10, 0x10, 0x00, FLOOR_WARP_NE);
+        w.player(0x10, 0x10, 8, 8);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        w.player(0x10, 0x10, 8, 7);
+        w.r.prevGroundHeight = FLOOR_WARP;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        w.r.prevGroundHeight = 0;
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::Door);
+        World n;
+        n.hm.set(0x10, 0x10, 0x00, FLOOR_WARP_NW);
+        n.player(0x10, 0x10, 8, 3);
+        CHECK(ProcessFloorType(n.r).kind == FloorTransition::None);
+        n.player(0x10, 0x10, 7, 3);
+        CHECK(ProcessFloorType(n.r).kind == FloorTransition::Door);
+    }
+    {
+        // Stairs and warp pads: only standing on them (_chkStandingOnFloor :534-545)
+        World w;
+        w.hm.set(0x10, 0x10, 0x01, FLOOR_STAIRS);
+        w.player(0x10, 0x10, 8, 8, 0x11);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+        w.player(0x10, 0x10, 8, 8, 0x10);
+        CHECK(ProcessFloorType(w.r).kind == FloorTransition::Stairs);
+        CHECK(LoggedSound(w.r, SND_Door));
+        World p;
+        p.hm.set(0x10, 0x10, 0x00, FLOOR_WARP);
+        p.player(0x10, 0x10);
+        CHECK(ProcessFloorType(p.r).kind == FloorTransition::WarpPad);
+        CHECK(LoggedSound(p.r, SND_WarpPad));
+        CHECK_EQ(p.r.prevGroundHeight, FLOOR_WARP);
+        CHECK(ProcessFloorType(p.r).kind == FloorTransition::None);  // latched: not again (:218-221)
+        World t;
+        t.hm.set(0x10, 0x10, 0x00, FLOOR_WARP);
+        t.player(0x10, 0x10);
+        t.r.treeWarpMusic = true;  // the tree warp's effect instead (:255-257)
+        CHECK(ProcessFloorType(t.r).kind == FloorTransition::WarpPad);
+        CHECK(!LoggedSound(t.r, SND_WarpPad));
+        // A pad under a player who isn't standing on it (Z $04 over level 0): nothing, not even the
+        // latch (:222-223 come before :224)
+        World a;
+        a.hm.set(0x10, 0x10, 0x00, FLOOR_WARP);
+        a.player(0x10, 0x10, 8, 8, 0x04);
+        a.r.prevGroundHeight = FLOOR_DOOR_SW;
+        CHECK(ProcessFloorType(a.r).kind == FloorTransition::None);
+        CHECK_EQ(a.r.prevGroundHeight, FLOOR_DOOR_SW);
+        CHECK(a.r.log.empty());
+    }
+    {
+        // SW opening past SubY 9 but not facing SW (:99-102): no walk, no latch, no turn
+        for (uint8_t dir : {DIR_NE, DIR_SE, DIR_NW}) {
+            World w;
+            w.r.inputPlayback = playback;
+            w.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR_SW);
+            w.player(0x10, 0x10, 8, 10, 0, dir);
+            w.r.prevGroundHeight = FLOOR_DOOR_NE;
+            CHECK(ProcessFloorType(w.r).kind == FloorTransition::None);
+            CHECK_EQ(w.r.controllerPlayback, 0);
+            CHECK_EQ(w.r.prevGroundHeight, FLOOR_DOOR_NE);
+            CHECK(!(w.r.playerStatus & (1 << STATUS_FLIP_DIR)));
+        }
+    }
+    {
+        // Held input ($00FE) on the doorways: the NE one starts no walk (:73-74), the NW one has no
+        // such test and overwrites the hold with sequence 1 (:123-125); both go on through the door
+        World ne;
+        ne.r.inputPlayback = playback;
+        ne.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR_NE);
+        ne.player(0x10, 0x10, 8, 6);
+        ne.r.controllerPlayback = 0x00FE;
+        CHECK(ProcessFloorType(ne.r).kind == FloorTransition::Door);
+        CHECK_EQ(ne.r.controllerPlayback, 0x00FE);
+        CHECK(ne.r.playerStatus & (1 << STATUS_FLIP_DIR));
+        World nw;
+        nw.r.inputPlayback = playback;
+        nw.hm.set(0x10, 0x10, 0x00, FLOOR_DOOR_NW);
+        nw.player(0x10, 0x10, 6, 8);
+        nw.r.controllerPlayback = 0x00FE;
+        CHECK(ProcessFloorType(nw.r).kind == FloorTransition::Door);
+        CHECK_EQ(nw.r.controllerPlayback, 0x0511);
+        // The hold itself: the held buttons every frame, the timer never counted (gameloop.asm:72-74)
+        nw.r.controllerPlayback = 0x09FE;
+        for (int f = 0; f < 300; ++f) {
+            ProcessControlScript(nw.r, CTRLBF_B);
+            CHECK_EQ(nw.r.controller1, 0x09);
+        }
+        CHECK_EQ(nw.r.controllerPlayback, 0x09FE);
+    }
+    {
+        // A sequence of two pairs (a copy of InputPlayback's sequence 4, 0A 11 05 02 80, after the
+        // doors' four): the first pair's buttons for its $11 frames, the frame its timer runs out
+        // included; that frame loads the next pair from g_InputPlaybackAddr and moves it on
+        // (gameloop.asm:75-85); the second's for its 2 frames less the one that reads the $80, which
+        // gets the pad (:77-79, :91, :96)
+        World w;
+        w.r.inputPlayback = playback;
+        for (uint8_t b : {0x0A, 0x11, 0x05, 0x02, 0x80}) w.r.inputPlayback.push_back(b);
+        PlaybackInput(w.r, 4);
+        CHECK_EQ(w.r.controllerPlayback, 0x0A11);
+        CHECK_EQ(w.r.inputPlaybackAddr, 14);
+        std::vector<uint8_t> seen;
+        for (int f = 0; f < 21; ++f) {
+            ProcessControlScript(w.r, CTRLBF_B);
+            seen.push_back(w.r.controller1);
+            if (f == 16) {
+                CHECK_EQ(w.r.controllerPlayback, 0x0502);
+                CHECK_EQ(w.r.inputPlaybackAddr, 16);
+            }
+        }
+        for (int f = 0; f < 17; ++f) CHECK_EQ(seen[f], 0x0A);
+        CHECK_EQ(seen[17], 0x05);
+        for (int f = 18; f < 21; ++f) CHECK_EQ(seen[f], CTRLBF_B);
+        CHECK_EQ(w.r.controllerPlayback, 0);
+    }
 }
 
 static void test_PickUp() {
@@ -995,6 +1346,31 @@ static void test_Talk() {
     CHECK(CheckTalk(nr.r, nr.c).event == ActionEvent::None);
 }
 
+// LoadSprites' dirty bits (spriterender.asm:96-201): every sprite it visits ends with RF_LAYOUT_DIRTY
+// clear, and AC_FRAME_DIRTY clear but for one SF_HIDDEN with RF_LAYOUT_DIRTY set (_offScreen lists
+// it without clearing that, :179-182; LoadSpriteFrames skips a hidden one, :197-198)
+static void test_LoadSpritesDirty() {
+    World w;
+    w.player();
+    uint32_t a[4];
+    for (int k = 0; k < 4; ++k) a[k] = w.sprite(k + 1, at(uint8_t(0x10 + 2 * k), 0x10));
+    w.r.Terminate(5);
+    for (int k = 0; k < 4; ++k) {
+        w.r.sb(a[k] + off::AnimCtrl, uint8_t(w.b(a[k] + off::AnimCtrl) | 0x80));
+        w.r.sb(a[k] + off::RenderFlags, uint8_t((k & 1) ? 0x80 : 0));         // RF_LAYOUT_DIRTY: 1, 3
+        w.r.sb(a[k] + off::StateFlags, uint8_t((k & 2) ? 1 << SF_HIDDEN : 0));  // SF_HIDDEN: 2, 3
+    }
+    w.r.sb(kPlayer + off::AnimCtrl, uint8_t(w.b(kPlayer + off::AnimCtrl) | 0x80));
+    w.r.sb(kPlayer + off::RenderFlags, 0x80);
+    LoadSpritesClearDirty(w.r);
+    CHECK_EQ(w.b(kPlayer + off::AnimCtrl) & 0x80, 0);
+    CHECK_EQ(w.b(kPlayer + off::RenderFlags) & 0x80, 0);
+    for (int k = 0; k < 4; ++k) {
+        CHECK_EQ(w.b(a[k] + off::RenderFlags) & 0x80, 0);
+        CHECK_EQ(w.b(a[k] + off::AnimCtrl) & 0x80, k == 3 ? 0x80 : 0);
+    }
+}
+
 static void test_Signs() {
     struct Case { uint8_t type, dir; bool sign; uint8_t id; };
     // Bank A $11-$18 (:773-789): NW1-4 need dir $00, NE1-4 need dir $C0; id = (type-1) & 3.
@@ -1090,10 +1466,13 @@ int main() {
     test_MoveWithPlatform_raft();
     test_ResetSpriteActions();
     test_InitSpritePositions();
+    test_SetPlayerArrivalZ();
     test_FloorTransitions();
+    test_DoorFloors();
     test_PickUp();
     test_Chest();
     test_Talk();
+    test_LoadSpritesDirty();
     test_Signs();
     test_ActionButtonGating();
     test_ProcessJumpAndFall();

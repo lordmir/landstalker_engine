@@ -89,9 +89,16 @@ namespace GameRules
         state.inventory.Add(item);
     }
 
-    void OnRoomLoad(GameState& state, std::optional<uint16_t> visit_flag)
+    void ClearRoomScratch(GameState& state)
     {
         state.flags.SetByte(state.rules->scratch_flag_byte, 0);
+        // The engine's room-lifetime values start again (their declared initial values)
+        state.transient.room_values.clear();
+    }
+
+    void OnRoomLoad(GameState& state, std::optional<uint16_t> visit_flag)
+    {
+        ClearRoomScratch(state);
         if (state.flags.IsSet(state.rules->duel_flag))
         {
             state.flags.Clear(state.rules->duel_flag);
@@ -146,6 +153,11 @@ namespace GameRules
                 else if (!lifestock_flag)
                 {
                     hides.life_stock_without_flag = true;
+                    // tst.w (DebugModeEnable).w; bmi.s _setBehaviour: the beeps unless negative
+                    if (static_cast<int16_t>(state.rules->debug_mode_enable) >= 0)
+                    {
+                        ++hides.life_stock_alarms;
+                    }
                 }
                 else
                 {

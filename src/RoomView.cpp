@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -17,6 +18,47 @@ namespace
     // The Nole warp's stars rise from the middle of the game's screen, (160, 112), which is 8 pixels
     // below the player's anchor, where the camera keeps it (160, 104)
     constexpr int STAR_CENTRE_BELOW_ANCHOR = 8;
+
+    // The room as the view draws it: room, with the blocks of its view masks (RoomViewMask) in each
+    // layer they mask blank (block 0: every block's square in a layer is its own, so that block's
+    // alone is left undrawn). The number of blocks blanked (each layer's cells once, those not
+    // blank already), in blanked (if given).
+    RoomGraphics WithViewMasks(const RoomGraphics& room, int* blanked = nullptr)
+    {
+        RoomGraphics out = room;
+        RoomMap& map = out.map;
+        int count = 0;
+        for (const bool foreground : {true, false})
+        {
+            std::vector<uint16_t>& cells = foreground ? map.foreground : map.background;
+            std::vector<uint8_t> done(cells.size(), 0);
+            for (const RoomViewMask& mask : room.view_masks)
+            {
+                if (!(foreground ? mask.foreground : mask.background))
+                {
+                    continue;
+                }
+                for (int y = std::max(mask.y, map.top); y < std::min(mask.y + mask.height, map.top + map.height); ++y)
+                {
+                    for (int x = std::max(mask.x, map.left); x < std::min(mask.x + mask.width, map.left + map.width); ++x)
+                    {
+                        const std::size_t cell = static_cast<std::size_t>(y - map.top) * map.width + (x - map.left);
+                        if (cell < cells.size() && !done[cell])
+                        {
+                            done[cell] = 1;
+                            count += cells[cell] != 0;
+                            cells[cell] = 0;
+                        }
+                    }
+                }
+            }
+        }
+        if (blanked)
+        {
+            *blanked = count;
+        }
+        return out;
+    }
 }
 
 RoomView::RoomView(std::shared_ptr<Graphics> graphics, float scale)
@@ -203,8 +245,13 @@ SDL_Texture* RoomView::CreateRgbaTexture(const RoomLayerImage& image, const Colo
     return texture;
 }
 
-void RoomView::SetRoom(const RoomGraphics& room)
+void RoomView::SetRoom(const RoomGraphics& given)
 {
+    // Drawn with its view masks' blocks left out, unless masking is off
+    int blanked = 0;
+    const std::optional<RoomGraphics> masked = mask_view && !given.view_masks.empty() ?
+        std::optional<RoomGraphics>(WithViewMasks(given, &blanked)) : std::nullopt;
+    const RoomGraphics& room = masked ? *masked : given;
     const Colours colours = ToColours(room.palette, darkness, 0, VisualEffect::Line::ROOM);
 
     // Make every part before replacing any, so a failure leaves the old room showing in its own
@@ -325,9 +372,170 @@ void RoomView::SetRoom(const RoomGraphics& room)
         }
     }
     SetPaletteColours(room_palette, room.palette, 0);
+    shown_map = room.map;
+    shown_map.heightmap.clear();
+    masked_blocks = blanked;
+    mask_setting_changed = false;
     width = GetRoomPixelWidth(room.map);
     height = GetRoomPixelHeight(room.map);
     CentreOn(width / 2, height / 2);
+}
+
+void RoomView::RefreshMap(const RoomGraphics& given)
+{
+    // The map as drawn: its view masks' blocks blank (and left so whatever the room's map holds there)
+    const std::optional<RoomGraphics> masked = mask_view && !given.view_masks.empty() ?
+        std::optional<RoomGraphics>(WithViewMasks(given)) : std::nullopt;
+    const RoomGraphics& room = masked ? *masked : given;
+    const RoomMap& map = room.map;
+    if (!layer_parts[0] || mask_setting_changed || map.left != shown_map.left || map.top != shown_map.top ||
+        map.width != shown_map.width || map.height != shown_map.height ||
+        map.foreground.size() != shown_map.foreground.size() || map.background.size() != shown_map.background.size())
+    {
+        const int x = centre_x, y = centre_y;
+        const bool had_room = layer_parts[0] != nullptr;
+        SetRoom(given);
+        if (had_room)
+        {
+            CentreOn(x, y);
+        }
+        return;
+    }
+    // Each part's layer and priority, in LayerPart's order
+    constexpr std::array<std::pair<RoomLayer, TilePriority>, LAYER_PART_COUNT> parts{{
+        {RoomLayer::BACKGROUND, TilePriority::LOW},
+        {RoomLayer::FOREGROUND, TilePriority::LOW},
+        {RoomLayer::BACKGROUND, TilePriority::HIGH},
+        {RoomLayer::FOREGROUND, TilePriority::HIGH},
+    }};
+    bool changed = false;
+    for (std::size_t part = 0; part < LAYER_PART_COUNT; ++part)
+    {
+        const auto [layer, priority] = parts[part];
+        const auto& cells = layer == RoomLayer::FOREGROUND ? map.foreground : map.background;
+        const auto& shown = layer == RoomLayer::FOREGROUND ? shown_map.foreground : shown_map.background;
+        for (std::size_t cell = 0; cell < cells.size(); ++cell)
+        {
+            if (cells[cell] == shown[cell])
+            {
+                continue;
+            }
+            changed = true;
+            const int x = static_cast<int>(cell % static_cast<std::size_t>(map.width));
+            const int y = static_cast<int>(cell / static_cast<std::size_t>(map.width));
+            RoomLayerImage block = ComposeRoomBlock(room, layer, priority, x, y);
+            // Its animated tiles at the frame their animation shows (frame 0 is the tileset's own)
+            if (cells[cell] < room.blocks.size())
+            {
+                for (const AnimatedTiles& tiles : animated)
+                {
+                    const RoomTileAnimation& animation = tiles.animation;
+                    if (tiles.frame == 0)
+                    {
+                        continue;
+                    }
+                    const RoomBlock& drawn = room.blocks[cells[cell]];
+                    for (int t = 0; t < 4; ++t)
+                    {
+                        const uint16_t word = drawn.tiles[t];
+                        const bool high = (word & RoomBlock::PRIORITY) != 0;
+                        const int index = word & RoomBlock::INDEX_MASK;
+                        if (high != (priority == TilePriority::HIGH) || index < animation.first_tile ||
+                            index >= animation.first_tile + animation.tile_count)
+                        {
+                            continue;
+                        }
+                        const std::size_t tile = static_cast<std::size_t>(tiles.frame) * animation.tile_count + (index - animation.first_tile);
+                        if (tile < animation.frames.tiles.size())
+                        {
+                            RedrawRoomTile(block, animation.frames.tiles[tile], RoomTilePlacement{(t % 2) * (ROOM_BLOCK_PIXELS / 2), (t / 2) * (ROOM_BLOCK_PIXELS / 2), word});
+                        }
+                    }
+                }
+            }
+            const SDL_Rect square{GetBlockPixelX(map, x, y, layer), GetBlockPixelY(map, x, y), ROOM_BLOCK_PIXELS, ROOM_BLOCK_PIXELS};
+            RoomLayerImage& image = layer_images[part];
+            if (!image.pixels.empty())
+            {
+                for (int row = 0; row < square.h; ++row)
+                {
+                    const int iy = square.y + row;
+                    for (int col = 0; col < square.w && iy >= 0 && iy < image.height; ++col)
+                    {
+                        const int ix = square.x + col;
+                        if (ix >= 0 && ix < image.width)
+                        {
+                            image.pixels[static_cast<std::size_t>(iy) * image.width + ix] =
+                                block.pixels[static_cast<std::size_t>(row) * block.width + col];
+                        }
+                    }
+                }
+            }
+            SDL_Rect area;
+            const SDL_Rect whole{0, 0, width, height};
+            if (SDL_GetRectIntersection(&square, &whole, &area))
+            {
+                const uint8_t* first = block.pixels.data() + static_cast<std::size_t>(area.y - square.y) * block.width + (area.x - square.x);
+                if (!UploadLayerPixels(static_cast<LayerPart>(part), area, first, block.width))
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Unable to draw the room's changed blocks: %s", SDL_GetError());
+                }
+                // 32-bit textures colour the palette animations' colours again where they may be
+                if (!use_indexed && animated_colours != 0)
+                {
+                    SDL_Rect& colour_area = animated_colour_areas[part];
+                    if (colour_area.w == 0)
+                    {
+                        colour_area = area;
+                    }
+                    else
+                    {
+                        SDL_GetRectUnion(&colour_area, &area, &colour_area);
+                    }
+                }
+            }
+        }
+    }
+    if (!changed)
+    {
+        return;
+    }
+    shown_map.foreground = map.foreground;
+    shown_map.background = map.background;
+    // Where the tile animations' tiles are now, each at the frame it shows
+    std::vector<AnimatedTiles> now;
+    bool any_animated = false;
+    for (std::size_t i = 0; i < room.animations.size(); ++i)
+    {
+        AnimatedTiles& tiles = now.emplace_back();
+        tiles.animation = room.animations[i];
+        tiles.frame = i < animated.size() ? animated[i].frame : 0;
+        for (std::size_t part = 0; part < LAYER_PART_COUNT; ++part)
+        {
+            tiles.placements[part] = FindRoomLayerTiles(room, parts[part].first, parts[part].second,
+                                                        tiles.animation.first_tile, tiles.animation.tile_count);
+            any_animated = any_animated || !tiles.placements[part].empty();
+        }
+    }
+    if (any_animated && layer_images[0].pixels.empty())
+    {
+        // The room's first animated tiles (8-bit textures keep no images without them): the images
+        // to draw them on, as the textures now show them (every frame 0: none was animated)
+        for (std::size_t part = 0; part < LAYER_PART_COUNT; ++part)
+        {
+            layer_images[part] = ComposeRoomLayer(room, parts[part].first, parts[part].second);
+        }
+    }
+    animated = any_animated ? std::move(now) : std::vector<AnimatedTiles>{};
+}
+
+void RoomView::SetViewMasking(bool on)
+{
+    if (on != mask_view)
+    {
+        mask_view = on;
+        mask_setting_changed = true;
+    }
 }
 
 void RoomView::SetTileFrames(const std::vector<int>& frames)
@@ -417,29 +625,29 @@ void RoomView::UpdateLayerPart(LayerPart part, const SDL_Rect& rect)
         return;
     }
     const uint8_t* first = image.pixels.data() + static_cast<std::size_t>(area.y) * image.width + area.x;
-    bool updated = false;
-    if (use_indexed)
-    {
-        updated = SDL_UpdateTexture(layer_parts[part], &area, first, image.width);
-    }
-    else
-    {
-        const Colours colours = ToColours(room_palette, darkness);
-        std::vector<SDL_Color> rgba(static_cast<std::size_t>(area.w) * area.h);
-        for (int y = 0; y < area.h; ++y)
-        {
-            for (int x = 0; x < area.w; ++x)
-            {
-                rgba[static_cast<std::size_t>(y) * area.w + x] = colours[first[static_cast<std::size_t>(y) * image.width + x]];
-            }
-        }
-        updated = SDL_UpdateTexture(layer_parts[part], &area, rgba.data(), area.w * static_cast<int>(sizeof(SDL_Color)));
-    }
-    if (!updated)
+    if (!UploadLayerPixels(part, area, first, image.width))
     {
         // The tiles show the wrong frame, but the game goes on
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Unable to animate the room's tiles: %s", SDL_GetError());
     }
+}
+
+bool RoomView::UploadLayerPixels(LayerPart part, const SDL_Rect& area, const uint8_t* pixels, int pitch)
+{
+    if (use_indexed)
+    {
+        return SDL_UpdateTexture(layer_parts[part], &area, pixels, pitch);
+    }
+    const Colours colours = ToColours(room_palette, darkness);
+    std::vector<SDL_Color> rgba(static_cast<std::size_t>(area.w) * area.h);
+    for (int y = 0; y < area.h; ++y)
+    {
+        for (int x = 0; x < area.w; ++x)
+        {
+            rgba[static_cast<std::size_t>(y) * area.w + x] = colours[pixels[static_cast<std::size_t>(y) * pitch + x]];
+        }
+    }
+    return SDL_UpdateTexture(layer_parts[part], &area, rgba.data(), area.w * static_cast<int>(sizeof(SDL_Color)));
 }
 
 void RoomView::Clear()
@@ -449,6 +657,8 @@ void RoomView::Clear()
     animated.clear();
     animated_colours = 0;
     animated_colour_areas = {};
+    shown_map = RoomMap{};
+    masked_blocks = 0;
     HideSprites();
     width = 0;
     height = 0;

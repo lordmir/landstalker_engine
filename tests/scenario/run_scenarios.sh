@@ -1,8 +1,10 @@
 #!/bin/sh
 # Runs the scenarios (scenarios/*.yaml) on the engine and the reference model, for each archive
 # given: snapshots of the scenarios' rooms for the model first (snapshot.py, with the release's ROM
-# from the disassembly), into a scratch directory, then scenario_test. The archives and ROMs are the
-# user's; nothing is written beside them.
+# from the disassembly), into a scratch directory, then scenario_test (given each release's ROM too:
+# the model runs its trigger handlers for WaitForCondition, and its room actions, DoCustomRoomActions,
+# as each room loads). The archives and ROMs are the user's;
+# nothing is written beside them.
 #
 #   run_scenarios.sh BUILD_DIR DISASM_DIR WORK_DIR RELEASE=ARCHIVE.zip... [LONG=ARCHIVE.zip] [-- ARG...]
 #
@@ -41,6 +43,8 @@ for pair in "$@"; do
     set -- "$@" --archive "$pair"
     if [ "$name" != LONG ]; then
         python3 "$here/snapshot.py" "$archive" "$disasm" "$name" "$work/snapshots/$name" "$here"/scenarios/*.yaml
+        # The release's ROM, whose trigger handlers the model runs for WaitForCondition
+        set -- "$@" --rom "$name=$disasm/landstalker_$(echo "$name" | tr '[:upper:]' '[:lower:]').bin"
     fi
 done
 # Scenario files among the extra arguments replace the full list

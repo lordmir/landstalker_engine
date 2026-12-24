@@ -79,9 +79,20 @@ private:
     void ExportMap(const FileSink& sink, const std::string& name) const;
     void ExportRoom(const FileSink& sink, const Landstalker::Room& room) const;
     void ExportRoomList(const FileSink& sink) const;
+    // Throws unless liblandstalker could read the room transitions (RoomData::
+    // GetRoomTransitionsError) and room's (or every room's) transition flags are the state's
+    void CheckRoomTransitions(std::optional<uint16_t> room) const;
     // rooms/room_effects.yaml: what the game does in particular rooms, which it keeps as its code's
     // operands (liblandstalker's RoomData::GetRoomEffectsYaml)
     void ExportRoomEffects(const FileSink& sink) const;
+    // rooms/room_actions.yaml (ScriptData::GetRoomActionsYaml)
+    void ExportRoomActions(const FileSink& sink) const;
+    // rooms/view_masks.yaml: the blocks a view bigger than the game's screen leaves out, not the
+    // game's data: liblandstalker's list for the game's rooms (ViewMasks::ForGame)
+    void ExportViewMasks(const FileSink& sink) const;
+    // rooms/tile_swaps.yaml: what the code that applies the rooms' tile swaps keeps as its operands,
+    // the tree warp's gate flag and swap (RoomData::GetTileSwapRulesYaml)
+    void ExportTileSwapRules(const FileSink& sink) const;
     // The lava's colour steps (LavaPaletteRotation), which the room effects' palette animation names
     void ExportPaletteAnimation(const FileSink& sink) const;
     // The Nole warp's colour steps (KazaltWarpPalette), which the effect writes to the room's colours
@@ -123,9 +134,15 @@ private:
     // aren't the game's 1024, or one holds a command only the game's code sets (IsArchiveBehaviourCommand),
     // or they don't pack as the game's tables do.
     void ExportBehaviours(const FileSink& sink) const;
+    // entities/behaviours/conditions/: conditions.yaml and Condition<NNN>.yaml, the conditions
+    // WaitForCondition waits on (ScriptData::GetConditionsYaml), written with the behaviours
+    void ExportConditions(const FileSink& sink) const;
     // entities/enemy_ai.yaml: the entity types with enemy AI, which the game keeps as a table in its
     // code (SpriteData::GetEnemyAiTypesYaml)
     void ExportEnemyAiTypes(const FileSink& sink) const;
+    // entities/behaviour_rules.yaml: what the behaviour commands' handlers keep as their code's
+    // operands, the switch's sound (SpriteData::GetBehaviourCodeRulesYaml)
+    void ExportBehaviourCodeRules(const FileSink& sink) const;
 
     // The loaded parts the files are made from: throw, saying what went wrong, if one couldn't be loaded
     std::shared_ptr<Landstalker::RoomData> GetRoomData() const;

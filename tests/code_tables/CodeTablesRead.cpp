@@ -16,7 +16,24 @@
 //   and the archive's room effects (extract_assets' AssetExporter) are refused, naming it;
 // - the exporter refuses, saying why, values liblandstalker reads but the engine can't use (a room
 //   music track that is neither music nor a driver command, a room's music index past the table, a
-//   colour list without the empty slot's item 0), which the engine would refuse on reading.
+//   colour list without the empty slot's item 0), which the engine would refuse on reading;
+// - the room transitions (RoomTransitionLookup, which the rooms' flags.room_transitions carry, each
+//   entry with its place in the table): each release's table, its 580 bytes, the same in the rooms'
+//   lists merged by their places; CheckForRoomTransition and GetOriginalRoomNum recognised from the
+//   ROM and the disassembly, and a ROM whose code differs (a byte of either routine, a lea not
+//   reaching the table) or whose table has a flag bit past 7 refused, saying why; the rooms' YAML
+//   imported back unchanged keeps the table; an edit of one room's list keeps the table's order
+//   (the chain 59 to 60 to 61 still works), and one out of order, or whose orders aren't the places
+//   the import gives its entries, is refused;
+// - the state commands' code values (SpriteData::GetBehaviourCodeRules: EB_ActivateSwitch's sound;
+//   RoomData::GetTileSwapRules: CheckTreeWarpFlags' gate flag and swap, and whether DoTileSwap clears
+//   its block copy queue, FIX_TS_GLITCH: all but JP and the beta) the same from each ROM and
+//   the disassembly; a changed gate flag read as it is; code the read doesn't know (the trap
+//   replaced, the gate's btst replaced, a swap id that is no multiple of 8) gives no rules, saying
+//   why; DoTileSwap's start patched to the other build's reads as that build (the code decides, not
+//   the release), and in a copy of the US disassembly build.yaml's FIX_TS_GLITCH, else the entry
+//   point's BUILDOPTS header, decides it, and with neither giving it, or the clear not under
+//   if FIX_TS_GLITCH, there are no rules, the error naming FIX_TS_GLITCH.
 //
 //   code_tables_read_test DISASSEMBLY_DIR
 //
@@ -27,9 +44,12 @@
 
 #include "../collision/Check.h"
 
+#include "../RoomTransitionLookup.h"
 #include "AssetExporter.h"
 
+#include <landstalker/3d_maps/RoomToYaml.h>
 #include <landstalker/main/AsmUtils.h>
+#include <landstalker/main/GameData.h>
 #include <landstalker/main/Rom.h>
 #include <landstalker/main/RomLabels.h>
 #include <landstalker/main/RoomData.h>
@@ -42,6 +62,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -174,6 +195,88 @@ namespace
                      [&](Rom& r) { r.write<uint8_t>(13, armour_items.end - 1); }, NoEquipment);
     }
 
+    // EB_ActivateSwitch's trap #0; dc.w SND_Switch (spritebehaviours.asm), and CheckTreeWarpFlags'
+    // TestFlag FLAG_TREE_WARPS_OPEN and move.b #$08,d0 (mapflagchanges.asm, flags.inc): the swap
+    // id 8 is trigger 0
+    constexpr uint16_t SWITCH_SOUND = 0x6C;
+    constexpr uint16_t TREE_WARPS_OPEN = 0x127;
+    constexpr uint8_t TREE_WARP_TRIGGER = 0;
+
+    void CheckStateCommandValues(const RoomData& rooms, const SpriteData& sprites, const std::string& release, const std::string& what)
+    {
+        const auto& code = sprites.GetBehaviourCodeRules();
+        CHECK_MSG(code && code->switch_sound == SWITCH_SOUND && sprites.GetBehaviourCodeRulesError().empty(),
+                  Name(release, what + ": switch sound (" + sprites.GetBehaviourCodeRulesError() + ")"));
+        const auto& swaps = rooms.GetTileSwapRules();
+        CHECK_MSG(swaps && swaps->tree_warp_gate_flag == TREE_WARPS_OPEN && swaps->tree_warp_trigger == TREE_WARP_TRIGGER &&
+                      rooms.GetTileSwapRulesError().empty(),
+                  Name(release, what + ": tree warp gate flag and swap (" + rooms.GetTileSwapRulesError() + ")"));
+        // FIX_TS_GLITCH (build.yaml): DoTileSwap clears the block copy queue in all but the
+        // Japanese release and the beta
+        const bool clears = release != "jp" && release != "beta";
+        CHECK_MSG(swaps && swaps->clears_pending_block_copies == clears,
+                  Name(release, what + std::string(": DoTileSwap ") + (clears ? "clears" : "doesn't clear") + " the block copy queue"));
+    }
+
+    void CheckStateCommandPatches(const Rom& rom, const std::string& release)
+    {
+        const uint32_t activate = rom.get_section(LS::SWITCH_SOUND_CODE).begin;
+        const uint32_t tree = rom.get_section(LR::TREE_WARP_SWAP_CODE).begin;
+        const auto no_switch = [](const RoomData&, const SpriteData& sprites)
+        { return !sprites.GetBehaviourCodeRules() && !sprites.GetBehaviourCodeRulesError().empty(); };
+        const auto no_tree = [](const RoomData& rooms, const SpriteData&)
+        { return !rooms.GetTileSwapRules() && !rooms.GetTileSwapRulesError().empty(); };
+        // bsr.w EB_TurnSW, bsr.w RefreshSpriteFacing, trap #0 (+8), dc.w sound (+10), bra.w
+        CheckRefused(rom, release, "EB_ActivateSwitch without its trap gives no switch sound",
+                     [&](Rom& r) { r.write<uint16_t>(NOP, activate + 8); }, no_switch);
+        CheckRefused(rom, release, "EB_ActivateSwitch ending in rts gives no switch sound",
+                     [&](Rom& r) { r.write<uint16_t>(0x4E75, activate + 12); }, no_switch);
+        // lea (+0), btst #bit,(abs).l (+4: its bit +6, its address +8) ... move.b #$08,d0 (+54)
+        CheckRefused(rom, release, "CheckTreeWarpFlags without its gate's btst gives no tile swap rules",
+                     [&](Rom& r) { r.write<uint16_t>(NOP, tree + 4); }, no_tree);
+        CheckRefused(rom, release, "a tree warp swap id of 9 gives no tile swap rules",
+                     [&](Rom& r) { r.write<uint16_t>(0x0009, tree + 56); }, no_tree);
+        // DoTileSwap: move.b (+0) ... then clr.b (+10) or movem.w (+10)
+        const uint32_t swap = rom.get_address(LR::DO_TILE_SWAP_CODE);
+        CheckRefused(rom, release, "DoTileSwap without its queue save gives no tile swap rules",
+                     [&](Rom& r) { r.write<uint16_t>(NOP, swap); }, no_tree);
+        CheckRefused(rom, release, "DoTileSwap with neither build's next instruction gives no tile swap rules",
+                     [&](Rom& r) { r.write<uint16_t>(NOP, swap + 10); }, no_tree);
+        // The queue clear is the code's, not the release's: the other build's instructions at +10
+        // (clr.b (g_PendingBlockCopies).l; movem.w d0,-(sp), or movem.w alone) read as that build
+        {
+            Rom other(rom);
+            const bool clears = rom.read<uint16_t>(swap + 10) == 0x4239;
+            if (clears)
+            {
+                other.write<uint16_t>(0x48A7, swap + 10);
+                other.write<uint16_t>(0x8000, swap + 12);
+            }
+            else
+            {
+                const std::array<uint16_t, 5> clear_then_push = {0x4239, 0x00FF, 0x1128, 0x48A7, 0x8000};
+                for (std::size_t i = 0; i < clear_then_push.size(); ++i)
+                {
+                    other.write<uint16_t>(clear_then_push[i], static_cast<uint32_t>(swap + 10 + 2 * i));
+                }
+            }
+            const RoomData other_rooms(other);
+            const auto& other_rules = other_rooms.GetTileSwapRules();
+            CHECK_MSG(other_rules && other_rules->clears_pending_block_copies == !clears,
+                      Name(release, std::string("DoTileSwap patched to the other build's start reads as ") +
+                                        (clears ? "not clearing" : "clearing") + " the block copy queue (" +
+                                        other_rooms.GetTileSwapRulesError() + ")"));
+        }
+        // The gate flag and the swap as the code has them, whatever they are
+        Rom changed(rom);
+        changed.write<uint16_t>(6, tree + 6);
+        changed.write<uint16_t>(0x0018, tree + 56);
+        const RoomData rooms(changed);
+        const auto& rules = rooms.GetTileSwapRules();
+        CHECK_MSG(rules && rules->tree_warp_gate_flag == TREE_WARPS_OPEN - 1 && rules->tree_warp_trigger == 2,
+                  Name(release, "a changed gate flag and swap are read as the code has them (" + rooms.GetTileSwapRulesError() + ")"));
+    }
+
     template <class Data>
     void CheckApply(Data& data, const std::function<bool(Data&, const std::string&, std::string*)>& apply,
                     const std::function<std::string(const Data&)>& get, const std::string& yaml, bool accept, const std::string& what)
@@ -197,6 +300,200 @@ namespace
             text.replace(at, from.size(), to);
         }
         return text;
+    }
+
+    // RoomTransitionLookup as the rooms' lists give it: each room's GetTransitions, put at its
+    // GetTransitionPositions (every place given once, and the same entry from each of its rooms)
+    RoomTransitions MergedTransitions(const RoomData& data, bool& consistent)
+    {
+        std::map<std::size_t, RoomTransition> table;
+        consistent = true;
+        for (const auto& room : data.GetRoomlist())
+        {
+            const auto list = data.GetTransitions(room->index);
+            const auto places = data.GetTransitionPositions(room->index);
+            consistent = consistent && list.size() == places.size();
+            for (std::size_t i = 0; i < list.size() && i < places.size(); ++i)
+            {
+                const RoomTransition entry{list[i].src_rm, list[i].dst_rm, list[i].flag};
+                const auto [at, added] = table.emplace(places[i], entry);
+                consistent = consistent && at->second == entry && (i == 0 || places[i] > places[i - 1]);
+            }
+        }
+        RoomTransitions out;
+        for (const auto& [place, entry] : table)
+        {
+            consistent = consistent && place == out.size();
+            out.push_back(entry);
+        }
+        return out;
+    }
+
+    // The table's bytes as the game reads them (roomwarps.asm:286-338)
+    std::vector<uint8_t> TransitionBytes(const RoomTransitions& table)
+    {
+        std::vector<uint8_t> bytes;
+        for (const RoomTransition& entry : table)
+        {
+            for (const int value : {entry.room >> 8, entry.room & 0xFF, entry.variant >> 8, entry.variant & 0xFF, entry.flag >> 3, entry.flag & 7})
+            {
+                bytes.push_back(static_cast<uint8_t>(value));
+            }
+        }
+        bytes.insert(bytes.end(), {0xFF, 0xFF, 0xFF, 0xFF});
+        return bytes;
+    }
+
+    void CheckRoomTransitions(const Rom& rom, const RoomData& rooms_rom, const RoomData& rooms_asm, const std::string& release)
+    {
+        CHECK_MSG(rooms_rom.GetRoomTransitionsError().empty(), Name(release, "the ROM's room transition code is known (" +
+                                                                    rooms_rom.GetRoomTransitionsError() + ")"));
+        CHECK_MSG(rooms_asm.GetRoomTransitionsError().empty(), Name(release, "the disassembly's room transition code is known (" +
+                                                                    rooms_asm.GetRoomTransitionsError() + ")"));
+        const auto section = rom.get_section(LR::ROOM_TRANSITIONS);
+        const auto bytes = rom.read_array<uint8_t>(section.begin, section.size());
+        CHECK_MSG(bytes.size() == 580 && bytes == TransitionBytes(ROOM_TRANSITION_LOOKUP), Name(release, "the ROM's RoomTransitionLookup"));
+        for (const auto* data : {&rooms_rom, &rooms_asm})
+        {
+            bool consistent = false;
+            CHECK_MSG(MergedTransitions(*data, consistent) == ROOM_TRANSITION_LOOKUP && consistent,
+                      Name(release, std::string(data == &rooms_rom ? "the ROM's" : "the disassembly's") +
+                                        " rooms' lists, merged by their places, are the table"));
+        }
+        // Code the engine's StoryRoom and OriginalRoom don't mean: refused, saying which
+        const uint32_t check = rom.get_section(LR::ROOM_TRANSITION_CHECK_CODE).begin;
+        const uint32_t original = rom.get_section(LR::ROOM_TRANSITION_ORIGINAL_CODE).begin;
+        const auto refused = [&](const std::string& what, const std::function<void(Rom&)>& patch, const std::string& says)
+        {
+            Rom patched(rom);
+            patch(patched);
+            const RoomData data(patched);
+            const std::string& error = data.GetRoomTransitionsError();
+            CHECK_MSG(error.find(says) != std::string::npos, Name(release, what + " is refused (\"" + error + "\")"));
+        };
+        refused("CheckForRoomTransition's beq.s made bra.s", [&](Rom& r) { r.write<uint8_t>(0x60, check + 0x24); }, "CheckForRoomTransition");
+        refused("CheckForRoomTransition's btst bit from d3", [&](Rom& r) { r.write<uint8_t>(0x07, check + 0x20); }, "CheckForRoomTransition");
+        refused("GetOriginalRoomNum's move.w (a0),d3 made d4", [&](Rom& r) { r.write<uint16_t>(0x3810, original + 0x1A); }, "GetOriginalRoomNum");
+        refused("CheckForRoomTransition's lea past the table",
+                [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(r.read<uint16_t>(check + 6) + 6), check + 6); }, "reads a table at");
+        refused("a flag bit of 8", [&](Rom& r) { r.write<uint8_t>(8, section.begin + 5); }, "bit past 7");
+        // A table moved but read by both routines is fine: liblandstalker writes both displacements
+        // (RomPrepareInjectWarpData). Unchanged, the code fits and reads back the same.
+    }
+
+    // The rooms' YAML (RoomToYaml) round trip on the ROM's data: imported back unchanged, the
+    // table is kept; an edit of one room's list keeps it in place
+    void CheckRoomTransitionYaml(const Rom& rom)
+    {
+        const auto gd = std::make_shared<Landstalker::GameData>(rom);
+        const auto rd = gd->GetRoomData();
+        const auto table_now = [&] { bool consistent = false; return MergedTransitions(*rd, consistent); };
+        const auto yaml = [&](uint16_t room)
+        {
+            YAML::Emitter out;
+            Landstalker::RoomToYaml::EmitYaml(out, *rd->GetRoom(room), gd);
+            return std::string(out.c_str());
+        };
+        const auto import = [&](const std::string& text, uint16_t room)
+        {
+            return Landstalker::RoomToYaml::ImportFromYamlText(text, Landstalker::RoomToYaml::RoomKey{room}, gd);
+        };
+        const std::string room59 = yaml(59);
+        CHECK_MSG(room59.find("{flag: 145, on_flag_set: true, destination: Room059, order: 9}") == std::string::npos &&
+                      room59.find("{flag: 145, on_flag_set: true, destination: Room060, order: 9}") != std::string::npos,
+                  "us: Room059's YAML gives its first entry's place in the table (" + room59.substr(room59.find("room_transitions")).substr(0, 300) + ")");
+        for (const auto& room : rd->GetRoomlist())
+        {
+            CHECK_MSG(import(yaml(room->index), room->index), "us: " + room->name + "'s YAML imports");
+        }
+        CHECK_MSG(table_now() == ROOM_TRANSITION_LOOKUP, "us: every room's YAML imported back keeps the table");
+        // Room 59's entry 59 to 62 on flag 261 changed to 262: in place, so 59 still goes to 60 on 145
+        // and on to 61 on 191 (UpdateTransitionsForRoom used to move 59's entries to the end, after
+        // 60 to 61, breaking the chain)
+        const std::string from = "{flag: 261, on_flag_set: true, destination: Room062, order: 42}";
+        std::string edited = room59;
+        CHECK_MSG(edited.find(from) != std::string::npos, "us: Room059 has its entry to Room062");
+        edited.replace(edited.find(from), from.size(), "{flag: 262, on_flag_set: true, destination: Room062, order: 42}");
+        CHECK_MSG(import(edited, 59), "us: Room059's edited YAML imports");
+        RoomTransitions expected = ROOM_TRANSITION_LOOKUP;
+        expected[42].flag = 262;
+        CHECK_MSG(table_now() == expected, "us: the edit is in place");
+        const auto story = [](const RoomTransitions& table, std::initializer_list<uint16_t> flags)
+        {
+            return StoryRoom(table, 59, [&](uint16_t flag) { return std::find(flags.begin(), flags.end(), flag) != flags.end(); });
+        };
+        CHECK_MSG(story(table_now(), {145, 191}) == 61 && story(table_now(), {145}) == 60 && story(table_now(), {262}) == 62 &&
+                      story(table_now(), {261}) == 59 && story(table_now(), {145, 191, 261}) == 62,
+                  "us: the chain from Room059 still works after its edit");
+        // A list out of the table's order is refused
+        std::string swapped = yaml(55);
+        const auto first = swapped.find("order: 26}");
+        CHECK_MSG(first != std::string::npos, "us: Room055 lists order 26");
+        if (first != std::string::npos)
+        {
+            swapped.replace(first, 10, "order: 99}");
+            const RoomTransitions before = table_now();
+            bool imported = false;
+            try
+            {
+                imported = import(swapped, 55);
+            }
+            catch (const std::exception&)
+            {
+            }
+            CHECK_MSG(!imported && table_now() == before, "us: a list whose orders aren't ascending is refused, changing nothing");
+        }
+        // Each order must be the place the import (in place, a new entry at the end) gives its entry,
+        // as the engine merges the lists by order: Room057's list is 56 to 57 (27), 55 to 57 (28),
+        // 57 to 58 (29)
+        const auto refused = [&](const std::string& text, uint16_t room, const std::string& what)
+        {
+            const RoomTransitions before = table_now();
+            bool imported = false;
+            std::string error;
+            try
+            {
+                imported = import(text, room);
+            }
+            catch (const std::exception& e)
+            {
+                error = e.what();
+            }
+            CHECK_MSG(!imported && table_now() == before, "us: " + what + " is refused, changing nothing (" + error + ")");
+        };
+        const auto replaced = [](std::string text, const std::string& from, const std::string& to)
+        {
+            const auto at = text.find(from);
+            CHECK_MSG(at != std::string::npos, "us: the YAML has \"" + from + "\"");
+            return at == std::string::npos ? text : text.replace(at, from.size(), to);
+        };
+        const std::string room57 = yaml(57);
+        const std::string e56 = "{flag: 191, on_flag_set: false, destination: Room056, order: 27}";
+        const std::string e55 = "{flag: 191, on_flag_set: false, destination: Room055, order: 28}";
+        const std::string e58 = "{flag: 261, on_flag_set: true, destination: Room058, order: 29}";
+        refused(replaced(room57, e58, "{flag: 261, on_flag_set: true, destination: Room058, order: 30}"), 57,
+                "an order past the place its entry keeps (29)");
+        // 57 to 58 put first, given 27, and the others after it: placed so, the orders are their places
+        std::string first57 = replaced(room57, e56, "{flag: 261, on_flag_set: true, destination: Room058, order: 27}");
+        first57 = replaced(first57, e55, "{flag: 191, on_flag_set: false, destination: Room056, order: 28}");
+        first57 = replaced(first57, e58, "{flag: 191, on_flag_set: false, destination: Room055, order: 29}");
+        const RoomTransitions before_first = table_now();
+        CHECK_MSG(import(first57, 57), "us: Room057's entries reordered in their places, orders to match, import");
+        RoomTransitions reordered = before_first;
+        reordered[27] = before_first[29];
+        reordered[28] = before_first[27];
+        reordered[29] = before_first[28];
+        CHECK_MSG(table_now() == reordered, "us: in those places");
+        CHECK_MSG(import(room57, 57) && table_now() == before_first, "us: and back");
+        // A new entry goes at the end: its order the table's length
+        const std::string room0 = yaml(0);
+        const std::string none = "room_transitions:\n      []";
+        const std::string self = "room_transitions:\n      - {flag: 1, on_flag_set: true, destination: Room000, order: ";
+        refused(replaced(room0, none, self + "97}"), 0, "a new entry's order past the table's end");
+        CHECK_MSG(import(replaced(room0, none, self + std::to_string(before_first.size()) + "}"), 0) &&
+                      table_now().size() == before_first.size() + 1 && table_now().back() == (RoomTransition{0, 0, 1}),
+                  "us: a new entry at the end imports, there");
+        CHECK_MSG(import(room0, 0) && table_now() == before_first, "us: and goes again");
     }
 
     void CheckRoomYaml(const Rom& rom)
@@ -431,6 +728,69 @@ namespace
         return rooms.GetRoomEffects().nole_warp_pad ? std::optional<uint16_t>(rooms.GetRoomEffects().nole_warp_pad->room) : std::nullopt;
     }
 
+    // DoTileSwap's queue clear in a copy of the US disassembly: the build's FIX_TS_GLITCH decides it
+    // (build.yaml's, else the entry point's ;; BUILDOPTS header), and an entry point neither of them
+    // gives it for, or a DoTileSwap without the clear under if FIX_TS_GLITCH, has no tile swap rules
+    void CheckAsmTileSwapBuildOption(const std::filesystem::path& dir)
+    {
+        namespace fs = std::filesystem;
+        const auto clears = [](const fs::path& asm_file) -> std::optional<bool>
+        {
+            const RoomData rooms(asm_file);
+            const auto& rules = rooms.GetTileSwapRules();
+            CHECK_MSG(rules.has_value() != !rooms.GetTileSwapRulesError().empty(), "us asm: tile swap rules or an error, not both");
+            if (!rules)
+            {
+                CHECK_MSG(rooms.GetTileSwapRulesError().find(LR::TS_GLITCH_FIX) != std::string::npos,
+                          "us asm: the tile swap rules' error names " + LR::TS_GLITCH_FIX + " (" + rooms.GetTileSwapRulesError() + ")");
+                return std::nullopt;
+            }
+            return rules->clears_pending_block_copies;
+        };
+        const std::string stem = "landstalker_us";
+        {
+            const DisassemblyCopy copy(dir, stem);
+            CHECK_MSG(clears(copy.root / (stem + ".asm")) == true, "us asm: FIX_TS_GLITCH 1 clears the block copy queue");
+            // The US build's define, the first in build.yaml
+            std::string list = ReadText(copy.root / "build.yaml");
+            const std::string on = "FIX_TS_GLITCH: 1";
+            const auto at = list.find(on);
+            CHECK_MSG(at != std::string::npos, "us asm: build.yaml gives " + on);
+            if (at != std::string::npos)
+            {
+                list.replace(at, on.size(), "FIX_TS_GLITCH: 0");
+                std::ofstream(copy.root / "build.yaml", std::ios::binary) << list;
+                CHECK_MSG(clears(copy.root / (stem + ".asm")) == false, "us asm: build.yaml's FIX_TS_GLITCH 0 doesn't clear the queue");
+            }
+            // Without the build list, the header's BUILDOPTS (FIX_TS_GLITCH=1); without it there either, none
+            fs::remove(copy.root / "build.yaml");
+            CHECK_MSG(clears(copy.root / (stem + ".asm")) == true, "us asm: the header's FIX_TS_GLITCH=1 clears the queue");
+            std::string entry = ReadText(copy.root / (stem + ".asm"));
+            const std::string define = ";FIX_TS_GLITCH=1";
+            for (auto found = entry.find(define); found != std::string::npos; found = entry.find(define))
+            {
+                entry.erase(found, define.size());
+            }
+            std::ofstream(copy.root / (stem + ".asm"), std::ios::binary) << entry;
+            CHECK_MSG(!clears(copy.root / (stem + ".asm")).has_value(), "us asm: no FIX_TS_GLITCH anywhere gives no tile swap rules");
+        }
+        {
+            // The clear no longer under if FIX_TS_GLITCH
+            const DisassemblyCopy copy(dir, stem);
+            const auto code = copy.root / LR::DO_TILE_SWAP_CODE_FILE;
+            std::string text = ReadText(code);
+            const std::string condition = "\tif FIX_TS_GLITCH\n";
+            const auto at = text.find(condition);
+            CHECK_MSG(at != std::string::npos, "us asm: DoTileSwap's clear is under if FIX_TS_GLITCH");
+            if (at != std::string::npos)
+            {
+                text.replace(at, condition.size(), "\tif 1\n");
+                std::ofstream(code, std::ios::binary) << text;
+                CHECK_MSG(!clears(copy.root / (stem + ".asm")).has_value(), "us asm: a DoTileSwap clear not under if FIX_TS_GLITCH gives no rules");
+            }
+        }
+    }
+
     // A copy of rom with patch applied, written to a temporary file, through the exporter: the
     // error producing path gives (empty if it was produced)
     std::string ExportError(const Rom& rom, const std::function<void(Rom&)>& patch, const std::string& path)
@@ -561,14 +921,22 @@ int main(int argc, char** argv)
             const SpriteData sprites_asm(dir / (stem + ".asm"));
             CheckRoomValues(rooms_asm, release, "the disassembly");
             CheckEquipmentValues(sprites_asm, release, "the disassembly");
+            CheckStateCommandValues(rooms_rom, sprites_rom, release, "the ROM");
+            CheckStateCommandValues(rooms_asm, sprites_asm, release, "the disassembly");
+            CHECK_MSG(rooms_rom.GetTileSwapRulesYaml() == rooms_asm.GetTileSwapRulesYaml() &&
+                          sprites_rom.GetBehaviourCodeRulesYaml() == sprites_asm.GetBehaviourCodeRulesYaml(),
+                      Name(release, "ROM and disassembly state command YAML agree"));
+            CheckStateCommandPatches(rom, release);
             CHECK_MSG(rooms_rom.GetRoomEffectsYaml() == rooms_asm.GetRoomEffectsYaml() &&
                           rooms_rom.GetRoomMusicYaml() == rooms_asm.GetRoomMusicYaml() &&
                           sprites_rom.GetEquipmentRulesYaml() == sprites_asm.GetEquipmentRulesYaml(),
                       Name(release, "ROM and disassembly YAML agree"));
             CheckRomPatches(rom, release);
+            CheckRoomTransitions(rom, rooms_rom, rooms_asm, release);
             CheckUnchangedFits(rom, release);
             if (release == "us")
             {
+                CheckRoomTransitionYaml(rom);
                 CheckRoomYaml(rom);
                 CheckEquipmentYaml(rom);
                 CheckExportRefusals(rom);
@@ -594,6 +962,14 @@ int main(int argc, char** argv)
     catch (const std::exception& e)
     {
         CHECK_MSG(false, std::string("the disassembly operand checks threw: ") + e.what());
+    }
+    try
+    {
+        CheckAsmTileSwapBuildOption(dir);
+    }
+    catch (const std::exception& e)
+    {
+        CHECK_MSG(false, std::string("the disassembly's FIX_TS_GLITCH checks threw: ") + e.what());
     }
     std::printf("code_tables_read_test: %d checks, %d failed\n", check::passed + check::failed, check::failed);
     return check::failed ? 1 : 0;

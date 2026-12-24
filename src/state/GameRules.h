@@ -52,12 +52,21 @@ namespace GameRules
     // Inventory::Add
     void GiveItem(GameState& state, uint16_t item, std::optional<uint16_t> life_stock_sold_flag);
 
-    // What LoadRoom_0 (mapload.asm) does to the state as a room loads, in the game's order: clears
-    // the scratch flag byte (clr.b (g_Flags+FLAGBYTE_SCRATCH)); if the duel flag was set
-    // (CheckTempHealthRestore: ClearFlag; beq), clears it and the no-heal status bit, unlocks the
-    // menu and restores the health parked in temp_health (nothing at all when it was clear); then
-    // sets the room's visited bit, if it has one (SetRoomVisited). Not on LoadRoom's reload of the
-    // same room (after the menu), which does none of this.
+    // What every room load of the game does to the room's own state first (LoadRoom_0,
+    // mapload.asm:161, in every release): clears the scratch flag byte (clr.b
+    // (g_Flags+FLAGBYTE_SCRATCH)), so no scratch flag of the room left is seen by the next; with it
+    // the engine's room-lifetime values go (transient.room_values: back to their declared initial
+    // values). The game's own debug room loaders do it too, as they go through LoadRoom_0: the
+    // controller-2 next-room warp (debugcheats.asm:55-79) and the debug menu's map and flag warps
+    // (debugmenu.asm:277, :375).
+    void ClearRoomScratch(GameState& state);
+
+    // What LoadRoom_0 (mapload.asm) does to the state as a room loads, in the game's order:
+    // ClearRoomScratch; if the duel flag was set (CheckTempHealthRestore: ClearFlag; beq), clears it
+    // and the no-heal status bit, unlocks the menu and restores the health parked in temp_health
+    // (nothing at all when it was clear); then sets the room's visited bit, if it has one
+    // (SetRoomVisited). Not on LoadRoom's reload of the same room (after the menu), which does none
+    // of this.
     void OnRoomLoad(GameState& state, std::optional<uint16_t> visit_flag);
 
     // Write where the player is into the state (it isn't kept as they move): before it is dumped
@@ -85,14 +94,21 @@ namespace GameRules
     {
         std::vector<bool> parked_x; // For each entity given: moved off the map (its X)
         // A Life Stock was placed in a room with no sold flag (life_stock_flag nullopt): the game
-        // keeps it, and beeps 30 times (unless in debug mode)
+        // keeps it (CheckIfLifestockSold's carry: LifestockSoldFlags has no entry for the room)
         bool life_stock_without_flag = false;
+        // Of those, the Life Stocks that sound the alarm: each one without a sold flag while the
+        // state's rules' debug_mode_enable isn't negative (tst.w (DebugModeEnable).w; bmi.s
+        // _setBehaviour, loadroomsprites.asm:147-148), which no release's is ($FFFF): its
+        // _lsBeepLoop then beeps and waits a frame, the spawn rules' life_stock_alarm_beeps times,
+        // before the next sprite. The hides are the same either way.
+        int life_stock_alarms = 0;
     };
     // items: the room's entities in its order, each its item id (its type less the spawn rules'
     // first_item_type) if it is an item, else nullopt. room: the room loaded (g_CurrentRoom), whose
     // RoomInfo::lifestock_flag is lifestock_flag.
     //   A Life Stock is hidden once max_health reaches life_stock_max_health, or when the room's sold
-    // flag is set. Any other item is hidden (but in item_limit_exempt_room) unless the player can
+    // flag is set; with no sold flag it stays, and sounds the alarm only in the game's debug mode
+    // (life_stock_alarms, from state.rules). Any other item is hidden (but in item_limit_exempt_room) unless the player can
     // carry more of it than the room has placed before it, hidden ones included (GetRemainingItem-
     // AllowedCount; bhi): so an item at its maximum doesn't show, and of two with one more allowed
     // only the first does.

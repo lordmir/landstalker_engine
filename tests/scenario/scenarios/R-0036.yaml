@@ -1,0 +1,22 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #29 (customroomactions2.asm:96-114): with CASTLE_DUNGEON_ESCAPE (0x105) set,
+# slot 3 to 0x13,0x1A at Z 0, slot 2 to 0x10,0x1A at Z 0, slot 1 to 0x11,0x1B.
+id: R-0036
+name: "Room 36 after the dungeon escape: the three slots moved"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 36
+flags: [0x105]
+player: {x: 344, y: 360, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot3.x, from: 0, equals: 19}
+  - {field: slot3.y, from: 0, equals: 26}
+  - {field: slot3.z, from: 0, equals: 0}
+  - {field: slot2.x, from: 0, equals: 16}
+  - {field: slot2.y, from: 0, equals: 26}
+  - {field: slot2.z, from: 0, equals: 0}
+  - {field: slot1.x, from: 0, equals: 17}
+  - {field: slot1.y, from: 0, equals: 27}

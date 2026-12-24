@@ -36,6 +36,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -57,10 +58,11 @@ constexpr uint32_t BehavParam = 0x2A, BehavCmd = 0x2B, QueuedAction = 0x2C, Acti
 constexpr uint32_t PrevAction = 0x2E, AnimAction1 = 0x2F, SpriteUnderneath = 0x30;
 constexpr uint32_t BehaviourLUTPtr = 0x32, GoldOrChestContents = 0x36, AIState = 0x37;
 constexpr uint32_t CombatFlags = 0x38, FloorHeight = 0x39, Dialogue = 0x3A, SpriteType = 0x3B;
-constexpr uint32_t AttackStrength = 0x3C, SavedSpeed = 0x49, InitSpriteGraphic = 0x4B;
+constexpr uint32_t AttackStrength = 0x3C, RenderFlags = 0x48, SavedSpeed = 0x49, InitSpriteGraphic = 0x4B;
 constexpr uint32_t AICounter = 0x4D, HitBoxZEnd = 0x54, SavedBehaviourLUTPtr = 0x5E;
 constexpr uint32_t SavedBehavParam = 0x67, SavedBehavCmd = 0x69, MovedDirFlags = 0x6D;
 constexpr uint32_t ItemDropProbability = 0x78;
+constexpr uint32_t CurrentHealth = 0x3E, MaxHealth = 0x7E;
 }  // namespace off
 
 constexpr uint32_t SPRITE_SIZE = 0x80;
@@ -86,6 +88,12 @@ constexpr uint8_t STATUS_CONFUSION = 1, STATUS_CURSE = 3, STATUS_COLLIDED = 6, S
 // Floor types (include/constants/floors.inc)
 constexpr uint8_t FLOOR_PIT = 0x07, FLOOR_LADDER_NW = 0x0B, FLOOR_LADDER_NE = 0x0C, FLOOR_COUNTER = 0x0E;
 constexpr uint8_t FLOOR_ELEVATOR = 0x0F;
+constexpr uint8_t FLOOR_DOOR_NE = 0x01, FLOOR_DOOR_SE = 0x02, FLOOR_DOOR_SW = 0x03, FLOOR_DOOR_NW = 0x04;
+constexpr uint8_t FLOOR_STAIRS = 0x05, FLOOR_DOOR = 0x06, FLOOR_WARP = 0x08, FLOOR_WARP_NW = 0x09, FLOOR_WARP_NE = 0x0D;
+constexpr uint8_t FLOOR_LOCKED_DOOR_SE = 0x26, FLOOR_LOCKED_DOOR_SW = 0x27;
+constexpr uint8_t FLOOR_NOLE_STAIRCASE = 0x28, FLOOR_GODDESS_STATUE = 0x2E;
+// Visual effects and sounds (include/constants/visualeffects.inc, sounds.inc)
+constexpr uint16_t VFX_WHITE_FLASH = 0x05, SND_HealthRecover2 = 0x5A;
 constexpr uint8_t FLOOR_SIGN_NW1 = 0x11, FLOOR_SIGN_NE1 = 0x15, FLOOR_SIGN_NE4 = 0x18;
 constexpr uint8_t FLOOR_SIGN_NW5 = 0x1E, FLOOR_SIGN_NE5 = 0x22, FLOOR_SIGN_NE8 = 0x25;
 // Graphics / types / behaviours
@@ -126,13 +134,16 @@ struct Config {
     uint8_t romByte0C = 0x00;
     uint8_t romByte05 = 0x00;  // Height(a1 = 0) = ROM[$05], $00 in every release
     bool debugSpeed = false;   // DebugModeEnable >= 0 (playermovement.asm:88-95)
+    // InitSpriteGraphic(a1) with a1 = 0 (InitSpritePositions' _chkGhost after a floor-blocked
+    // ValidateSpritePosition) reads ROM[$4B], the vector table's: US/EUR/FR/DE $C8, JP/BETA $C2
+    uint8_t romByte4B = 0xC8;
 
     static Config US() { return {true, true, 0xC8, 0, 0, false}; }
     static Config EUR() { return US(); }
     static Config FR() { return US(); }
     static Config DE() { return US(); }
-    static Config JP() { return {false, false, 0xC2, 0, 0, false}; }
-    static Config BETA() { return {true, false, 0xC2, 0, 0, false}; }
+    static Config JP() { return {false, false, 0xC2, 0, 0, false, 0xC2}; }
+    static Config BETA() { return {true, false, 0xC2, 0, 0, false, 0xC2}; }
 };
 
 // ---------------------------------------------------------------------------
@@ -175,9 +186,39 @@ struct Ram {
     uint8_t roomMaxHeight = 0;       // g_RoomMaxHeight
     uint16_t roomFallDest = 0xFFFF;  // g_RoomFallDest
     uint16_t roomClimbDest = 0xFFFF; // g_RoomClimbDest
+    // The rooms (maps/roomwarps.asm): g_CurrentRoom, g_OriginalRoom ($FF1206) and the RAM WarpTbl
+    // LoadAllWarps fills for the room (6-byte entries, then $FFFF); what the room changes read:
+    // g_Flags (CheckForRoomTransition's btst reaches g_Flags + 0-255: 256 bytes; null, none set),
+    // and the release's ROM tables (null: none given)
+    uint16_t currentRoom = 0;
+    uint16_t originalRoom = 0;
+    std::vector<uint8_t> warpTbl;
+    const uint8_t* flags = nullptr;
+    struct RoomTables
+    {
+        std::vector<uint8_t> transitions; // RoomTransitionLookup: 6-byte entries, its end
+        std::vector<uint8_t> fall, climb; // RoomFallDestination, RoomClimbDestination: 4-byte entries, their end
+        std::vector<uint8_t> exits;       // (RoomExitsPtr): 8-byte entries, their end
+    };
+    const RoomTables* roomTables = nullptr;
     uint8_t controller1 = 0;         // g_Controller1State
     uint8_t controller2 = 0;         // g_Controller2State
-    uint16_t controllerPlayback = 0; // g_ControllerPlayback
+    uint16_t controllerPlayback = 0; // g_ControllerPlayback (high byte the buttons, low byte
+                                     // g_ControllerPlaybackTimer)
+    // InputPlayback (playbackinput.asm), the release's ROM bytes from its start (a model address is
+    // an index into them; empty: not given), and g_InputPlaybackAddr as such an index
+    std::vector<uint8_t> inputPlayback;
+    uint16_t inputPlaybackAddr = 0;
+    // CheckForDoorNE/NW's DoorTable lookup for g_CurrentRoom (doors.asm:61-94): the size (0-7, the
+    // DoorSizes pair its bits index: _doorFound, :103-107) of the entry at the door's near corner
+    // (X, Y), or -1 if none is. Not given: the room has no doors (DoorLookup's 0)
+    std::function<int(uint8_t x, uint8_t y)> doorAt;
+    // ClearDoorColumn's clr.w of a g_ForegroundBlocks word (doors.asm:155-238), by its byte offset
+    std::function<void(uint16_t offset)> clearForegroundBlock;
+    // HandleFloorWarpPad's tests of the departure room (floortypes.asm:231, :256): g_CurrentRoom
+    // == ROOM_NOLE_WARP, g_BGM == SND_MusicTreeWarp
+    bool noleWarpRoom = false;
+    bool treeWarpMusic = false;
     uint8_t swordButtonMask = 0;     // g_SwordButtonMask $FF113D
     uint8_t jumpButtonLatch = 0;     // g_JumpButtonLatch $FF113E
     uint8_t swordSwingFrame = 0;     // g_SwordSwingFrame $FF113F
@@ -187,6 +228,13 @@ struct Ram {
     uint8_t currentSpeakerScriptID = 0;  // g_currentSpeakerScriptID $FF1141
     uint32_t talkingSprite = 0;      // g_TalkingSprite (model address)
     uint16_t prevGroundHeight = 0;   // g_PrevGroundHeight
+    uint8_t playerXFlattened = 0;    // g_PlayerXFlattened, g_PlayerYFlattened (the camera's: not traced)
+    uint8_t playerYFlattened = 0;
+    uint16_t cameraFineX = 0;        // g_CameraFineX, g_CameraFineY (likewise)
+    uint16_t cameraFineY = 0;
+    // The VBlanks the frame waited for on its way (FlushDMACopyQueue), besides its own at its end:
+    // the caller moves g_RNG on by them (the VBlank interrupt's) and clears them
+    int vblanks = 0;
     uint16_t scratch1800 = 0;        // g_Scratch1800
     uint32_t scratch1804 = 0;        // g_Scratch1804 (0 = none, else model address + 1)
     uint8_t vblankCounterLow = 1;    // g_VBlankCounterLow (ladder sound cadence)
@@ -1224,6 +1272,40 @@ inline void HideSprite(Ram& r, uint32_t a5) {
     MoveSpriteOffscreen(r, a5);
 }
 
+// SetPlayerArrivalZ, maps/mapload.asm:194-243 (d0 = arrival mode, d3 = the room left's
+// g_RoomMaxHeight). _zApply's HitBoxZEnd is a byte add, which InitSpritePositions' CalcSpriteHitbox
+// (loadroomsprites.asm:563) then replaces with the word add, before anything reads it.
+inline void SetPlayerArrivalZ(Ram& r, uint8_t d0, uint16_t d3) {
+    uint16_t d1 = r.roomMaxHeight;                                  // :195-196
+    uint16_t d2 = 0x10;                                             // :197
+    d1 = addb(d1, uint8_t(-0x08));                                  // :198
+    if (d0 != 0x01) {                                               // :199-200
+        d1 = GetHighestFloorUnder(r, kPlayer, 0xFFFF).d4;           // :201-206 (d0/d3 kept)
+        if (d0 == 0x00) {                                           // :207-208 _zKeepDelta
+            d2 = uint16_t(r.w(kPlayer + off::Z) - r.b(kPlayer + off::FloorHeight));  // :229-232
+            r.sb(kPlayer + off::FloorHeight, uint8_t(d1));          // :233
+            d1 = uint16_t(d1 + d2);                                 // :234
+            d2 = uint16_t((d2 & 0xFF00) | r.b(kPlayer + off::FallRate));  // :235
+        } else if (d0 == 0x02) {                                    // :209-210
+            d2 = uint16_t(r.w(kPlayer + off::Z) - d3);              // :211-212
+            d1 = uint8_t(r.b(kPlayer + off::GroundHeight) << 4);    // :213-215
+            r.sb(kPlayer + off::FloorHeight, uint8_t(d1));          // :216
+            d1 = addb(d1, uint8_t(d2));                             // :217
+            r.sw(kPlayer + off::Z, d1);                             // :218
+            d2 = uint16_t((d2 & 0xFF00) | r.b(kPlayer + off::FallRate));  // :219
+            d1 = addb(d1, 0x07);                                    // :220
+        } else {                                                    // :223-225 _zSnapAbove
+            d1 = addb(d1, 0x01);
+            d2 = 0;
+        }
+    }
+    r.sw(kPlayer + off::Z, d1);                                     // :238
+    d1 = addb(d1, r.b(kPlayer + off::Height));                      // :239
+    d1 = addb(d1, uint8_t(-1));                                     // :240
+    r.sw(kPlayer + off::HitBoxZEnd, d1);                            // :241
+    r.sb(kPlayer + off::FallRate, uint8_t(d2));                     // :242
+}
+
 // InitSpritePositions, maps/loadroomsprites.asm:551-597
 inline void InitSpritePositions(Ram& r, const Config& c) {
     uint32_t a1 = kPlayer;                                          // :552
@@ -1236,9 +1318,17 @@ inline void InitSpritePositions(Ram& r, const Config& c) {
         if (btstb(r.b(a1 + off::StateFlags), SF_HIDDEN)) continue;  // :567-568
         ValidateResult v = ValidateSpritePosition(r, c, a1);        // :569-570
         if (!v.carry) continue;                                     // :571
-        // :572-581 (player Z fix-up) is unreachable: the player was skipped above
-        if (r.b(a1 + off::InitSpriteGraphic) == SpriteB_Ghost)      // :583-585
-            MoveSpriteOffscreen(r, a1);                             // :586
+        if (v.a1 == kPlayer) { // :572-581: collider in a1, original sprite restored from stack
+            uint16_t z = r.w(a1 + off::HitBoxZEnd) + 1;
+            r.sw(kPlayer + off::Z, z);
+            r.sw(kPlayer + off::HitBoxZEnd, (z & 0xFF00) | uint8_t(z + r.b(kPlayer + off::Height) - 1));
+            continue;
+        }
+        // :583-585: the collider's (a1 after ValidateSpritePosition: CheckForCollision's, or 0 for
+        // a floor in the way), not the sprite being placed, whose pointer is still on the stack
+        uint8_t graphic = v.a1 == kRomZero ? c.romByte4B : r.b(v.a1 + off::InitSpriteGraphic);
+        if (graphic == SpriteB_Ghost)
+            MoveSpriteOffscreen(r, a1);                             // :586 (a5, the sprite placed)
     }
 }
 
@@ -1253,17 +1343,230 @@ inline bool DespawnSpriteInPit(Ram& r, uint32_t a5) {
 }
 
 // ---------------------------------------------------------------------------
+// The rooms the room changes go to, maps/roomwarps.asm
+// ---------------------------------------------------------------------------
+namespace detail {
+// A big-endian word of a ROM table; past the bytes given, $FFFF (every table's end)
+inline uint16_t RomWord(const std::vector<uint8_t>& t, std::size_t at) {
+    return at + 1 < t.size() ? uint16_t(t[at] << 8 | t[at + 1]) : 0xFFFF;
+}
+inline const std::vector<uint8_t>& Table(const Ram& r, std::vector<uint8_t> Ram::RoomTables::*table) {
+    static const std::vector<uint8_t> none;
+    return r.roomTables ? r.roomTables->*table : none;
+}
+}  // namespace detail
+
+// CheckForRoomTransition, roomwarps.asm:286-308: the story's variant of room d0
+inline uint16_t CheckForRoomTransition(const Ram& r, uint16_t d0) {
+    const auto& t = detail::Table(r, &Ram::RoomTables::transitions);
+    for (std::size_t a0 = 0;; a0 += 6) {                            // :288 lea; :303-305 addq.l #6
+        const uint16_t d1 = detail::RomWord(t, a0);                 // :292
+        if (d1 & 0x8000) return d0;                                 // :293 bmi _cftDone
+        if (d1 != d0) continue;                                     // :294-295
+        const uint8_t byte = a0 + 4 < t.size() ? t[a0 + 4] : 0;    // :296-297 clr.w d1, move.b 4(a0),d1
+        const uint8_t bit = a0 + 5 < t.size() ? t[a0 + 5] : 0;     // :298
+        if (!r.flags || !((r.flags[byte] >> (bit & 7)) & 1)) continue;  // :299-300 btst d2,(a1,d1.w) (mod 8)
+        d0 = detail::RomWord(t, a0 + 2);                            // :301
+    }
+}
+
+// GetOriginalRoomNum, roomwarps.asm:316-338: the room of the last entry naming d0 as its variant
+inline uint16_t GetOriginalRoomNum(const Ram& r, uint16_t d0) {
+    const auto& t = detail::Table(r, &Ram::RoomTables::transitions);
+    uint16_t d3 = d0;                                               // :318
+    for (std::size_t a0 = 0;; a0 += 6) {                            // :319; :329-331
+        const uint16_t d1 = detail::RomWord(t, a0 + 2);             // :323
+        if (d1 & 0x8000) return d3;                                 // :324 bmi _gorDone
+        if (d1 == d0) d3 = detail::RomWord(t, a0);                  // :325-327
+    }
+}
+
+// FindRoomDest, roomwarps.asm:262-279: the {room, destination} table's entry for g_CurrentRoom's
+// original room, or the table's (negative) end
+inline uint16_t FindRoomDest(const Ram& r, const std::vector<uint8_t>& t) {
+    const uint16_t d0 = GetOriginalRoomNum(r, r.currentRoom);      // :263-264
+    for (std::size_t a0 = 0;; a0 += 4) {                            // :272-273
+        const uint16_t d1 = detail::RomWord(t, a0);                 // :268
+        if (d1 & 0x8000) return d1;                                 // :269 bmi _frdDone
+        if (d1 == d0) return detail::RomWord(t, a0 + 2);            // :270-271, :276
+    }
+}
+
+// LoadFallClimbDests, roomwarps.asm:249-257
+inline void LoadFallClimbDests(Ram& r) {
+    r.roomFallDest = FindRoomDest(r, detail::Table(r, &Ram::RoomTables::fall));    // :250-252
+    r.roomClimbDest = FindRoomDest(r, detail::Table(r, &Ram::RoomTables::climb));  // :253-255
+}
+
+namespace detail {
+// LoadWarps, roomwarps.asm:31-190: room d0's exits appended to WarpTbl, d7 counting its entries;
+// false at a 33rd (_overflow, :200-213: the table ends there)
+inline bool LoadWarps(Ram& r, uint16_t d0, uint8_t& d7) {
+    const auto& e = Table(r, &Ram::RoomTables::exits);
+    const auto put = [&r](uint16_t cell, uint16_t room, uint16_t dest) {  // move.w dN,(a1)+ x3
+        for (const uint16_t w : {cell, room, dest}) {
+            r.warpTbl.push_back(uint8_t(w >> 8));
+            r.warpTbl.push_back(uint8_t(w));
+        }
+    };
+    const auto low_byte = [](uint16_t w, int add) { return uint16_t((w & 0xFF00) | uint8_t(w + add)); };  // addq.b/subq.b
+    for (std::size_t a0 = 0;; a0 += 8) {                            // :32 movea.l (RoomExitsPtr).l,a0; :188-190
+        const uint16_t first = RomWord(e, a0);                      // :35
+        if (first & 0x8000) return true;                            // :36 bmi _terminate
+        const bool forward = (first & 0x03FF) == d0;                // :37-39 (andi.w #$03FF; cmp.w d1,d0)
+        if (!forward && (RomWord(e, a0 + 4) & 0x03FF) != d0) continue;  // _chkReverse :113-116
+        if (++d7 > 0x20) return false;                              // :40-42, :117-119
+        const uint8_t flags = uint8_t(uint16_t(first << 7 | first >> 9)) & 0x3F;  // :43-45, :120-122 rol.w #7
+        uint16_t d3 = RomWord(e, a0 + (forward ? 2 : 6));           // :46-47, :123-124: the cell here
+        const uint16_t d4 = RomWord(e, a0 + (forward ? 4 : 0)) & 0x03FF;  // :48-50, :125-127: the room there
+        uint16_t d5 = RomWord(e, a0 + (forward ? 6 : 2));           // :51, :128: the cell there
+        const int sign = forward ? -1 : 1;                          // A to B subtracts, B to A adds
+        if ((flags & 0x30) == 0x10) d5 = low_byte(d5, sign);        // :54-58 subq.b #1,d5 / :131-135 addq.b
+        else if ((flags & 0x30) == 0x20) d5 = uint16_t(d5 + sign * 0x100);  // :60-63 subi.w / :137-140 addi.w
+        put(d3, d4, d5);                                            // :65, :142
+        const uint8_t widen = flags & 0x0C;                         // :66-68, :143-145
+        for (int extra = 0; extra < 2; ++extra) {                   // _fwdSecond, then _fwdThird if $02
+            if (widen == 0x04) { d3 = uint16_t(d3 + 0x100); d5 = uint16_t(d5 + 0x100); }  // :69-73
+            else if (widen == 0x08) { d3 = low_byte(d3, 1); d5 = low_byte(d5, 1); }       // :76-80
+            else break;                                             // beq/bne _skipEntry
+            if (++d7 > 0x20) return false;                          // :83-85, :104-106
+            put(d3, d4, d5);                                        // :86-88, :107-109
+            if (!(flags & 0x02)) break;                             // :89-90 andi.b #$02,d1
+        }
+    }
+}
+}  // namespace detail
+
+// LoadAllWarps, roomwarps.asm:5-14: g_CurrentRoom's exits, then its original room's if it has one
+// (a variant keeps its original's doorways); the $FFFF end (_terminate, :192-193). Past 32
+// entries the game beeps (only in its debug mode: DebugModeEnable not negative, :200-201) and ends
+// the table: an anomaly here.
+inline void LoadAllWarps(Ram& r) {
+    r.warpTbl.clear();                                              // :6 lea WarpTbl,a1
+    uint8_t d7 = 0;                                                 // :7
+    bool fits = detail::LoadWarps(r, r.currentRoom, d7);            // :8-9
+    const uint16_t d0 = GetOriginalRoomNum(r, r.currentRoom);       // :10-11
+    if (fits && d0 != r.currentRoom) fits = detail::LoadWarps(r, d0, d7);  // :12-14, on into LoadWarps
+    if (!fits) r.anomaly = true;
+    r.warpTbl.push_back(0xFF);                                      // :193 move.w #$FFFF,(a1)
+    r.warpTbl.push_back(0xFF);
+}
+
+// LookupWarpDestination, roomwarps.asm:218-246: WarpTbl's first entry at the player's cell, its
+// room through CheckForRoomTransition. Returned, not written: the game writes g_OriginalRoom,
+// g_CurrentRoom and the player's cell (:231-237) only after the frame the trace records (see
+// DoorWarp).
+struct WarpLookup {
+    bool matched = false;
+    uint16_t room = 0;      // g_CurrentRoom
+    uint16_t original = 0;  // g_OriginalRoom
+    uint8_t x = 0, y = 0;   // Player_X, Player_Y
+};
+inline WarpLookup LookupWarpDestination(const Ram& r) {
+    const uint8_t d0 = r.b(kPlayer + off::X);                       // :220
+    const uint8_t d1 = r.b(kPlayer + off::Y);                       // :221
+    for (std::size_t a0 = 0; a0 + 5 < r.warpTbl.size(); a0 += 6) {  // :219; :242-244
+        const uint8_t d2 = r.warpTbl[a0];                           // :224
+        if (d2 & 0x80) break;                                       // :225 bmi _lwdDone
+        if (d2 != d0 || r.warpTbl[a0 + 1] != d1) continue;          // :226-229
+        const uint16_t dest = uint16_t(r.warpTbl[a0 + 2] << 8 | r.warpTbl[a0 + 3]);  // :230
+        return {true, CheckForRoomTransition(r, dest), dest, r.warpTbl[a0 + 4], r.warpTbl[a0 + 5]};  // :231-235
+    }
+    return {};
+}
+
+// ---------------------------------------------------------------------------
 // Floor pit / elevator riding tests, gamelogic/floortypes.asm
 // ---------------------------------------------------------------------------
-enum class FloorTransition { None, PitFall, Elevator, Climb };
+// Door: DoorWarp (doors and stairs: _doorEnter, HandleFloorStairs; warp exits and FLOOR_DOOR: via
+// _warpIfNewFloor / _chkCameFromDoor); WarpPad: HandleFloorWarpPad's warp (floortypes.asm)
+enum class FloorTransition { None, PitFall, Elevator, Climb, Door, Stairs, WarpPad };
 struct FloorTransitionResult {
     FloorTransition kind = FloorTransition::None;
     bool fallSound = false;  // SND_Fall (pit, not riding a sprite)
+    // The room the change goes to (g_CurrentRoom as it writes it: the story's variant) and
+    // g_OriginalRoom as it writes it (none: a doorway with no WarpTbl entry, which writes neither and
+    // loads the room again). Returned, not written: the trace's frame ends before the change.
+    uint16_t room = 0;
+    std::optional<uint16_t> original;
 };
+// A pit's, platform's or ladder's change to dest: move.w d0,(g_OriginalRoom); CheckForRoomTransition;
+// move.w d0,(g_CurrentRoom) (floortypes.asm:295-297, :320-322, :341-343)
+inline FloorTransitionResult ChangeTo(const Ram& r, FloorTransition kind, uint16_t dest, bool sound = false) {
+    return {kind, sound, CheckForRoomTransition(r, dest), dest};
+}
 // _chkStandingOnFloor, floortypes.asm:534-545
 inline bool ChkStandingOnFloor(const Ram& r) {
     uint16_t d0 = uint8_t(r.b(kPlayer + off::GroundHeight) << 4);
     return d0 == r.w(kPlayer + off::Z);
+}
+// HandleNoleStaircase, floortypes.asm:400-454 (a0 = Player_X)
+inline void HandleNoleStaircase(Ram& r) {
+    const uint8_t facing = r.b(kPlayer + off::RotationAndSize) & 0xC0;        // :401-403
+    const auto addb_at = [&r](uint32_t a, int v) { r.sb(a, uint8_t(r.b(a) + v)); };
+    const auto addw_at = [&r](uint32_t a, int v) { r.sw(a, uint16_t(r.w(a) + v)); };
+    if (facing != 0) {                                                       // :404 beq _noleDown
+        if (facing != 0x80) return;                                          // :405-406
+        if ((r.b(kPlayer + off::SubY) & 0xFE) != 0x08) return;               // :407-410
+        addb_at(kPlayer + off::X, 0x11);                                     // :411
+        r.playerXFlattened = uint8_t(r.playerXFlattened + 0x0A);             // :412
+        addb_at(kPlayer + off::Y, -0x1C);                                    // :413
+        r.playerYFlattened = uint8_t(r.playerYFlattened - 0x23);             // :414
+        addw_at(kPlayer + off::Z, 0x70);                                     // :415
+        addw_at(kPlayer + off::HitBoxZEnd, 0x70);                            // :416
+        r.sb(kPlayer + off::GroundHeight, 0x09);                             // :417
+        r.sb(kPlayer + off::FloorHeight, 0x90);                              // :418
+        addw_at(kPlayer + off::HeightmapOffset, -0x100E);                    // :419
+        addw_at(kPlayer + off::CentreX, 0x110);                              // :420
+        addw_at(kPlayer + off::HitBoxXStart, 0x110);                         // :421
+        addw_at(kPlayer + off::HitBoxXEnd, 0x110);                           // :422
+        r.cameraFineX = uint16_t(r.cameraFineX + 0xA0);                      // :423
+        addw_at(kPlayer + off::CentreY, -0x1C0);                             // :424
+        addw_at(kPlayer + off::HitBoxYStart, -0x1C0);                        // :425
+        addw_at(kPlayer + off::HitBoxYEnd, -0x1C0);                          // :426
+        r.cameraFineY = uint16_t(r.cameraFineY - 0x230);                     // :427
+        return;                                                              // :430
+    }
+    if ((r.b(kPlayer + off::SubY) & 0xFE) != 0x06) return;                   // _noleDown :432-436
+    addb_at(kPlayer + off::X, -0x11);                                        // :437
+    r.playerXFlattened = uint8_t(r.playerXFlattened - 0x0A);                 // :438
+    addb_at(kPlayer + off::Y, 0x1C);                                         // :439
+    r.playerYFlattened = uint8_t(r.playerYFlattened + 0x23);                 // :440
+    addw_at(kPlayer + off::Z, -0x70);                                        // :441
+    addw_at(kPlayer + off::HitBoxZEnd, -0x70);                               // :442
+    r.sb(kPlayer + off::GroundHeight, 0x02);                                 // :443
+    r.sb(kPlayer + off::FloorHeight, 0x20);                                  // :444
+    addw_at(kPlayer + off::HeightmapOffset, 0x100E);                         // :445
+    addw_at(kPlayer + off::CentreX, -0x110);                                 // :446
+    addw_at(kPlayer + off::HitBoxXStart, -0x110);                            // :447
+    addw_at(kPlayer + off::HitBoxXEnd, -0x110);                              // :448
+    r.cameraFineX = uint16_t(r.cameraFineX - 0xA0);                          // :449
+    addw_at(kPlayer + off::CentreY, 0x1C0);                                  // :450
+    addw_at(kPlayer + off::HitBoxYStart, 0x1C0);                             // :451
+    addw_at(kPlayer + off::HitBoxYEnd, 0x1C0);                               // :452
+    r.cameraFineY = uint16_t(r.cameraFineY + 0x230);                         // :453
+}
+// AddHealth, gamelogic/playerstats.asm:86-101 (the HUD's refresh not modelled)
+inline void AddHealth(Ram& r, uint32_t a5, uint16_t d0) {
+    const uint32_t sum = uint32_t(d0) + r.w(a5 + off::CurrentHealth);        // :87 add.w
+    uint16_t health = uint16_t(sum);
+    if (sum > 0xFFFF || health > r.w(a5 + off::MaxHealth)) {                 // :88-90 bcs; cmp.w; bls
+        health = r.w(a5 + off::MaxHealth);                                   // _capMax :93
+    }
+    r.sw(a5 + off::CurrentHealth, health);                                   // _setHealth :96
+}
+// HandleGoddessStatue, floortypes.asm:504-530
+inline void HandleGoddessStatue(Ram& r) {
+    if ((uint8_t(r.prevGroundHeight) & 0x3F) == FLOOR_GODDESS_STATUE) return;   // :505-508
+    if (!ChkStandingOnFloor(r)) return;                                      // :509-510
+    r.prevGroundHeight = r.w(kPlayer + off::GroundHeight);                   // :511
+    if (r.w(kPlayer + off::CurrentHealth) == r.w(kPlayer + off::MaxHealth)) return;   // :512-514
+    r.log.push_back("VFX:" + std::to_string(VFX_WHITE_FLASH));               // :515-516 DoVisualEffect
+    ++r.vblanks;                                                             // :517 FlushDMACopyQueue
+    ++r.vblanks;                                                             // :518-519 (palette back)
+    AddHealth(r, kPlayer, 0xFFFF);                                           // :520-522
+    // :523-524 MarkHUDForUpdate, RefreshHUD: not modelled
+    r.log.push_back("Sound:" + std::to_string(SND_HealthRecover2));          // :525-526 trap #0
 }
 // HandleFloorElevator, floortypes.asm:312-327
 inline FloorTransitionResult HandleFloorElevator(const Ram& r) {
@@ -1271,21 +1574,21 @@ inline FloorTransitionResult HandleFloorElevator(const Ram& r) {
     if (d0 <= r.roomMaxHeight) return {};                           // :314-315
     if (r.w(kPlayer + off::SpriteUnderneath) & 0x8000) return {};   // :316-317
     if (r.roomClimbDest & 0x8000) return {};                        // :318-319
-    return {FloorTransition::Elevator, false};
+    return ChangeTo(r, FloorTransition::Elevator, r.roomClimbDest); // :320-322
 }
 // HandleFloorPit, floortypes.asm:290-308
 inline FloorTransitionResult HandleFloorPit(const Ram& r) {
     if (!ChkStandingOnFloor(r)) return HandleFloorElevator(r);      // :291-292
     if (r.roomFallDest & 0x8000) return {};                         // :293-294
     bool sound = (r.w(kPlayer + off::SpriteUnderneath) & 0x8000) != 0;  // :298-301
-    return {FloorTransition::PitFall, sound};
+    return ChangeTo(r, FloorTransition::PitFall, r.roomFallDest, sound);  // :295-297
 }
 // HandleFloorLadder, floortypes.asm:335-367: above the room's top -> the room above; otherwise a pit
 // in the next cell along +X or +Y (_ladderChkPit) makes this a pit (HandleFloorPit, riding-sensitive).
 inline FloorTransitionResult HandleFloorLadder(const Ram& r) {
     uint8_t d0 = uint8_t(r.w(kPlayer + off::Z));                    // :336 Player_Z+1
     if (d0 > r.roomMaxHeight && !(r.roomClimbDest & 0x8000))        // :337-340
-        return {FloorTransition::Climb, false};
+        return ChangeTo(r, FloorTransition::Climb, r.roomClimbDest);  // :341-343
     uint16_t hmo = r.w(kPlayer + off::HeightmapOffset);             // :350-352
     if ((r.hm(uint16_t(hmo + 2 + 1)) & 0x3F) == FLOOR_PIT) return HandleFloorPit(r);     // :353-358
     if ((r.hm(uint16_t(hmo + 0x94 + 1)) & 0x3F) == FLOOR_PIT) return HandleFloorPit(r);  // :359-366
@@ -1299,6 +1602,208 @@ inline FloorTransitionResult ProcessFloorTypeRiding(const Ram& r) {
     if (t == FLOOR_ELEVATOR) return HandleFloorElevator(r);
     if (t == FLOOR_LADDER_NW || t == FLOOR_LADDER_NE) return HandleFloorLadder(r);
     return {};
+}
+
+// ---------------------------------------------------------------------------
+// Scripted input and the floors that lead to other rooms: gamelogic/playbackinput.asm,
+// gamelogic/gameloop.asm, gamelogic/floortypes.asm, maps/doors.asm
+// ---------------------------------------------------------------------------
+constexpr uint8_t SND_WarpPad = 0x4D, SND_Door = 0x55, SND_DoorLock = 0x58;  // sounds.inc
+namespace detail {
+inline uint8_t PlaybackByte(Ram& r, uint32_t a) {  // InputPlayback + a (ROM)
+    if (a >= r.inputPlayback.size()) { r.anomaly = true; return 0x80; }
+    return r.inputPlayback[a];
+}
+inline void LogSound(Ram& r, uint8_t id) { r.log.push_back("Sound:" + std::to_string(id)); }  // trap #0
+}  // namespace detail
+
+// PlaybackInput, playbackinput.asm:7-22: input sequence d0 of InputPlayback (each ends at an $80)
+inline void PlaybackInput(Ram& r, uint8_t d0) {
+    int16_t n = int16_t(int8_t(d0));                                // :8 ext.w
+    uint32_t a0 = 0;                                                // :9 lea InputPlayback
+    n = int16_t(n - 1);                                             // :10
+    if (n >= 0) {                                                   // :11 bmi _loadPair
+        do {
+            while (detail::PlaybackByte(r, a0++) != 0x80) {}        // :13-15 _skipSeq
+        } while (n-- != 0);                                         // :16 dbf
+    }
+    const uint8_t buttons = detail::PlaybackByte(r, a0++);          // :19 g_ControllerPlayback
+    const uint8_t timer = detail::PlaybackByte(r, a0++);            // :20 g_ControllerPlaybackTimer
+    r.controllerPlayback = uint16_t((buttons << 8) | timer);
+    r.inputPlaybackAddr = uint16_t(a0);                             // :21
+}
+
+// ProcessControlScript, gameloop.asm:69-104: g_Controller1State from the playback, or the pad
+// (g_PlayerAnimation's lock and paralysis, :94-99, are not modelled: neither is set here)
+inline void ProcessControlScript(Ram& r, uint8_t pad) {
+    uint16_t d0 = r.controllerPlayback;                             // :70
+    if (d0 != 0) {                                                  // :71 beq _liveInput
+        r.controller1 = uint8_t(d0 >> 8);                           // :72
+        if (uint8_t(d0) == 0xFE) return;                            // :73-74 _keepInput
+        d0 = uint16_t((d0 & 0xFF00) | uint8_t(uint8_t(d0) - 1));    // :75 subq.b
+        if (uint8_t(d0) != 0) {                                     // :76 bne _setPlayback
+            r.controllerPlayback = d0;                              // :85
+            return;
+        }
+        const uint8_t next = detail::PlaybackByte(r, r.inputPlaybackAddr);  // :77-78
+        if (!(next & 0x80)) {                                       // :79 bmi _scriptEnd
+            const uint8_t timer = detail::PlaybackByte(r, uint32_t(r.inputPlaybackAddr + 1));  // :80-81
+            r.inputPlaybackAddr = uint16_t(r.inputPlaybackAddr + 2);  // :82
+            r.controllerPlayback = uint16_t((next << 8) | timer);   // :85
+            return;
+        }
+        r.controllerPlayback = 0;                                   // :91 _scriptEnd
+    }
+    r.controller1 = pad;                                            // :96 UpdateControllerInputs
+}
+
+// DoorSizes (doors.asm:157-164): each size's column height (d6) and its columns beyond the first (d7)
+constexpr uint8_t kDoorSizes[8][2] = {{4, 0}, {4, 1}, {5, 1}, {1, 0}, {1, 0}, {1, 0}, {1, 0}, {1, 0}};
+
+// CheckForDoorNE/NW, doors.asm:15-100: from the player's cell back along -X (NE) or -Y (NW) while
+// the cells are the door's floor type, the first of them (the door's near corner, its X and Y from
+// its heightmap offset: :52-60), then g_CurrentRoom's DoorTable entry there (:61-100). Carry: a door
+// was found, its graphic cleared from g_ForegroundBlocks (_doorFound, ClearDoorColumn: :103-238;
+// the VRAM queue QueueClearMapBlock fills isn't modelled) and SND_DoorLock played (:148-151).
+inline bool CheckForDoor(Ram& r, bool northEast) {
+    const uint8_t type = northEast ? FLOOR_DOOR_NE : FLOOR_DOOR_NW;
+    const uint16_t step = northEast ? 2 : 0x94;
+    uint16_t a0 = r.w(kPlayer + off::HeightmapOffset);              // :17-19, :36-38
+    do {
+        a0 = uint16_t(a0 - step);                                   // :22 suba.w #$94 / :41 -(a0)
+    } while ((r.hm(uint16_t(a0 + 1)) & 0x3F) == type);              // :23-26, :41-44 (the low byte)
+    a0 = uint16_t(a0 + step);                                       // :27, :45
+    const uint16_t rel = uint16_t(a0 - kHeightMapLo);               // :54-56
+    const uint8_t y = uint8_t(rel / 0x94);                          // :57-58 divu
+    const uint8_t x = uint8_t((rel % 0x94) >> 1);                   // :59-60
+    const int size = r.doorAt ? r.doorAt(x, y) : -1;               // :61-94
+    if (size < 0 || size > 7) return false;                         // (_noDoor :96-100: carry clear)
+    // _doorFound: the graphic's first block, a block up the wall from the corner for each of the
+    // column's blocks and of the corner's level; NE's columns go on along +X, NW's along -X
+    const uint8_t height = kDoorSizes[size][0], extra = kDoorSizes[size][1]; // :103-109
+    const uint8_t z = uint8_t((r.hmWord(a0) >> 8) & 0x0F);          // :53 (movem.w d0), :112-114
+    const uint8_t col = uint8_t(uint8_t(x - height - z) + 1);       // :110-118, :120-121 (d1 + d3: 1 either way)
+    const uint8_t row = uint8_t(y - height - z + (northEast ? 0 : 1)); // :110-117, :122 (+ d3: NW's 1)
+    const uint16_t first = uint16_t((row & 0x3F) * 0x94 + (col & 0x3F) * 2); // :126-133
+    const int across = northEast ? 2 : -2;                          // d5 (:46, :30), adda.w :143
+    for (int c = 0; c <= extra; ++c) {                              // _colLoop :139-145 (dbf d7)
+        for (int k = 0; k < height; ++k) {                          // ClearDoorColumn: $96 a block up
+            if (r.clearForegroundBlock) r.clearForegroundBlock(uint16_t(first + c * across + k * 0x96));
+        }
+    }
+    detail::LogSound(r, SND_DoorLock);                              // :148-149
+    return true;                                                    // :151
+}
+
+// The room change runs within the frame's GameLoop call, through many VBlanks (Sleep, the fades,
+// the effects); the frame the trace records ends at the first of them (one VBlank a frame, as the
+// engine's room change counts them). So only the sounds started before it are logged: slept
+// (a door's Sleep 6 came first, floortypes.asm:69-70, :120-121) leaves out DoorWarp's.
+namespace detail {
+// The room LookupWarpDestination gives a door's, stairs' or warp pad's change (WarpToRoomNoFade,
+// floortypes.asm:153; _warpGo :241, _padWarp :261, _treeWarp :275); without an entry, the room
+// it's in
+inline FloorTransitionResult WarpTo(const Ram& r, FloorTransition kind) {
+    const WarpLookup lookup = LookupWarpDestination(r);
+    if (!lookup.matched) return {kind, false, r.currentRoom, std::nullopt};
+    return {kind, false, lookup.room, lookup.original};
+}
+// DoorWarp, floortypes.asm:143-157: SND_Door, then the fade (its VBlanks) and the new room
+inline FloorTransitionResult DoorWarp(Ram& r, FloorTransition kind, bool slept = false) {
+    if (!slept) LogSound(r, SND_Door);                              // :146-147
+    return WarpTo(r, kind);                                         // :153
+}
+// _doorEnter, floortypes.asm:128-133 (CheckShopExit :131, a shop's farewell or steal script, and
+// CheckShopEnter :133, in the new room, are not modelled)
+inline FloorTransitionResult DoorEnter(Ram& r, bool slept = false) {
+    r.prevGroundHeight = r.w(kPlayer + off::GroundHeight);          // :129
+    r.playerStatus |= uint8_t(1 << STATUS_FLIP_DIR);                // :130
+    return DoorWarp(r, FloorTransition::Door, slept);               // :132
+}
+// _warpIfNewFloor, floortypes.asm:206-215
+inline FloorTransitionResult WarpIfNewFloor(Ram& r) {
+    if ((r.prevGroundHeight & 0x3F) == FLOOR_WARP) return {};       // :207-210
+    r.prevGroundHeight = r.w(kPlayer + off::GroundHeight);          // :211
+    return DoorEnter(r);                                            // :212
+}
+}  // namespace detail
+
+// ProcessFloorType, floortypes.asm:4-59, for the floors that lead to other rooms (the doors, the
+// stairs, FLOOR_DOOR, the warp pad, the edge exits), the pit, elevator and ladders
+// (ProcessFloorTypeRiding), the Nole staircase and the goddess statue. The rest (spikes, swamp,
+// lava, ice) are not modelled: none of them changes rooms.
+inline FloorTransitionResult ProcessFloorType(Ram& r) {
+    const uint8_t t = r.b(kPlayer + off::GroundType) & 0x3F;        // :5-6
+    const uint8_t subX = r.b(kPlayer + off::SubX), subY = r.b(kPlayer + off::SubY);
+    const uint8_t facing = r.b(kPlayer + off::RotationAndSize) & DIR_MASK;
+    switch (t) {
+    case FLOOR_DOOR_NE:                                             // HandleFloorDoorNE :64-77
+    {
+        if (subY >= 0x07) return {};                                // :65-66 bcc
+        const bool slept = CheckForDoor(r, true);                   // :67-70 (Sleep 6 if a door)
+        if (r.controllerPlayback != 0x00FE) PlaybackInput(r, 2);    // :73-76
+        return detail::DoorEnter(r, slept);                         // :77
+    }
+    case FLOOR_DOOR_NW:                                             // HandleFloorDoorNW :115-125
+    {
+        if (subX >= 0x07) return {};                                // :116-117
+        const bool slept = CheckForDoor(r, false);                  // :118-121
+        PlaybackInput(r, 1);                                        // :124-125
+        return detail::DoorEnter(r, slept);
+    }
+    case FLOOR_DOOR_SE:                                             // HandleFloorDoorSE :79-94
+    case FLOOR_LOCKED_DOOR_SE:
+        if (subX <= 0x09) return {};                                // :80-81 bls
+        if (facing != DIR_SE) return {};                            // :82-85
+        r.prevGroundHeight = r.w(kPlayer + off::GroundHeight);      // :86
+        if (r.controllerPlayback == 0x00FE) return {};              // :87-88
+        PlaybackInput(r, 0);                                        // :89-90
+        r.playerStatus |= uint8_t(1 << STATUS_FLIP_DIR);            // :91
+        return {};
+    case FLOOR_DOOR_SW:                                             // HandleFloorDoorSW :96-113
+    case FLOOR_LOCKED_DOOR_SW:
+        if (subY <= 0x09) return {};                                // :97-98
+        if (facing != DIR_SW) return {};                            // :99-102
+        if (r.controllerPlayback != 0x00FE) PlaybackInput(r, 3);    // :103-106
+        r.prevGroundHeight = r.w(kPlayer + off::GroundHeight);      // :109
+        r.playerStatus |= uint8_t(1 << STATUS_FLIP_DIR);            // :110
+        return {};
+    case FLOOR_STAIRS:                                              // HandleFloorStairs :166-172
+        if (!ChkStandingOnFloor(r)) return {};                      // :167-168
+        // (:169-171: the Mercator wholesaler's farewell script first, not modelled)
+        return detail::DoorWarp(r, FloorTransition::Stairs);
+    case FLOOR_DOOR:                                                // HandleFloorDoor :185-190
+        if (r.controllerPlayback == 0x00FE) {                       // :186-187 _chkCameFromDoor
+            const uint8_t prev = r.prevGroundHeight & 0x3F;         // :177-178
+            if (prev == FLOOR_DOOR || prev == FLOOR_DOOR_NE) return {};  // :179-182
+            return detail::DoorEnter(r);                            // :183
+        }
+        if (uint8_t(r.controllerPlayback) != 0x02) return {};       // :188-189 CTRLBF_DOWN
+        return detail::WarpIfNewFloor(r);                           // :190
+    case FLOOR_WARP_NW:                                             // _warpExitNW :195-198
+        if (subX >= 0x08) return {};
+        return detail::WarpIfNewFloor(r);
+    case FLOOR_WARP_NE:                                             // _warpExitNE :200-202
+        if (subY >= 0x08) return {};
+        return detail::WarpIfNewFloor(r);
+    case FLOOR_WARP:                                                // HandleFloorWarpPad :217-225
+        if ((r.prevGroundHeight & 0x3F) == FLOOR_WARP) return {};   // :218-221
+        if (!ChkStandingOnFloor(r)) return {};                      // :222-223
+        r.prevGroundHeight = r.w(kPlayer + off::GroundHeight);      // :224
+        // _warpGo :230-232 (the Nole warp room's effect) and _padWarp :255-257 (the tree warp's,
+        // while its music plays): effects not modelled, with no SND_WarpPad; else the pad's
+        // transition starts with it (:258-259)
+        if (!r.noleWarpRoom && !r.treeWarpMusic) detail::LogSound(r, SND_WarpPad);
+        return detail::WarpTo(r, FloorTransition::WarpPad);
+    case FLOOR_NOLE_STAIRCASE:
+        HandleNoleStaircase(r);
+        return {};
+    case FLOOR_GODDESS_STATUE:
+        HandleGoddessStatue(r);
+        return {};
+    default:
+        return ProcessFloorTypeRiding(r);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1470,17 +1975,26 @@ inline ActionResult CheckOpenChest(Ram& r, const Config&, const std::function<ui
     return res;                                                     // :977-978
 }
 
-// LoadSprites' effect on AnimCtrl bit 7 (AC_FRAME_DIRTY), gamelogic/spriterender.asm:6-13:
-// ProjectAllSprites (:96-118) visits the player and every slot up to the terminator; an off-screen
-// or hidden one is cleared at _offScreen/_clrAnimBit (:177-186); an on-screen one is cleared by
-// LoadSpriteFrames -> _frameLoadSprite (:338-344). RF_LAYOUT_DIRTY (the only exception) is never
-// set in A/B. Only the dirty-bit effect is modelled.
+// LoadSprites' effect on AnimCtrl bit 7 (AC_FRAME_DIRTY) and RenderFlags bit 7 (RF_LAYOUT_DIRTY),
+// gamelogic/spriterender.asm:6-13: ProjectAllSprites (:96-118) visits the player and every slot up
+// to the terminator. An off-screen or hidden one goes to _offScreen (:177-186): with RF_LAYOUT_DIRTY
+// set, that bit is cleared and the sprite listed, its AC_FRAME_DIRTY left; else AC_FRAME_DIRTY is
+// cleared (_clrAnimBit). An on-screen one is listed. LoadSpriteFrames (:189-201) then runs
+// _frameLoadSprite (:338-344), which clears both, on each one listed but those SF_HIDDEN. So every
+// sprite visited ends with RF_LAYOUT_DIRTY clear, and AC_FRAME_DIRTY clear but for one SF_HIDDEN
+// with RF_LAYOUT_DIRTY set. Only the bits are modelled (not the projection or the list).
 inline void LoadSpritesClearDirty(Ram& r) {
-    r.sb(kPlayer + off::AnimCtrl, uint8_t(r.b(kPlayer + off::AnimCtrl) & 0x7F));
+    const auto load = [&r](uint32_t a) {
+        const uint8_t render = r.b(a + off::RenderFlags);
+        if (!((render & 0x80) && (r.b(a + off::StateFlags) & (1 << SF_HIDDEN))))
+            r.sb(a + off::AnimCtrl, uint8_t(r.b(a + off::AnimCtrl) & 0x7F));
+        r.sb(a + off::RenderFlags, uint8_t(render & 0x7F));
+    };
+    load(kPlayer);
     uint32_t a = kSprite1;
     for (int d7 = 0xE; d7 >= 0; --d7, a += SPRITE_SIZE) {               // :105-117 (tst.b (a6); bmi)
         if (r.b(a) & 0x80) return;
-        r.sb(a + off::AnimCtrl, uint8_t(r.b(a + off::AnimCtrl) & 0x7F));
+        load(a);
     }
 }
 

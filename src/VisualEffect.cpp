@@ -37,6 +37,10 @@ namespace
     // The alternative warps' (9, A) fountain: centred at VDP ($130, $C8) instead of ($120, $F0)
     constexpr int ALT_CENTRE_X = 0x10;
     constexpr int ALT_CENTRE_Y = -0x28;
+    // The tree warp's waves (_twBuildHScroll, treewarpfx.asm): the sine times an amplitude of at
+    // most $7F, shifted down 10
+    constexpr int WAVE_MOST_AMPLITUDE = 127;
+    constexpr int WAVE_SHIFT = 10;
 }
 
 int VisualEffect::Sine(int angle)
@@ -59,8 +63,8 @@ int VisualEffect::LineOffset(int y) const
         return 0;
     }
     const int counter = (id == Id::TREE_OUT ? 255 : 127) - loop_frame;
-    const int amplitude = std::min(127, std::min(counter, 256 - counter));
-    return (Sine(counter * 6 + y * 8) * amplitude) >> 10;
+    const int amplitude = std::min(WAVE_MOST_AMPLITUDE, std::min(counter, 256 - counter));
+    return (Sine(counter * 6 + y * 8) * amplitude) >> WAVE_SHIFT;
 }
 
 uint16_t VisualEffect::Colour(uint16_t colour, Line line) const

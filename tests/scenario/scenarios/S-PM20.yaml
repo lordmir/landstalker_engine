@@ -1,0 +1,21 @@
+# Room 3's stairs (19, 19-20: $0705, FLOOR_STAIRS at level 7). The player starts over the cell
+# before them (20, 19: level 6) at z 128 and walks north-west, falling: they are over the stairs from
+# frame 3 (cx 320) but in the air until frame 8 (z 112). HandleFloorStairs warps only a player
+# standing on them (floortypes.asm:166-172: _chkStandingOnFloor, :534-541, Z against the level
+# shifted left 4): frame 9, with DoorWarp's SND_Door (:143-147).
+id: S-PM20
+name: Stairs above level 0 take the player once they stand on them
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 3
+behaviours: frozen
+player: {x: 328, y: 312, z: 128, facing: NW}
+frames: 40
+input:
+  - {frames: 40, buttons: [up, left]}
+expect:
+  - {field: player.cx, from: 0, values: [326, 324, 322, 320, 318, 316, 314, 312, 312, 312]}
+  - {field: player.z, from: 0, values: [127, 126, 125, 123, 121, 119, 117, 114, 112, 112]}
+  - {field: floor_event, from: 0, to: 8, equals: none}
+  - {field: floor_event, from: 9, equals: STAIRS}
+  - {field: sounds, from: 9, equals: $55}
+  - {field: frames, equals: 10}

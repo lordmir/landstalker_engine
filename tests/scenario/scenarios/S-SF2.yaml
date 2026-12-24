@@ -1,0 +1,35 @@
+# S-SF1's room 22, browsed to as the engine's debug keys do (Page Up and Down: RoomSession::
+# EnterMode::DEBUG), with flags 8 and 9 still set from the room left, as pressing room 21's switch
+# (flag 8, held 150 ticks: Behaviour098's Pause 150) and then Page Down leaves them. The game's own
+# room-stepping cheat (controller 2: debugcheats.asm:55-79) and its debug menu's warps
+# (debugmenu.asm:277, :375) go through LoadRoom_0 as every room load does, which clears the scratch
+# flags (mapload.asm:161): so the engine's browse clears them too (GameRules::ClearRoomScratch), and
+# the run is S-SF1's, frame for frame. Without that, WaitForFlagSet 8 passed on the first tick and
+# the block in slot 2 sank at once (z 63 on frame 0), the switch unpressed: the user's report.
+id: S-SF2
+name: Room 22 browsed to (Page Down) with its flag carried, its block stays up until its switch is pressed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 22
+player: {x: 696, y: 456, z: 300, facing: NE}
+frames: 120
+flags: [8, 9]
+enter: debug
+input:
+  - {frames: 120, buttons: []}
+watch:
+  flags: [8, 9]
+expect:
+  - {field: flag.8, from: 0, to: 34, equals: 0}
+  - {field: flag.9, from: 0, to: 119, equals: 0}
+  - {field: player.underneath, from: 0, to: 34, equals: -1}
+  - {field: player.underneath, from: 35, to: 119, equals: 1}
+  - {field: flags, from: 35, equals: "+8"}
+  - {field: flag.8, from: 35, to: 119, equals: 1}
+  - {field: slot2.offset, from: 0, to: 34, equals: 0}
+  - {field: slot2.z, from: 0, to: 34, equals: 64}
+  - {field: slot2.z, from: 35, values: [63, 62, 61, 60]}
+  - {field: slot2.z, from: 81, values: [17, 16, 16]}
+  - {field: slot2.z, from: 82, to: 119, equals: 16}
+  - {field: slot2.offset, from: 84, to: 119, equals: 6}
+  - {field: slot3.z, from: 0, to: 119, equals: 64}
+  - {field: slot3.offset, from: 0, to: 119, equals: 0}

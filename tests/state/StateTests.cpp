@@ -53,6 +53,7 @@ namespace
         rules.life_stock_item = 62;
         rules.life_stock_max_health_gain = 0x100;
         rules.life_stock_health_gain = 0x100;
+        rules.debug_mode_enable = 0xFFFF; // The ROM header's DebugModeEnable
         return std::make_shared<const GameStateRules>(rules);
     }
 
@@ -604,7 +605,7 @@ namespace
     constexpr GameRules::ItemHideRules HIDE_RULES = {62, 0x62FF, 421};
 
     std::vector<bool> OracleHides(const GameState& state, const std::vector<Placed>& placed, uint16_t room,
-                                  std::optional<uint16_t> lifestock)
+                                  std::optional<uint16_t> lifestock, int* beeps = nullptr)
     {
         asm_model::Ram ram;
         for (uint16_t item = 0; item < 64; ++item)
@@ -626,7 +627,11 @@ namespace
             sprite.contents = p.contents;
             table.push_back(sprite);
         }
-        asm_model::InitialiseSpriteItems(ram, {room, lifestock}, table);
+        const int played = asm_model::InitialiseSpriteItems(ram, {room, lifestock, state.rules->debug_mode_enable}, table);
+        if (beeps)
+        {
+            *beeps = played;
+        }
         std::vector<bool> hidden;
         for (const auto& sprite : table)
         {
@@ -636,7 +641,7 @@ namespace
     }
 
     std::vector<bool> EngineHides(const GameState& state, const std::vector<Placed>& placed, uint16_t room,
-                                  std::optional<uint16_t> lifestock, bool* without_flag = nullptr)
+                                  std::optional<uint16_t> lifestock, bool* without_flag = nullptr, int* alarms = nullptr)
     {
         std::vector<std::optional<uint16_t>> items;
         for (const Placed& p : placed)
@@ -647,6 +652,10 @@ namespace
         if (without_flag)
         {
             *without_flag = hides.life_stock_without_flag;
+        }
+        if (alarms)
+        {
+            *alarms = hides.life_stock_alarms;
         }
         return hides.parked_x;
     }
@@ -669,6 +678,45 @@ namespace
             CHECK(without);
             CHECK(EngineHides(state, {{62}}, 596, 352, &without) == (V{true}));
             CHECK(!without);
+        }
+        // The Life Stock with no sold flag sounds the alarm only while the header's DebugModeEnable
+        // isn't negative (tst.w; bmi.s): never with a release's ($FFFF); once for each such Life
+        // Stock; not when the maximum health hides it
+        {
+            GameState state = BlankState();
+            state.max_health = 0x62FE;
+            const auto with_word = [&](uint16_t word)
+            {
+                GameStateRules rules = *state.rules;
+                rules.debug_mode_enable = word;
+                state.rules = std::make_shared<const GameStateRules>(rules);
+            };
+            for (const auto& [word, sounds] : {std::pair{uint16_t{0xFFFF}, false}, std::pair{uint16_t{0x8000}, false},
+                                               std::pair{uint16_t{0x7FFF}, true}, std::pair{uint16_t{0}, true}})
+            {
+                with_word(word);
+                bool without = false;
+                int alarms = -1, beeps = -1;
+                CHECK(EngineHides(state, {npc, {62}, {62}}, 596, std::nullopt, &without, &alarms) == (V{false, false, false}));
+                OracleHides(state, {npc, {62}, {62}}, 596, std::nullopt, &beeps);
+                CHECK_MSG(without && alarms == (sounds ? 2 : 0) && beeps == alarms * 30, "the alarm with DebugModeEnable " + std::to_string(word));
+                CHECK(EngineHides(state, {{62}}, 596, 352, &without, &alarms) == (V{false}));
+                CHECK(!without && alarms == 0);
+            }
+            // Rules made in code that don't give the word (GameStateRules' default) aren't the
+            // debug mode either
+            {
+                const auto kept = state.rules;
+                state.rules = std::make_shared<const GameStateRules>(GameStateRules{});
+                int alarms = -1;
+                CHECK(EngineHides(state, {npc, {62}}, 596, std::nullopt, nullptr, &alarms) == (V{false, false}));
+                CHECK_MSG(alarms == 0, "no alarm with the default rules");
+                state.rules = kept;
+            }
+            state.max_health = 0x62FF;
+            int alarms = -1;
+            CHECK(EngineHides(state, {{62}}, 596, std::nullopt, nullptr, &alarms) == (V{true}));
+            CHECK(alarms == 0);
         }
         // Items: one owned at its maximum is hidden; with one more allowed, the first of two shows
         {
@@ -729,8 +777,14 @@ namespace
             {
                 lifestock = static_cast<uint16_t>(352 + random() % 8);
             }
-            CHECK_MSG(EngineHides(state, placed, room, lifestock) == OracleHides(state, placed, room, lifestock),
+            // The header's DebugModeEnable: a release's, or any word
+            GameStateRules rules = *state.rules;
+            rules.debug_mode_enable = static_cast<uint16_t>(random() % 2 ? 0xFFFF : random());
+            state.rules = std::make_shared<const GameStateRules>(rules);
+            int alarms = -1, beeps = -1;
+            CHECK_MSG(EngineHides(state, placed, room, lifestock, nullptr, &alarms) == OracleHides(state, placed, room, lifestock, &beeps),
                       "random room, round " + std::to_string(round));
+            CHECK_MSG(alarms * 30 == beeps, "random room, round " + std::to_string(round) + ": the Life Stock alarm's beeps");
         }
         // More than the game's 15 slots: the count goes on
         {
@@ -865,6 +919,17 @@ namespace
         CHECK((StateDebug::FlagsRoomReads(state, room, music, 0x23) == std::vector<uint16_t>{0x100, 0x101, 0x102, 352, 0x13B, 0x15}));
         CHECK((StateDebug::FlagsRoomReads(state, room, music, 0x13) == std::vector<uint16_t>{0x100, 0x101, 0x102, 352, 0x13B, 0x144}));
         CHECK((StateDebug::FlagsRoomReads(state, room, music, 0x01) == std::vector<uint16_t>{0x100, 0x101, 0x102, 352, 0x13B}));
+        // The tile swaps' flags (CheckRoomGfxFlags: the normal and locked door tables, then the tree
+        // warp's gate flag, flag and flag + 1), then the scripts' (repeats and those past the state's
+        // dropped)
+        room.tile_swap_flags.normal = {{std::nullopt, 0}, {313, 1}};
+        room.tile_swap_flags.locked_doors = {{65, 2}, {std::nullopt, 3}};
+        room.tile_swap_flags.tree_warp = RoomTileSwapFlags::TreeWarp{280, 295, 0};
+        CHECK((StateDebug::FlagsRoomReads(state, room, music, 0x01, {485, 313, 0x800}) ==
+               std::vector<uint16_t>{0x100, 0x101, 0x102, 352, 0x13B, 313, 65, 295, 280, 281, 485}));
+        // The room actions' flags first (CheckFlags runs them before its tables), each once
+        CHECK((StateDebug::FlagsRoomReads(state, room, music, 0x01, {485}, {0x127, 0x101, 0x800, 0x127}) ==
+               std::vector<uint16_t>{0x127, 0x101, 0x100, 0x102, 352, 0x13B, 313, 65, 280, 281, 485}));
     }
 
     // T15
@@ -887,6 +952,7 @@ namespace
         state.play_frames = 60;
         state.transient.temp_health = 0x200;
         GameRules::CaptureLocation(state, 148, {0x20, 0x26, 8, 8, 0x90, Facing::SOUTH_WEST});
+        state.original_room = 147;
         const FlagNames names = {{0x13B, "INTRO_IN_PROGRESS"}, {0x000, "INTRO_DONE"}};
         DumpNames dump_names;
         dump_names.item = [](uint16_t item) { return item == 0 ? std::string("EkeEke") : std::string(); };
@@ -894,6 +960,7 @@ namespace
         const std::string expected =
             "# The game state (DumpState)\n"
             "location: {room: 0x094, x: 0x20, y: 0x26, sub_x: 8, sub_y: 8, z: 0x0090, facing: SW}  # Room148 second line\n"
+            "original_room: 0x093  # Room147 second line\n"
             "health: 0x02FF  # 3 hearts\n"
             "max_health: 0x03FF  # 4 hearts\n"
             "gold: 1234\n"

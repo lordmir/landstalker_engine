@@ -1,0 +1,25 @@
+# Room 592's open floor at level 0, the cell (34, 39) made FLOOR_DOOR_NW ($0004).
+# The player walks south-west along column 34 at SubX 6, crossing into the cell at frame 11 (cy 624):
+# ProcessFloorType takes its floor type at frame 12.
+# HandleFloorDoorNW takes them at SubX under 7 (floortypes.asm:115-117), finds no DoorTable entry
+# (CheckForDoorNW, doors.asm:16-31, :50-100), starts the walk through (:123-125) and warps
+# (_doorEnter, DoorWarp: SND_Door, :128-147).
+id: S-PM14
+name: A NW doorway crossed sideways at SubX 6 takes the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+behaviours: frozen
+player: {x: 550, y: 600, z: 0, facing: SW}
+frames: 30
+input:
+  - {frames: 30, buttons: [down, left]}
+cells:
+  - {x: 34, y: 39, word: 0x0004}
+expect:
+  - {field: player.cy, from: 0, values: [602, 604, 606, 608, 610, 612, 614, 616, 618, 620, 622, 624]}
+  - {field: player.cx, from: 0, to: 12, equals: 550}
+  - {field: player.cy, from: 12, equals: 624}
+  - {field: floor_event, from: 0, to: 11, equals: none}
+  - {field: floor_event, from: 12, equals: DOOR}
+  - {field: sounds, from: 12, equals: $55}
+  - {field: frames, equals: 13}

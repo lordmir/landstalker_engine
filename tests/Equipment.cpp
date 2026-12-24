@@ -71,7 +71,7 @@ struct MenuParts
     std::shared_ptr<Palette> palette;
 
     explicit MenuParts(const AssetSource& assets)
-        : graphics(std::make_shared<Graphics>(640, 448, "Equipment test")), fonts(LoadDefaultAssets("assets"))
+        : graphics(std::make_shared<Graphics>(640, 448, "Equipment test")), fonts(LoadDefaultAssets(ENGINE_ASSETS_DIR))
     {
         assets.GetTextEncoding().MergeMainFont(fonts.main_font, assets.GetTileImages("MainFont"));
         assets.GetTextEncoding().MergeMenuFont(fonts.menu_font, assets.GetTileImages("MenuFont"));

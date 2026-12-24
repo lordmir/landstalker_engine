@@ -6,6 +6,8 @@
 #include "GameRandom.h"
 #include "RoomGraphics.h"
 #include "SpriteCollision.h"
+#include "TickJournal.h"
+#include "TileSwaps.h"
 
 #include <array>
 #include <cstddef>
@@ -30,13 +32,15 @@ struct BehaviourState
     // doesn't run yet (UNSUPPORTED: it stays there for good, standing), or a record that goes on out
     // of the program, before its first script or past its last (END: likewise, on that record); or
     // this frame's tick went round a loop that would hang the game (LOOP: the tick was undone; tried
-    // again next tick)
+    // again next tick); or its Lua failed (FAULT: a Lua condition's call raised an error, ran past its
+    // budget or returned no boolean; its writes undone, it stays there for good, standing)
     enum class Stop : uint8_t
     {
         NONE,
         UNSUPPORTED,
         LOOP,
         END,
+        FAULT,
     };
     Stop stopped = Stop::NONE;
     bool left_before = false; // END: it went before the first script (else past the last)
@@ -90,8 +94,9 @@ struct BehaviourState
 //   enemy_ai_types, the game's EnemyTable) runs its AI in the game, not its script: it stands. (A
 //   hostile one whose type has none runs its script, as in the game.)
 // - a chain of commands that never reaches one that ends the tick hangs the game: here a tick that
-//   runs any record more than LOOP_VISITS times (EntityBehaviours.cpp) is undone, the entity standing
-//   as it was (Stop::LOOP), and is tried again next frame;
+//   runs any record more than LOOP_VISITS times with the same repeat count (EntityBehaviours.cpp: a
+//   repeat block's rounds all run) is undone, the entity standing as it was (Stop::LOOP), and is
+//   tried again next frame;
 // - a script that goes on out of the program (a goto before the first script, or on past the last
 //   one's end) runs the bytes there in the game: it stops there (Stop::END).
 // Entities that have no body for want of their sprite (RoomEntities::GetBody: parked) run nothing,
@@ -100,9 +105,32 @@ struct BehaviourState
 // MoveSpritesWithPlatforms stop there, for it and every later sprite): only a walk out of the
 // room's map can take an entity there (through walls, MoveNoClip). The engine's cells aren't bytes
 // (rooms may be bigger than the game's): such an entity, and those after it, run on.
+class FlagSet;
+struct GameState;
+struct SpawnRecord;
+namespace script
+{
+    class ScriptSession;
+}
+namespace cond
+{
+    class Table;
+}
+
 class EntityBehaviours
 {
 public:
+    // (Defined below)
+    enum class Flow : uint8_t;
+    struct Context;
+    // A handler for a command the engine doesn't bind yet, by liblandstalker's name and its record's
+    // size: for tests (the scenario harness's WaitForCondition, until the condition evaluator exists)
+    struct ExtraBinding
+    {
+        std::string name;
+        uint8_t size = 0;
+        Flow (*run)(Context&) = nullptr;
+    };
     struct Data
     {
         std::shared_ptr<const BehaviourData> behaviours;
@@ -145,15 +173,26 @@ public:
     };
 
     EntityBehaviours() = default;
-    explicit EntityBehaviours(Data data);
+    // extra: handlers for commands the engine doesn't bind yet, for tests, tried after the engine's
+    // own, so a command the engine binds keeps its handler (the extra one then unused, logged once)
+    explicit EntityBehaviours(Data data, const std::vector<ExtraBinding>& extra = {});
 
     bool HasData() const { return data.behaviours != nullptr; }
-    // Each of the room's entities loads its script, as bodies (the player's, then the entities' in room
-    // order) have spawned: an item whose behaviour's low byte is 0 the spawn rules' item behaviour
-    // (unless that is 0, which the game takes as none: its own then); each
-    // that loads the spawn rules' stagger behaviour has the stagger, 0 as the room loads, taken off its
-    // param, and the stagger steps on. Its body's behaviour_param is its word.
-    void Reset(const RoomGraphics& room, SpriteList& bodies);
+    // The scripts the room's entities load as InitialiseSprites spawns them, one for each of
+    // room.entities, in room order (LoadSpriteBehaviour, loadroomsprites.asm:193-206, :407-409,
+    // :432-441): an item whose behaviour's low byte is 0 the spawn rules' item behaviour (unless that
+    // is 0, which the game takes as none: its own then); each that loads the spawn rules' stagger
+    // behaviour has the stagger, 0 as the room loads, taken off its param, and the stagger steps on. A
+    // behaviour the program hasn't stops at once (Stop::END), logged. rules: which entities are items
+    // (null: none).
+    static std::vector<BehaviourState> LoadSpawnScripts(const BehaviourData& behaviours, const EntitySpawnRules* rules,
+                                                        const RoomGraphics& room,
+                                                        const std::function<void(const std::string&)>& log);
+    // The room's entities take their scripts and their spawn (Entity::Spawn) from their records as the
+    // room's load left them (RoomEntities::Spawn, then CheckFlags' passes), one for each body after the
+    // player's (bodies: up to the end of the sprite list, RoomEntities::Place). Each body's
+    // behaviour_param is its script's word.
+    void Reset(const RoomGraphics& room, const std::vector<SpawnRecord>& records, SpriteList& bodies);
     void Clear();
     // UpdateEntities (gameloop.asm:37), unless frozen: each entity's tick, in room order. bodies, hit
     // and random as RoomSession has them at that point of the frame; rules the release's, for the
@@ -184,6 +223,41 @@ public:
     // facing
     bool TakeRotationPose(std::size_t index);
 
+    // The game's flags the scripts read and write (SetFlag, ClearFlag, WaitForFlagSet and
+    // WaitForFlagClear: g_Flags), the session's state's; nullptr for none: every flag then reads
+    // clear, and a write is dropped (logged once). Not owned: it must outlive the scripts' runs.
+    void SetFlags(FlagSet* flags) { this->flags = flags; }
+    // What the scripts' Lua reads and writes besides the room (EngineWorld): the session's game
+    // state (nullptr for none: Lua's reads of it are UNSUPPORTED), its Lua (nullptr: a Lua condition
+    // faults, "the archive's Lua didn't load"; the host is made at its first need), the room's index
+    // (game.room), the room's serial (counts the rooms entered: an entity's handle is the room's
+    // only) and the track playing (game.music: g_BGM, 0 before any). Not owned: they must outlive
+    // the scripts' runs.
+    struct Session
+    {
+        GameState* state = nullptr;
+        script::ScriptSession* scripts = nullptr;
+        uint16_t room = 0;
+        uint32_t room_serial = 0;
+        uint8_t music = 0;
+    };
+    void SetSession(const Session& session) { this->session = session; }
+    const Session& GetSession() const { return session; }
+    // For the Lua hooks' world (EngineWorld outside a behaviour tick): the data, an entity's
+    // state (MakeHostile's spawn interact flags), the journal of the writes, and the log (once
+    // per key)
+    const Data& GetData() const { return data; }
+    Entity& GetEntity(std::size_t index) { return entities.at(index); }
+    TickJournal& GetJournal() { return journal; }
+    void LogOnce(const std::string& message, const std::string& key = {}) { Log(message, key); }
+    // What TriggerTileSwap does (DoTileSwap): the room's swap for trigger applied to its map at once,
+    // each cell it writes recorded in journal (so that a tick that is undone puts them back, see
+    // LOOP_VISITS); false if the room has none, where the game hangs. With none set, no swap applies.
+    using TileSwapper = std::function<bool(uint8_t trigger, TileSwapJournal& journal)>;
+    void SetTileSwapper(TileSwapper swapper) { tile_swapper = std::move(swapper); }
+    // The triggers of the tile swaps the last Run applied, in order
+    const std::vector<uint8_t>& GetTileSwaps() const { return tile_swaps; }
+
     // For debugging: no script runs while frozen (UpdateEntities is skipped; the rest of the frame
     // runs). Not the game's.
     void SetFrozen(bool frozen) { this->frozen = frozen; }
@@ -191,6 +265,11 @@ public:
     // Entity index's script as it stands, for messages: "Behaviour548 command 2, TurnCCWImmediate,
     // param 0", and why it no longer runs
     std::string Describe(std::size_t index) const;
+    // And, for one waiting on a condition (WaitForCondition), the condition's terms as they read
+    // over bodies (the room's, as the next Run would have them) and the session: the debug view
+    // (cond::Explain), "... WaitForCondition 19 PlayerYAtMost20: player.y 0x22 [max 0x20] no ->
+    // otherwise not met"
+    std::string Describe(std::size_t index, const SpriteList& bodies) const;
 
     // What a command did with the entity's tick (the asm's endings): rts, with or without LoadNextCmd
     // (END_TICK); or on to ProcessNextCmd, the next command this tick (NEXT_COMMAND)
@@ -199,7 +278,6 @@ public:
         END_TICK,
         NEXT_COMMAND,
     };
-    struct Context;
     using Handler = Flow (*)(Context&);
 
 private:
@@ -211,8 +289,14 @@ private:
     void Tick(std::size_t index, SpriteList& bodies, const HeightmapCells& heightmap, GameRandom& random, PendingHit& hit,
               const CollisionRules& rules);
     std::string Name(std::size_t index) const;
+    // Context's flag and tile swap access (see there)
+    bool IsFlagSet(uint16_t flag);
+    void WriteFlag(uint16_t flag, bool set);
+    bool TriggerTileSwap(uint8_t trigger);
 
     Data data;
+    // The data's WaitForCondition conditions, prepared once (cond::Table): never null with data
+    std::shared_ptr<const cond::Table> conditions;
     // The handlers by command byte (nullptr: not run yet), and the command bytes MoveRandomTime and
     // ApplyContactDamage name, from the program's commands by name (liblandstalker's)
     std::array<Handler, 256> handlers{};
@@ -226,10 +310,17 @@ private:
     // repeat block's count as it ran (see LOOP_VISITS)
     std::unordered_map<uint64_t, uint8_t> visits;
     std::vector<uint8_t> sounds;
-    // The other bodies' speeds the tick being run has written (SetEntitySpeed), each before it
-    // wrote it (the body's index, its speed), for its undo
-    std::vector<std::pair<std::size_t, uint8_t>> speeds_written;
+    // What the tick being run has written outside its own sprite, each before it was written, for
+    // its undo: the other bodies' speeds (SetEntitySpeed), the flags (WriteFlag), and its Lua's
+    // writes (EngineWorld: bodies, flags, declared values)
+    TickJournal journal;
     uint8_t vblank = 0; // The frame's, as Run has it
+    FlagSet* flags = nullptr;
+    Session session;
+    TileSwapper tile_swapper;
+    // The cells the tick's tile swaps wrote (the run's), for its undo; and the run's swaps' triggers
+    TileSwapJournal swap_journal;
+    std::vector<uint8_t> tile_swaps;
 };
 
 #endif // _ENTITY_BEHAVIOURS_H_

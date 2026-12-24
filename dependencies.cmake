@@ -151,6 +151,20 @@ function(InstallMiniz)
     FetchContent_MakeAvailable(miniz)
 endfunction()
 
+function(InstallLua)
+    message("Fetching Lua sources...")
+    FetchContent_Declare(
+        lua
+        GIT_REPOSITORY https://github.com/lua/lua.git
+        GIT_TAG "312b9efaa1061c2c4cad08554dbc1351c3270eef" # "v5.4.9"
+        GIT_SHALLOW TRUE
+        EXCLUDE_FROM_ALL
+    )
+    # No CMakeLists of its own: this only populates lua_SOURCE_DIR (a flat layout); src/script
+    # builds the library from it (dds520_lua)
+    FetchContent_MakeAvailable(lua)
+endfunction()
+
 function(InstallDependencies)
     # Emscripten has it's own version of libpng
     if(NOT(EMSCRIPTEN))
@@ -161,6 +175,8 @@ function(InstallDependencies)
     InstallMiniz()
     InstallPugixml()
     InstallYamlcpp()
+    # The scripting language of the archive's lua/ (src/script, docs/lua_api.md)
+    InstallLua()
     #InstallBoost()
     InstallSdl3()
 endfunction()

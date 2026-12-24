@@ -39,7 +39,9 @@ struct RoomInfo
     bool nole_warp_pad = false;
     // The room this one stands in for as the story goes on (a variant of it), or index if it isn't
     // one: the last entry of the game's RoomTransitionLookup naming this room as the variant,
-    // whatever its flag (GetOriginalRoomNum, roomwarps.asm)
+    // whatever its flag (GetOriginalRoomNum, roomwarps.asm:316-338: OriginalRoom of
+    // AssetSource::GetRoomTransitions). Fixed by the table, unlike the original room the game state
+    // keeps as rooms change (GameState::original_room, g_OriginalRoom).
     uint16_t original = 0;
     // Where a pit in this room drops the player (g_RoomFallDest), and where a ladder climbed above
     // max_level leads (g_RoomClimbDest), if anywhere. As the game uses them: it looks them up for
@@ -54,6 +56,11 @@ struct RoomInfo
     // (LifestockSoldFlags, lifestockflags.asm), if the room has an entry: the room YAML's
     // lifestock_flag. The game looks it up by the room loaded (g_CurrentRoom), variant or not.
     std::optional<uint16_t> lifestock_flag;
+    // The room is one of the game's BigTreeLocations: the room YAML's has_warp_tree. While the
+    // tree-warp music plays, DoCustomRoomActions' tree-warp branch (customroomactions1.asm:344-355)
+    // leaves the hostiles of a room loaded (g_CurrentRoom) in the list as they are, and hides those
+    // of any other once the tree warps are open (not run yet).
+    bool has_warp_tree = false;
 };
 
 // What the rooms play (sound/room_music.yaml, liblandstalker's RoomData::GetRoomMusicYaml), which the
@@ -162,7 +169,9 @@ struct RoomEntity
     int palette = 0;         // Its palette line, 0-3 (byte 1 bits 6-7, TileSource bits 13-14)
     int speed = 0;           // Its speed index, 0-7: into the spawn rules' speeds
     uint16_t behaviour = 0;  // Its behaviour, 0-1023 (BehaviourLUTIndex)
-    int dialogue = 0;        // Which of the room's characters it talks as, 0-63
+    int dialogue = 0;        // Which of its original room's characters it talks as, 0-63 (the
+                             // story's variant of a room talks as the room it stands in for:
+                             // GetDialogueForRoom looks g_OriginalRoom up, scriptfuncs_speaker.asm:154-160)
     // Each says what it is about the bit it holds (liblandstalker's RoomToYaml.h)
     bool hostile = false;      // IF_HOSTILE
     bool no_rotate = false;    // IF_NO_ROTATE (the game also keeps an entity that can be picked up
@@ -291,6 +300,82 @@ struct RoomPaletteAnimation
     std::vector<std::vector<uint16_t>> steps; // steps[n][i]: the Genesis colour (0BGR) step n writes to slots[i]
 };
 
+// A copy of a rectangle of the room's map layers and one of its heightmap onto other cells of them:
+// an entry of the game's TileSwaps table (mapflagchanges.asm), which the room's flags apply as it
+// loads (RoomTileSwapFlags) and its behaviour scripts at any time (TriggerTileSwap). It is a copy,
+// not an exchange: the source stays as it was. Coordinates are cells of the room's map space (the
+// space RoomMap's left, top and heightmap use: the game's 74x74 map buffers), sizes in cells (1 up).
+// See TileSwaps.h for how each mode copies.
+struct RoomTileSwap
+{
+    struct Copy
+    {
+        int src_x = 0;
+        int src_y = 0;
+        int dst_x = 0;
+        int dst_y = 0;
+        int width = 1;
+        int height = 1;
+        bool operator==(const Copy&) const = default;
+    };
+    // How the map's blocks are copied (DoMapTileSwap's modes, byte $F): a rectangle (FLOOR); the
+    // foreground one cell on and each row one cell along as well as down, along a wall facing
+    // north-east (WALL_NE); or by columns, the background one row down, each column one cell along
+    // and one down, along a wall facing north-west (WALL_NW)
+    enum class Mode : uint8_t
+    {
+        FLOOR,
+        WALL_NE,
+        WALL_NW,
+    };
+    uint8_t trigger = 0; // 0-31: the room's name for it (byte $E >> 3)
+    Copy map;
+    Copy heightmap;
+    Mode mode = Mode::FLOOR;
+    bool operator==(const RoomTileSwap&) const = default;
+};
+
+// The room's entries in the game's tables of the tile swaps its flags apply as it loads
+// (CheckRoomGfxFlags, mapflagchanges.asm), in the order the game applies them
+struct RoomTileSwapFlags
+{
+    // RoomGfxSwapFlags, then LockedDoorGfxSwapFlags: the swap applies if the flag is set, or always
+    struct Entry
+    {
+        std::optional<uint16_t> flag; // None: always
+        uint8_t trigger = 0;          // A RoomTileSwap::trigger of the room
+        bool operator==(const Entry&) const = default;
+    };
+    std::vector<Entry> normal;
+    std::vector<Entry> locked_doors;
+    // TreeWarpGfxSwapFlags (CheckTreeWarpFlags): with gate_flag set, and both flag and flag + 1, the
+    // tree warp's swap (trigger) applies. gate_flag and trigger are the game's code's
+    // (rooms/tile_swaps.yaml), the same for every room.
+    struct TreeWarp
+    {
+        uint16_t flag = 0; // Even
+        uint16_t gate_flag = 0;
+        uint8_t trigger = 0;
+        bool operator==(const TreeWarp&) const = default;
+    };
+    std::optional<TreeWarp> tree_warp;
+};
+
+// A rectangle of the room's map cells whose blocks the view doesn't draw (rooms/view_masks.yaml,
+// liblandstalker's ViewMasks): where the room keeps its tile swaps' sources, which the game's camera
+// never shows and a view bigger than its screen would. In cells of the room's map space (as
+// RoomTileSwap's), over the foreground layer, the background layer or both. Drawing only (RoomView).
+struct RoomViewMask
+{
+    int x = 0;
+    int y = 0;
+    int width = 1;
+    int height = 1;
+    bool foreground = true;
+    bool background = true;
+    bool operator==(const RoomViewMask&) const = default;
+};
+
 struct RoomGraphics
 {
     RoomInfo info;
@@ -308,6 +393,14 @@ struct RoomGraphics
     // engine takes any number.
     std::vector<RoomEntity> entities;
     RoomEntityFlags entity_flags;
+    // The room's tile swaps, and those its flags apply as it loads. A trigger names the first swap
+    // with it, as LoadTileSwap finds it (FindTileSwap): a later one with the same trigger is never
+    // applied (no release has one). map has been grown to hold every cell a swap writes (see
+    // GrowMapForTileSwaps, TileSwaps.h).
+    std::vector<RoomTileSwap> tile_swaps;
+    RoomTileSwapFlags tile_swap_flags;
+    // The blocks the view doesn't draw (RoomViewMask), each inside map and over no cell a swap writes
+    std::vector<RoomViewMask> view_masks;
 };
 
 #endif // _ROOM_GRAPHICS_H_

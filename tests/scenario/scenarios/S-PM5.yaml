@@ -1,0 +1,25 @@
+# S-PM3's walk out of room 591's SW opening, the joypad pointing right from frame 17, the first at
+# which HandleFloorDoorSW starts InputPlayback's sequence 3 (floortypes.asm:96-110). From then on
+# ProcessControlScript gives g_Controller1State the sequence's buttons, down-left, not the pad's
+# (gameloop.asm:69-85), restarted on frames 18 and 19: so the player goes on south-west to the
+# FLOOR_DOOR row (61) as in S-PM3 (right would turn a player facing SW with the door's turn set to
+# the south-east: HandleRightButton's _rightFlip, playermovement.asm:174-184), and HandleFloorDoor
+# warps them at the timer's 2 (:185-190), frame 35.
+id: S-PM5
+name: The SW opening's walk out carries the player to FLOOR_DOOR whatever the pad holds
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 591
+behaviours: frozen
+player: {x: 328, y: 920, z: 128, facing: SW}
+frames: 70
+input:
+  - {frames: 17, buttons: [down, left]}
+  - {frames: 53, buttons: [right]}
+expect:
+  - {field: player.cy, from: 0, values: [922, 924, 926, 928, 930, 932, 934, 936, 938, 940, 942, 944, 946, 948, 950, 952, 954, 956, 958, 960, 962, 964, 966, 968, 970, 972, 974, 976, 978, 980, 982, 984, 984, 984, 984, 984]}
+  - {field: player.cx, from: 0, to: 35, equals: 328}
+  - {field: player.facing, from: 0, to: 35, equals: 128}
+  - {field: floor_event, from: 0, to: 34, equals: none}
+  - {field: floor_event, from: 35, equals: DOOR}
+  - {field: sounds, from: 35, equals: $55}
+  - {field: frames, equals: 36}

@@ -1,0 +1,22 @@
+# Ladders: Room 663's (16, 21: $000B, FLOOR_LADDER_NW at level 0) up to Room630 (Mercator's centre),
+# Room 186's (39, 34: $080B, level 8; 185's variant on flag 3) up to 185's climb destination, Room207.
+# The player starts on the ladder near the room's top and climbs NW: once Player_Z's low byte is past
+# g_RoomMaxHeight (frame 8), HandleFloorLadder (floortypes.asm:335-343) writes g_RoomClimbDest to
+# g_OriginalRoom (:341), then CheckForRoomTransition (roomwarps.asm:286-308) goes through RoomTransitionLookup once, in order, each entry whose room is the room so far and whose flag is set replacing it (:342-343): 630 to 631 on 160 (entry 13), 631 to 632
+# on 261 (49), 630 to 632 on 261 (50); 207 to 208 on 3 (2).
+id: S-RT26
+name: "Up to Mercator's centre with flag 261: Room632"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 663
+behaviours: frozen
+player: {x: 264, y: 344, z: 90, facing: NW}
+flags: [261]
+frames: 30
+input:
+  - {frames: 30, buttons: [up, left]}
+expect:
+  - {field: floor_event, from: 0, to: 7, equals: none}
+  - {field: floor_event, from: 8, equals: CLIMB}
+  - {field: floor_event.room, from: 8, equals: 632}
+  - {field: floor_event.original, from: 8, equals: 630}
+  - {field: frames, equals: 9}

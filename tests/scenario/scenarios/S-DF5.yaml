@@ -1,0 +1,26 @@
+# Room166 (King Nole's Cave, golem room 2): slot 11, a grey platform (type 93) with Behaviour625 as
+# Room021's (S-DF1), but speed 0 (the room data's speed 0: SpeedLUT's $00, loadroomsprites.asm:
+# 103-110). The player lands on it in frame 12; after Pause 30, EnableGravity lets gravity sink it
+# from z 56 onto the floor under it (z 48, frame 48), but MoveDownUntilCollision
+# (MoveSpriteDownToFloor, spritebehaviours.asm:1688-1712) lowers it by its Speed, 0: it never hits
+# anything, and the floor under it (GetHighestFloorUnder) is never above it, so the command never
+# lands and never advances. It stays there, solid and drawn, for good: no DecayFlash, no reset.
+id: S-DF5
+name: Room 166's speed-0 grey platform sinks onto the floor and stays there
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 166
+player: {x: 312, y: 408, z: 96, facing: NE}
+frames: 400
+input:
+  - {frames: 400, buttons: []}
+expect:
+  - {field: slot11.stop, from: 0, to: 399, equals: none}
+  - {field: slot11.script, from: 0, to: 399, equals: 625}
+  - {field: slot11.speed, from: 0, to: 399, equals: 0}
+  - {field: player.underneath, from: 12, to: 399, equals: 11}
+  - {field: slot11.z, from: 41, values: [56, 56, 55, 54, 53, 51, 49, 48]}
+  - {field: slot11.z, from: 48, to: 399, equals: 48}
+  - {field: player.z, from: 48, to: 399, equals: 56}
+  - {field: slot11.cmd, from: 42, to: 399, equals: 0x40}
+  - {field: slot11.interact, from: 0, to: 399, equals: 0x01}
+  - {field: slot11.state_flags, from: 0, to: 399, equals: 0}

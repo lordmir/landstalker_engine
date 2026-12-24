@@ -38,6 +38,8 @@
 #include "RoomSession.h"
 #include "RoomMusic.h"
 #include "RoomView.h"
+#include "ScriptResources.h"
+#include "TileSwaps.h"
 #include "StateMenu.h"
 #include "VirtualPad.h"
 #include "state/GameRules.h"
@@ -99,6 +101,9 @@ constexpr uint8_t PLAYER_SPRITE = 0; // Nigel
 // is: this room, not the start of the game's (NewGameRules), as this prototype shows it first.
 constexpr uint16_t DEMO_ROOM = 240;
 std::unique_ptr<RomProvider> rom_provider;
+// The player's ceiling over the limits a mod's lua.yaml asks for (the settings file and the command
+// line: ReadLuaCeiling, docs/lua_api.md)
+script::Ceiling lua_ceiling;
 
 // Demo dialogue, using string and character ids from the US ROM
 constexpr uint16_t CHR_FRIDAY = 1001;     // Special character
@@ -214,6 +219,18 @@ static RoomEntities::Data LoadEntityData(const std::shared_ptr<const AssetSource
     data.status_bar = status_bar;
     data.sheets = MakeSpriteSheetLookup(assets, std::move(player_sheet));
     data.log = [](const std::string& message) { SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", message.c_str()); };
+    // The room actions (rooms/room_actions.yaml), which the rooms' loads run (Init has refused an
+    // archive whose actions can't be read: this throws for one, saying why)
+    data.room_actions = GameRoomActions(assets);
+    // The archive's Lua, its limits under the player's ceiling: without it the rest runs, and only
+    // a Lua condition faults
+    data.scripts = CeiledScripts(assets->GetScripts(), lua_ceiling);
+    if (!data.scripts)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", assets->GetScriptsError().c_str());
+    }
+    // What they reach besides the game: the archive's files, the mod's storage area
+    data.script_resources = MakeScriptResources(assets);
     return data;
 }
 
@@ -345,13 +362,15 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
     try
     {
         RoomGraphics room = assets.GetRoom(index);
-        std::optional<uint8_t> music;
         if (!player_state)
         {
-            music = state ? SelectRoomMusicTrack(assets.GetRoomMusic(), room.info.music, state->flags) : std::optional<uint8_t>(room.info.music);
+            // The room as the state's flags change it as it loads (its tile swaps), as the session
+            // loads it for the player
+            ApplyRoomLoadTileSwaps(room, [state](uint16_t flag) { return state && state->flags.IsSet(flag); });
+            ShowRoomInView(view, room, sound,
+                state ? SelectRoomMusicTrack(assets.GetRoomMusic(), room.info.music, state->flags) : std::optional<uint8_t>(room.info.music));
         }
-        ShowRoomInView(view, room, sound, music);
-        if (player_state)
+        else
         {
             if (!start)
             {
@@ -362,10 +381,10 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
                 }
             }
             player_state->session.Enter(std::move(room), *start, mode);
-            if (sound && player_state->session.GetEvents().music)
-            {
-                sound->PlayRoomMusic(*player_state->session.GetEvents().music);
-            }
+            // Dark if the session is stopped for a Life Stock's alarm as the room loads
+            view.SetColourState(player_state->session.GetTransition(), player_state->session.GetDarkness());
+            // As the session loaded it: its map with the swaps its flags apply
+            ShowRoomInView(view, *player_state->session.GetRoom(), sound, player_state->session.GetEvents().music);
             SetRoomSprites(view, player_state->session);
             ShowSprites(view, *player_state);
             const Player& walker = player_state->session.GetPlayer();
@@ -413,7 +432,7 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
         ShowNoRoom(view, current_room, events.error->c_str(), sound);
         return;
     }
-    if ((events.room_changed || events.doors_opened) && session.GetRoom())
+    if ((events.room_changed || events.doors_opened || events.map_changed) && session.GetRoom())
     {
         try
         {
@@ -425,7 +444,7 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
             }
             else
             {
-                view.SetRoom(*session.GetRoom()); // The same room, its door open
+                view.RefreshMap(*session.GetRoom()); // The same room, a door open or its tiles swapped
             }
         }
         catch (const std::exception& e)
@@ -479,8 +498,46 @@ static void ChangeRoom(int step)
     }
     const int count = static_cast<int>(game_assets->GetRoomCount());
     current_room = static_cast<uint16_t>(((current_room + step) % count + count) % count);
-    // Browsing the rooms changes nothing in the game state (no room's load bookkeeping)
+    // Browsing the rooms keeps the story's state (no visit flag, no duel restore), but each room
+    // starts with its own state afresh, as every room load of the game does, the game's own
+    // room-stepping cheat's too (LoadRoom_0's clr.b (g_Flags+FLAGBYTE_SCRATCH), mapload.asm:161;
+    // debugcheats.asm:55-79): no scratch flag of the room left is carried in (EnterMode::DEBUG).
+    // Without a player the session doesn't, so here, before the room's tile swaps read the flags.
+    if (!player && game_state)
+    {
+        GameRules::ClearRoomScratch(*game_state);
+    }
     ShowRoom(*room_view, *game_assets, player, current_room, audio.get(), game_state.get(), RoomSession::EnterMode::DEBUG);
+}
+
+// Leave out or draw again the blocks of the rooms' view masks (rooms/view_masks.yaml: where a room
+// keeps its tile swaps' sources, which the original game never shows; RoomView::SetViewMasking):
+// drawing alone. The room is drawn again, the camera kept.
+static void ToggleViewMasking()
+{
+    if (!room_view)
+    {
+        return;
+    }
+    room_view->SetViewMasking(!room_view->IsViewMasking());
+    try
+    {
+        if (player && player->session.GetRoom())
+        {
+            room_view->RefreshMap(*player->session.GetRoom());
+        }
+        else if (!player && game_assets && game_assets->GetRoomCount() > 0)
+        {
+            // No player: the room as the viewer showed it, its music left playing
+            ShowRoom(*room_view, *game_assets, player, current_room, nullptr, game_state.get(), RoomSession::EnterMode::DEBUG);
+        }
+    }
+    catch (const std::exception& e)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to draw the room again: %s", e.what());
+    }
+    SDL_Log("View masks (tile swap sources the original never shows): %s (%d blocks left out in this room)",
+            room_view->IsViewMasking() ? "on" : "off", room_view->CountMaskedBlocks());
 }
 
 // Place the HUD, the FPS counter and the dialogue in the view, whatever size it is now
@@ -531,6 +588,9 @@ static void Init(const std::filesystem::path& path)
 {
     auto assets = OpenAssetSource(path);
     SDL_Log("Loading assets from: %s", assets->GetDescription().c_str());
+    // The game's own per-room fixups can't be left out of a game: an archive with rooms whose room
+    // actions can't be read (no rooms/room_actions.yaml, a raw: entry...) is refused, saying why
+    GameRoomActions(assets);
 
     // The engine's fonts, with the release's glyphs in place of their own for each character it has
     auto main_font = std::make_shared<TextFont>(default_assets->main_font);
@@ -591,6 +651,13 @@ static void Init(const std::filesystem::path& path)
     {
         new_room_view = std::make_shared<RoomView>(graphics);
         new_room_view->SetKazaltWarpPalette(assets->GetKazaltWarpPalette());
+        // FIX_TS_GLITCH off (the JP release and the beta): the game's stray blocks after an HBlank
+        // inside a swap depend on its cycle timing, which the engine doesn't have (TileSwaps.h)
+        if (!assets->GetTileSwapsClearPendingBlockCopies())
+        {
+            SDL_Log("This release's tile swaps don't clear the block copy queue (rooms/tile_swaps.yaml's "
+                    "clears_pending_block_copies: false): the stray blocks the game can show then are not reproduced");
+        }
         if (auto player_graphics = LoadPlayer(*assets, new_state.get()))
         {
             try
@@ -606,12 +673,18 @@ static void Init(const std::filesystem::path& path)
                 auto entity_data = LoadEntityData(assets, player_graphics->sheet, status_bar);
                 new_player = PlayerState{std::move(*player_graphics),
                     RoomSession([source](uint16_t index) { return source->GetRoom(index); }, physics, assets->GetRoomMusic(),
-                        std::move(entity_data), new_state), {}};
+                        std::move(entity_data), new_state, assets->GetRoomTransitions()), {}};
             }
             catch (const std::exception& e)
             {
                 SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No player to show: %s", e.what());
             }
+        }
+        // The new session's Lua may start as its first room loads (an archive with modules): the
+        // old session's is closed first, its finalizers run, as two hosts never live at once
+        if (player && new_player)
+        {
+            player->session.RestartScripts();
         }
         // The demo room, entered as the game enters a room (its load's bookkeeping on the state), the
         // player facing as the new game has them
@@ -845,6 +918,8 @@ static void ExportArchiveIfChosen()
 /* This function runs once at startup. */
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
 {
+    // The settings: a mod's Lua limits under the player's ceiling
+    lua_ceiling = ReadLuaCeiling(argc, argv);
     try
     {
         /* Create the window */
@@ -975,10 +1050,36 @@ static void DumpGameState()
         SDL_Log("(The player's defence: 0x%04X, from the armour worn)",
                 GameRules::PlayerDefence(*game_state, game_assets->GetEquipmentRules()));
     }
+    if (game_assets->GetRoomsError().empty())
+    {
+        // FIX_TS_GLITCH, the release's: nothing in the state depends on it (docs/assets_format.md)
+        const bool clears = game_assets->GetTileSwapsClearPendingBlockCopies();
+        SDL_Log("(Tile swaps %s the block copy queue: rooms/tile_swaps.yaml's clears_pending_block_copies: %s%s)",
+                clears ? "clear" : "don't clear", clears ? "true" : "false",
+                clears ? "" : "; the stray blocks the game can then show aren't reproduced");
+    }
 }
 
-// 6 and 7: the previous or next of the flags the room shown reads (StateDebug::FlagsRoomReads),
-// logged with its value, for 8 to toggle
+// The flags that choose which of room's story variants shows: those of the room transitions from its
+// original room (GetOriginalRoomNum), and from the rooms they lead to after them, in the table's
+// order (CheckForRoomTransition follows them so)
+static std::vector<uint16_t> StoryRoomFlags(const RoomTransitions& table, uint16_t room)
+{
+    std::vector<uint16_t> rooms = {OriginalRoom(table, room)};
+    std::vector<uint16_t> flags;
+    for (const RoomTransition& entry : table)
+    {
+        if (std::find(rooms.begin(), rooms.end(), entry.room) != rooms.end())
+        {
+            rooms.push_back(entry.variant);
+            flags.push_back(entry.flag);
+        }
+    }
+    return flags;
+}
+
+// 6 and 7: the previous or next of the flags the room shown reads (StateDebug::FlagsRoomReads, and
+// StoryRoomFlags), logged with its value, for 8 to toggle
 static void StepDebugFlag(int step)
 {
     std::optional<RoomGraphics> loaded;
@@ -996,7 +1097,34 @@ static void StepDebugFlag(int step)
             return;
         }
     }
-    const std::vector<uint16_t> flags = StateDebug::FlagsRoomReads(*game_state, *room, game_assets->GetRoomMusic(), room->info.music);
+    // The flags the room's entities' scripts set, clear or wait on, if the scripts were read
+    std::vector<uint16_t> script_flags;
+    if (const auto behaviours = game_assets->GetBehaviours())
+    {
+        for (const RoomEntity& entity : room->entities)
+        {
+            if (entity.behaviour < behaviours->program.GetScriptCount())
+            {
+                const std::vector<uint16_t> named = behaviours->program.GetScriptFlags(entity.behaviour);
+                script_flags.insert(script_flags.end(), named.begin(), named.end());
+            }
+        }
+    }
+    // And those that choose which story variant of the room 8 loads (see ToggleDebugFlag)
+    for (const uint16_t flag : StoryRoomFlags(game_assets->GetRoomTransitions(), current_room))
+    {
+        script_flags.push_back(flag);
+    }
+    // And those the room actions that may run in it test or write (by the room and the story's
+    // original room), if they were read
+    std::vector<uint16_t> room_action_flags;
+    if (game_assets->GetRoomActionsError().empty())
+    {
+        room_action_flags = RoomAct::FlagsRead(game_assets->GetRoomActions(), current_room, game_state->original_room,
+                                               room->info.has_warp_tree);
+    }
+    const std::vector<uint16_t> flags = StateDebug::FlagsRoomReads(*game_state, *room, game_assets->GetRoomMusic(), room->info.music,
+                                                                   script_flags, room_action_flags);
     if (flags.empty())
     {
         SDL_Log("Room %u reads no flags", current_room);
@@ -1013,8 +1141,15 @@ static void StepDebugFlag(int step)
             game_state->flags.IsSet(*debug_flag) ? "set" : "clear", index + 1, count, current_room);
 }
 
-// 8: the flag 6 or 7 chose toggled, then the room loaded again with the player where they stand, as
-// the debug keys load rooms (no load bookkeeping on the state), to show what the flag changes
+// 8: the flag 6 or 7 chose toggled, then the room loaded again with the player where they stand,
+// changing nothing else in the state (EnterMode::DEBUG_RELOAD: no load bookkeeping, not even the
+// scratch flags' clear, so that a scratch flag toggled shows), to show what the flag changes. The
+// room as the story now has it, as the game's debug map menu enters a room (MapMenuEnter,
+// debugmenu.asm:272-274: g_OriginalRoom the room chosen, then CheckForRoomTransition's variant of
+// it to g_CurrentRoom): so a story flag can turn the room into its variant, or back. (The game's
+// own flag menu reloads the room as it is, FlagMenuEnter, :371-376.) The room the variant is
+// chosen from is the state's original room if the room shown is that room's variant as the flags
+// were, else the room shown's original (GetOriginalRoomNum): the room shown came another way.
 static void ToggleDebugFlag()
 {
     if (!debug_flag || debug_flag_room != current_room)
@@ -1022,15 +1157,23 @@ static void ToggleDebugFlag()
         SDL_Log("No flag chosen in this room: choose one with 6 or 7");
         return;
     }
+    const RoomTransitions& table = game_assets->GetRoomTransitions();
+    const auto is_set = [](uint16_t flag) { return game_state->flags.IsSet(flag); };
+    const uint16_t original =
+        StoryRoom(table, game_state->original_room, is_set) == current_room ? game_state->original_room : OriginalRoom(table, current_room);
     game_state->flags.Toggle(*debug_flag);
-    SDL_Log("Flag %s is now %s: the room loads again", FlagLabel(*debug_flag).c_str(),
-            game_state->flags.IsSet(*debug_flag) ? "set" : "clear");
+    game_state->original_room = original;
+    const uint16_t room = StoryRoom(table, original, is_set);
+    SDL_Log("Flag %s is now %s: room %u loads%s", FlagLabel(*debug_flag).c_str(), game_state->flags.IsSet(*debug_flag) ? "set" : "clear",
+            room, room == current_room ? " again" : " (the story's for it now)");
     std::optional<EntityPosition> start;
     if (player && player->session.GetPlayer().IsInRoom())
     {
         start = player->session.GetPlayer().GetPosition();
     }
-    ShowRoom(*room_view, *game_assets, player, current_room, audio.get(), game_state.get(), RoomSession::EnterMode::DEBUG, start);
+    current_room = room;
+    debug_flag_room = room;
+    ShowRoom(*room_view, *game_assets, player, current_room, audio.get(), game_state.get(), RoomSession::EnterMode::DEBUG_RELOAD, start);
 }
 
 /* This function runs when a new event (mouse input, keypresses, etc) occurs. */
@@ -1105,7 +1248,8 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                 // Room viewer: Page Up/Down step through the rooms, 1 and 2 show or hide the
                 // background and foreground layers, 3 shows or hides the entities the game hides, 4
                 // freezes or unfreezes the entities' behaviour scripts, 5 logs where each script is
-                // (the arrow keys walk the player: see SDL_AppIterate). The game state: D logs it, 6
+                // (the arrow keys walk the player: see SDL_AppIterate), M hides or draws the tile
+                // swaps' sources the original never shows. The game state: D logs it, 6
                 // and 7 choose a flag the room reads and 8 toggles it, 9 gives every item, 0 fills
                 // or empties the sword's charge, G gives gold and H heals (Shift: see above).
                 switch (key)
@@ -1133,7 +1277,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                     if (!event->key.repeat && HasGameState("items to give"))
                     {
                         StateDebug::GiveAllItems(*game_state);
-                        SDL_Log("Gave every item, as the game's debug menu does: 9 of each, or its maximum");
+                        SDL_Log("Gave every item, as the game's pad-2 Up cheat does (DebugGetAllItems): 9 of each, or its maximum");
                     }
                     break;
                 case SDL_SCANCODE_0:
@@ -1155,6 +1299,12 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                     {
                         GameRules::AddHealth(*game_state, game_state->max_health);
                         LogHealth();
+                    }
+                    break;
+                case SDL_SCANCODE_M:
+                    if (!event->key.repeat)
+                    {
+                        ToggleViewMasking();
                     }
                     break;
                 case SDL_SCANCODE_PAGEUP:
@@ -1198,9 +1348,11 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                         const std::size_t count = behaviours.GetEntities().size();
                         SDL_Log("%zu entity behaviour script%s%s", count, count == 1 ? "" : "s",
                                 behaviours.IsFrozen() ? " (frozen)" : "");
+                        // With the bodies: an entity waiting at WaitForCondition shows its condition's
+                        // terms as the room stands (cond::Explain)
                         for (std::size_t i = 0; i < count; ++i)
                         {
-                            SDL_Log("%s", behaviours.Describe(i).c_str());
+                            SDL_Log("%s", behaviours.Describe(i, player->session.GetBodies()).c_str());
                         }
                     }
                     break;

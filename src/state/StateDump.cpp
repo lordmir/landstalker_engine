@@ -73,6 +73,7 @@ std::string DumpState(const GameState& state, const FlagNames& flag_names, const
         << ", y: " << Hex(static_cast<unsigned>(at.position.y), 2) << ", sub_x: " << at.position.sub_x << ", sub_y: " << at.position.sub_y
         << ", z: " << Hex(static_cast<unsigned>(at.position.z), 4) << ", facing: " << FacingName(at.position.facing) << "}"
         << Named(names.room, at.room) << "\n";
+    out << "original_room: " << Hex(state.original_room, 3) << Named(names.room, state.original_room) << "\n";
     out << "health: " << Hex(state.health, 4) << "  # " << GameRules::DisplayedHearts(state.health) << " hearts\n";
     out << "max_health: " << Hex(state.max_health, 4) << "  # " << GameRules::DisplayedHearts(state.max_health)
         << " hearts\n";
@@ -121,9 +122,32 @@ std::string DumpState(const GameState& state, const FlagNames& flag_names, const
     }
     IdList(out, "chests", state.chests, 3);
     IdList(out, "rooms_visited", state.rooms_visited, 3);
+    // The engine's declared values, by key, where any differs from its declaration's start
+    const auto values = [](const GameState::Values& map)
+    {
+        std::string text;
+        for (const auto& [key, value] : map)
+        {
+            text += (text.empty() ? "" : ", ") + key + ": " + std::to_string(value);
+        }
+        return "{" + text + "}";
+    };
+    if (!state.values.empty())
+    {
+        out << "values: " << values(state.values) << "\n";
+    }
 
     out << "transient: {sword_charge: " << Hex(state.transient.sword_charge, 4)
         << ", temp_health: " << Hex(state.transient.temp_health, 4)
-        << ", menu_locked: " << (state.transient.menu_locked ? "true" : "false") << "}\n";
+        << ", menu_locked: " << (state.transient.menu_locked ? "true" : "false");
+    if (!state.transient.values.empty())
+    {
+        out << ", values: " << values(state.transient.values);
+    }
+    if (!state.transient.room_values.empty())
+    {
+        out << ", room_values: " << values(state.transient.room_values);
+    }
+    out << "}\n";
     return out.str();
 }

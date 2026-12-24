@@ -1,0 +1,27 @@
+# SetFlag $41, WaitForFlagSet $42 and TriggerTileSwap $57 (spritebehaviours.asm:1753-1790,
+# :2035-2043) in Room510 (Greenmaze's entrance, a tree warp): slot 1 (460: SetFlag 280,
+# WaitForFlagSet 295, WaitForFlagSet 281, TriggerTileSwap 0, DespawnEntity) sets 280 on frame 0,
+# passes 295 (set as the game starts here), and waits on 281, set before frame 30's tick: it swaps
+# 0 (mode 2, a north-west wall: the map's layers and the heightmap) and despawns. The map then is
+# what S-ST6's room load gives (CheckTreeWarpFlags). The hashes are the same in every release.
+id: S-ST5
+name: Room 510's tree warp opens as its script's flags are set
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 510
+player: {x: 488, y: 408, z: 0, facing: NE}
+flags: [295]
+flag_events:
+  - {frame: 30, set: [281], clear: []}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: flags, from: 0, equals: "+280"}
+  - {field: slot1.offset, from: 0, to: 29, equals: 6}
+  - {field: tile_swaps, from: 0, to: 29, equals: ""}
+  - {field: heightmap_hash, from: 0, to: 29, equals: 852730993}
+  - {field: map_hash, from: 0, to: 29, equals: 3634375729}
+  - {field: tile_swaps, from: 30, equals: "0"}
+  - {field: slot1.offset, from: 30, to: 39, equals: 11}
+  - {field: heightmap_hash, from: 30, to: 39, equals: 1938117905}
+  - {field: map_hash, from: 30, to: 39, equals: 3418249704}

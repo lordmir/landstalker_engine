@@ -115,6 +115,18 @@ struct EntitySpawnRules
     uint16_t life_stock_item = 0;
     uint16_t life_stock_max_health = 0;
     uint16_t item_limit_exempt_room = 0;
+
+    // As the room loads, a sprite placed where another already stands that spawned drawn with
+    // overlap_parking_sprite is moved off screen (InitSpritePositions, loadroomsprites.asm:583-586:
+    // the game's ghosts, so that two in one place make one)
+    uint8_t overlap_parking_sprite = 0;
+
+    // A Life Stock kept for want of a sold flag sounds an alarm as its room loads, in the game's
+    // debug mode only (GameStateRules::debug_mode_enable): life_stock_alarm_sound (a sound id),
+    // a frame each, life_stock_alarm_beeps times (1-65536: InitialiseSprites' _lsBeepLoop,
+    // move.w #beeps - 1,d7; trap #0; WaitUntilVBlank; dbf)
+    int life_stock_alarm_beeps = 0;
+    uint8_t life_stock_alarm_sound = 0;
 };
 
 #endif // _ENTITY_TYPES_H_

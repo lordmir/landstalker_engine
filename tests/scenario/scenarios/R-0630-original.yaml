@@ -1,0 +1,21 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #0 (customroomactions1.asm:10-13): g_OriginalRoom Room630 clears
+# CASINO_CORRIDOR_DONE (0x14B) and the chain goes on, so #10 (:136-145), keyed on g_CurrentRoom 631
+# (630's variant), moves slot 1 to 0x33,0x36 with MERCATOR_DUNGEON_DOOR_OPEN (0x0A4) set.
+id: R-0630-original
+name: "Room 630 asked for: its corridor flag cleared, and Room 631's own action runs on"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 631
+original_room: 630
+flags: [0x14B, 0x0A4]
+player: {x: 328, y: 344, z: 16, facing: NE}
+watch:
+  flags: [0x14B]
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: flag.0x14B, from: 0, equals: 0}
+  - {field: slot1.x, from: 0, equals: 51}
+  - {field: slot1.y, from: 0, equals: 54}

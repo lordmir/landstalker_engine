@@ -53,7 +53,10 @@ struct SpriteBox
 struct SpriteBody
 {
     // StateFlags bits: any bit set leaves the sprite out of every solid test (bit 4 is a room
-    // entity's not_solid); SF_CARRIED also out of GetClearanceAbove and MoveSpritesWithPlatforms
+    // entity's not_solid); SF_CARRIED also out of GetClearanceAbove and of MoveSpritesWithPlatforms'
+    // height part (MoveSpriteWithPlatformZ, spritebehaviours.asm:2410-2411: the pass still runs for
+    // a carried sprite, its first call, UpdateCarriedSpritePos, putting it back in the carrier's
+    // hands, :2364)
     static constexpr uint8_t SF_HIDDEN = 0x01;
     static constexpr uint8_t SF_CARRIED = 0x40;
     // InteractFlags bits: IF_NO_ROTATE keeps it to one orientation (the turns don't reset its pose,
@@ -150,6 +153,18 @@ struct SpriteBody
     // attack bits. Only enemy AI sets AICounter.
     bool keep_attack_actions = false;
     int underneath = -1; // SpriteUnderneath: the sprite it stands on, or -1
+    // RenderFlags' RF_LAYOUT_DIRTY: set when a turn reposes it (RefreshSpriteFacing, a FlashSpin
+    // quarter turn), and cleared by the next LoadSprites, which lists the sprite that frame even if
+    // it culls or hides it (_offScreen, spriterender.asm:177-182; RoomSession::GetSprites). The
+    // game sets it in more places, in what the engine doesn't run yet: a spawned sprite
+    // (InitSpawnedSprite, spritebehaviours.asm:2551, from combat.asm:574, projectilespawn.asm:49,
+    // gola.asm:566, ifrit.asm:466, skeleton1.asm:263), EB_SpecialAnimation (:1981-1998), the
+    // player's special animations (playeranim.asm, EkeEkeRecover), enemy AI (enemyaicommon.asm
+    // FinishGhostRespawn, mir.asm, gola.asm), dead enemies (combat.asm:724) and cutscene actions
+    // (dialogueactions.asm); and as a room loads, before its first LoadSprites
+    // (CheckPermanentSwitchFlags, roomspriteflags.asm:217; ContinueTreeWarpCheck,
+    // customroomactions2.asm:69-72).
+    bool layout_dirty = false;
 };
 
 using SpriteList = std::vector<SpriteBody>;

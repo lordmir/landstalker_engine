@@ -1,0 +1,32 @@
+# S-SF2 with the player dropped onto room 22's other switch, slot 9 (Behaviour212: as 211, on flag
+# 9), the room browsed to with flags 8 and 9 still set from the room left: the browse clears them as
+# LoadRoom_0 does (mapload.asm:161), so both blocks wait at z 64 until the player lands on the
+# switch on frame 35 and it sets flag 9. Slot 3 (Behaviour214: WaitForFlagSet 9,
+# MoveDownUntilCollision, ...) is earlier in room order than the switch, so it sees the flag the
+# next tick and sinks from frame 36, z 16 on frame 83; slot 2 (flag 8) stays up. Without the clear,
+# both blocks sank from frame 0.
+id: S-SF3
+name: Room 22 browsed to with its flags carried, the other switch pressed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 22
+player: {x: 456, y: 456, z: 300, facing: NE}
+frames: 120
+flags: [8, 9]
+enter: debug
+input:
+  - {frames: 120, buttons: []}
+watch:
+  flags: [8, 9]
+expect:
+  - {field: flag.8, from: 0, to: 119, equals: 0}
+  - {field: flag.9, from: 0, to: 34, equals: 0}
+  - {field: player.underneath, from: 0, to: 34, equals: -1}
+  - {field: player.underneath, from: 35, to: 119, equals: 9}
+  - {field: flags, from: 35, equals: "+9"}
+  - {field: flag.9, from: 35, to: 119, equals: 1}
+  - {field: slot3.offset, from: 0, to: 35, equals: 0}
+  - {field: slot3.z, from: 0, to: 35, equals: 64}
+  - {field: slot3.z, from: 36, values: [63, 62, 61]}
+  - {field: slot3.z, from: 83, to: 119, equals: 16}
+  - {field: slot2.z, from: 0, to: 119, equals: 64}
+  - {field: slot2.offset, from: 0, to: 119, equals: 0}

@@ -1,0 +1,25 @@
+# The Verla Mine elevator from room 261 (B3F) up to 257 (B2F): the ride (the arrival: S-EL8; across the
+# room change: tests/ElevatorRooms.cpp). 261's first platform (slot 1: type 76, height 8, script 245:
+# down 100, up 260) stands at (26.5, 24.5), z 216, over pit cells of level 1; the player starts on it
+# (z 224, the room's top), no buttons. It carries them down to 124 (frame 99), pauses, then up. On
+# frame 231 they are at 225: the pit isn't stood on (HandleFloorPit, floortypes.asm:290-292), and
+# Player_Z's low byte is over g_RoomMaxHeight (224) while they ride (HandleFloorElevator, :312-327),
+# which takes them to 257 (roomclimbdests.bin). The same in every release.
+id: S-EL4
+name: Verla Mine elevator, 261 up to 257, the ride
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 261
+player: {x: 424, y: 392, z: 224, facing: NE}
+frames: 300
+input:
+  - {frames: 300, buttons: []}
+expect:
+  - {field: frames, equals: 232}
+  - {field: player.underneath, from: 0, to: 231, equals: 1}
+  - {field: player.z, from: 0, values: [223, 222, 221, 220]}
+  - {field: player.z, from: 99, equals: 124}
+  - {field: player.z, from: 231, equals: 225}
+  - {field: slot1.z_end, from: 231, equals: 224}
+  - {field: floor_event, from: 0, to: 230, equals: none}
+  - {field: floor_event, from: 231, equals: ELEVATOR}
+  - {field: floor_event.riding, from: 231, equals: "true"}

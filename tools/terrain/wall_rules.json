@@ -1,0 +1,42 @@
+{
+  "leftBottom": [
+    {"words": ["CD", "CE", "69HV", "79", "BD", "89"], "count": 228, "maps": 16, "next": [167, 11, 0, 7, 0]},
+    {"words": ["B0", "B1", "69HV", "79", "BD", "89"], "count": 41, "maps": 8, "next": [7, 4, 16, 2, 0]},
+    {"words": ["6A", "7A", "69HV", "79", "BD", "89"], "count": 33, "maps": 3, "next": [0, 13, 11, 0, 0]},
+    {"words": ["D0", "D1", "69HV", "79", "BD", "89"], "count": 25, "maps": 3, "next": [5, 2, 0, 2, 0]},
+    {"words": ["7A", "CE", "69HV", "79", "BD", "89"], "count": 17, "maps": 1, "next": [0, 0, 0, 0, 14]}
+  ],
+  "leftMiddle": [
+    {"words": ["B0", "B1", "BF", "C0", "CD", "CE"], "count": 68, "maps": 7, "next": [5, 5, 0, 8, 3, 0, 0]},
+    {"words": ["CD", "CE", "A0", "A1", "B0", "B1"], "count": 55, "maps": 6, "next": [4, 6, 0, 9, 2, 0, 0]},
+    {"words": ["B1H", "6A", "C0H", "7A", "6A", "7A"], "count": 53, "maps": 6, "next": [0, 0, 3, 0, 3, 1, 0]},
+    {"words": ["CD", "CE", "BF", "C0", "CD", "CE"], "count": 51, "maps": 9, "next": [5, 4, 0, 5, 3, 0, 0]},
+    {"words": ["B0", "B1", "C2", "C3", "D0", "D1"], "count": 46, "maps": 5, "next": [2, 6, 0, 3, 4, 1, 2]},
+    {"words": ["B0", "B1", "7A", "79H", "B1H", "6A"], "count": 31, "maps": 5, "next": [0, 0, 0, 0, 0, 2, 0]},
+    {"words": ["CE", "7A", "A0", "A1", "B0", "B1"], "count": 11, "maps": 1, "next": [0, 0, 0, 2, 0, 0, 3]}
+  ],
+  "leftSingle": [
+    {"words": ["C4", "C5", "69HV", "79", "BD", "89"], "count": 381, "maps": 3, "next": [328]}
+  ],
+  "leftTop": [
+    {"words": ["C4", "C5", "BF", "C0", "CD", "CE"], "count": 294, "maps": 20, "next": [200, 10, 0, 0]},
+    {"words": ["C4", "C5", "A0", "A1", "B0", "B1"], "count": 133, "maps": 15, "next": [14, 33, 43, 0]},
+    {"words": ["C4", "C5", "C0H", "7A", "6A", "7A"], "count": 87, "maps": 7, "next": [0, 41, 17, 1]},
+    {"words": ["C4", "C5", "7A", "79H", "B1H", "6A"], "count": 30, "maps": 3, "next": [1, 4, 0, 4]}
+  ],
+  "rightBottom": [
+    {"words": ["B2", "B3", "B2", "69V", "89H", "96"], "count": 206, "maps": 11, "next": [158, 0]},
+    {"words": ["B2", "B3", "B2", "96", "89H", "96"], "count": 13, "maps": 1, "next": [0, 12]}
+  ],
+  "rightMiddle": [
+    {"words": ["B2", "B3", "A3", "77", "B2", "B3"], "count": 489, "maps": 20, "next": [219]}
+  ],
+  "rightSingle": [
+    {"words": ["C8", "C9", "A3", "77", "89H", "96"], "count": 216, "maps": 3, "next": [165]}
+  ],
+  "rightTop": [
+    {"words": ["C8", "C9", "A3", "77", "B2", "B3"], "count": 533, "maps": 26, "next": [366, 0, 0]},
+    {"words": ["C8", "C9", "B2", "B3", "77", "87"], "count": 37, "maps": 2, "next": [0, 26, 0]},
+    {"words": ["C8", "C9", "A3", "77", "77", "87"], "count": 30, "maps": 2, "next": [0, 0, 18]}
+  ]
+}

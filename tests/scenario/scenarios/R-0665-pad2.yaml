@@ -1,0 +1,26 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #27 (customroomactions2.asm:47-82): unless the second pad holds A+C+Start
+# ($E0, a debug path), the racers (slots 2-5) are made chickens: SpriteType $0F, SpriteGraphic, the
+# palette bits, Height $0B and RotationAndSize $C8 (facing NW, size 8: no pose refresh),
+# RF_LAYOUT_DIRTY set. The engine never holds the second pad (decisions). The second pad held ($E0)
+# in the model alone: its racers keep their own height (Z end Z + Height - 1, CalcSpriteHitbox); the
+# engine's, never holding it, are chickens.
+id: R-0665-pad2
+name: "Room 665 with A+C+Start held on the second pad: the model keeps the racers; the engine has no second pad"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 665
+pad2: 0xE0
+player: {x: 232, y: 280, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {side: model, field: slot2.z_end, from: 0, equals: 47}
+  - {side: engine, field: slot2.z_end, from: 0, equals: 26}
+  - {side: model, field: slot3.z_end, from: 0, equals: 51}
+  - {side: engine, field: slot3.z_end, from: 0, equals: 26}
+  - {side: model, field: slot4.z_end, from: 0, equals: 51}
+  - {side: engine, field: slot4.z_end, from: 0, equals: 26}
+  - {side: model, field: slot5.z_end, from: 0, equals: 49}
+  - {side: engine, field: slot5.z_end, from: 0, equals: 26}

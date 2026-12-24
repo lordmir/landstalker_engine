@@ -33,4 +33,30 @@ inline void ApplyEnemyStats(SpriteBody& body, const EntityType& type, const Enti
     body.permanent = chance < rules.item_drop_chances.size() && rules.item_drop_chances[chance] == 1 && stats.gold_drop == 0;
 }
 
+// $51 EB_MakeHostile and $52 EB_MakeNonHostile (spritebehaviours.asm:1935-1946): IF_HOSTILE set or
+// cleared in the body's InteractFlags and in the entity's InitInteractFlags (spawn_interact), and on
+// becoming hostile its type's enemy stats (none if types or rules is null, or the type isn't there).
+// The behaviour commands' code, and the Lua API's (entity.hostile = ...).
+inline void SetHostile(SpriteBody& body, uint8_t& spawn_interact, const EntityTypes* types, uint16_t type,
+                       const EntitySpawnRules* rules, bool hostile)
+{
+    if (!hostile)
+    {
+        constexpr auto NOT_HOSTILE = static_cast<uint8_t>(~SpriteBody::IF_HOSTILE);
+        body.interact &= NOT_HOSTILE;
+        spawn_interact &= NOT_HOSTILE;
+        return;
+    }
+    body.interact |= SpriteBody::IF_HOSTILE;
+    spawn_interact |= SpriteBody::IF_HOSTILE;
+    if (types && rules)
+    {
+        const auto found = types->find(type);
+        if (found != types->end())
+        {
+            ApplyEnemyStats(body, found->second, *rules);
+        }
+    }
+}
+
 #endif // _ENEMY_STATS_H_

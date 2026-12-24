@@ -21,12 +21,14 @@
 //    script holds no bytes: its entity is at the start of the next non-empty one, as in the game).
 //    An archive without scripts (GetBehaviours() null) or a pointer past the program reads as the
 //    hook missing.
-//    The trace's stop is "unsupported" while stopped is UNSUPPORTED (from the tick the entity reached
+//    The trace's stop is "fault" while stopped is FAULT (a Lua condition failed: for good), and
+//    "unsupported" while stopped is UNSUPPORTED (from the tick the entity reached
 //    a command the engine doesn't run: it stays there for good, but OnTick's preamble, the pit and
 //    the carried sprite, still runs each tick), "loop" while it is LOOP (set on a frame the same-tick
 //    guard undid the entity's tick, cleared as the next UpdateEntities starts: the guard retries next
 //    tick, behaviour challenge minor 12), "end" while it is END, else "". The guard: a tick that runs
-//    any record a fifth time is undone (the engine's LOOP_VISITS; the model's World::loop_visits).
+//    any record a fifth time with the same RepeatCount is undone (the engine's LOOP_VISITS; the
+//    model's World::loop_visits).
 // 2. Freezing the scripts (gameloop.asm:37 skipped, the rest of the frame run):
 //      session.SetBehavioursFrozen(bool)                                   (RoomSession)
 //    The step-1 scenarios that predate behaviours (A-*) run frozen.
@@ -55,6 +57,20 @@
 
 namespace hooks
 {
+    // "fault" for the stop of an entity whose Lua condition failed (Stop::FAULT), if the engine has
+    // that stop; else ""
+    template <class Stop> const char* FaultName(Stop stop)
+    {
+        if constexpr (requires { Stop::FAULT; })
+        {
+            return stop == Stop::FAULT ? "fault" : "";
+        }
+        else
+        {
+            return "";
+        }
+    }
+
     // Hook 1: the entity k's script, or nothing without the hook
     template <class Session, class Assets>
     std::optional<trace::Behaviour> Behaviour(const Session& session, const Assets& assets, std::size_t k)
@@ -80,7 +96,7 @@ namespace hooks
             const char* stop = state.stopped == Stop::UNSUPPORTED ? "unsupported"
                                : state.stopped == Stop::LOOP      ? "loop"
                                : state.stopped == Stop::END       ? "end"
-                                                                  : "";
+                                                                  : FaultName(state.stopped);
             return trace::Behaviour{static_cast<int>(where.script), static_cast<int>(where.offset),
                                     static_cast<int>(state.cmd), static_cast<int>(state.param), stop};
         }

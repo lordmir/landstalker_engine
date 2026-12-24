@@ -1,0 +1,23 @@
+# A SW opening walked out through (room 591, warp to 560 from (20, 61), 2 x 1): the opening's row 59
+# is $0803 (FLOOR_DOOR_SW, level 8), row 61 $0806 (FLOOR_DOOR), and past it the heightmap ends
+# ($4000). Walking south-west from (20, 57), at frames 17-19 the player is in row 59 past SubY 9
+# facing SW: HandleFloorDoorSW starts InputPlayback's sequence 3 each time (floortypes.asm:96-110:
+# down-left, timer $12; ProcessControlScript counts it down, gameloop.asm:69-85). The walk takes them
+# to row 61 and against its far edge (cy 984 from frame 31: speed 1). HandleFloorDoor warps them when
+# the timer reads 2 (:185-190, _warpIfNewFloor :206-212): frame 35, 16 frames after the last start.
+id: S-PM3
+name: A SW opening walks the player out, FLOOR_DOOR warps at the walk's timer 2
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 591
+behaviours: frozen
+player: {x: 328, y: 920, z: 128, facing: SW}
+frames: 70
+input:
+  - {frames: 70, buttons: [down, left]}
+expect:
+  - {field: player.cy, from: 0, values: [922, 924, 926, 928, 930, 932, 934, 936, 938, 940, 942, 944, 946, 948, 950, 952, 954, 956, 958, 960, 962, 964, 966, 968, 970, 972, 974, 976, 978, 980, 982, 984, 984, 984, 984, 984]}
+  - {field: player.speed, from: 32, to: 35, equals: 1}
+  - {field: floor_event, from: 0, to: 34, equals: none}
+  - {field: floor_event, from: 35, equals: DOOR}
+  - {field: sounds, from: 35, equals: $55}
+  - {field: frames, equals: 36}

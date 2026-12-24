@@ -91,7 +91,7 @@ enum : uint8_t {
     BHV_SET_DIR_180 = 0x24, BHV_TURN_180_IMM = 0x25, BHV_FOLLOW_PLAYER_JUMP = 0x26, BHV_JUMP = 0x27,
     BHV_ENABLE_ROTATION = 0x28, BHV_DISABLE_ROTATION = 0x29, BHV_MOVE_RANDOM_TIME = 0x2A,
     BHV_FOLLOW_PLAYER_NO_JUMP = 0x2C, BHV_MOVE_UP_RELATIVE = 0x30, BHV_MOVE_DOWN_RELATIVE = 0x31,
-    BHV_FLEE_PLAYER = 0x33, BHV_PAUSE_4S = 0x37, BHV_ENABLE_GRAVITY = 0x38, BHV_DISABLE_GRAVITY = 0x39,
+    BHV_FLEE_PLAYER = 0x33, BHV_LOCK_PLAYER_INPUT = 0x37, BHV_ENABLE_GRAVITY = 0x38, BHV_DISABLE_GRAVITY = 0x39,
     BHV_MOVE_UP_TIMED = 0x3A, BHV_MOVE_DOWN_TIMED = 0x3B, BHV_MOVE_UP_ABSOLUTE = 0x3C,
     BHV_MOVE_DOWN_ABSOLUTE = 0x3D, BHV_MOVE_UP_UNTIL_COLLISION = 0x3F,
     BHV_MOVE_DOWN_UNTIL_COLLISION = 0x40, BHV_MOVE_TO_XY_POS_IMM = 0x4B, BHV_MOVE_TO_Z_POS_IMM = 0x4C,
@@ -151,7 +151,7 @@ struct BRam : Ram {
     uint8_t behavPhaseStagger = 0;  // g_BehavPhaseStagger $FF1838
     // Routines outside this model's scope, as hooks (default: recorded in log).
     std::function<void(BRam&, uint32_t a5)> runEnemyAI;     // j_RunEnemyAI (UpdateEntities)
-    std::function<void(BRam&, uint8_t d0)> playbackInput;   // PlaybackInput (EB_Pause4s)
+    std::function<void(BRam&, uint8_t d0)> playbackInput;   // PlaybackInput (EB_LockPlayerInput)
     // Unmodelled command: return true to continue the chain (bra ProcessNextCmd).
     std::function<bool(BRam&, uint32_t a5, uint8_t cmd)> unmodelled;
     // The release's (ValidateSpritePosition reads ROM $FF: EB_ResetToInitParams)
@@ -1122,7 +1122,7 @@ inline bool Dispatch(BRam& m, uint32_t a5, uint8_t cmd) {
     case BHV_MOVE_UP_RELATIVE: return EB_MoveUpRelative(m, a5);
     case BHV_MOVE_DOWN_RELATIVE: return EB_MoveDownRelative(m, a5);
     case BHV_FLEE_PLAYER: return EB_FleePlayer(m, a5);
-    case BHV_PAUSE_4S:                                                     // :1727-1731
+    case BHV_LOCK_PLAYER_INPUT:                                            // :1727-1731
         if (m.playbackInput) m.playbackInput(m, 0x09);
         else m.log.push_back("PlaybackInput:9");
         m.sw(kPlayer + off::QueuedAction, 0);                              // clr.w Player_Action

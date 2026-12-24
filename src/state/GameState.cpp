@@ -36,5 +36,6 @@ bool GameState::operator==(const GameState& other) const
     return *rules == *other.rules && flags == other.flags && chests == other.chests &&
            rooms_visited == other.rooms_visited && inventory == other.inventory && equipped == other.equipped &&
            gold == other.gold && health == other.health && max_health == other.max_health && status == other.status &&
-           location == other.location && play_frames == other.play_frames && transient == other.transient;
+           location == other.location && original_room == other.original_room && play_frames == other.play_frames && values == other.values &&
+           transient == other.transient;
 }

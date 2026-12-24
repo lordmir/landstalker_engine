@@ -1,0 +1,20 @@
+# InitSpritePositions (loadroomsprites.asm:551-597): a sprite that isn't a ghost, placed where a
+# ghost stands, is parked (_chkGhost, :583-586, tests the ghost in the way, then MoveSpriteOffscreen
+# on the sprite placed). Room158 with a crate added last (slot 9) at its ghosts' (27.5, 26.5, 6.5):
+# slot 8 is parked by slot 5, as the room has it, then the crate by slot 5.
+id: S-IP3
+name: "A crate placed on Room158's ghost: parked"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 158
+behaviours: frozen
+player: {x: 392, y: 408, z: 192, facing: NE}
+entities:
+  - {inject: {type: 22, x: 440, y: 424, z: 104, facing: NE, speed: 0, flags: {no_gravity: true}}}
+frames: 2
+input:
+  - {frames: 2, buttons: []}
+expect:
+  - {field: slot9.cx, equals: 32696}
+  - {field: slot9.cy, equals: 32680}
+  - {field: slot8.cx, equals: 32696}
+  - {field: slot5.cx, equals: 440}

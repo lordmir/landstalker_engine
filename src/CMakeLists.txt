@@ -3,6 +3,13 @@ cmake_minimum_required(VERSION 3.16)
 # The game state, free of SDL and of the asset loader (whose StateRules.h data it fills)
 add_subdirectory(state)
 
+# What conditions and scripts read of the game (world::World), and the Lua host (docs/lua_api.md),
+# which the asset loader checks the archive's lua/ with
+add_subdirectory(world)
+add_subdirectory(script)
+# The WaitForCondition conditions' evaluator, over that World
+add_subdirectory(conditions)
+
 # The asset loader, shared with extract_assets
 add_subdirectory(assets)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE dds520_assets)
@@ -24,8 +31,15 @@ add_library(dds520_core STATIC
     RoomEntities.cpp
     EntityBehaviours.cpp
     BehaviourCommands.cpp
+    BehaviourStateCommands.cpp
+    BehaviourConditions.cpp
+    TickJournal.cpp
+    EngineWorld.cpp
+    LuaConditions.cpp
     RoomExits.cpp
     RoomSession.cpp
+    rooms/RoomActions.cpp
+    rooms/SpawnWorld.cpp
     SpriteCollision.cpp
     SpriteGraphics.cpp
     SpriteOrder.cpp
@@ -33,7 +47,7 @@ add_library(dds520_core STATIC
     VisualEffect.cpp
 )
 target_include_directories(dds520_core PUBLIC .)
-target_link_libraries(dds520_core PUBLIC dds520_assets dds520_state)
+target_link_libraries(dds520_core PUBLIC dds520_assets dds520_state dds520_conditions)
 if(NOT MSVC)
     target_compile_options(dds520_core PRIVATE -Wall -Wextra)
 endif()
@@ -48,6 +62,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     DefaultAssets.cpp
     DialogueBox.cpp
     RomProvider.cpp
+    ScriptResources.cpp
     Graphics.cpp
     Keyboard.cpp
     Timer.cpp

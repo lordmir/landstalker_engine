@@ -370,11 +370,14 @@ namespace asm_model
     {
         uint16_t room = 0;                    // g_CurrentRoom
         std::optional<uint16_t> lifestock;    // The room's LifestockSoldFlags entry (byte * 8 + bit)
+        uint16_t debug_mode_enable = 0xFFFF;  // The ROM header's DebugModeEnable (every release's $FFFF)
     };
     constexpr uint8_t SPRITE_B_ITEM = 0x23;    // sprites.inc:36 SpriteB_Item
     constexpr uint16_t ROOM_PALACE_STAIRCASE = 0x1A5;
-    inline void InitialiseSpriteItems(const Ram& ram, const SpawnContext& context, std::vector<Sprite>& table)
+    // Returns the SND_SwordHit beeps it played (each with a WaitUntilVBlank: a frame each).
+    inline int InitialiseSpriteItems(const Ram& ram, const SpawnContext& context, std::vector<Sprite>& table)
     {
+        int beeps = 0;
         for (std::size_t slot = 0; slot < table.size(); ++slot)
         {
             Sprite& a1 = table[slot];
@@ -392,6 +395,13 @@ namespace asm_model
                 if (!hide && context.lifestock)                // CheckIfLifestockSold: bcs (no entry) keeps it
                 {
                     hide = TestFlag(ram, *context.lifestock);  // _lsSoldChk: beq keeps it
+                }
+                else if (!hide && static_cast<int16_t>(context.debug_mode_enable) >= 0) // tst.w (DebugModeEnable).w; bmi.s _setBehaviour
+                {
+                    for (int d7 = 29; d7 >= 0; --d7)           // move.w #29,d7 ... dbf d7,_lsBeepLoop
+                    {
+                        ++beeps;                               // trap #0 SND_SwordHit; jsr j_WaitUntilVBlank
+                    }
                 }
                 if (hide)
                 {
@@ -419,6 +429,7 @@ namespace asm_model
             }
             a1.graphic = SPRITE_B_ITEM; // _setItemAnim: move.b #SpriteB_Item,SpriteGraphic(a1)
         }
+        return beeps;
     }
 }
 

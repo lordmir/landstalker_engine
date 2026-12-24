@@ -1,0 +1,26 @@
+# Room 21's SE opening (38, 29-30: $0202, FLOOR_DOOR_SE at level 2), then $2200, then FLOOR_DOOR
+# ($2206, the warp to room 24 from (40, 29)). Walking south-east along row 29 from cx 584, the
+# player is past SubX 9 in the opening (cx 618) at frame 17, facing SE: HandleFloorDoorSE latches the
+# floor and starts InputPlayback's sequence 0 (floortypes.asm:79-94: down-right, timer $12), again on
+# frames 18 and 19, while they are in the cell; the pad is let go from frame 17, so only the walk
+# moves them on (gameloop.asm:69-85). They stop against the edge at cx 648 (speed 1 from frame 32),
+# and HandleFloorDoor warps them when the timer reads 2 (:185-190, _warpIfNewFloor :206-212): frame
+# 35, 16 frames after the last start.
+id: S-PM8
+name: An SE opening walks the player out to FLOOR_DOOR, the pad let go
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+behaviours: frozen
+player: {x: 584, y: 472, z: 32, facing: SE}
+frames: 60
+input:
+  - {frames: 17, buttons: [down, right]}
+  - {frames: 43, buttons: []}
+expect:
+  - {field: player.cx, from: 0, values: [586, 588, 590, 592, 594, 596, 598, 600, 602, 604, 606, 608, 610, 612, 614, 616, 618, 620, 622, 624, 626, 628, 630, 632, 634, 636, 638, 640, 642, 644, 646, 648, 648, 648, 648, 648]}
+  - {field: player.cy, from: 0, to: 35, equals: 472}
+  - {field: player.speed, from: 32, to: 35, equals: 1}
+  - {field: floor_event, from: 0, to: 34, equals: none}
+  - {field: floor_event, from: 35, equals: DOOR}
+  - {field: sounds, from: 35, equals: $55}
+  - {field: frames, equals: 36}
