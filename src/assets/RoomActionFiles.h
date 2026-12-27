@@ -9,6 +9,10 @@
 #include <string>
 #include <vector>
 
+namespace script {
+struct ScriptLibrary;
+}
+
 namespace RoomActionFiles {
 
 constexpr const char* PATH = "rooms/room_actions.yaml";
@@ -19,6 +23,13 @@ constexpr const char* PATH = "rooms/room_actions.yaml";
 // indexed by room (RoomAct::Index).
 RoomAct::RoomActionList Read(const std::string& text, const std::vector<std::string>& room_names, int flag_count,
     const std::string& archive_name);
+
+// Each lua: entry's text compiled as the host will compile it (script::CheckLuaRoomActions; nothing
+// runs), within the archive's Lua's limits.memory (scripts; null when it didn't load: the default
+// limits, the entries still checked though the session will pass them over, logging each).
+// Throws std::runtime_error naming every entry that can't compile (its where, the line and the
+// message).
+void CheckLua(const RoomAct::RoomActionList& list, const script::ScriptLibrary* scripts);
 
 } // namespace RoomActionFiles
 

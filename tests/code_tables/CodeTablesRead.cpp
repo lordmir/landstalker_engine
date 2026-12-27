@@ -35,6 +35,12 @@
 //   point's BUILDOPTS header, decides it, and with neither giving it, or the clear not under
 //   if FIX_TS_GLITCH, there are no rules, the error naming FIX_TS_GLITCH.
 //
+// - the input playback's uses (SpriteData::GetInputPlaybackUses), read from the code that plays
+//   and tests the table, the same from the ROM and the disassembly (and the same YAML), in each
+//   release; with the code changed where the read doesn't know it (HandleFloorDoorNE's lock test
+//   removed, the recoil's table read from elsewhere) there are no uses, saying why, and the export
+//   refuses the file.
+//
 //   code_tables_read_test DISASSEMBLY_DIR
 //
 // DISASSEMBLY_DIR holds landstalker_<release>.bin and landstalker_<release>.asm for us, eur, de, fr,
@@ -277,6 +283,39 @@ namespace
                   Name(release, "a changed gate flag and swap are read as the code has them (" + rooms.GetTileSwapRulesError() + ")"));
     }
 
+    // The input playback's uses: the code's (the same in all six)
+    void CheckInputPlaybackUses(const SpriteData& sprites, const std::string& release, const std::string& what)
+    {
+        const auto& uses = sprites.GetInputPlaybackUses();
+        CHECK_MSG(uses.has_value() && sprites.GetInputPlaybackUsesError().empty(),
+                  Name(release, what + ": the input playback's uses read (" + sprites.GetInputPlaybackUsesError() + ")"));
+        if (!uses)
+        {
+            return;
+        }
+        const auto ways = [](const Landstalker::InputPlayback::Uses::Ways& w) { return std::array<std::size_t, 4>{w.ne, w.se, w.sw, w.nw}; };
+        CHECK_MSG(ways(uses->doors) == (std::array<std::size_t, 4>{2, 0, 3, 1}) && uses->door_warp_timer == 2 &&
+                      ways(uses->ice) == (std::array<std::size_t, 4>{54, 55, 56, 57}) &&
+                      ways(uses->recoil) == (std::array<std::size_t, 4>{7, 5, 6, 4}) && uses->death == 8 &&
+                      uses->enemy_stun.gola == 8 && uses->enemy_stun.stone_warrior == 8 && uses->lock == 9 && uses->rescue_lock == 9,
+                  Name(release, what + ": the input playback's uses are the code's"));
+        CHECK_MSG(sprites.GetInputPlaybackTable().sequences.size() == 61, Name(release, what + ": 61 input playback sequences"));
+    }
+
+    void CheckInputPlaybackPatches(const Rom& rom, const std::string& release)
+    {
+        const auto no_uses = [](const RoomData&, const SpriteData& sprites)
+        { return !sprites.GetInputPlaybackUses() && !sprites.GetInputPlaybackUsesError().empty(); };
+        // HandleFloorDoorNE: ... cmpi.w #$00FE,(g_ControllerPlayback).l (+26) ...
+        const uint32_t ne = rom.get_section(LS::PLAYBACK_DOOR_NE_CODE).begin;
+        CheckRefused(rom, release, "HandleFloorDoorNE without its lock test gives no input playback uses",
+                     [&](Rom& r) { r.write<uint16_t>(NOP, ne + 26); }, no_uses);
+        // ParalysisClearChance's move.b DamageRecoilCmd(pc,d1.w),d0 (+10: 103b 102a)
+        const uint32_t recoil = rom.get_section(LS::PLAYBACK_RECOIL_CODE).begin;
+        CheckRefused(rom, release, "the recoil read from elsewhere gives no input playback uses",
+                     [&](Rom& r) { r.write<uint16_t>(0x102C, recoil + 12); }, no_uses);
+    }
+
     template <class Data>
     void CheckApply(Data& data, const std::function<bool(Data&, const std::string&, std::string*)>& apply,
                     const std::function<std::string(const Data&)>& get, const std::string& yaml, bool accept, const std::string& what)
@@ -407,6 +446,54 @@ namespace
             CHECK_MSG(import(yaml(room->index), room->index), "us: " + room->name + "'s YAML imports");
         }
         CHECK_MSG(table_now() == ROOM_TRANSITION_LOOKUP, "us: every room's YAML imported back keeps the table");
+        // The chests: the room's chests list is the one source. An entity's chest_contents is a copy of
+        // its entry, refused when it differs; the index and contents the game finds are the engine's
+        // to derive, not written
+        {
+            const std::string room712 = yaml(712);
+            CHECK_MSG(room712.find("chest_contents: 63") != std::string::npos && room712.find("chest_index") == std::string::npos &&
+                          room712.find("chest_found") == std::string::npos,
+                      "us: Room712's chest has its list's entry, and no derived keys");
+            std::string differs = room712;
+            if (differs.find("chest_contents: 63") != std::string::npos)
+            {
+                differs.replace(differs.find("chest_contents: 63"), 18, "chest_contents: 64");
+            }
+            const auto chests_before = rd->GetChestsForRoom(712);
+            bool imported = false;
+            std::string error;
+            try
+            {
+                imported = import(differs, 712);
+            }
+            catch (const std::exception& e)
+            {
+                error = e.what();
+            }
+            CHECK_MSG(!imported && error.find("chest_contents") != std::string::npos && rd->GetChestsForRoom(712) == chests_before,
+                      "us: a chest_contents that isn't the chests list's entry is refused (" + error + ")");
+            CHECK_MSG(import(room712, 712) && rd->GetChestsForRoom(712) == chests_before, "us: Room712's YAML imports, keeping its list");
+        }
+        // A room has no shop block (a ShopScript record is dialogue/shops.yaml's alone): RoomToYaml
+        // writes none, and a room given one is refused rather than the block dropped
+        {
+            const std::string room41 = yaml(41);
+            CHECK_MSG(room41.find("  shop:") == std::string::npos, "us: Room041's YAML has no shop block");
+            CHECK_MSG(import(room41, 41), "us: Room041's YAML imports");
+            const auto at = room41.find("  is_shop: false\n");
+            CHECK_MSG(at != std::string::npos, "us: Room041's YAML has is_shop");
+            bool imported = false;
+            std::string error;
+            try
+            {
+                imported = import(std::string(room41).insert(at, "  shop: {price_modifier: 0x10}\n"), 41);
+            }
+            catch (const std::exception& e)
+            {
+                error = e.what();
+            }
+            CHECK_MSG(!imported && error.find("dialogue/shops.yaml") != std::string::npos, "us: a room's shop block is refused (" + error + ")");
+        }
         // Room 59's entry 59 to 62 on flag 261 changed to 262: in place, so 59 still goes to 60 on 145
         // and on to 61 on 191 (UpdateTransitionsForRoom used to move 59's entries to the end, after
         // 60 to 61, breaking the chain)
@@ -841,6 +928,11 @@ namespace
                 "sound/room_music.yaml", "music index, 20, is past the 20 entries", "a room's music index past the table");
         refused([&](Rom& r) { r.write<uint8_t>(0x01, swords.begin); }, "entities/equipment.yaml", "sword_palette_items",
                 "a sword colour list without item 0");
+        CHECK_MSG(ExportError(rom, none, "entities/input_playback.yaml").empty(), "us: the stock input playback is exported");
+        // HandleFloorDoorNE's cmpi.w #$00FE,(g_ControllerPlayback).l (+26) removed: no uses to export
+        const uint32_t door_ne = rom.get_section(LS::PLAYBACK_DOOR_NE_CODE).begin;
+        refused([&](Rom& r) { r.write<uint16_t>(NOP, door_ne + 26); }, "entities/input_playback.yaml", "input playback's uses can't be read",
+                "an input playback whose uses can't be read");
     }
 
     void CheckAsmOperands(const std::filesystem::path& dir)
@@ -927,6 +1019,11 @@ int main(int argc, char** argv)
                           sprites_rom.GetBehaviourCodeRulesYaml() == sprites_asm.GetBehaviourCodeRulesYaml(),
                       Name(release, "ROM and disassembly state command YAML agree"));
             CheckStateCommandPatches(rom, release);
+            CheckInputPlaybackUses(sprites_rom, release, "the ROM");
+            CheckInputPlaybackUses(sprites_asm, release, "the disassembly");
+            CHECK_MSG(sprites_rom.GetInputPlaybackYaml() == sprites_asm.GetInputPlaybackYaml(),
+                      Name(release, "ROM and disassembly input playback YAML agree"));
+            CheckInputPlaybackPatches(rom, release);
             CHECK_MSG(rooms_rom.GetRoomEffectsYaml() == rooms_asm.GetRoomEffectsYaml() &&
                           rooms_rom.GetRoomMusicYaml() == rooms_asm.GetRoomMusicYaml() &&
                           sprites_rom.GetEquipmentRulesYaml() == sprites_asm.GetEquipmentRulesYaml(),

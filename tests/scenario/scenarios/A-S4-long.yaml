@@ -1,5 +1,5 @@
 # A-S4 with the hostile as the 20th entity (A-S1-long's archive: Room001's slot 2 moved to slot 20):
-# blocked every frame, with a contact hit from slot 20.
+# blocked on frame 1, with a contact hit from slot 20, taken at :42 the same frame.
 id: A-S4-long
 name: Hostile contact, from the 20th entity
 releases: [US]
@@ -13,7 +13,8 @@ input:
 model_snapshot: A-S4
 model_slots: {20: 2}
 expect:
-  - {field: player.cy, from: 0, to: 5, equals: 488}
-  - {field: pending_hit, from: 0, equals: none}
-  - {field: pending_hit, from: 1, to: 5, equals: 512/20}
+  - {field: player.cy, from: 0, values: [488, 488, 486, 484, 482, 480]}
+  - {field: pending_hit, from: 0, to: 5, equals: none}
+  - {field: hit_taken, from: 0, values: [none, 512/20, none, none, none, none]}
+  - {field: health, from: 0, values: [0x3FF, 0x173, 0x173]}
   - {field: player.collided, from: 0, to: 5, equals: "false"}

@@ -25,6 +25,11 @@ namespace GameRules
         return state;
     }
 
+    void InitLoadGameState(GameState& state)
+    {
+        state.transient.combat = {};
+    }
+
     void ApplyIntroEnd(GameState& state, const NewGameRules& new_game)
     {
         // CSA_0112: move.b #ITM_STATUEOFJYPTA,d0; jsr CheckAndConsumeItem
@@ -69,10 +74,15 @@ namespace GameRules
         state.max_health = static_cast<uint16_t>(state.max_health + amount);
     }
 
+    void GainLifeStock(GameState& state, const LifeStockGains& gains)
+    {
+        AddToMaxHealth(state, gains.max_health);
+        AddHealth(state, gains.health);
+    }
+
     void GainLifeStock(GameState& state)
     {
-        AddToMaxHealth(state, state.rules->life_stock_max_health_gain);
-        AddHealth(state, state.rules->life_stock_health_gain);
+        GainLifeStock(state, {state.rules->life_stock_max_health_gain, state.rules->life_stock_health_gain});
     }
 
     void GiveItem(GameState& state, uint16_t item, std::optional<uint16_t> life_stock_sold_flag)

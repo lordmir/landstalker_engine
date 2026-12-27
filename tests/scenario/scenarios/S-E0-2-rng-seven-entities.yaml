@@ -1,0 +1,16 @@
+# E0: the controller read's entropy with Room001's seven entities: ProjectAllSprites' d6 $80 + 7 x
+# $80 = $400, H 4 ((n + 1) >> 1). Idle: $300 x 4 + $1FE + 1 (the VBlank) = $DFF a frame; B held
+# (raw1 $EF): $C00 + $2DE + 1 = $EDF. Nothing else draws (the entities run no scripts that draw).
+id: S-E0-2-rng-seven-entities
+name: The pad's reads step g_RNG by the room's seven entities (H 4)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 6
+input:
+  - {frames: 3, buttons: []}
+  - {frames: 2, buttons: [b]}
+  - {frames: 1, buttons: []}
+expect:
+  - {field: slots, equals: 7}
+  - {field: rng, from: 0, values: [3583, 7166, 10749, 14556, 18363, 21946]}

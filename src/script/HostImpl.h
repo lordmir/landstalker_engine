@@ -98,6 +98,8 @@ namespace script
     struct ScriptHost::Impl
     {
         std::shared_ptr<const ScriptLibrary> library;
+        // The item pass running (a BodyKind::ITEM body's segment), whose item.* calls fill it; null outside one
+        ScriptHost::ItemCall* item_call = nullptr;
         Log log;
         ScriptResources resources;
         Options options;
@@ -178,6 +180,49 @@ namespace script
         bool warnings_on = true;
         // collectgarbage("stop") by a script: the collector stays stopped in its calls too
         bool script_stopped = false;
+        // (API 10) The enemy AI (AiApi.cpp, docs/lua_api.md's Enemy AI): each routine ai.define
+        // registered, by name: its tick and reset functions (registry references; reset may be
+        // none), whether it is a stock body's (its calls on STOCK_AI_INSTRUCTIONS, not limits.ai nor
+        // the frame's total) and the file it came from, for messages
+        struct AiRoutine
+        {
+            int tick = LUA_NOREF;
+            int reset = LUA_NOREF;
+            bool stock = false;
+            std::string where;
+        };
+        std::map<std::string, AiRoutine, std::less<>> ai_routines;
+        // The canonical bodies' definitions (ai.stock's tables), by name
+        std::map<std::string, int, std::less<>> ai_stock;
+        // The body loading now: its name ("" when none: ai.define is then a mod's), whether it is
+        // the canonical text loaded for ai.stock alone, and whether it runs as stock
+        std::string ai_loading;
+        bool ai_loading_canonical = false;
+        bool ai_loading_stock = false;
+        // The enemy AI calls under way, nested through $2B (RunSpecialAI) and OnTick
+        int ai_depth = 0;
+        // The chunk names (lua_Debug's source, "=...") of the bodies loaded as stock (the canonical
+        // texts, and the archive's bodies that are theirs): their functions run in the stock
+        // environment (OpenStockEnv), and debug can't reach their upvalues or locals
+        std::set<std::string, std::less<>> ai_stock_chunks;
+        // (API 12) The bodies run as coroutines (StartBody), by id: the thread (its registry
+        // reference: the coroutine lives as long as it does), what it is, and whether it has been
+        // resumed yet (its first resume starts its function)
+        struct Body
+        {
+            int ref = LUA_NOREF;
+            lua_State* thread = nullptr;
+            BodyInfo info;
+            bool started = false;
+        };
+        std::map<int, Body> bodies;
+        int next_body = 1;
+        // The body whose segment runs now, and what its calls ask for (null outside one)
+        Body* body = nullptr;
+        BodyCall* body_call = nullptr;
+        // cutscene.start's requests not taken yet (TakeStartedCutscenes), and cutscene.running's id
+        std::vector<int64_t> started_cutscenes;
+        std::optional<int64_t> running_cutscene;
 
         ~Impl();
         // message to log, once (the host's own: kept to MAX_MESSAGE); after MAX_LOGGED different
@@ -269,6 +314,35 @@ namespace script
 
     // LuaApi.cpp: API 2's globals (player, entity, game, vars, events...) in the globals table
     void OpenApi(lua_State* L);
+    // AiApi.cpp (API 10): the ai table (define, stock, random; common once ai_common loads)
+    void OpenAi(lua_State* L);
+    // AiApi.cpp: the stock bodies' environment, made once the globals are (after the API's): its own
+    // read-only copies of what a stock body may name (ai, with ai.common the stock ai_common's once
+    // it loads; player; Lua's base functions and string, table, math and utf8), so no mod's global,
+    // and no write to ai, ai.common or a library table, reaches the original game's AI
+    void OpenStockEnv(lua_State* L);
+    // Whether the Lua function at index (or a stack level's, ar after lua_getinfo "S") is a stock
+    // body's (ai_stock_chunks): debug's upvalue and local functions refuse them
+    bool IsStockAiFunction(lua_State* L, int index);
+    bool IsStockAiSource(lua_State* L, const char* source);
+    // BodyApi.cpp (API 12): the cutscene table (the bodies' blocking calls yield)
+    void OpenBodies(lua_State* L);
+    // Coroutines.cpp: co resumed from L with narg values from co's stack (the budget carried, an
+    // abort raised again in L), as coroutine.resume's: Lua's status, nres values left on co's
+    void ResumeThread(lua_State* L, lua_State* co, int narg, int* status, int* nres);
+    // An entity's kit method (on_tick, load_behaviour, player_in_range, try_hit_player), or null
+    lua_CFunction AiMethod(std::string_view key);
+    // (API 13, CB9) The player's kit method (load_behaviour: a drain's tail with a5 = Player_X), or null
+    lua_CFunction AiPlayerMethod(std::string_view key);
+    // The enemy AI's budgets: a stock body's call (its tick or reset, with what it runs inside: its
+    // OnTick's Lua conditions run on their own), and each stock body's load. Engine constants: far
+    // above what a routine runs (Orc1's tick: about 150 instructions), they stop only a runaway
+    // engine bug. No player's ceiling and no frame total reach them.
+    constexpr uint64_t STOCK_AI_INSTRUCTIONS = 1000000;
+    constexpr uint64_t STOCK_AI_LOAD = 1000000;
+    // Runs an AI body's chunk (protected, armed: the top of the stack is the ScriptLibrary::AiBody
+    // as light userdata, then whether to run its canonical text) with its values as P
+    int RunAiBody(lua_State* L);
     // Pushes the handle of body (cached for the room: the same object each call in it)
     void PushBody(lua_State* L, int body);
     // ArchiveApi.cpp: archive and storage; DataFormats.cpp: json and yaml

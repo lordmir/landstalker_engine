@@ -1,0 +1,48 @@
+# CB5 through the Lua API 9: game.inflict with the Mars Stone (item $D) worn. Poison (frame 2) and
+# paralysis (frame 4) are its to ward (AddStatusEffect's d0 0 or 2, playerstats.asm:10-16): refused,
+# silent, nothing set. The curse (frame 6), the Moon Stone's to ward, not the Mars Stone's: SND $7A
+# and bit 3; the icon the curse's (CurseAnim, 12-13). The engine's alone: the model runs no Lua hooks.
+id: S-CB5-9-lua-inflict-mars-stone
+name: Lua inflicts ailments; the Mars Stone wards off poison and paralysis
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+behaviours: frozen
+equip: {ring: 13}
+lua:
+  lua.yaml: |
+    api: 9
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [ail]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+      poisoned: {type: i8, lifetime: session, initial: -1}
+      paralysed: {type: i8, lifetime: session, initial: -1}
+      cursed: {type: i8, lifetime: session, initial: -1}
+  ail.lua: |
+    local function b(v) if v then return 1 else return 0 end end
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 3 then vars.poisoned = b(game.inflict('poison')) end
+      if vars.calls == 5 then vars.paralysed = b(game.inflict('paralysis')) end
+      if vars.calls == 7 then vars.cursed = b(game.inflict('curse')) end
+    end)
+    return {}
+player: {x: 392, y: 392, z: 32, facing: SW}
+frames: 12
+input:
+  - {frames: 12, buttons: []}
+watch:
+  status: true
+  vars: [calls, poisoned, paralysed, cursed]
+expect:
+  - {field: var.poisoned, from: 2, to: 11, equals: 0}
+  - {field: var.paralysed, from: 4, to: 11, equals: 0}
+  - {field: status, from: 0, to: 5, equals: 0}
+  - {field: sounds, from: 0, to: 5, equals: ""}
+  - {field: status.paralysis_timer, from: 0, to: 11, equals: 0}
+  - {field: status.poison_hits_left, from: 0, to: 11, equals: 0}
+  - {field: var.cursed, from: 6, to: 11, equals: 1}
+  - {field: sounds, from: 6, values: [$7A, ""]}
+  - {field: status, from: 6, to: 11, equals: 8}
+  - {field: status.icon_shown, from: 5, values: [-1, 12, 12]}

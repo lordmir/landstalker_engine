@@ -1,0 +1,46 @@
+# CB7: a hostile type outside EnemyTable is immune after its first hit [design K12]. Lord Arthur
+# (type 110, health 168, defence 15, no enemy AI entry) injected hostile in Room001 (slot 8,
+# Behaviour000). The swing hits on frame 5 ($67, $A800 to $A6E5, IF_HURT, knockback script 10:
+# $0A + the player's facing NE): it is pushed NE 2 a frame for 4 frames and falls off the ledge
+# (frames 10-22, z 0). The script's RunSpecialAI (frame 21) runs RunEnemyAI_B, whose
+# DispatchEnemyAI has no routine for the type (its default is OnTick) and then OnTick, which
+# dispatches the same $2B again (EB_RunSpecialAI's jmp doesn't step the script): the game's stack
+# overflows. The engine stops the entity's script there (on_tick nested more than 16 deep: a
+# fault, logged), and nothing clears its IF_HURT: from then on HandleAttack's (interact & $82) ==
+# $80 test skips it, and the damage flicker (IF_NO_DRAW toggled a frame) runs on. The second
+# swing (A on frame 38, from the ledge's edge) reaches its column and leaves its health as it was
+# (the $52 on frame 42 is the swing's own, the blade on the ledge's wall). The Q7 interim (IF_HURT
+# cleared at $2B) is for EnemyTable types only. Engine alone.
+id: S-CB7-6-arthur-immune
+name: Lord Arthur, outside EnemyTable, is immune after the first hit
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 1
+entities:
+  - {inject: {type: 110, x: 392, y: 368, z: 32, facing: SW, speed: 0, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 60
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 30, buttons: []}
+  - {frames: 6, buttons: [up]}
+  - {frames: 1, buttons: [a]}
+  - {frames: 21, buttons: []}
+watch: {action: true}
+expect:
+  - {field: frames, equals: 60}
+  - {field: slot8.health, from: 0, to: 4, equals: 0xA800}
+  - {field: slot8.health, from: 5, to: 59, equals: 0xA6E5}
+  - {field: sounds, from: 5, equals: "$67"}
+  - {field: slot8.script, from: 5, to: 59, equals: 10}
+  - {field: slot8.stop, from: 0, to: 20, equals: none}
+  - {field: slot8.stop, from: 21, to: 59, equals: fault}
+  - {field: slot8.offset, from: 21, to: 59, equals: 8}
+  - {field: slot8.interact, from: 21, values: [0xE2, 0xA2, 0xE2, 0xA2]}
+  - {field: slot8.interact, from: 56, values: [0xA2, 0xE2, 0xA2, 0xE2]}
+  - {field: slot8.cy, from: 9, to: 59, equals: 360}
+  - {field: slot8.z, from: 22, to: 59, equals: 0}
+  - {field: swing_frame, from: 38, values: [1, 2, 3, 4, 0]}
+  - {field: sounds, from: 42, equals: "$52"}
+  - {field: sounds, from: 43, to: 59, equals: ""}

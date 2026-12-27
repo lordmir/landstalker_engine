@@ -71,7 +71,8 @@ namespace body_fields
 // outside a tick (the Lua hooks, RoomSession): what a Lua call reads and writes. Bodies are the
 // room's (the player bodies[0], slot k bodies[k + 1], every room entity: no cap); the story (flags,
 // items, gold, health, declared values) is the session's GameState (EntityBehaviours::SetSession),
-// absent without one (GAME_STATE, MEMORY and LUA_STATE not Available); sounds go to the queue given
+// absent without one (GAME_STATE, MEMORY and LUA_STATE not Available); the controller playback the
+// session's (PLAYBACK, g_ControllerPlayback: absent without one); sounds go to the queue given
 // after those before; random numbers are the frame's g_RNG. Every write is kept in the behaviours'
 // journal (TickJournal) before it is made, so Mark and RollBack undo a call's writes, and a looping
 // tick undoes them with the rest of its own.
@@ -109,6 +110,14 @@ public:
     std::size_t Mark() override;
     void RollBack(std::size_t mark) override;
     void Write(world::Story story, int64_t value) override;
+    PlaybackView ReadPlayback() const override;
+    FridayView ReadFriday() const override;
+    std::vector<std::vector<PlaybackStep>> PlaybackSequences() const override;
+    void PlayInput(uint32_t sequence) override;
+    void LockPlayerInput() override;
+    void QueueHit(uint16_t strength, std::optional<uint8_t> direction) override;
+    void Faint() override;
+    bool Inflict(uint8_t bit) override;
     uint32_t ChestCount() const override;
     bool Chest(uint32_t id) const override;
     void SetChest(uint32_t id, bool set) override;
@@ -117,9 +126,53 @@ public:
     void SetRoomVisited(uint32_t room, bool set) override;
     void GiveItem(uint16_t item) override;
     bool TakeItem(uint16_t item) override;
+    void SetItemCount(uint16_t item, int count) override;
     std::optional<uint16_t> Equipped(int slot) const override;
     std::string TypeName(int type) const override;
+    // (API 10) The enemy AI's kit (world::World's): the box tests on the bodies (combat/EnemyAiKit.h),
+    // and the behaviour script loaded and ticked through the behaviours (EntityBehaviours::AiOnTick,
+    // AiLoadBehaviour): OnTick only while the entities run (throws world::Refused otherwise)
+    bool PlayerInRange(int body, uint16_t x, uint16_t y, uint16_t ahead, uint16_t behind, uint16_t side) const override;
+    bool TryHitPlayer(int body, uint16_t reach, uint16_t behind, uint16_t side) override;
+    void LoadBehaviour(int body, uint16_t index) override;
+    void OnTick(int body) override;
+    // (API 13, CB9) ValidateSpritePosition inside the run (EntityBehaviours::AiPositionValid),
+    // MoveSpriteOffscreen on the body, and RemoveHealth on the state's health (none taken while the
+    // player's damage is off, RoomSession::SetPlayerDamageOff)
+    bool PositionValid(int body) const override;
+    void MoveOffscreen(int body) override;
+    uint16_t RemoveHealth(uint16_t amount) override;
+    // (API 13, CB10) The casters' kit (world::World's): EntityBehaviours::AiSpawnProjectile,
+    // AiTeleportBesidePlayer, AiCalcHitbox and AiProjectilePalette inside the run; the X/Y bytes
+    // and the facing bits on the body; the $9880 (and $F180) tiles in the state's combat RAM
+    // (GameState::Transient::Combat::effect_tiles, which the burn overlay draws)
+    bool SpawnProjectile(int body, uint8_t kind, uint16_t strength) override;
+    bool TeleportBesidePlayer(int body, uint16_t height) override;
+    void SetPosition(int body, uint16_t x, uint16_t y) override;
+    void CalcHitbox(int body) override;
+    void SetFacingBits(int body, uint8_t facing) override;
+    void LoadSwordEffect(uint16_t vram, uint8_t item) override;
+    void LoadProjectilePalette(uint8_t entry) override;
+    // (API 14, CB12A) SetSpriteRotationAnimFlags through the entities' hooks (EntityBehaviours::PoseHooks)
+    void RotationPose(int body, uint8_t way) override;
+    // (API 14, CB12B) The bosses' kit: EntityBehaviours::AiSpawnSprite, AiScreenShake (g_RNG stepped
+    // by its VBlanks now), AiTileSwap, AiWriteCram and AiLoadPal3Low inside the run; the stun's
+    // PlaybackInput (its owner the enemy's: STUN, the slot)
+    int SpawnSprite(int body, const SpriteSpawn& spawn) override;
+    int LastSpawned() const override;
+    void ScreenShake() override;
+    void EnemyPlayInput(int body, uint32_t sequence) override;
+    void TileSwap(uint16_t swap) override;
+    void WriteCram(uint8_t entry, uint16_t colour) override;
+    void LoadPal3Low() override;
+    // From now on the kit's methods that change the room (TryHitPlayer, LoadBehaviour, OnTick)
+    // throw world::Refused, naming hook: an observe-only hook's world (enemy_tick: its writes are
+    // undone, but not what a script tick does outside the journal)
+    void ObserveOnly(const char* hook);
 
+    // The Feature bits a world over a behaviours' session keeps (Available): for the softlock
+    // guard's walk of the conditions a script waits on (PlaybackGuard)
+    static uint32_t SessionFeatures(const EntityBehaviours::Session& session);
     // A body's field as conditions and scripts read it (body_fields), type its entity type: throws
     // world::Unsupported for a field whose state the engine doesn't keep yet (FieldInfo::needs)
     static int64_t ReadBody(const SpriteBody& body, world::Field field, uint16_t type);
@@ -130,10 +183,21 @@ private:
     // A read (a cleared slot's), write or hide (none) of a slot past the room's entities: logged
     // once for each script record and slot. (The Lua API never names one: entity(k) is nil there.)
     void PastTheRoom(int body, const char* what) const;
+    // (CB12A) Entity index's pose as the AI sees it (its writes this frame, else the frame's draw's),
+    // and the AI's write of it (journaled)
+    EntityBehaviours::AiPose AiPoseOf(std::size_t entity) const;
+    void SetAiPose(std::size_t entity, const EntityBehaviours::AiPose& pose);
     GameState& State() const;
+    // The session's playback (throws Unsupported PLAYBACK without one)
+    ControllerPlayback& Playback() const;
     TickJournal& Journal() const { return parts.owner.GetJournal(); }
+    void RefuseWhileObserving(const char* method) const;
+    // (API 13, CB9) A write to the player's field that the drains make (Write's for the player):
+    // whether it was one
+    bool WritePlayer(world::Field field, int64_t value);
 
     Parts parts;
+    const char* observing = nullptr; // ObserveOnly's hook
     std::vector<TickJournal::Mark> marks;
 };
 

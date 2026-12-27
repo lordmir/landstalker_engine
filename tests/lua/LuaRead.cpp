@@ -147,6 +147,8 @@ int main()
               library.limits.log_messages == defaults.log_messages && library.limits.log_per_second == defaults.log_per_second &&
               library.limits.storage_bytes == defaults.storage_bytes && library.limits.storage_files == defaults.storage_files);
         CHECK(library.limits.dispatch == defaults.dispatch && defaults.dispatch == script::Limit(20000000));
+        CHECK(library.limits.cutscene_frames == defaults.cutscene_frames && library.limits.item_frames == defaults.item_frames);
+        CHECK(ScriptFiles::DefaultManifest().find("  item_frames: 36000") != std::string::npos);
         CHECK(library.modules.empty() && library.variables.empty());
     }
     // T-LIMITS: only api is needed; every limit can be given, as an integer (to 2^63 - 1) or
@@ -166,6 +168,7 @@ limits:
   storage: {bytes: 0x10000, files: 3}
   conditions: {200: 50, 0x2A: unlimited}
   hooks: {frame: 1000, room_load: unlimited}
+  items: {52: 400, 0x3F: unlimited}
 modules: [My-Lib.Cells_2]
 variables:
   speed: {type: f64, lifetime: session, initial: 1.5}
@@ -182,9 +185,64 @@ variables:
         CHECK(library.limits.conditions.size() == 2 && library.limits.conditions.at(200) == script::Limit(50) &&
               !library.limits.conditions.at(0x2A));
         CHECK(library.limits.hooks.size() == 2 && library.limits.hooks.at("frame") == script::Limit(1000));
+        CHECK(library.limits.items.size() == 2 && library.limits.items.at(52) == script::Limit(400) && !library.limits.items.at(0x3F));
         CHECK(library.modules.size() == 1 && library.modules[0].path == "lua/My-Lib/Cells_2.lua");
         CHECK(library.variables.size() == 1 && library.variables[0].type == script::ScriptLibrary::Variable::Type::F64 &&
               script::BitsFloat(library.variables[0].initial) == 1.5);
+    }
+    // (API 12) The bodies' limits: a segment's instructions per Lua cutscene, the frames each kind
+    // may wait; and the player's ceiling over them (frames over the two frame limits, instructions
+    // over the per-cutscene ones)
+    {
+        MemoryFiles files;
+        files.files["lua/lua.yaml"] = R"(api: 12
+limits:
+  cutscenes: {274: 4000, 0x1FF: unlimited, 3: 900}
+  cutscene_frames: unlimited
+  item_frames: 30
+)";
+        CHECK_TEXT(Refusal(files), "");
+        script::ScriptLibrary library = ScriptFiles::ReadScriptLibrary(files, FLAG_NAMES);
+        CHECK(library.limits.cutscenes.size() == 3 && library.limits.cutscenes.at(274) == script::Limit(4000) &&
+              !library.limits.cutscenes.at(0x1FF) && library.limits.cutscenes.at(3) == script::Limit(900));
+        CHECK(!library.limits.cutscene_frames && library.limits.item_frames == script::Limit(30));
+        // The defaults: 36000 frames each (10 minutes), under the ceiling's 216000
+        const script::ScriptLibrary::Limits defaults;
+        CHECK(defaults.cutscene_frames == script::Limit(36000) && defaults.item_frames == script::Limit(36000) &&
+              script::Ceiling{}.frames == script::Limit(216000));
+        const std::vector<std::string> messages = script::ApplyCeiling(library.limits, script::Ceiling{});
+        CHECK_EQ(messages.size(), std::size_t{2});
+        CHECK(library.limits.cutscenes.at(0x1FF) == script::Ceiling{}.instructions);
+        CHECK(library.limits.cutscene_frames == script::Limit(216000));
+        bool cutscene = false, frames = false;
+        for (const std::string& message : messages)
+        {
+            cutscene = cutscene || Has(message, "limits.cutscenes.511 is unlimited (lua.yaml's, or its default), above the player's ceiling of "
+                                                "100000000 (instructions)");
+            frames = frames || Has(message, "limits.cutscene_frames is unlimited (lua.yaml's, or its default), above the player's ceiling "
+                                            "of 216000 (frames)");
+        }
+        CHECK(cutscene && frames);
+        // A lower ceiling: the frames and the bodies' instructions brought down to it
+        script::Ceiling low;
+        low.frames = 100;
+        low.instructions = 1000;
+        CHECK_EQ(script::ApplyCeiling(library.limits, low).size(), std::size_t{4});
+        CHECK(library.limits.cutscene_frames == script::Limit(100) && library.limits.item_frames == script::Limit(30) &&
+              library.limits.cutscenes.at(274) == script::Limit(1000) && library.limits.cutscenes.at(3) == script::Limit(900));
+        // The settings' key: frames (no lua.yaml limit of its own)
+        script::Ceiling ceiling;
+        ScriptFiles::SetCeilingOption("frames=500", ceiling);
+        CHECK(ceiling.frames == script::Limit(500));
+        CHECK_EQ(script::RaisedCeilings(ceiling).size(), std::size_t{0});
+        ScriptFiles::SetCeilingOption("frames=unlimited", ceiling);
+        CHECK(!script::RaisedCeilings(ceiling).empty() &&
+              Has(script::RaisedCeilings(ceiling)[0], "ceiling of frames (lua.yaml's limits.cutscene_frames and item_frames)"));
+        CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  cutscenes: {512: 5}")), "limits: cutscenes: a cutscene id");
+        CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  dialogue_frames: 5")),
+                      "limits has an unknown key, dialogue_frames");
+        CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  item_frames: 0")), "limits: item_frames");
+        CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  frames: 5")), "limits has an unknown key, frames");
     }
     // The refusals, each with the manifest's line
     CHECK_REFUSED(Refusal(MemoryFiles{}), "lua/lua.yaml is missing: export the archive again");
@@ -202,6 +260,9 @@ variables:
     CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0xFFFFF")), "the scripts' VM needs at least 0x100000");
     CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  hooks: {tick: 5}")), "limits: hooks: 'tick' isn't a hook");
     CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  conditions: {256: 5}")), "it must be 0 to 255");
+    CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  items: {64: 5}")), "limits: items: an item id");
+    CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  items: {52: 0}")), "limits: items: 52");
+    CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  items: [52]")), "limits: items must be a map");
     CHECK_REFUSED(RefusalOf(Replace(GOOD, "memory: 0x1000000", "memory: 0x1000000\n  log: {lines: 5}")), "limits: log has an unknown key, lines");
     CHECK_REFUSED(RefusalOf(Replace(GOOD, "api: 1", "api: 1\nid: My/Mod")), "id 'My/Mod' isn't a mod id");
     CHECK_REFUSED(RefusalOf(Replace(GOOD, "[lib.cells, crates]", "[lib.9cells, crates]")), "line 5: modules: 'lib.9cells' isn't a module name");
@@ -431,11 +492,12 @@ variables:
             limits.log_per_second = std::nullopt;
             limits.conditions = {{200, std::nullopt}, {201, 50}};
             limits.hooks = {{"frame", 500000000}};
+            limits.items = {{52, std::nullopt}, {53, 50}};
             const std::vector<std::string> messages = script::ApplyCeiling(limits, script::Ceiling{});
-            CHECK_EQ(messages.size(), std::size_t{10});
+            CHECK_EQ(messages.size(), std::size_t{11});
             CHECK(!messages.empty() && messages[0] == "Lua: limits.instructions is unlimited (lua.yaml's, or its default), above the "
                                                       "player's ceiling of 100000000 (instructions): it is 100000000");
-            bool memory = false, conditions = false, hooks = false, files = false;
+            bool memory = false, conditions = false, hooks = false, files = false, items = false;
             for (const std::string& message : messages)
             {
                 memory = memory || Has(message, "limits.memory is unlimited (lua.yaml's, or its default), above the player's ceiling of 1073741824 (memory)");
@@ -443,8 +505,10 @@ variables:
                                                         "100000000 (instructions)");
                 hooks = hooks || Has(message, "limits.hooks.frame is 500000000 (lua.yaml's, or its default), above the player's ceiling of 100000000");
                 files = files || Has(message, "limits.storage.files is 1000000 (lua.yaml's, or its default), above the player's ceiling of 65536 (storage.files)");
+                items = items || Has(message, "limits.items.52 is unlimited (lua.yaml's, or its default), above the player's ceiling of "
+                                              "100000000 (instructions)");
             }
-            CHECK(memory && conditions && hooks && files);
+            CHECK(memory && conditions && hooks && files && items);
             const script::Ceiling ceiling;
             CHECK(limits.instructions == ceiling.instructions && limits.dispatch == script::Limit(5) && limits.load == ceiling.load &&
                   limits.memory == ceiling.memory && limits.storage_bytes == ceiling.storage_bytes &&
@@ -452,6 +516,7 @@ variables:
                   limits.log_messages == ceiling.log_messages && limits.log_per_second == ceiling.log_per_second);
             CHECK(limits.conditions[200] == ceiling.instructions && limits.conditions[201] == script::Limit(50) &&
                   limits.hooks["frame"] == ceiling.instructions);
+            CHECK(limits.items[52] == ceiling.instructions && limits.items[53] == script::Limit(50));
         }
         // Lifted: unlimited stays unlimited
         {

@@ -1,0 +1,45 @@
+# CB8B, the enemy AI's Giant family: Room228's giants (slots 3-6, type 58, the routine Giant2:
+# code/gamelogic/ai/enemies/giant2.asm) run the game's code on both sides: the engine's Lua body
+# (entities/enemy_ai/Giant2.lua with Giant2.yaml's values) and the model's 68000 run of the
+# release's own AI bank (tests/combat/AiRom.h). The player (health raised) stands just south of slot
+# 4. Slot 4 chases from the first frame (AIState $10, script 6) and on frame 3 swings its heavy club
+# ($23, script 0): the windup ($100) to AnimPhase $1E, the strike ($200) from there, which hits on
+# frame 33 (1536, the health $63FF to 23943, the sound $61); at $2D (frame 48) it chases again. On
+# frame 97 it rolls the flurry ($24): the club up and down every 8 counts ($100, then $200 from
+# AnimPhase 8, $100 from 16...), the first strike hitting on frame 105, back to the chase at $60
+# (frame 193); slot 6 swings its heavy club the same frame 97 ($23, the strike from frame 127, the
+# chase from 142). Every frame's slots (their AIState and AICounter too), hits and sounds must agree.
+id: S-AI8B-1-giants
+name: Room228's giants club the player, heavy and in a flurry
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 228
+player: {x: 416, y: 380, z: 0, facing: NE}
+health: 0x63FF
+max_health: 0x63FF
+frames: 240
+input:
+  - {frames: 240, buttons: []}
+expect:
+  - {field: slot4.ai_state, from: 0, values: [0x10, 0x10, 0x10, 0x23]}
+  - {field: slot4.script, from: 0, values: [6, 6, 6, 0]}
+  - {field: slot4.phase, from: 3, values: [0, 1, 2]}
+  - {field: slot4.action, from: 3, values: [0, 0x100, 0x100]}
+  - {field: slot4.phase, from: 31, values: [28, 29, 30, 31]}
+  - {field: slot4.action, from: 31, values: [0x100, 0x100, 0x200, 0x200]}
+  - {field: hit_taken, from: 32, values: [none, 1536/4, none]}
+  - {field: health, from: 32, values: [25599, 23943]}
+  - {field: sounds, from: 32, values: ["", "$61", ""]}
+  - {field: slot4.ai_state, from: 46, values: [0x23, 0x23, 0x10]}
+  - {field: slot4.phase, from: 46, values: [43, 44, 45, 0]}
+  - {field: slot4.script, from: 48, values: [6]}
+  - {field: slot4.ai_state, from: 95, values: [0x10, 0x10, 0x24]}
+  - {field: slot6.ai_state, from: 95, values: [0x10, 0x10, 0x23]}
+  - {field: slot4.phase, from: 103, values: [6, 7, 8, 9]}
+  - {field: slot4.action, from: 103, values: [0x100, 0x100, 0x200, 0x200]}
+  - {field: hit_taken, from: 104, values: [none, 1536/4, none]}
+  - {field: health, from: 105, values: [22035]}
+  - {field: slot4.action, from: 111, values: [0x200, 0x200, 0x100, 0x100]}
+  - {field: slot6.action, from: 125, values: [0x100, 0x100, 0x200, 0x200]}
+  - {field: slot6.ai_state, from: 140, values: [0x23, 0x23, 0x10]}
+  - {field: slot4.ai_state, from: 191, values: [0x24, 0x24, 0x10]}
+  - {field: slot4.phase, from: 191, values: [94, 95, 96, 0]}

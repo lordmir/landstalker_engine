@@ -1,0 +1,28 @@
+# The first played frame is the one after the command's: Room333's guide (slot 2, b796: Pause 8,
+# PlaybackInput 58, SetFlag 8, MoveRelative 96, ...). Its tick on frame 8 starts sequence 58 (W
+# $050D: NW for 13 frames) after that frame's :26, so frame 8 still reads the pad (controls 0) and
+# frame 9's :26 plays the first NW. The hold comes on frame 21. The script goes on and stops at
+# StartHiCutscene on frame 185, which the scenario's engine doesn't run (cutscenes: false, as the model); the hold stays.
+id: S-PB5
+name: A played sequence starts on the frame after its command
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 333
+player: {x: 424, y: 440, z: 32, facing: NE}
+cutscenes: false  # Room333's lock owner reaches Cutscene321 (CSA_0141), which the model doesn't run
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+expect:
+  - {field: slot2.script, from: 0, to: 199, equals: 796}
+  - {field: playback.word, from: 0, to: 7, equals: 0}
+  - {field: playback.word, from: 8, values: [0x050D, 0x050C]}
+  - {field: playback.word, from: 20, values: [0x0501, 0x00FE]}
+  - {field: playback.word, from: 21, to: 199, equals: 0x00FE}
+  - {field: controls, from: 0, to: 8, equals: 0}
+  - {field: controls, from: 9, to: 21, equals: 5}
+  - {field: controls, from: 22, to: 199, equals: 0}
+  - {field: player.cx, from: 8, values: [424, 422, 420]}
+  - {field: player.cx, from: 21, to: 199, equals: 398}
+  - {field: player.facing, from: 9, to: 199, equals: 192}
+  - {field: slot2.offset, from: 7, values: [2, 7]}
+  - {field: slot2.stop, from: 185, to: 199, equals: unsupported}

@@ -34,11 +34,13 @@
 // same writes, native or web.
 namespace cond
 {
-    // The bits of the action word that only combat sets (actions.inc: $0100-$0700 the attack or
-    // special animation number, $2000 take damage): a condition that tests them by mask
-    // (any_bits, no_bits, mask) needs world::ATTACK_BITS ($33 and $35 of the game's, design
-    // decision 7). Whole-word comparisons (0 or a value) don't: idle reads alike in both.
-    constexpr int64_t ATTACK_AND_DAMAGE_BITS = 0x2700;
+    // The bits of the action word that only the sword and combat set (actions.inc: $0100-$0700 the
+    // attack or special animation number, $2000 take damage): a condition that tests them by mask
+    // (any_bits, no_bits, mask) needs world::ATTACK_BITS for the first and world::DAMAGE_BIT for the
+    // second, a mask read as it runs both ($35 and $33 of the game's, design decision 7).
+    // Whole-word comparisons (0 or a value) don't: idle reads alike in both.
+    constexpr int64_t ATTACK_BITS_MASK = 0x0700;
+    constexpr int64_t DAMAGE_BIT_MASK = 0x2000;
 
     // The world's field a condition's field reads (CELL is X and Y, read as a pair)
     world::Field WorldField(Cond::Field field);
@@ -53,7 +55,7 @@ namespace cond
 
     // Everything a condition may touch that a world may not keep (world::Feature bits): the
     // features of every field it names (FieldInfo::needs), GAME_STATE for flags and items, MEMORY
-    // for declared values, PLAYBACK, and ATTACK_BITS for a mask over them. For messages and the
+    // for declared values, PLAYBACK, and ATTACK_BITS and DAMAGE_BIT for a mask over them. For messages and the
     // debug view: the evaluator stops only on what a run reaches.
     uint32_t Features(const Cond::Condition& condition);
 

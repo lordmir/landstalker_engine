@@ -344,14 +344,16 @@ namespace ram_world
         bool FieldTerm(const Cond::FieldTest& f, const Body& b)
         {
             const Value v = Read(b, f.field);
-            // The attack and damage bits ($2700, actions.inc), which only combat sets: a mask
-            // over them needs ATTACK_BITS (design decision 7)
+            // The attack bits ($0700, actions.inc: the sword's) and the damage bit ($2000: combat's):
+            // a mask over them needs ATTACK_BITS and DAMAGE_BIT, a mask read as it runs both
+            // (design decision 7); likewise in the previous action, the action word's copy
             using Op = Cond::Comparison::Op;
-            if (f.field == Cond::Field::ACTION &&
-                (f.comparison.op == Op::ANY_BITS || f.comparison.op == Op::NO_BITS || f.comparison.op == Op::MASK_EQ) &&
-                (f.comparison.operands.at(0).kind == Cond::Operand::Kind::REFERENCE || (f.comparison.operands.at(0).number & 0x2700)))
+            if ((f.field == Cond::Field::ACTION || f.field == Cond::Field::PREVIOUS_ACTION) &&
+                (f.comparison.op == Op::ANY_BITS || f.comparison.op == Op::NO_BITS || f.comparison.op == Op::MASK_EQ))
             {
-                Need(world::ATTACK_BITS);
+                const Cond::Operand& mask = f.comparison.operands.at(0);
+                const bool any = mask.kind == Cond::Operand::Kind::REFERENCE;
+                Need((any || (mask.number & 0x0700) ? world::ATTACK_BITS : 0u) | (any || (mask.number & 0x2000) ? world::DAMAGE_BIT : 0u));
             }
             return Compare(f.field, v, f.comparison);
         }

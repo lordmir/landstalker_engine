@@ -1,0 +1,17 @@
+# E0: a paralysed player's pad is read as any (ProcessControlScript, gameloop.asm:96-101: the read,
+# then andi.b #$80 keeps START alone), so the read's entropy is the pad's. Room001 (H 4), paralysis
+# in the new game (g_PlayerStatus bit 2), right held (raw1 $F7): $C00 + $F7 + $F8 + $FF + 1 = $EEF a
+# frame; the controls 0, the player still.
+id: S-E0-6-rng-paralysis
+name: A paralysed player's pad still steps g_RNG
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+status: 0x04
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: [right]}
+expect:
+  - {field: controls, from: 0, to: 3, equals: 0}
+  - {field: player.cx, from: 0, to: 3, equals: 392}
+  - {field: rng, from: 0, values: [3823, 7646, 11469, 15292]}

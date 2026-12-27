@@ -1,0 +1,247 @@
+# Button actions step 5, re-baselined in step 7: Room608 has a shop record (rooms/Room608.yaml's
+# shop:): the ribbon lifted there reaches EB_Item's carried branch (SF_SHOP_LIFTED $08 set once,
+# state flags 0x48) and RunShopItemPickUp runs the shop's OnPickup (RunShopDialogue, d1 8, d2 4):
+# its shopkeeper (the first talkable sprite with dialogue slot 0) speaks, here the step-7
+# placeholder text (TextRequest::Kind::SHOP: the item $18 and its price 1024, the room's price
+# modifier applied) on frame 20 after the text box opens (3 frames), and the lift goes on once it
+# closes: g_CarryPhase holds at 17 for 7 frames (17-23), the latch's re-arm moves to frame 23. The
+# item stays carried and isn't given (no GainItem, no gold taken: a placeholder; the real
+# ShopPrice script waits for the script engine). Engine alone.
+# Re-baselined with the dialogue scripts: Room608's OnPickup (Shop608_PickUp) runs for real (DS8):
+# the ribbon's price string from frame 17, the lift waiting at phase 17 until A (pressed every other
+# frame from frame 30) closes it.
+id: S-BA5-12-shop-room
+name: A shop item lifted in a ShopScript room
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 608
+entities:
+  - {inject: {type: 216, x: 504, y: 408, z: 0, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 520, y: 408, z: 0, facing: NW}
+frames: 200
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 28, buttons: []}
+  - {frames: 70, buttons: [a], every: 2}
+  - {frames: 100, buttons: []}
+watch: {action: true, items: [0x18]}
+expect:
+  - {field: carry_phase, from: 0, values: [0]}
+  - {field: carry_phase, from: 1, values: [1]}
+  - {field: carry_phase, from: 2, values: [2]}
+  - {field: carry_phase, from: 3, values: [3]}
+  - {field: carry_phase, from: 4, values: [4]}
+  - {field: carry_phase, from: 5, values: [5]}
+  - {field: carry_phase, from: 6, values: [6]}
+  - {field: carry_phase, from: 7, values: [7]}
+  - {field: carry_phase, from: 8, values: [8]}
+  - {field: carry_phase, from: 9, values: [9]}
+  - {field: carry_phase, from: 10, values: [10]}
+  - {field: carry_phase, from: 11, values: [11]}
+  - {field: carry_phase, from: 12, values: [12]}
+  - {field: carry_phase, from: 13, values: [13]}
+  - {field: carry_phase, from: 14, values: [14]}
+  - {field: carry_phase, from: 15, values: [15]}
+  - {field: carry_phase, from: 16, values: [16]}
+  - {release: US, field: carry_phase, from: 17, to: 56, equals: 17}
+  - {release: US, field: carry_phase, from: 57, values: [18]}
+  - {release: US, field: carry_phase, from: 58, values: [19]}
+  - {release: US, field: carry_phase, from: 59, values: [20]}
+  - {release: US, field: carry_phase, from: 60, values: [21]}
+  - {release: US, field: carry_phase, from: 61, values: [22]}
+  - {release: US, field: carry_phase, from: 62, to: 63, equals: 23}
+  - {release: US, field: carry_phase, from: 64, values: [24]}
+  - {release: US, field: carry_phase, from: 65, values: [25]}
+  - {release: US, field: carry_phase, from: 66, values: [26]}
+  - {release: US, field: carry_phase, from: 67, values: [27]}
+  - {release: US, field: carry_phase, from: 68, values: [28]}
+  - {release: US, field: carry_phase, from: 69, values: [29]}
+  - {release: US, field: carry_phase, from: 70, values: [30]}
+  - {release: US, field: carry_phase, from: 71, values: [31]}
+  - {release: US, field: carry_phase, from: 72, values: [32]}
+  - {release: US, field: carry_phase, from: 73, to: 199, equals: 33}
+  - {release: EUR, field: carry_phase, from: 17, to: 56, equals: 17}
+  - {release: EUR, field: carry_phase, from: 57, values: [18]}
+  - {release: EUR, field: carry_phase, from: 58, values: [19]}
+  - {release: EUR, field: carry_phase, from: 59, values: [20]}
+  - {release: EUR, field: carry_phase, from: 60, values: [21]}
+  - {release: EUR, field: carry_phase, from: 61, values: [22]}
+  - {release: EUR, field: carry_phase, from: 62, to: 63, equals: 23}
+  - {release: EUR, field: carry_phase, from: 64, values: [24]}
+  - {release: EUR, field: carry_phase, from: 65, values: [25]}
+  - {release: EUR, field: carry_phase, from: 66, values: [26]}
+  - {release: EUR, field: carry_phase, from: 67, values: [27]}
+  - {release: EUR, field: carry_phase, from: 68, values: [28]}
+  - {release: EUR, field: carry_phase, from: 69, values: [29]}
+  - {release: EUR, field: carry_phase, from: 70, values: [30]}
+  - {release: EUR, field: carry_phase, from: 71, values: [31]}
+  - {release: EUR, field: carry_phase, from: 72, values: [32]}
+  - {release: EUR, field: carry_phase, from: 73, to: 199, equals: 33}
+  - {release: DE, field: carry_phase, from: 17, to: 80, equals: 17}
+  - {release: DE, field: carry_phase, from: 81, values: [18]}
+  - {release: DE, field: carry_phase, from: 82, values: [19]}
+  - {release: DE, field: carry_phase, from: 83, values: [20]}
+  - {release: DE, field: carry_phase, from: 84, values: [21]}
+  - {release: DE, field: carry_phase, from: 85, values: [22]}
+  - {release: DE, field: carry_phase, from: 86, to: 87, equals: 23}
+  - {release: DE, field: carry_phase, from: 88, values: [24]}
+  - {release: DE, field: carry_phase, from: 89, values: [25]}
+  - {release: DE, field: carry_phase, from: 90, values: [26]}
+  - {release: DE, field: carry_phase, from: 91, values: [27]}
+  - {release: DE, field: carry_phase, from: 92, values: [28]}
+  - {release: DE, field: carry_phase, from: 93, values: [29]}
+  - {release: DE, field: carry_phase, from: 94, values: [30]}
+  - {release: DE, field: carry_phase, from: 95, values: [31]}
+  - {release: DE, field: carry_phase, from: 96, values: [32]}
+  - {release: DE, field: carry_phase, from: 97, to: 199, equals: 33}
+  - {release: FR, field: carry_phase, from: 17, to: 82, equals: 17}
+  - {release: FR, field: carry_phase, from: 83, values: [18]}
+  - {release: FR, field: carry_phase, from: 84, values: [19]}
+  - {release: FR, field: carry_phase, from: 85, values: [20]}
+  - {release: FR, field: carry_phase, from: 86, values: [21]}
+  - {release: FR, field: carry_phase, from: 87, values: [22]}
+  - {release: FR, field: carry_phase, from: 88, to: 89, equals: 23}
+  - {release: FR, field: carry_phase, from: 90, values: [24]}
+  - {release: FR, field: carry_phase, from: 91, values: [25]}
+  - {release: FR, field: carry_phase, from: 92, values: [26]}
+  - {release: FR, field: carry_phase, from: 93, values: [27]}
+  - {release: FR, field: carry_phase, from: 94, values: [28]}
+  - {release: FR, field: carry_phase, from: 95, values: [29]}
+  - {release: FR, field: carry_phase, from: 96, values: [30]}
+  - {release: FR, field: carry_phase, from: 97, values: [31]}
+  - {release: FR, field: carry_phase, from: 98, values: [32]}
+  - {release: FR, field: carry_phase, from: 99, to: 199, equals: 33}
+  - {release: JP, field: carry_phase, from: 17, to: 40, equals: 17}
+  - {release: JP, field: carry_phase, from: 41, values: [18]}
+  - {release: JP, field: carry_phase, from: 42, values: [19]}
+  - {release: JP, field: carry_phase, from: 43, values: [20]}
+  - {release: JP, field: carry_phase, from: 44, values: [21]}
+  - {release: JP, field: carry_phase, from: 45, values: [22]}
+  - {release: JP, field: carry_phase, from: 46, to: 47, equals: 23}
+  - {release: JP, field: carry_phase, from: 48, values: [24]}
+  - {release: JP, field: carry_phase, from: 49, values: [25]}
+  - {release: JP, field: carry_phase, from: 50, values: [26]}
+  - {release: JP, field: carry_phase, from: 51, values: [27]}
+  - {release: JP, field: carry_phase, from: 52, values: [28]}
+  - {release: JP, field: carry_phase, from: 53, values: [29]}
+  - {release: JP, field: carry_phase, from: 54, values: [30]}
+  - {release: JP, field: carry_phase, from: 55, values: [31]}
+  - {release: JP, field: carry_phase, from: 56, values: [32]}
+  - {release: JP, field: carry_phase, from: 57, to: 199, equals: 33}
+  - {release: BETA, field: carry_phase, from: 17, to: 56, equals: 17}
+  - {release: BETA, field: carry_phase, from: 57, values: [18]}
+  - {release: BETA, field: carry_phase, from: 58, values: [19]}
+  - {release: BETA, field: carry_phase, from: 59, values: [20]}
+  - {release: BETA, field: carry_phase, from: 60, values: [21]}
+  - {release: BETA, field: carry_phase, from: 61, values: [22]}
+  - {release: BETA, field: carry_phase, from: 62, to: 63, equals: 23}
+  - {release: BETA, field: carry_phase, from: 64, values: [24]}
+  - {release: BETA, field: carry_phase, from: 65, values: [25]}
+  - {release: BETA, field: carry_phase, from: 66, values: [26]}
+  - {release: BETA, field: carry_phase, from: 67, values: [27]}
+  - {release: BETA, field: carry_phase, from: 68, values: [28]}
+  - {release: BETA, field: carry_phase, from: 69, values: [29]}
+  - {release: BETA, field: carry_phase, from: 70, values: [30]}
+  - {release: BETA, field: carry_phase, from: 71, values: [31]}
+  - {release: BETA, field: carry_phase, from: 72, values: [32]}
+  - {release: BETA, field: carry_phase, from: 73, to: 199, equals: 33}
+  - {field: carried, from: 0, values: [-1]}
+  - {field: carried, from: 1, to: 199, equals: 6}
+  - {field: texts, from: 0, to: 16, equals: 0}
+  - {field: texts, from: 17, values: [1]}
+  - {release: US, field: texts, from: 18, to: 72, equals: 0}
+  - {release: US, field: texts, from: 73, values: [1]}
+  - {release: US, field: texts, from: 74, to: 199, equals: 0}
+  - {release: EUR, field: texts, from: 18, to: 72, equals: 0}
+  - {release: EUR, field: texts, from: 73, values: [1]}
+  - {release: EUR, field: texts, from: 74, to: 199, equals: 0}
+  - {release: DE, field: texts, from: 18, to: 96, equals: 0}
+  - {release: DE, field: texts, from: 97, values: [1]}
+  - {release: DE, field: texts, from: 98, to: 199, equals: 0}
+  - {release: FR, field: texts, from: 18, to: 98, equals: 0}
+  - {release: FR, field: texts, from: 99, values: [1]}
+  - {release: FR, field: texts, from: 100, to: 199, equals: 0}
+  - {release: JP, field: texts, from: 18, to: 56, equals: 0}
+  - {release: JP, field: texts, from: 57, values: [1]}
+  - {release: JP, field: texts, from: 58, to: 111, equals: 0}
+  - {release: JP, field: texts, from: 112, values: [1]}
+  - {release: JP, field: texts, from: 113, to: 199, equals: 0}
+  - {release: BETA, field: texts, from: 18, to: 72, equals: 0}
+  - {release: BETA, field: texts, from: 73, values: [1]}
+  - {release: BETA, field: texts, from: 74, to: 199, equals: 0}
+  - {field: text.string, from: 0, to: 16, equals: -1}
+  - {release: US, field: text.string, from: 17, values: [137]}
+  - {release: US, field: text.string, from: 18, to: 72, equals: -1}
+  - {release: US, field: text.string, from: 73, values: [138]}
+  - {release: US, field: text.string, from: 74, to: 199, equals: -1}
+  - {release: EUR, field: text.string, from: 17, values: [137]}
+  - {release: EUR, field: text.string, from: 18, to: 72, equals: -1}
+  - {release: EUR, field: text.string, from: 73, values: [138]}
+  - {release: EUR, field: text.string, from: 74, to: 199, equals: -1}
+  - {release: DE, field: text.string, from: 17, values: [139]}
+  - {release: DE, field: text.string, from: 18, to: 96, equals: -1}
+  - {release: DE, field: text.string, from: 97, values: [124]}
+  - {release: DE, field: text.string, from: 98, to: 199, equals: -1}
+  - {release: FR, field: text.string, from: 17, values: [139]}
+  - {release: FR, field: text.string, from: 18, to: 98, equals: -1}
+  - {release: FR, field: text.string, from: 99, values: [125]}
+  - {release: FR, field: text.string, from: 100, to: 199, equals: -1}
+  - {release: JP, field: text.string, from: 17, values: [137]}
+  - {release: JP, field: text.string, from: 18, to: 56, equals: -1}
+  - {release: JP, field: text.string, from: 57, values: [138]}
+  - {release: JP, field: text.string, from: 58, to: 111, equals: -1}
+  - {release: JP, field: text.string, from: 112, values: [140]}
+  - {release: JP, field: text.string, from: 113, to: 199, equals: -1}
+  - {release: BETA, field: text.string, from: 17, values: [141]}
+  - {release: BETA, field: text.string, from: 18, to: 72, equals: -1}
+  - {release: BETA, field: text.string, from: 73, values: [142]}
+  - {release: BETA, field: text.string, from: 74, to: 199, equals: -1}
+  - {field: text.item, from: 0, to: 16, equals: -1}
+  - {field: text.item, from: 17, values: [24]}
+  - {release: US, field: text.item, from: 18, to: 72, equals: -1}
+  - {release: US, field: text.item, from: 73, values: [24]}
+  - {release: US, field: text.item, from: 74, to: 199, equals: -1}
+  - {release: EUR, field: text.item, from: 18, to: 72, equals: -1}
+  - {release: EUR, field: text.item, from: 73, values: [24]}
+  - {release: EUR, field: text.item, from: 74, to: 199, equals: -1}
+  - {release: DE, field: text.item, from: 18, to: 96, equals: -1}
+  - {release: DE, field: text.item, from: 97, values: [24]}
+  - {release: DE, field: text.item, from: 98, to: 199, equals: -1}
+  - {release: FR, field: text.item, from: 18, to: 98, equals: -1}
+  - {release: FR, field: text.item, from: 99, values: [24]}
+  - {release: FR, field: text.item, from: 100, to: 199, equals: -1}
+  - {release: JP, field: text.item, from: 18, to: 56, equals: -1}
+  - {release: JP, field: text.item, from: 57, values: [24]}
+  - {release: JP, field: text.item, from: 58, to: 111, equals: -1}
+  - {release: JP, field: text.item, from: 112, values: [24]}
+  - {release: JP, field: text.item, from: 113, to: 199, equals: -1}
+  - {release: BETA, field: text.item, from: 18, to: 72, equals: -1}
+  - {release: BETA, field: text.item, from: 73, values: [24]}
+  - {release: BETA, field: text.item, from: 74, to: 199, equals: -1}
+  - {field: text.number, from: 0, to: 16, equals: -1}
+  - {field: text.number, from: 17, values: [1024]}
+  - {release: US, field: text.number, from: 18, to: 72, equals: -1}
+  - {release: US, field: text.number, from: 73, values: [1024]}
+  - {release: US, field: text.number, from: 74, to: 199, equals: -1}
+  - {release: EUR, field: text.number, from: 18, to: 72, equals: -1}
+  - {release: EUR, field: text.number, from: 73, values: [1024]}
+  - {release: EUR, field: text.number, from: 74, to: 199, equals: -1}
+  - {release: DE, field: text.number, from: 18, to: 96, equals: -1}
+  - {release: DE, field: text.number, from: 97, values: [1024]}
+  - {release: DE, field: text.number, from: 98, to: 199, equals: -1}
+  - {release: FR, field: text.number, from: 18, to: 98, equals: -1}
+  - {release: FR, field: text.number, from: 99, values: [1024]}
+  - {release: FR, field: text.number, from: 100, to: 199, equals: -1}
+  - {release: JP, field: text.number, from: 18, to: 56, equals: -1}
+  - {release: JP, field: text.number, from: 57, values: [1024]}
+  - {release: JP, field: text.number, from: 58, to: 111, equals: -1}
+  - {release: JP, field: text.number, from: 112, values: [1024]}
+  - {release: JP, field: text.number, from: 113, to: 199, equals: -1}
+  - {release: BETA, field: text.number, from: 18, to: 72, equals: -1}
+  - {release: BETA, field: text.number, from: 73, values: [1024]}
+  - {release: BETA, field: text.number, from: 74, to: 199, equals: -1}
+  - {field: shop_item, from: 0, to: 16, equals: 0}
+  - {field: shop_item, from: 17, to: 199, equals: 24}
+  - {field: gold, from: 0, to: 199, equals: 0}
+  - {field: item.24, from: 0, to: 199, equals: -1}

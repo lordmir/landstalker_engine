@@ -1,0 +1,32 @@
+# CB7: a Sacred Tree cut down (room 415's, slot 1: type 75, health 1, gold 0, GUARANTEED_DROP: its
+# ItemDropProbability word is 1 and its gold 0, the "permanent" pair). With flag $018
+# (AXE_MAGIC_OBTAINED) set, the swing on frame 2 reaches it on frame 6: MarkEnemyDead (its health
+# $100 less the damage, $FFAD), then _HandleEnemyDeath's tree branch (no sound):
+# SetSacredTreeCutFlag (the room's first sacred_trees entry, flag $174: the first tree-graphic
+# sprite counted before it, of none) and HideSprite (SF_HIDDEN, $7F).
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h). S-CB7-5: the same
+# without $018.
+id: S-CB7-4-tree-cut
+name: A Sacred Tree cut with the axe magic sets its flag and hides
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 415
+flags: [0x018]
+player: {x: 856, y: 276, z: 32, facing: NE}
+frames: 24
+input:
+  - {frames: 2, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 21, buttons: []}
+watch: {sword: true, flags: [0x174]}
+expect:
+  - {field: frames, equals: 24}
+  - {field: slot1.health, from: 0, to: 5, equals: 0x100}
+  - {field: slot1.health, from: 6, to: 23, equals: 0xFFAD}
+  - {field: slot1.x, from: 0, to: 5, equals: 53}
+  - {field: slot1.x, from: 6, to: 23, equals: 127}
+  - {field: slot1.state_flags, from: 6, to: 23, equals: 1}
+  - {field: slot1.interact, from: 6, to: 23, equals: 0x01}
+  - {field: flag.0x174, from: 0, to: 5, equals: 0}
+  - {field: flag.0x174, from: 6, to: 23, equals: 1}
+  - {field: sounds, from: 3, to: 23, equals: ""}
+  - {field: rng, from: 6, values: [56864, 58911]}

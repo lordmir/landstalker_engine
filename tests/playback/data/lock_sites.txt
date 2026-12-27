@@ -1,0 +1,159 @@
+# The lock sites of the stock behaviour scripts (every release's the same) and what follows each in the
+# engine (lock_guard_test --sites ARCHIVE.zip: the engine's walk, with the archive's cutscenes as
+# RoomSession runs them, and its InputPlayback table): lock_guard_test's golden file. Regenerated when
+# the engine binds new commands, answers new conditions or runs new cutscene steps.
+B035 #1 LockPlayerInput: STOP Pause 0
+B036 #1 LockPlayerInput: STOP Pause 0
+B037 #1 LockPlayerInput: STOP Pause 0
+B038 #1 LockPlayerInput: STOP Pause 0
+B116 #1 LockPlayerInput: RELEASE
+B119 #2 LockPlayerInput: RELEASE
+B121 #2 LockPlayerInput: RELEASE
+B123 #3 PlaybackInput 11: STOP WaitForCondition 12
+B130 #2 LockPlayerInput: STOP StartLoCutscene
+B134 #10 LockPlayerInput: RELEASE
+B138 #2 LockPlayerInput: RELEASE
+B139 #2 PlaybackInput 12: RELEASE
+B141 #3 LockPlayerInput: STOP WaitForCondition 17
+B144 #3 LockPlayerInput: STOP WaitForCondition 21
+B156 #2 LockPlayerInput: RELEASE
+B157 #2 LockPlayerInput: RELEASE
+B161 #4 LockPlayerInput: RELEASE
+B162 #2 LockPlayerInput: RELEASE
+B163 #3 LockPlayerInput: RELEASE
+B171 #3 LockPlayerInput: RELEASE
+B181 #3 LockPlayerInput: RELEASE
+B182 #4 LockPlayerInput: RELEASE
+B198 #3 LockPlayerInput: RELEASE
+B216 #2 PlaybackInput 14: RELEASE
+B258 #4 LockPlayerInput: RELEASE
+B262 #3 LockPlayerInput: STOP DespawnEntity
+B264 #3 LockPlayerInput: RELEASE
+B265 #7 LockPlayerInput: RELEASE
+B272 #4 LockPlayerInput: RELEASE
+B273 #1 PlaybackInput 17: RELEASE
+B273 #18 PlaybackInput 18: RELEASE
+B275 #2 LockPlayerInput: RELEASE
+B277 #1 PlaybackInput 21: STOP Pause 0
+B286 #3 LockPlayerInput: RELEASE
+B288 #1 PlaybackInput 28: LOOP
+B290 #3 LockPlayerInput: LOOP
+B291 #5 PlaybackInput 29: LOOP
+B293 #2 LockPlayerInput: STOP DespawnEntity
+B293 #9 PlaybackInput 30: STOP DespawnEntity
+B301 #2 LockPlayerInput: RELEASE
+B302 #2 LockPlayerInput: RELEASE
+B308 #5 LockPlayerInput: STOP StartLoCutscene
+B321 #3 LockPlayerInput: RELEASE
+B322 #2 LockPlayerInput: RELEASE
+B323 #2 LockPlayerInput: RELEASE
+B324 #2 LockPlayerInput: RELEASE
+B329 #1 LockPlayerInput: STOP DespawnEntity
+B332 #2 LockPlayerInput: RELEASE
+B336 #4 LockPlayerInput: RELEASE
+B357 #2 LockPlayerInput: RELEASE
+B357 #10 PlaybackInput 33: RELEASE
+B359 #2 LockPlayerInput: RELEASE
+B359 #11 PlaybackInput 34: RELEASE
+B366 #3 LockPlayerInput: RELEASE
+B367 #4 LockPlayerInput: RELEASE
+B373 #2 LockPlayerInput: STOP Pause 0
+B374 #3 LockPlayerInput: RELEASE
+B375 #2 LockPlayerInput: RELEASE
+B379 #3 LockPlayerInput: RELEASE
+B381 #1 LockPlayerInput: RELEASE
+B387 #3 LockPlayerInput: STOP Pause 0
+B390 #3 LockPlayerInput: RELEASE
+B395 #2 LockPlayerInput: RELEASE
+B406 #3 LockPlayerInput: RELEASE
+B407 #2 LockPlayerInput: RELEASE
+B408 #2 LockPlayerInput: RELEASE
+B411 #1 LockPlayerInput: RELEASE
+B415 #1 LockPlayerInput: RELEASE
+B418 #2 LockPlayerInput: RELEASE
+B423 #3 LockPlayerInput: RELEASE
+B425 #1 PlaybackInput 38: STOP DespawnEntity
+B427 #5 LockPlayerInput: RELEASE
+B427 #13 PlaybackInput 39: RELEASE
+B429 #2 PlaybackInput 42: RELEASE
+B431 #1 LockPlayerInput: RELEASE
+B433 #3 LockPlayerInput: RELEASE
+B434 #3 PlaybackInput 41: RELEASE
+B437 #3 LockPlayerInput: RELEASE
+B438 #3 LockPlayerInput: RELEASE
+B439 #2 LockPlayerInput: RELEASE
+B440 #3 LockPlayerInput: RELEASE
+B440 #13 PlaybackInput 43: RELEASE
+B441 #3 LockPlayerInput: RELEASE
+B442 #3 LockPlayerInput: RELEASE
+B444 #3 LockPlayerInput: RELEASE
+B445 #3 LockPlayerInput: RELEASE
+B449 #2 LockPlayerInput: RELEASE
+B472 #3 LockPlayerInput: RELEASE
+B473 #2 LockPlayerInput: RELEASE
+B473 #9 PlaybackInput 44: RELEASE
+B508 #2 LockPlayerInput: STOP Pause 0
+B513 #1 LockPlayerInput: STOP StartLoCutscene
+B514 #2 LockPlayerInput: RELEASE
+B518 #1 LockPlayerInput: RELEASE
+B518 #4 PlaybackInput 45: RELEASE
+B522 #2 LockPlayerInput: RELEASE
+B523 #2 LockPlayerInput: RELEASE
+B526 #2 LockPlayerInput: RELEASE
+B528 #3 LockPlayerInput: RELEASE
+B535 #4 LockPlayerInput: RELEASE
+B543 #3 LockPlayerInput: RELEASE
+B552 #2 LockPlayerInput: RELEASE
+B556 #3 LockPlayerInput: RELEASE
+B558 #2 LockPlayerInput: RELEASE
+B560 #4 LockPlayerInput: STOP Pause 0
+B582 #6 LockPlayerInput: RELEASE
+B621 #3 LockPlayerInput: RELEASE
+B628 #3 LockPlayerInput: RELEASE
+B628 #11 PlaybackInput 18: RELEASE
+B630 #4 LockPlayerInput: STOP Pause 0
+B642 #3 PlaybackInput 46: STOP DespawnEntity
+B663 #1 PlaybackInput 47: STOP Pause 0
+B664 #1 PlaybackInput 48: STOP StartHiCutscene
+B669 #1 PlaybackInput 49: STOP StartHiCutscene
+B682 #1 LockPlayerInput: STOP Pause 0
+B682 #12 PlaybackInput 50: STOP Pause 0
+B682 #26 PlaybackInput 51: STOP Pause 0
+B683 #1 LockPlayerInput: STOP StartHiCutscene
+B684 #16 PlaybackInput 52: STOP Pause 0
+B736 #4 LockPlayerInput: STOP Pause 0
+B738 #1 LockPlayerInput: STOP StartHiCutscene
+B742 #3 LockPlayerInput: RELEASE
+B743 #2 LockPlayerInput: RELEASE
+B744 #3 LockPlayerInput: RELEASE
+B745 #3 LockPlayerInput: RELEASE
+B747 #3 LockPlayerInput: RELEASE
+B751 #2 LockPlayerInput: RELEASE
+B751 #10 PlaybackInput 53: RELEASE
+B765 #6 LockPlayerInput: STOP Pause 0
+B766 #6 LockPlayerInput: STOP Pause 0
+B792 #2 LockPlayerInput: STOP DespawnEntity
+B793 #2 LockPlayerInput: RELEASE
+B794 #1 LockPlayerInput: RELEASE
+B796 #2 PlaybackInput 58: RELEASE
+B798 #2 LockPlayerInput: RELEASE
+B799 #4 LockPlayerInput: RELEASE
+B831 #4 LockPlayerInput: STOP WaitForCondition 127
+B831 #7 LockPlayerInput: RELEASE
+B847 #3 LockPlayerInput: RELEASE
+B860 #4 LockPlayerInput: RELEASE
+B862 #3 LockPlayerInput: RELEASE
+B863 #3 LockPlayerInput: RELEASE
+B875 #3 LockPlayerInput: RELEASE
+B876 #3 LockPlayerInput: RELEASE
+B877 #3 LockPlayerInput: STOP DespawnEntity
+B877 #6 PlaybackInput 59: STOP DespawnEntity
+B878 #3 LockPlayerInput: RELEASE
+B879 #3 LockPlayerInput: RELEASE
+B880 #2 LockPlayerInput: STOP Pause 0
+B886 #2 LockPlayerInput: STOP WaitForCondition 138
+B886 #9 LockPlayerInput: STOP Pause 0
+B889 #6 LockPlayerInput: STOP StartHiCutscene
+B903 #2 LockPlayerInput: RELEASE
+B907 #3 LockPlayerInput: RELEASE
+B908 #13 LockPlayerInput: RELEASE

@@ -22,4 +22,4 @@ expect:
   - {field: slot1.cx, from: 71, to: 79, equals: 600}
   - {field: slot1.cy, from: 72, values: [384, 376, 368]}
   - {field: slot4.cy, from: 30, values: [356, 352, 348]}
-  - {field: rng, from: 0, values: [1, 2, 3]}
+  - {field: rng, from: 0, values: [2815, 5630, 8445]}

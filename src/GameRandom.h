@@ -6,8 +6,8 @@
 // The game's random numbers (g_RNG): a 16-bit seed that each number steps on (GenerateRandomNumber,
 // systemutil.asm) and that every frame's VBlank interrupt moves on by one (HandleVBlankInterrupt,
 // interrupts.asm), so where a number is drawn in time changes it. The same numbers on every
-// platform. (The game also adds the joypad's raw reads to the seed, ReadControllerInput; the engine
-// has no raw reads, so it leaves them out.)
+// platform. Each live read of the joypad adds to the seed too (ReadControllerInput:
+// ControllerEntropy, Add).
 class GameRandom
 {
 public:
@@ -22,6 +22,8 @@ public:
     }
     // A frame is over (the VBlank interrupt)
     void OnVBlank() { ++seed; }
+    // The controller reads' add.w into the seed (ControllerEntropy::Add)
+    void Add(uint16_t amount) { seed = static_cast<uint16_t>(seed + amount); }
 
     uint16_t GetSeed() const { return seed; }
     void SetSeed(uint16_t value) { seed = value; }

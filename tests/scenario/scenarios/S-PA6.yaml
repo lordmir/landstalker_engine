@@ -8,12 +8,16 @@
 # $1F - 1, a word add): so the head is Z + 30 from the start (tests/reference/ArrivalRom.cpp runs
 # the ROMs' own code). They fall at the arrival's rate ($11 after the first frame's ProcessGravity,
 # 8 a frame) until a floor stops them. The same in every release (no conditional in these routines).
+# The raft (slot 1: B767, WaitForFlagClear 346, SetFlag 346, ResetPlayback, StartHiCutscene 315)
+# clears the controller playback on frame 0 (nothing was played: W stays 0) and stops at its
+# cutscene.
 id: S-PA6
 name: Down a pit from room 407 into room 408, arriving at Z 232
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 408
 arrival: pit
 player: {x: 744, y: 904, z: 0, facing: NE}
+cutscenes: false  # Room408's raft starts Cutscene315 (CSA_013B) on frame 0, which the model doesn't run
 frames: 60
 input:
   - {frames: 60, buttons: []}

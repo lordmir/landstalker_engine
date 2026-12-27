@@ -6,6 +6,7 @@
 // (InitSpritePositions). Needs no ROM or archive: the rooms, flags, table, entities and physics here
 // are fixtures of the test.
 #include "Check.h"
+#include "PlaybackFixture.h"
 
 #include "RoomSession.h"
 
@@ -95,9 +96,10 @@ namespace
 
     // Walk from (16, 16) into the doorway and through the room change, then hold after on: the
     // centre's moves each frame from the first the game runs in the room arrived in
-    std::vector<std::pair<int, int>> WalkThrough(bool north_east, const Joypad& after)
+    std::vector<std::pair<int, int>> WalkThrough(bool north_east, const Joypad& after,
+                                                 const InputPlaybackRules& playback = MakeInputPlayback())
     {
-        RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MUSIC);
+        RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), playback, MUSIC);
         session.Enter(MakeDoorRoom(north_east), EntityPosition{16, 16, 8, 8, 0, north_east ? Facing::NORTH_EAST : Facing::NORTH_WEST});
         Joypad walk;
         walk.up = true;
@@ -162,6 +164,63 @@ namespace
         }
     }
 
+    // The doors walk the player with the table's sequences, as its uses name them, every step of
+    // them: a table whose uses.doors.ne is two steps (up-right for 5, then down-right for 4) plays
+    // both in the room arrived in (5 frames, then 3, then the pad's); one whose uses.doors.se is a
+    // shorter walk out (down-right for 6, against sequence 0's $12) ends before the FLOOR_DOOR cell
+    // two cells on, which then sends no one on (the live player walks over it)
+    void TestDataDrivenWalks()
+    {
+        InputPlaybackRules playback = MakeInputPlayback();
+        const std::size_t added = playback.sequences.size();
+        playback.sequences.push_back({"", {{0x09, 5}, {0x0A, 4}}});
+        playback.sequences.push_back({"", {{0x0A, 6}}});
+        playback.doors.ne = added;
+        const auto moves = WalkThrough(true, Joypad{}, playback);
+        std::vector<std::pair<int, int>> expected(5, {0, -2});
+        expected.insert(expected.end(), 3, {2, 0});
+        expected.resize(moves.size(), {0, 0});
+        CHECK(moves == expected);
+        // Out through a south-east door: (16, 16) its cell, (18, 16) FLOOR_DOOR, its warp to
+        // DESTINATION; down-right held throughout
+        for (const bool shorter : {false, true})
+        {
+            InputPlaybackRules rules = playback;
+            if (shorter)
+            {
+                rules.doors.se = added + 1;
+            }
+            RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), rules, MUSIC);
+            RoomGraphics room = MakeRoom(ROOM);
+            SetCell(room, 16, 16, 0x0002);
+            SetCell(room, 18, 16, 0x0006);
+            RoomWarp warp;
+            warp.x = 18;
+            warp.y = 16;
+            warp.target = DESTINATION;
+            warp.target_x = 16;
+            warp.target_y = 16;
+            room.warps.push_back(warp);
+            session.Enter(room, EntityPosition{16, 16, 8, 8, 0, Facing::SOUTH_EAST});
+            Joypad out;
+            out.down = out.right = true;
+            int frames = 0;
+            while (frames < 40 && !session.IsChangingRoom())
+            {
+                session.OnTick(out);
+                ++frames;
+            }
+            CHECK_MSG(session.IsChangingRoom() != shorter, shorter ? "a shorter walk out still warped" : "the walk out didn't warp");
+            if (!shorter)
+            {
+                // A live step to SubX 10, three in the gate (each restarting $12, played to $11),
+                // 8 across (17, 16), then FLOOR_DOOR's BeginTicks see $09 down to the timer byte 2:
+                // 1 + 3 + 8 + 8 frames
+                CHECK_EQ(frames, 20);
+            }
+        }
+    }
+
     // The room each step loads, the session's room once the change is over, the change as the
     // session published it, and the state's original room after it
     struct Loaded
@@ -191,7 +250,7 @@ namespace
             out.loads.push_back(index);
             const auto found = rooms.find(index);
             return found != rooms.end() ? found->second : MakeRoom(index);
-        }, MakePhysics(), MUSIC, {}, state, table);
+        }, MakePhysics(), MakeInputPlayback(), MUSIC, {}, state, table);
         RoomGraphics start = rooms.count(ROOM) ? rooms[ROOM] : MakeDoorRoom(true);
         if (pit)
         {
@@ -320,7 +379,7 @@ namespace
         RoomSession session([&](uint16_t index) {
             out.loads.push_back(index);
             return MakeRoom(index);
-        }, MakePhysics(), MUSIC, MakeEntityData(), state, table);
+        }, MakePhysics(), MakeInputPlayback(), MUSIC, MakeEntityData(), state, table);
         RoomGraphics start = MakeRoom(ROOM);
         start.info.max_level = 0;
         start.info.climb_destination = DESTINATION;
@@ -400,7 +459,7 @@ namespace
         data.rules = rules;
         const auto crate = data.sheets(CRATE_SPRITE);
         data.sheets = [crate](uint8_t id) { return id == CRATE_SPRITE || id == GHOST_SPRITE ? crate : nullptr; };
-        RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MUSIC, data);
+        RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MakeInputPlayback(), MUSIC, data);
         RoomGraphics room = MakeRoom(ROOM);
         for (const auto& [type, x] : placed)
         {
@@ -442,7 +501,7 @@ namespace
     {
         auto state = MakeState();
         state->original_room = KEPT;
-        RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MUSIC, {}, state,
+        RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MakeInputPlayback(), MUSIC, {}, state,
                             {{ROOM, VARIANT, FLAG}});
         session.Enter(MakeDoorRoom(true), EntityPosition{16, 16, 8, 8, 0, Facing::NORTH_EAST});
         Joypad start;
@@ -474,7 +533,7 @@ namespace
             auto state = MakeState();
             state->original_room = KEPT;
             state->flags.Set(FLAG);
-            RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MUSIC, {}, state,
+            RoomSession session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MakeInputPlayback(), MUSIC, {}, state,
                                 {{ROOM, VARIANT, FLAG}});
             session.Enter(MakeDoorRoom(true), EntityPosition{16, 16, 8, 8, 0, Facing::NORTH_EAST}, mode);
             CHECK_EQ(session.GetRoomIndex(), ROOM);
@@ -503,7 +562,7 @@ namespace
             const std::string what = "drop " + std::to_string(arrival.pit_drop) + ": ";
             const auto arrive = [&](FloorEvent::Kind kind, int z)
             {
-                RoomSession session([](uint16_t index) { return MakeRoom(index); }, physics, MUSIC);
+                RoomSession session([](uint16_t index) { return MakeRoom(index); }, physics, MakeInputPlayback(), MUSIC);
                 FloorEvent event;
                 event.kind = kind;
                 event.room = ROOM;
@@ -521,6 +580,7 @@ int main()
 {
     TestArrivalRules();
     TestWalkThrough();
+    TestDataDrivenWalks();
     TestStoryVariant();
     TestStoryVariantUp();
     TestOverlapParking();

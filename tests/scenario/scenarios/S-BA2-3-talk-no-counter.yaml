@@ -1,0 +1,22 @@
+# Button actions step 2: S-BA2-2 with the counter cell in front of the player made plain floor
+# (x 31, y 25: $0000): CheckTalk's probe finds nothing in its reach, the cell isn't a counter, so the
+# loop ends; the press goes to the sword swing (not built: andi.b #CTRLBF_AC and the latch), a
+# frame, the innkeeper as she was. The model runs no action button (:31, not mirrored yet): engine
+# alone.
+id: S-BA2-3-talk-no-counter
+name: No counter, no talk across it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 608
+model: false
+cells:
+  - {x: 31, y: 25, word: 0x0000}
+player: {x: 520, y: 408, z: 0, facing: NW}
+frames: 10
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 8, buttons: []}
+expect:
+  - {field: slot1.facing, from: 0, to: 9, equals: 0x40}
+  - {field: slot1.animation, from: 0, to: 9, equals: 1}
+  - {field: controls, from: 0, values: [0, 0x40, 0, 0, 0, 0, 0, 0, 0, 0]}

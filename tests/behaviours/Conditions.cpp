@@ -23,12 +23,18 @@
 //   passed over where another decides, $02's and $62's parked);
 // - a slot past the room's reads as a cleared slot (logged);
 // - the debug view (EntityBehaviours::Describe with the bodies: cond::Explain), and a run without
-//   it building no text: no heap allocation for a body scan of 40 entities.
+//   it building no text: no heap allocation for a body scan of 40 entities;
+// - the controller playback (g_ControllerPlayback: the session's ControllerPlayback): EngineWorld
+//   keeps it (PLAYBACK, its word) with one and not without, as EngineMask.h has it; 9, 23, 72 and
+//   113 met and not met as the reference has them; without a playback they stop (but where another
+//   term decides).
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
 
 #include "BehaviourContext.h"
 #include "ConditionFiles.h"
+#include "ControllerPlayback.h"
+#include "EngineMask.h"
 #include "EngineWorld.h"
 #include "RamWorld.h"
 #include "SpawnRecord.h"
@@ -167,6 +173,7 @@ namespace
     {
         std::shared_ptr<BehaviourData> data;
         std::shared_ptr<GameState> state;
+        std::shared_ptr<ControllerPlayback> playback = std::make_shared<ControllerPlayback>();
         EntityBehaviours behaviours;
         SpriteList bodies;
         RoomGraphics room;
@@ -216,7 +223,16 @@ namespace
             }
             behaviours.Reset(room, records, bodies);
             behaviours.SetFlags(state ? &state->flags : nullptr);
-            behaviours.SetSession({state.get(), nullptr, 1});
+            EntityBehaviours::Session session{state.get(), nullptr, 1, 0, 0, playback.get()};
+            session.enemy_damage = state != nullptr; // (CB7: as play has it)
+            behaviours.SetSession(session);
+        }
+        // A session without the enemy damage (CB7's): no entity's health is kept
+        void WithoutEnemyDamage()
+        {
+            EntityBehaviours::Session session = behaviours.GetSession();
+            session.enemy_damage = false;
+            behaviours.SetSession(session);
         }
         void Run()
         {
@@ -432,6 +448,9 @@ namespace
         b.facing = static_cast<uint8_t>(rng.Below(4) << 6);
         b.size = static_cast<uint8_t>(rng.Below(0x40) & 0x3E);
         b.action = static_cast<uint16_t>(rng.Chance(40) ? 0 : rng.Chance(50) ? Near(rng, n, 0x10000) : rng.Below(0x10000));
+        // PrevAction, often the action (as a frame leaves it), and a chest index (AIState)
+        b.prev_action = static_cast<uint16_t>(rng.Chance(30) ? b.action : rng.Chance(40) ? 0 : rng.Below(0x10000));
+        b.ai_state = static_cast<uint8_t>(rng.Below(0x100));
         b.interact = static_cast<uint8_t>(rng.Below(0x100));
         b.fall_rate = static_cast<uint8_t>(rng.Below(0x100));
         b.jump_rate = static_cast<uint8_t>(rng.Below(0x100));
@@ -441,6 +460,9 @@ namespace
             b.ground ^= 1; // Not a pit: an entity would despawn there before its script (OnTick)
         }
         b.state_flags = static_cast<uint8_t>(rng.Chance(50) ? 0 : rng.Below(0x100));
+        // Neither carried nor grabbed: such an entity follows the player before its script
+        // (OnTick's UpdateCarriedSpritePos), which the reference doesn't run
+        b.state_flags = static_cast<uint8_t>(b.state_flags & ~(SpriteBody::SF_CARRIED | SpriteBody::SF_GRABBED));
         b.combat_flags = static_cast<uint8_t>(rng.Below(0x100));
         b.underneath = rng.Chance(40) ? -1 : static_cast<int>(rng.Below(static_cast<uint32_t>(count + 1)));
         b.box.x_start = static_cast<uint16_t>(rng.Below(0x10000));
@@ -464,6 +486,8 @@ namespace
         r.SetJumpRate(b.jump_rate);
         r.SetU16(0x22, b.ground); // GroundHeight:GroundType
         r.SetAction(b.action);
+        r.SetPrevAction(b.prev_action);
+        r.SetChestIndex(b.ai_state);
         r.SetUnderneath(b.underneath < 0 ? uint16_t{0xFFFF} : static_cast<uint16_t>(b.underneath * ram::SPRITE_SIZE));
         r.SetCombatFlags(b.combat_flags);
         r.SetFloorHeight(b.floor_height);
@@ -474,6 +498,7 @@ namespace
     void MapState(const Room& room, int count, RamState& ram_state)
     {
         ram_state.SetEntityCount(count);
+        ram_state.SetPlayback(room.playback->Word());
         MapBody(room.bodies[0], ram_state.Player(), 0);
         for (int k = 0; k < count; ++k)
         {
@@ -486,6 +511,11 @@ namespace
         for (uint16_t item = 0; item < 0x40; ++item)
         {
             ram_state.SetItemNibble(item, room.state->inventory.Stored(item));
+        }
+        // g_ChestOpenFlags: the chest indices a byte can name
+        for (int chest = 0; chest < 0x100; ++chest)
+        {
+            ram_state.SetChestOpened(chest, room.state->chests.IsSet(static_cast<uint16_t>(chest)));
         }
         const auto memory = room.state->transient.values.find(cond::MemoryKey(0x74, "last_pos"));
         int64_t x = 0, y = 0;
@@ -506,7 +536,7 @@ namespace
     {
         logs.clear();
         constexpr int STATES = 400;
-        constexpr uint32_t ENGINE = world::GAME_STATE | world::MEMORY;
+        constexpr uint32_t ENGINE = engine_mask::ENGINE;
         int conditions = 0, both = 0;
         std::string one_sided;
         for (const auto& [id, condition] : golden.conditions)
@@ -541,6 +571,16 @@ namespace
                         const int quantity = static_cast<int>(rng.Below(5)) - 1; // -1: never carried
                         room.state->inventory.SetQuantity(item, quantity);
                     }
+                }
+                // g_ControllerPlayback: off, the lock, or a step (buttons, timer)
+                const uint32_t pick = rng.Below(4);
+                const uint16_t word = pick == 0 ? 0 : pick == 1 ? ControllerPlayback::LOCK_WORD
+                                                                : static_cast<uint16_t>(rng.Below(0x80) << 8 | (1 + rng.Below(0xFF)));
+                room.playback->SetWord(word, ControllerPlayback::Owner{ControllerPlayback::Owner::Kind::SCENARIO});
+                // The chests opened: each body's chest index's bit, set or clear alike
+                for (uint16_t chest = 0; chest < 0x100; ++chest)
+                {
+                    room.state->chests.Set(chest, rng.Chance(50));
                 }
                 if (id == 0x74 && rng.Chance(70))
                 {
@@ -826,15 +866,29 @@ namespace
     void CheckUnsupported(const Cond::ConditionSet& golden)
     {
         logs.clear();
-        // $02 NoLiveEnemies with a hostile entity: its health (invincible) is needed, which the
-        // engine doesn't keep: stopped, logged once naming it
+        // $02 NoLiveEnemies with a hostile entity: its health (invincible) is needed, which a
+        // session without the enemy damage doesn't keep: stopped, logged once naming it
         Room room(golden, {2, HALT, 2});
+        room.WithoutEnemyDamage();
         room.bodies[2].interact = SpriteBody::IF_HOSTILE;
         room.Run();
         room.Run();
         CHECK(room.State(0).stopped == Stop::UNSUPPORTED && room.State(2).stopped == Stop::UNSUPPORTED);
         CHECK_EQ(room.State(0).ptr, room.Start(2));
         CHECK_EQ(CountLogs("WaitForCondition 2 NoLiveEnemies: it reads health, which the engine doesn't keep yet"), 1u);
+        CHECK_EQ(logs.size(), 1u);
+        // (CB7) With the enemy damage (play's), the health answers: a hostile one at $FF00 is
+        // invincible (met), at $0500 alive (not met), and $62 AnyLiveEnemy the other way round
+        for (const uint16_t health : {uint16_t{0xFF00}, uint16_t{0x0500}})
+        {
+            Room kept(golden, {2, HALT, 0x62});
+            kept.bodies[2].interact = SpriteBody::IF_HOSTILE;
+            kept.bodies[2].health = health;
+            kept.Run();
+            CHECK(kept.State(0).stopped == Stop::NONE && kept.State(2).stopped == Stop::NONE);
+            CHECK_EQ(kept.Met(0), health == 0xFF00);
+            CHECK_EQ(kept.Met(2), health != 0xFF00);
+        }
         CHECK_EQ(logs.size(), 1u);
         // With none hostile its answer doesn't hang on health: met
         Room calm(golden, {2, HALT, HALT});
@@ -857,18 +911,24 @@ namespace
         logs.clear();
         parked.bodies[4].parked = SpriteBody::Parked::X;
         Room half_parked(golden, {2, HALT, 0x62, HALT});
+        half_parked.WithoutEnemyDamage();
         half_parked.bodies[2] = parked.bodies[2];
         half_parked.bodies[4] = parked.bodies[4];
         half_parked.Run();
         CHECK(half_parked.State(0).stopped == Stop::UNSUPPORTED);
         CHECK(half_parked.State(2).stopped == Stop::UNSUPPORTED);
         CHECK_EQ(CountLogs("98 AnyLiveEnemy: it reads health"), 1u);
-        // $35 tests the attack bits: stopped (design decision 7)
+        // $35 tests the attack bits, the sword's: answered (not swinging: not met); $33 the
+        // damage bit too ($2730), combat's: stopped (design decision 7)
         logs.clear();
         Room sword(golden, {0x35});
         sword.Run();
-        CHECK(sword.State(0).stopped == Stop::UNSUPPORTED);
-        CHECK_EQ(CountLogs("it reads attack_bits"), 1u);
+        CHECK(sword.State(0).stopped == Stop::NONE && !sword.Met(0));
+        CHECK_EQ(logs.size(), 0u);
+        Room hurt(golden, {0x33});
+        hurt.Run();
+        CHECK(hurt.State(0).stopped == Stop::UNSUPPORTED);
+        CHECK_EQ(CountLogs("it reads damage_bit"), 1u);
         // A stop's writes are undone: set a flag, then read a health
         logs.clear();
         const auto set = With(golden, {{216, "Name: HalfWay\nCases:\n  - when: {player: {z: {min: 0}}}\n    do: [{set_flag: 0x41}]\n"
@@ -876,6 +936,7 @@ namespace
                                        {217, "Name: Health\nTest:\n  player: {z: {min: 0}}\nThen:\n  - set_flag: 0x43\n"
                                              "  - if: {entity: {slot: 0, health: {max: 99}}}\n    then: [{sound: 0x01}]\n"}});
         Room half(set, {216, 217});
+        half.WithoutEnemyDamage();
         half.Run();
         CHECK(half.state->flags.IsSet(0x41));
         CHECK(half.State(1).stopped == Stop::UNSUPPORTED);
@@ -887,6 +948,59 @@ namespace
         none.Run();
         CHECK(none.State(0).stopped == Stop::UNSUPPORTED);
         CHECK_EQ(CountLogs("game_state"), 1u);
+    }
+
+    // The chests opened and the previous action, which the engine keeps (a chest's index, its
+    // AIState, against the state's chests; PrevAction): $37 (55 AnyChestOpened1to4) and $11 (17
+    // PlayerIdleAtZ8) answered both ways, never stopped
+    void CheckChestsAndPreviousAction(const Cond::ConditionSet& golden)
+    {
+        logs.clear();
+        for (const bool opened : {false, true})
+        {
+            Room room(golden, {0x37, HALT, HALT, HALT});
+            for (std::size_t k = 1; k <= 4; ++k)
+            {
+                room.bodies[k].ai_state = static_cast<uint8_t>(0x40 + k);
+            }
+            room.state->chests.Set(0x43, opened); // entity 2's (entities 0-3 have 0x41-0x44)
+            room.state->chests.Set(0x45, true);   // no entity's
+            room.Run();
+            CHECK_MSG(room.State(0).stopped == Stop::NONE && room.Met(0) == opened,
+                      std::string("55 AnyChestOpened1to4 with entity 2's chest ") + (opened ? "opened: met" : "closed: not met"));
+        }
+        // In a room of two, slots 2 and 3 are past it: cleared slots, chest index 0, whose bit decides
+        for (const bool opened : {false, true})
+        {
+            Room room(golden, {0x37, HALT});
+            room.bodies[1].ai_state = room.bodies[2].ai_state = 0x41;
+            room.state->chests.Set(0, opened);
+            room.Run();
+            CHECK_MSG(room.State(0).stopped == Stop::NONE && room.Met(0) == opened,
+                      std::string("55 AnyChestOpened1to4 in a room of two, chest 0 ") + (opened ? "opened: met" : "closed: not met"));
+        }
+        logs.clear(); // (the reads past the room are logged)
+        for (const uint16_t previous : {uint16_t{0}, uint16_t{0x0040}, uint16_t{0x2000}})
+        {
+            Room room(golden, {0x11});
+            room.bodies[0].box.z = 0x08;
+            room.bodies[0].action = 0;
+            room.bodies[0].prev_action = previous;
+            room.Run();
+            CHECK_MSG(room.State(0).stopped == Stop::NONE && room.Met(0) == (previous == 0),
+                      "17 PlayerIdleAtZ8 with the previous action " + std::to_string(previous));
+        }
+        CHECK_EQ(CountLogs("doesn't keep"), 0u);
+        // A mask over the previous action's damage bit needs combat's damage bit, as one over the
+        // action's does: stopped in a session without the player's damage
+        const auto hurt = With(golden, {{218, "Name: WasHurt\nTest:\n  player: {previous_action: {any_bits: 0x2000}}\n"},
+                                        {219, "Name: WasSwinging\nTest:\n  player: {previous_action: {any_bits: 0x0100}}\n"}});
+        Room was_hurt(hurt, {218, 219});
+        was_hurt.bodies[0].prev_action = 0x2100;
+        was_hurt.Run();
+        CHECK(was_hurt.State(0).stopped == Stop::UNSUPPORTED);
+        CHECK_EQ(CountLogs("it reads damage_bit"), 1u);
+        CHECK(was_hurt.State(1).stopped == Stop::NONE && was_hurt.Met(1));
     }
 
     void CheckPastTheRoom(const Cond::ConditionSet& golden)
@@ -915,7 +1029,7 @@ namespace
     {
     public:
         explicit BodiesWorld(const SpriteList& bodies_) : bodies(bodies_) {}
-        uint32_t Available() const override { return world::GAME_STATE | world::MEMORY; }
+        uint32_t Available() const override { return engine_mask::ENGINE; }
         int EntityCount() const override { return static_cast<int>(bodies.size()) - 1; }
         int64_t Read(int body, world::Field field) const override
         {
@@ -982,11 +1096,103 @@ namespace
         CHECK_MSG(two.find("case 2: entity(1).standing_on 3 [3] yes -> met") != std::string::npos, two);
         std::printf("explain: %s\n", two.c_str());
         Room hostile(golden, {2, HALT});
+        hostile.WithoutEnemyDamage();
         hostile.bodies[2].interact = SpriteBody::IF_HOSTILE;
         const std::string three = hostile.behaviours.Describe(0, hostile.bodies);
         CHECK_MSG(three.find("needs health") != std::string::npos, three);
         std::printf("explain: %s\n", three.c_str());
         CHECK(logs.empty());
+    }
+}
+
+namespace
+{
+    // EngineWorld over the session's playback; the tests' mask (EngineMask.h) the same as
+    // EngineWorld's with a state and a playback
+    void CheckPlaybackWorld()
+    {
+        auto state = MakeState();
+        ControllerPlayback playback;
+        playback.SetWord(0x0A12, ControllerPlayback::Owner{ControllerPlayback::Owner::Kind::SCENARIO});
+        EntityBehaviours behaviours;
+        SpriteList bodies(1);
+        std::vector<uint8_t> sounds;
+        GameRandom random;
+        EntityBehaviours::Session session{state.get(), nullptr, 1, 0, 0, &playback};
+        session.enemy_damage = true;
+        behaviours.SetSession(session);
+        EngineWorld world(EngineWorld::Parts{behaviours, bodies, sounds, random});
+        CHECK(world.Available() & world::PLAYBACK);
+        CHECK_EQ(world.Read(world::Story::PLAYBACK), 0x0A12);
+        CHECK_EQ(world.Available() & ~uint32_t{world::LUA_STATE}, engine_mask::ENGINE);
+        CHECK_EQ(EngineWorld::SessionFeatures(behaviours.GetSession()) & ~uint32_t{world::LUA_STATE}, engine_mask::ENGINE);
+        behaviours.SetSession({state.get(), nullptr, 1});
+        CHECK(!(world.Available() & world::PLAYBACK));
+        bool threw = false;
+        try
+        {
+            world.Read(world::Story::PLAYBACK);
+        }
+        catch (const world::Unsupported& unsupported)
+        {
+            threw = unsupported.missing == world::PLAYBACK;
+        }
+        CHECK(threw);
+    }
+
+    // The four conditions on the playback, met and not, as the reference over the same RAM has them
+    void CheckPlaybackConditions(const Cond::ConditionSet& golden)
+    {
+        struct Case
+        {
+            int id;
+            uint16_t word;
+            bool flag_21;
+            int player_y;
+            bool met;
+        };
+        const Case cases[] = {
+            {9, 0, false, 0x30, true},         {9, 0x00FE, false, 0x30, false}, {9, 0, false, 0x31, false},
+            {23, 0x0A05, false, 0, true},      {23, 0x0A05, true, 0, false},    {23, 0x0905, false, 0, false},
+            {72, 0x00FE, false, 0, true},      {72, 0x10FE, false, 0, true},    {72, 0x0A05, false, 0, false},
+            {113, 0x00FE, false, 0, true},     {113, 0x10FE, false, 0, false},  {113, 0, false, 0, false},
+        };
+        for (const Case& c : cases)
+        {
+            for (const bool with_playback : {true, false})
+            {
+                Room room(golden, {static_cast<uint16_t>(c.id)});
+                if (!with_playback)
+                {
+                    EntityBehaviours::Session session{room.state.get(), nullptr, 1};
+                    session.enemy_damage = true;
+                    room.behaviours.SetSession(session);
+                }
+                room.playback->SetWord(c.word, ControllerPlayback::Owner{ControllerPlayback::Owner::Kind::SCENARIO});
+                room.state->flags.Set(0x21, c.flag_21);
+                room.bodies[0].cell_y = c.player_y;
+                room.bodies[0].centre_y = static_cast<uint16_t>(c.player_y * 16 + 8);
+                RamState before;
+                before.self_entity = 0;
+                MapState(room, 1, before);
+                RamState reference = before;
+                const std::string what = "condition " + std::to_string(c.id) + " on W $" + std::to_string(c.word);
+                room.Run();
+                if (!with_playback)
+                {
+                    // (Where another term decides it isn't met, the playback's is passed over)
+                    if (c.met)
+                    {
+                        CHECK_MSG(room.State(0).stopped == Stop::UNSUPPORTED, what + ": without a playback it stops");
+                    }
+                    continue;
+                }
+                const ram_world::Outcome outcome = ram_world::Run(golden.conditions.at(c.id), reference, engine_mask::ENGINE);
+                CHECK_MSG(outcome.met == c.met, what + ": the reference");
+                CHECK_MSG(room.Met(0) == c.met, what + ": the engine");
+                CHECK_MSG(room.State(0).stopped == Stop::NONE, what + ": the engine stops");
+            }
+        }
     }
 }
 
@@ -1008,9 +1214,12 @@ int main(int argc, char** argv)
     CheckNoCap(golden);
     CheckLoopUndo(golden);
     CheckUnsupported(golden);
+    CheckChestsAndPreviousAction(golden);
     CheckPastTheRoom(golden);
     CheckExplain(golden);
     CheckNoAllocations(golden);
+    CheckPlaybackWorld();
+    CheckPlaybackConditions(golden);
     std::printf("conditions_engine_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

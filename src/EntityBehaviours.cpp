@@ -1,10 +1,15 @@
 #include "EntityBehaviours.h"
 
+#include <cstdio>
+
 #include "BehaviourContext.h"
 #include "EngineWorld.h"
 #include "EntityPlacement.h"
+#include "InputPlaybackRules.h"
 #include "SpawnRecord.h"
+#include "script/ScriptHost.h"
 #include "state/FlagSet.h"
+#include "state/GameState.h"
 
 #include <algorithm>
 #include <iterator>
@@ -51,13 +56,23 @@ namespace behaviour
         return --c.state.param;
     }
 
-    // Its command passes the player if it is MoveToTargetPosition (ApplyContactDamage, SB:234-235).
-    // g_PlayerHurtTimer: nothing hurts the player yet.
+    // Its command passes the player if it is MoveToTargetPosition (ApplyContactDamage, SB:234-235);
+    // while g_PlayerHurtTimer runs (the state's), it is stopped by the player but doesn't hit them
+    // (:200-203)
     SpriteStep Step(Context& c, bool no_clip)
     {
         SpriteStepOptions options;
         options.no_clip = no_clip;
+        const GameState* state = c.owner.GetSession().state;
+        options.player_hurt = state && state->transient.combat.hurt_timer != 0;
         options.passes_player = c.move_to_target >= 0 && c.state.cmd == c.move_to_target;
+        // (CB10) The fireballs' burn and Gola's fireballs passing each other (combat.yaml's contact)
+        if (const combat::SpawnRules* spawn = c.owner.GetSpawnRules())
+        {
+            options.burn_types = &spawn->burn_types;
+            options.burn_bit = spawn->burn_bit;
+            options.pass_type = spawn->pass_type;
+        }
         return MoveSpriteForward(c.bodies, c.self, c.heightmap, c.hit, options);
     }
 
@@ -72,9 +87,10 @@ namespace behaviour
         const auto special = rules->spawn_poses.find(body.graphic);
         if (special != rules->spawn_poses.end() && !special->second.flip_with_facing)
         {
-            // move.b #$40,CombatFlags(a1): CF_ALT_ANIM_BANK alone (RoomEntities' alt_bank, which
-            // such a sprite always has)
-            body.combat_flags = 0;
+            // _initAmbush: move.b #$10,AIState(a1); move.b #$40,CombatFlags(a1): CF_ALT_ANIM_BANK
+            // alone (also RoomEntities' alt_bank, which such a sprite always has)
+            body.ai_state = SpriteBody::AI_STATE_AMBUSH;
+            body.combat_flags = SpriteBody::CF_ALT_ANIM_BANK;
         }
     }
 
@@ -319,7 +335,7 @@ namespace
     // player hits them
     bool ZBlocked(Context& c)
     {
-        return CheckZMoveCollision(c.bodies, c.self, c.hit);
+        return CheckZMoveCollision(c.bodies, c.self, c.hit, c.ZPassType());
     }
 
     // $30 EB_MoveUpRelative, $31 EB_MoveDownRelative (SB:1503-1515, :1555-1567): a step every tick; a
@@ -397,7 +413,7 @@ namespace
     // until one would go below the floor or into a sprite: then on (next tick)
     Flow MoveDownUntilCollision(Context& c)
     {
-        if (MoveSpriteDownToFloor(c.bodies, c.self, c.heightmap, c.hit))
+        if (MoveSpriteDownToFloor(c.bodies, c.self, c.heightmap, c.hit, c.ZPassType()))
         {
             LoadNextCmd(c, 1);
         }
@@ -464,8 +480,9 @@ namespace
     }
 
     // $4D EB_ResetToInitParams (SB:1871-1900): back where and as it spawned (its cells and
-    // sub-positions, facing, size and height, graphic, InteractFlags and z; its flip or'ed with its
-    // spawn's; the box worked out again). If a sprite or the heightmap won't have it there
+    // sub-positions, facing, size and height, graphic, InteractFlags, gold, CombatFlags, type and z;
+    // its health its MaxHealth, its AIState 0; its flip or'ed with its spawn's; the box worked out
+    // again). If a sprite or the heightmap won't have it there
     // (ValidateSpritePosition) it is hidden (SF_HIDDEN), and stays on the command, which tries again
     // next tick; else it shows, its actions are cleared, its animation starts over
     // (BehaviourState::restart_animation), and on at once.
@@ -478,11 +495,20 @@ namespace
         c.state.spawn_flip = true;      // :1875-1877 TileSource's flip
         body.graphic = c.spawn.graphic; // :1878 InitAnimCtrl's SpriteGraphic
         body.interact = c.spawn.interact;
-        body.combat_flags = c.spawn.combat; // :1884 (walking backwards, InitCombatFlags')
-        body.box.z = c.spawn.z;
+        body.box.z = c.spawn.z;                 // :1880
+        body.gold = c.spawn.gold;               // :1881
+        body.combat_flags = c.spawn.combat;     // :1882
+        // :1883 InitDialogue: the type it spawned as, its enemy AI that type's (as Reset finds it)
+        c.entity.type = c.spawn.type;
+        c.entity.enemy_ai = c.GetData().behaviours->FindEnemyAi(c.entity.type).has_value();
+        body.health = body.max_health;          // :1884
+        body.ai_state = 0;                      // :1885
+        // What CollisionDetectNonHostile reads of it, with its gold back (ApplyEnemyStats)
+        body.permanent = body.drop_chance == 1 && body.gold == 0;
         CalcSpriteHitbox(body, c.spawn.cell_x, c.spawn.cell_y, c.spawn.sub_x, c.spawn.sub_y, c.heightmap, c.rules);
-        // AnimCtrl as it spawned: AC_FRAME_DIRTY clear (:1878)
+        // AnimCtrl as it spawned: AC_FRAME_DIRTY clear (:1878), (CB12A) its low bits 1
         c.state.refresh_pose = false;
+        body.anim_ctrl = 1;
         if (!ValidateSpritePosition(c.bodies, c.self, c.heightmap))
         {
             c.Body().state_flags |= SpriteBody::SF_HIDDEN; // :1889-1892
@@ -493,6 +519,26 @@ namespace
         valid.action = 0;                                                                     // :1896
         c.state.restart_animation = true;                                                     // :1897-1899
         return Next(c, 1);
+    }
+
+    // EB_RunSpecialAI ($2B, spritebehaviours.asm): jmp j_RunEnemyAI_B
+    Flow RunSpecialAi(Context& c)
+    {
+        return c.owner.RunSpecialAi(c);
+    }
+
+    // EB_PrintText ($59, spritebehaviours.asm:2045-2054): EntityBehaviours::PrintText
+    Flow PrintTextCommand(Context& c)
+    {
+        return c.owner.PrintText(c);
+    }
+
+    // EB_StartLoCutscene ($4E) and EB_StartHiCutscene ($64, spritebehaviours.asm): the param, and
+    // $100 + the param, to ProcessDialogueScriptAction (EntityBehaviours::StartCutscene)
+    template <uint16_t BASE>
+    Flow StartCutscene(Context& c)
+    {
+        return c.owner.StartCutscene(c, static_cast<uint16_t>(BASE + c.state.param));
     }
 
     // The commands run, by liblandstalker's name, with each record's size as its handler takes it
@@ -558,6 +604,13 @@ namespace
         {"MoveToXYPosImmediate", 3, &MoveToXYPosImmediate},
         {"MoveToZPosImmediate", 2, &MoveToZPosImmediate},
         {"ResetToInitParams", 1, &ResetToInitParams},
+        // $2B (EB_RunSpecialAI): the type's B routine (API 10: EntityBehaviours::RunSpecialAi)
+        {"RunSpecialAI", 1, &RunSpecialAi},
+        // The cutscene actions (the session's runner: SetCutsceneHost)
+        {"StartLoCutscene", 2, &StartCutscene<0x000>},
+        {"StartHiCutscene", 2, &StartCutscene<0x100>},
+        // The script textbox's instant print (the session's: SetPrintTextHost)
+        {"PrintText", 3, &PrintTextCommand},
     };
 
     const char* StopName(Stop stop)
@@ -590,6 +643,15 @@ EntityBehaviours::EntityBehaviours(Data data_in, const std::vector<ExtraBinding>
     all.insert(all.end(), state_bindings.begin(), state_bindings.end());
     const std::vector<Binding>& condition_bindings = ConditionBindings();
     all.insert(all.end(), condition_bindings.begin(), condition_bindings.end());
+    const std::vector<Binding>& playback_bindings = PlaybackBindings();
+    all.insert(all.end(), playback_bindings.begin(), playback_bindings.end());
+    const std::vector<Binding>& combat_bindings = CombatBindings();
+    all.insert(all.end(), combat_bindings.begin(), combat_bindings.end());
+    if (data.actions)
+    {
+        const std::vector<Binding>& carry_bindings = CarryBindings();
+        all.insert(all.end(), carry_bindings.begin(), carry_bindings.end());
+    }
     conditions = std::make_shared<const cond::Table>(data.behaviours->conditions);
     // The tests' handlers for commands the engine doesn't bind yet: after the engine's, so its own
     // win (the first match by name)
@@ -670,6 +732,7 @@ std::string EntityBehaviours::Name(std::size_t index) const
 void EntityBehaviours::Clear()
 {
     entities.clear();
+    watch.reset();
 }
 
 std::vector<BehaviourState> EntityBehaviours::LoadSpawnScripts(const BehaviourData& behaviours, const EntitySpawnRules* rules,
@@ -730,12 +793,20 @@ std::vector<BehaviourState> EntityBehaviours::LoadSpawnScripts(const BehaviourDa
 void EntityBehaviours::Reset(const RoomGraphics& room, const std::vector<SpawnRecord>& records, SpriteList& bodies)
 {
     Clear();
+    // (CB10) InitSpritePalettes loads the room's sprite palettes over any projectile's colours
+    projectile_palette = 0;
+    // (CB12B) A new room: no spawn, no shake owed, LoadPal3Low's colours gone (the room's palettes)
+    last_spawned.reset();
+    shake_frames = 0;
+    pal3_low = false;
     if (!HasData())
     {
         return;
     }
     room_name = room.info.name.empty() ? "Room " + std::to_string(room.info.index) : room.info.name;
-    entities.reserve(records.size());
+    // (CB10) Room for the spawn slots past the room's entities (AiSpawnProjectile appends there,
+    // while the run holds references to them): FindFreeSpriteSlot searches SPAWN_SLOTS at most
+    entities.reserve(std::max(records.size(), SPAWN_SLOTS));
     for (std::size_t k = 0; k < records.size() && k + 1 < bodies.size(); ++k)
     {
         const SpawnRecord& record = records[k];
@@ -748,6 +819,7 @@ void EntityBehaviours::Reset(const RoomGraphics& room, const std::vector<SpawnRe
         entity.spawn = record.init;
         // Its script as the spawn loaded it, and as CheckFlags' passes left its word
         entity.state = record.script;
+        entity.init_script = record.script;
         bodies[k + 1].behaviour_param = entity.state.Word();
     }
 }
@@ -776,6 +848,8 @@ bool EntityBehaviours::TakeAnimationRestart(std::size_t index)
     {
         return false;
     }
+    // (CB9) The frame's draw takes AC_FRAME_DIRTY too (LoadSprites)
+    entities[index].ai_frame_dirty = false;
     return std::exchange(entities[index].state.restart_animation, false);
 }
 
@@ -788,47 +862,80 @@ bool EntityBehaviours::TakeRotationPose(std::size_t index)
     return std::exchange(entities[index].state.rotation_pose, false);
 }
 
-void EntityBehaviours::Run(SpriteList& bodies, const HeightmapCells& heightmap, GameRandom& random, PendingHit& hit,
-                           const CollisionRules& rules, uint8_t vblank_in)
+std::optional<std::size_t> EntityBehaviours::Run(SpriteList& bodies, const HeightmapCells& heightmap, GameRandom& random,
+                                                 PendingHit& hit, const CollisionRules& rules, uint8_t vblank_in, std::size_t first)
 {
+    // The part before a stop for a sequence has had its sounds taken; its tile swaps stay the run's
     sounds.clear();
-    tile_swaps.clear();
+    if (first == 0)
+    {
+        tile_swaps.clear();
+    }
     swap_journal.writes.clear();
+    modal = false;
+    suspended.reset();
     if (frozen || !HasData())
     {
-        return;
+        return std::nullopt;
     }
     vblank = vblank_in;
-    // A loop's stop lasts for the tick it ended
-    for (Entity& entity : entities)
+    // What the enemy AI's ticks inside the run run with (AiOnTick): the run's only
+    run_parts = RunParts{&bodies, &heightmap, &random, &hit, &rules};
+    struct EndRun
     {
-        if (entity.state.stopped == Stop::LOOP)
+        std::optional<RunParts>& parts;
+        ~EndRun() { parts.reset(); }
+    } end_run{run_parts};
+    // A loop's stop lasts for the tick it ended
+    for (std::size_t k = first; k < entities.size(); ++k)
+    {
+        if (entities[k].state.stopped == Stop::LOOP)
         {
-            entity.state.stopped = Stop::NONE;
+            entities[k].state.stopped = Stop::NONE;
         }
     }
     // UpdateEntities (playerstats.asm:176-200), from the first entity on, each in room order
-    for (std::size_t k = 0; k < entities.size() && k + 1 < bodies.size(); ++k)
+    for (std::size_t k = first; k < entities.size() && k + 1 < bodies.size(); ++k)
     {
         Entity& entity = entities[k];
         const bool parked = bodies[k + 1].parked != SpriteBody::Parked::NO; // X $7F
         if (entity.InitiallyHostile())
         {
             // RunEnemyAI (enemyaidispatch.asm:7-29): a parked one's AI may bring it back
-            // (CheckRespawnGhost), and one whose type has enemy AI runs that: not done yet (it
-            // stands); any other runs its script
+            // (CheckRespawnGhost, CB9), and one whose type (as it is now: DispatchEnemyAI looks it up
+            // each tick) has enemy AI runs its A routine; any other runs its script
             if (parked)
             {
+                CheckRespawnGhost(k, bodies, random);
+                if (suspended)
+                {
+                    return k;
+                }
+                if (std::exchange(modal, false) && entity.state.stopped != Stop::LOOP)
+                {
+                    return k;
+                }
                 continue;
             }
-            if (entity.enemy_ai)
+            if (const auto position = data.behaviours->FindEnemyAi(entity.type))
             {
-                if (FirstTime("enemy AI " + std::to_string(entity.type)))
+                // (The body's behaviour word is kept by what changes the script inside the AI's
+                // tick: AiLoadBehaviour and AiOnTick, as the game's LoadSpriteBehaviour writes it)
+                RunAi(k, *position, bodies, random);
+                if (suspended)
                 {
-                    const auto type = data.types ? data.types->find(entity.type) : EntityTypes::const_iterator{};
-                    const std::string name = data.types && type != data.types->end() ? type->second.name + " (type " : "type (";
-                    data.log("Entities of " + name + std::to_string(entity.type) +
-                             ") run enemy AI in the game, which the engine doesn't run yet: they stand");
+                    return k;
+                }
+                // (CB12B) A ScreenShake in its tick: the frames after it (the session's), then the
+                // entities after it
+                if (shake_frames > 0)
+                {
+                    modal = false;
+                    return k;
+                }
+                if (std::exchange(modal, false) && entity.state.stopped != Stop::LOOP)
+                {
+                    return k;
                 }
                 continue;
             }
@@ -839,20 +946,931 @@ void EntityBehaviours::Run(SpriteList& bodies, const HeightmapCells& heightmap, 
         }
         Tick(k, bodies, heightmap, random, hit, rules);
         bodies[k + 1].behaviour_param = entity.state.Word();
+        // A cutscene holds the frame inside the tick (Resume goes on)
+        if (suspended)
+        {
+            return k;
+        }
+        // (CB12B) A ScreenShake in an AI's B routine its script ran ($2B)
+        if (shake_frames > 0)
+        {
+            modal = false;
+            return k;
+        }
+        // A command stopped the game (its text): the entities after it run once it's over. (A tick
+        // that was undone stops nothing: its command's call is undone with it, see Item.)
+        if (std::exchange(modal, false) && entity.state.stopped != Stop::LOOP)
+        {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::size_t> EntityBehaviours::Resume(ResumeMode mode, SpriteList& bodies, const HeightmapCells& heightmap,
+                                                    GameRandom& random, PendingHit& hit, const CollisionRules& rules,
+                                                    bool same_frame)
+{
+    if (!suspended)
+    {
+        return std::nullopt;
+    }
+    const Suspended was = *std::exchange(suspended, std::nullopt);
+    const std::size_t k = was.index;
+    resume_record = was.kind == Suspended::Kind::PRINT_TEXT ? 3 : 2;
+    // The part before has had its sounds taken (as for a stop after a sequence)
+    sounds.clear();
+    swap_journal.writes.clear();
+    if (mode == ResumeMode::ABANDON || k >= entities.size() || k + 1 >= bodies.size())
+    {
+        return std::nullopt;
+    }
+    run_parts = RunParts{&bodies, &heightmap, &random, &hit, &rules};
+    resume_same_frame = same_frame;
+    Tick(k, bodies, heightmap, random, hit, rules, true);
+    resume_same_frame = false;
+    bodies[k + 1].behaviour_param = entities[k].state.Word();
+    if (suspended || (std::exchange(modal, false) && entities[k].state.stopped != Stop::LOOP))
+    {
+        return k;
+    }
+    // The rest of the tick's sounds come before those of the entities after it
+    const std::vector<uint8_t> resumed = sounds;
+    const std::optional<std::size_t> stopped = Run(bodies, heightmap, random, hit, rules, vblank, k + 1);
+    sounds.insert(sounds.begin(), resumed.begin(), resumed.end());
+    return stopped;
+}
+
+void EntityBehaviours::SaveBehaviour(std::size_t index, uint8_t speed)
+{
+    if (index >= entities.size())
+    {
+        return;
+    }
+    Entity& entity = entities[index];
+    entity.saved = {entity.state.ptr, entity.state.param, entity.state.cmd, speed, entity.state.stopped};
+}
+
+void EntityBehaviours::SetWord(std::size_t index, uint16_t word, SpriteList& bodies)
+{
+    if (index >= entities.size())
+    {
+        return;
+    }
+    BehaviourState& state = entities[index].state;
+    state.cmd = static_cast<uint8_t>(word & 0xFF);
+    state.param = static_cast<uint8_t>(word >> 8);
+    state.stopped = Stop::NONE;
+    if (index + 1 < bodies.size())
+    {
+        bodies[index + 1].behaviour_param = word;
     }
 }
 
+combat::EnemySlots::Load EntityBehaviours::LoadBehaviourNow(std::size_t index, uint16_t behaviour, SpriteList& bodies)
+{
+    combat::EnemySlots::Load load;
+    if (index >= entities.size() || !HasData())
+    {
+        return load;
+    }
+    const BehaviourProgram& program = data.behaviours->program;
+    BehaviourState& state = entities[index].state;
+    if (behaviour >= program.GetScriptCount())
+    {
+        // (As AiLoadBehaviour: the game sums the lengths on past the table)
+        state.ptr = static_cast<uint32_t>(program.GetSize());
+        state.stopped = Stop::END;
+        Log(Name(index) + " is given behaviour " + std::to_string(behaviour) + " by combat, which the program hasn't: it runs no script",
+            "combat behaviour " + std::to_string(behaviour));
+        load.offset = state.ptr;
+        return load;
+    }
+    // LoadSpriteBehaviour: d1 the sum of the lengths before it (its start), d2 the last length added
+    load.offset = program.GetScriptStart(behaviour);
+    if (behaviour > 0)
+    {
+        load.length = static_cast<uint8_t>(load.offset - program.GetScriptStart(behaviour - 1u));
+    }
+    state.ptr = load.offset;
+    state.cmd = program.GetByte(state.ptr);
+    state.param = program.GetByte(state.ptr + 1);
+    state.stopped = Stop::NONE;
+    if (index + 1 < bodies.size())
+    {
+        bodies[index + 1].behaviour_param = state.Word();
+    }
+    return load;
+}
+
+void EntityBehaviours::SetEntityType(std::size_t index, uint16_t type)
+{
+    if (index >= entities.size())
+    {
+        return;
+    }
+    Entity& entity = entities[index];
+    entity.type = static_cast<uint16_t>(type & 0x3FF);
+    entity.enemy_ai = HasData() && data.behaviours->FindEnemyAi(entity.type).has_value();
+}
+
+void EntityBehaviours::SetInitHostile(std::size_t index, bool hostile)
+{
+    if (index >= entities.size())
+    {
+        return;
+    }
+    uint8_t& interact = entities[index].spawn.interact;
+    interact = static_cast<uint8_t>(hostile ? interact | SpriteBody::IF_HOSTILE : interact & ~SpriteBody::IF_HOSTILE);
+}
+
+void EntityBehaviours::MarkLootFrameDirty(std::size_t index)
+{
+    if (index < entities.size())
+    {
+        entities[index].loot_frame_dirty = true;
+    }
+}
+
+void EntityBehaviours::ClearScriptPosition(std::size_t index)
+{
+    if (index < entities.size())
+    {
+        entities[index].state.ptr = BehaviourState::NO_SCRIPT;
+    }
+}
+
+void EntityBehaviours::RunEnemyAiB(std::size_t index, SpriteList& bodies)
+{
+    // _MummyRevive's jsr j_RunEnemyAI_B, at :34: DispatchEnemyAI's B routine, then OnTick. The
+    // engine runs neither outside UpdateEntities yet: a routine without a body takes the interim
+    // (RunSpecialAi: IF_HURT cleared), one with a body is logged
+    if (index >= entities.size() || index + 1 >= bodies.size() || !HasData())
+    {
+        return;
+    }
+    const auto position = data.behaviours->FindEnemyAi(entities[index].type);
+    const std::string routine = position ? RoutineName(*position) : std::string();
+    script::ScriptSession* scripts = session.scripts;
+    script::ScriptHost* host = scripts ? scripts->Peek() : nullptr;
+    if (position && !(host && host->HasAi(routine)))
+    {
+        bodies[index + 1].interact = static_cast<uint8_t>(bodies[index + 1].interact & ~SpriteBody::IF_HURT);
+        return;
+    }
+    Log("A revived " + Name(index) + " runs RunEnemyAI_B (_MummyRevive) outside UpdateEntities, which the engine doesn't run yet: "
+        "it goes on with its A routine next frame", "revive b " + routine);
+}
+
+void EntityBehaviours::RunEnemyAiB(std::size_t index, SpriteList& bodies, const HeightmapCells& heightmap, GameRandom& random,
+                                   PendingHit& hit, const CollisionRules& rules, const std::string& what)
+{
+    // _MummyRevive's jsr j_RunEnemyAI_B (combat.asm:747-772), after UpdateEntities: the B routine
+    // and OnTick run as inside a run, with the frame's parts
+    if (run_parts || index >= entities.size() || index + 1 >= bodies.size() || !HasData())
+    {
+        RunEnemyAiB(index, bodies);
+        return;
+    }
+    run_parts = RunParts{&bodies, &heightmap, &random, &hit, &rules};
+    struct EndRun
+    {
+        std::optional<RunParts>& parts;
+        ~EndRun() { parts.reset(); }
+    } end_run{run_parts};
+    const auto position = data.behaviours->FindEnemyAi(entities[index].type);
+    script::ScriptSession* scripts = session.scripts;
+    script::ScriptHost* host = scripts ? scripts->Get() : nullptr;
+    if (!position || !host || !host->HasAi(RoutineName(*position)))
+    {
+        RunEnemyAiB(index, bodies);
+        return;
+    }
+    RunB(index, bodies, random, what);
+}
+
+bool EntityBehaviours::RunB(std::size_t index, SpriteList& bodies, GameRandom& random, const std::string& what)
+{
+    // RunEnemyAI_B (enemyaidispatch.asm:34-36): move.w #4,d1; bsr DispatchEnemyAI; bra j_j_OnTick.
+    // A type without enemy AI: DispatchEnemyAI's OnTick, then RunEnemyAI_B's
+    Entity& entity = entities[index];
+    const auto position = data.behaviours->FindEnemyAi(entity.type);
+    const auto tick = [&] {
+        try
+        {
+            AiOnTick(index);
+        }
+        catch (const std::exception& e)
+        {
+            Log(Name(index) + "'s OnTick after its B routine (" + what + "): " + e.what(), "b tick " + what);
+        }
+    };
+    script::ScriptSession* scripts = session.scripts;
+    script::ScriptHost* host = scripts ? scripts->Get() : nullptr;
+    if (!position)
+    {
+        tick();
+        tick();
+        return false;
+    }
+    const std::string& routine = RoutineName(*position);
+    if (!host || !host->HasAi(routine))
+    {
+        // The interim (RunSpecialAi's): IF_HURT cleared
+        bodies[index + 1].interact = static_cast<uint8_t>(bodies[index + 1].interact & ~SpriteBody::IF_HURT);
+        return false;
+    }
+    journal.Clear();
+    const BehaviourProgram& program = data.behaviours->program;
+    Context context{program, entity.state, entity.spawn, bodies, static_cast<int>(index) + 1, *run_parts->heightmap,
+                    *run_parts->rules, random, *run_parts->hit, move_timed, move_to_target, entity, vblank, sounds, *this};
+    EngineWorld world(context);
+    ++ai_depth;
+    const script::ScriptHost::Outcome outcome =
+        host->CallAi(routine, script::ScriptHost::AiEntry::RESET, world, static_cast<int>(index));
+    --ai_depth;
+    using Kind = script::ScriptHost::Outcome::Kind;
+    if (outcome.kind == Kind::NOT_MET)
+    {
+        return false;
+    }
+    if (outcome.kind != Kind::MET)
+    {
+        Log("Enemy AI " + routine + "'s B routine (" + what + ") failed: " + outcome.message + " (first: " + Name(index) + ")",
+            "b fault " + routine + " " + what);
+        return false;
+    }
+    tick();
+    return true;
+}
+
+void EntityBehaviours::CheckRespawnGhost(std::size_t index, SpriteList& bodies, GameRandom& random)
+{
+    // GhostGen's values (the code's immediates: cmpi.b #SpriteB_Ghost,InitSpriteGraphic(a5) and
+    // cmpi.b #SpriteB_GhostGen,SpriteGraphic(a0)); without them (no Lua, no GhostGen body) no ghost
+    // comes back, logged once
+    script::ScriptSession* scripts = session.scripts;
+    const script::ScriptLibrary::AiBody* gen = nullptr;
+    if (scripts)
+    {
+        for (const auto& body : scripts->GetLibrary().ai_bodies)
+        {
+            if (body.name == "GhostGen")
+            {
+                gen = &body;
+            }
+        }
+    }
+    const auto value = [&](const char* name) -> std::optional<int64_t> {
+        for (const auto& [key, v] : gen->params)
+        {
+            if (key == name)
+            {
+                return v;
+            }
+        }
+        return std::nullopt;
+    };
+    const std::optional<int64_t> ghost = gen ? value("respawn.ghost_graphic") : std::nullopt;
+    const std::optional<int64_t> generator = gen ? value("respawn.generator_graphic") : std::nullopt;
+    if (!ghost || !generator)
+    {
+        if (FirstTime("respawn values"))
+        {
+            data.log("The archive has no GhostGen values (entities/enemy_ai/GhostGen.yaml's respawn.ghost_graphic and "
+                     "respawn.generator_graphic): CheckRespawnGhost brings no ghost back");
+        }
+        return;
+    }
+    Entity& entity = entities[index];
+    if (entity.spawn.graphic != static_cast<uint8_t>(*ghost))
+    {
+        return; // _noRespawn
+    }
+    // _genScan: the slots from Sprite1 on, to the list's end (a negative X word), for a generator
+    // (its SpriteGraphic); one parked in Y too (the X:Y word's low byte $7F: HideSprite's,
+    // MoveSpriteOffscreen's) brings none back
+    std::optional<std::size_t> found;
+    for (std::size_t s = 1; s < bodies.size() && !bodies[s].list_end; ++s)
+    {
+        if (bodies[s].graphic == static_cast<uint8_t>(*generator))
+        {
+            found = s;
+            break;
+        }
+    }
+    if (!found || bodies[*found].parked == SpriteBody::Parked::XY)
+    {
+        return;
+    }
+    // _genFound (:53-73): back as it spawned
+    journal.Clear();
+    SpriteBody& body = bodies[index + 1];
+    const Entity::Spawn& spawn = entity.spawn;
+    constexpr int PARKED_CELL = 0x7F;
+    body.parked = spawn.cell_x != PARKED_CELL ? SpriteBody::Parked::NO
+                                              : (spawn.cell_y == PARKED_CELL ? SpriteBody::Parked::XY : SpriteBody::Parked::X);
+    body.facing = spawn.facing; // InitRotAndSize: facing, size and Height
+    body.size = spawn.size;
+    body.height = spawn.height;
+    body.graphic = spawn.graphic;   // InitAnimCtrl: AC_FRAME_DIRTY as it spawned (clear), SpriteGraphic
+    entity.ai_frame_dirty = false;
+    body.anim_ctrl = 1; // (CB12A) and its low bits
+    body.interact = spawn.interact;
+    body.box.z = spawn.z;
+    entity.state = entity.init_script; // InitBehavParam, InitBehaviourLUTPtr
+    entity.state.spawn_flip = true;    // TileSource's flip or'ed back (after the script's state)
+    body.behaviour_param = entity.state.Word();
+    body.gold = spawn.gold;
+    entity.type = spawn.type; // InitDialogue
+    body.sprite_type = static_cast<uint8_t>(spawn.type & 0xFF); // (its low byte: SpriteType)
+    entity.enemy_ai = data.behaviours->FindEnemyAi(entity.type).has_value();
+    body.health = body.max_health;
+    body.state_flags = static_cast<uint8_t>(body.state_flags & ~SpriteBody::SF_HIDDEN);
+    body.ai_state = 0;
+    body.combat_flags = 0; // clr.b CombatFlags (not InitCombatFlags)
+    body.permanent = body.drop_chance == 1 && body.gold == 0;
+    // TileSource: andi.b #$1F (the high byte's flips and tile bits kept: a spawn's, if one took the
+    // slot) or'ed with InitTileSource's (the room's line); and the room's lists draw it as the room
+    // placed it again (its graphic, type and line: a spawn that took the slot while it was hidden,
+    // FindFreeSpriteSlot's, wrote none of the Init* fields)
+    if (spawn_hooks.respawned)
+    {
+        spawn_hooks.respawned(index);
+    }
+    if (entity.ai_tile_source)
+    {
+        const int line = spawn_hooks.line ? spawn_hooks.line(index) : 0;
+        entity.ai_tile_source = static_cast<uint16_t>((*entity.ai_tile_source & 0x1FFF) | ((line & 3) << 13));
+    }
+    CalcSpriteHitbox(body, spawn.cell_x, spawn.cell_y, spawn.sub_x, spawn.sub_y, *run_parts->heightmap, *run_parts->rules);
+    if (!ValidateSpritePosition(bodies, static_cast<int>(index) + 1, *run_parts->heightmap))
+    {
+        MoveSpriteOffscreen(body); // (falls through into MoveSpriteOffscreen)
+        return;
+    }
+    // FinishGhostRespawn (enemyaicommon.asm:27-42): its actions cleared, its pose to be reset
+    // (AC_FRAME_DIRTY) and its animation started over: a ghost's at its materialise (AnimationIndex
+    // 8), then its B routine (and OnTick)
+    body.action = 0;
+    body.prev_action = 0xFFFF;
+    body.layout_dirty = true;
+    entity.state.restart_animation = true;
+    // AC_FRAME_DIRTY: UpdateFrames' _resetFrame poses it afresh (its idle cycle not stepped)
+    entity.state.refresh_pose = true;
+    entity.ai_frame_dirty = true;
+    Log(Name(index) + " comes back (CheckRespawnGhost: its generator, entity " + std::to_string(*found - 1) + ", stands)",
+        "respawn " + std::to_string(index));
+    if (body.graphic == static_cast<uint8_t>(*ghost))
+    {
+        // (move.w #$8,AnimationIndex(a5): the frame's animation step, :44, reads PrevAction $FFFF
+        // as an action changed and poses the queued action, the materialise never shown: the
+        // restart above is that)
+        RunB(index, bodies, random, "FinishGhostRespawn");
+    }
+}
+
+bool EntityBehaviours::AiPositionValid(std::size_t index) const
+{
+    if (!run_parts)
+    {
+        throw world::Refused("position_valid runs only while the entities run (an enemy AI's tick)");
+    }
+    if (index >= entities.size() || index + 1 >= run_parts->bodies->size())
+    {
+        throw std::out_of_range("no entity " + std::to_string(index));
+    }
+    return ValidateSpritePosition(*run_parts->bodies, static_cast<int>(index) + 1, *run_parts->heightmap);
+}
+
+bool EntityBehaviours::AiSpawnProjectile(std::size_t index, uint8_t kind, uint16_t strength)
+{
+    if (!run_parts)
+    {
+        throw world::Refused("spawn_projectile runs only while the entities run (an enemy AI's tick)");
+    }
+    SpriteList& bodies = *run_parts->bodies;
+    if (index >= entities.size() || index + 1 >= bodies.size())
+    {
+        throw std::out_of_range("no entity " + std::to_string(index));
+    }
+    if (!spawn_rules)
+    {
+        throw world::Unsupported{world::ENEMY_AI};
+    }
+    const combat::SpawnRules& rules = *spawn_rules;
+    // _projectileGraphics-1(pc,d0.w): the kind, 1-based
+    if (kind == 0 || kind > rules.projectile_types.size())
+    {
+        throw std::invalid_argument("spawn_projectile's kind " + std::to_string(kind) + " is past SpawnSmallProjectile's " +
+                                    std::to_string(rules.projectile_types.size()) + " (combat.yaml's spawn.projectile_types)");
+    }
+    // FindFreeSpriteSlot (spritebehaviours.asm:2509-2531), the slot made ready (AiFreeSlot)
+    const std::optional<std::size_t> slot = AiFreeSlot(bodies);
+    if (!slot)
+    {
+        return false;
+    }
+    const std::size_t k = *slot;
+    const SpriteBody& caster = bodies[index + 1];
+    SpriteBody& body = bodies[k + 1];
+    Entity& entity = entities[k];
+    // One cell ahead of the caster (move.w X(a5),d0: NE Y - 1, SE X + 1, SW Y + 1, NW X - 1), its
+    // facing alone in RotationAndSize, AttackStrength, Z + projectile_z, SubX and SubY the
+    // caster's, TileSource, BehaviourLUTIndex and Speed (projectilespawn.asm)
+    int x = caster.cell_x;
+    int y = caster.cell_y;
+    switch (caster.facing & SpriteBody::FACING_MASK)
+    {
+    case SpriteBody::FACING_NE: --y; break;
+    case SpriteBody::FACING_SE: ++x; break;
+    case SpriteBody::FACING_SW: ++y; break;
+    default: --x; break;
+    }
+    const int sub_x = caster.centre_x & 0x0F;
+    const int sub_y = caster.centre_y & 0x0F;
+    const uint8_t type = rules.projectile_types[kind - 1u];
+    body.parked = SpriteBody::Parked::NO;
+    body.list_end = false;
+    body.facing = static_cast<uint8_t>(caster.facing & SpriteBody::FACING_MASK);
+    body.attack_strength = strength;
+    body.box.z = static_cast<uint16_t>(caster.box.z + rules.projectile_z);
+    body.speed = rules.projectile_speed;
+    entity.ai_tile_source = rules.projectile_tiles; // (CB12B)
+    AiInitSpawned(index, k, type, x, y, sub_x, sub_y, rules.projectile_behaviour, rules.ProjectileLine(), bodies);
+    return true;
+}
+
+std::optional<std::size_t> EntityBehaviours::FindFreeSpriteSlot(const SpriteList& bodies) const
+{
+    // FindFreeSpriteSlot (spritebehaviours.asm:2509-2531): the first of spawn.slots slots after the
+    // player's whose X:Y word is negative (the table's end: past the room's entities, or a sprite a
+    // cutscene ended the list at) or $7F7F with SF_HIDDEN (a despawned sprite); none, the carry
+    for (std::size_t k = 0; k < spawn_rules->slots; ++k)
+    {
+        if (k >= entities.size() || k + 1 >= bodies.size())
+        {
+            return k;
+        }
+        const SpriteBody& body = bodies[k + 1];
+        if (body.list_end || (body.parked == SpriteBody::Parked::XY && (body.state_flags & SpriteBody::SF_HIDDEN)))
+        {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::size_t> EntityBehaviours::AiFreeSlot(SpriteList& bodies)
+{
+    const std::optional<std::size_t> slot = FindFreeSpriteSlot(bodies);
+    if (!slot)
+    {
+        return std::nullopt;
+    }
+    const std::size_t k = *slot;
+    const bool appended = k >= entities.size();
+    if (appended && k != entities.size())
+    {
+        throw std::logic_error("a spawn past the room's entities' end");
+    }
+    // What the spawn writes, kept for the AI call's undo: an appended slot goes again, a reused one
+    // is put back (its body, its script and spawn, the room's lists: SpawnHooks::spawned's undo)
+    const void* key = reinterpret_cast<const char*>(this) + 1 + k; // (a key of its own for each slot)
+    if (appended)
+    {
+        if (entities.size() == entities.capacity())
+        {
+            // (The run holds references to the entities: Reset keeps room for the spawn slots, so
+            // this never happens; the bodies are named by index)
+            throw std::logic_error("no room kept for a spawned sprite");
+        }
+        entities.emplace_back();
+        SpriteBody fresh;
+        fresh.moved_dir_flags = 0; // (ClearSpriteTable's zeros, past the table's end)
+        bodies.push_back(fresh);
+        journal.Undo(key, [this, &bodies, k] {
+            if (entities.size() == k + 1 && bodies.size() == k + 2)
+            {
+                if (spawn_hooks.spawned)
+                {
+                    spawn_hooks.spawned(k, 0, true);
+                }
+                entities.pop_back();
+                bodies.pop_back();
+            }
+        });
+    }
+    else
+    {
+        journal.Body(bodies, k + 1);
+        journal.Undo(key, [this, k, was = entities[k]] {
+            if (k < entities.size())
+            {
+                if (spawn_hooks.spawned)
+                {
+                    spawn_hooks.spawned(k, 0, true);
+                }
+                entities[k] = was;
+            }
+        });
+    }
+    last_spawned = k; // (CB12B)
+    return k;
+}
+
+void EntityBehaviours::AiInitSpawned(std::size_t index, std::size_t k, uint8_t type, int x, int y, int sub_x, int sub_y, uint16_t behaviour,
+                                     int line, SpriteList& bodies)
+{
+    SpriteBody& body = bodies[k + 1];
+    Entity& entity = entities[k];
+    // InitSpawnedSprite (spritebehaviours.asm:2535-2560): StateFlags and InteractFlags cleared,
+    // SpriteType, SpriteGraphic (LookupSpriteGfxIndex), size and Height (GetSpriteDims), the
+    // hitbox (CalcSpriteHitbox), the pose for its facing (SetSpriteRotationAnimFlags, the room's
+    // side), RF_LAYOUT_DIRTY, the table's end after it, its script (LoadSpriteBehaviour)
+    body.state_flags = 0;
+    body.interact = 0;
+    body.sprite_type = type;
+    // The Dialogue word's type: SpriteType its low byte, the high bits as they were (an appended
+    // slot's entity is a fresh one: 0)
+    entity.type = static_cast<uint16_t>((entity.type & 0x300) | type);
+    entity.enemy_ai = data.behaviours->FindEnemyAi(entity.type).has_value();
+    entity.ai_stopped = false;
+    const std::optional<SpawnLook> look = spawn_hooks.look ? spawn_hooks.look(entity.type) : std::nullopt;
+    if (look)
+    {
+        body.graphic = look->graphic;
+        body.size = look->size;
+        body.height = look->height;
+    }
+    else
+    {
+        Log(Name(index) + " spawns entity type " + std::to_string(entity.type) +
+                ", which entities/entities.yaml hasn't: it has no graphic, size or height (0)",
+            "spawn type " + std::to_string(entity.type));
+        body.graphic = 0;
+        body.size = 0;
+        body.height = 0;
+    }
+    CalcSpriteHitbox(body, x, y, sub_x, sub_y, *run_parts->heightmap, *run_parts->rules);
+    if (data.rules)
+    {
+        // SetSpriteRotationAnimFlags' body part (_initAmbush), as for a room's sprite
+        const auto special = data.rules->spawn_poses.find(body.graphic);
+        if (special != data.rules->spawn_poses.end() && !special->second.flip_with_facing)
+        {
+            body.ai_state = SpriteBody::AI_STATE_AMBUSH;
+            body.combat_flags = SpriteBody::CF_ALT_ANIM_BANK;
+        }
+    }
+    body.layout_dirty = true;
+    LoadBehaviourNow(k, behaviour, bodies);
+    // (InitSpawnedSprite writes no Init* field: InitBehaviourLUTPtr and InitBehavParam stay the
+    // room's, which CheckRespawnGhost puts back into a ghost's slot a spawn took: init_script kept)
+    // Then CF_INVINCIBLE, IF_HOSTILE in InteractFlags and InitInteractFlags
+    body.combat_flags = static_cast<uint8_t>(body.combat_flags | SpriteBody::CF_INVINCIBLE);
+    body.interact = static_cast<uint8_t>(body.interact | SpriteBody::IF_HOSTILE);
+    entity.spawn.interact = static_cast<uint8_t>(entity.spawn.interact | SpriteBody::IF_HOSTILE);
+    entity.state.rotation_pose = true;
+    if (spawn_hooks.spawned)
+    {
+        spawn_hooks.spawned(k, line, false);
+    }
+}
+
+std::optional<std::size_t> EntityBehaviours::AiSpawnSprite(std::size_t index, const world::World::SpriteSpawn& spawn)
+{
+    if (!run_parts)
+    {
+        throw world::Refused("spawn_sprite runs only while the entities run (an enemy AI's tick)");
+    }
+    SpriteList& bodies = *run_parts->bodies;
+    if (index >= entities.size() || index + 1 >= bodies.size())
+    {
+        throw std::out_of_range("no entity " + std::to_string(index));
+    }
+    if (!spawn_rules)
+    {
+        throw world::Unsupported{world::ENEMY_AI};
+    }
+    // (CB12B) _spawnFireball (ifrit.asm, gola.asm): FindFreeSpriteSlot, then X and SubX (lsr.w #4 /
+    // andi.b #$0F of the fine word: the cell byte), Y and SubY, RotationAndSize the facing alone,
+    // AttackStrength, Z, TileSource, BehaviourLUTIndex, Speed, FallRate $80 (no gravity), then
+    // InitSpawnedSprite and CF_INVINCIBLE, IF_HOSTILE in InteractFlags and InitInteractFlags
+    const std::optional<std::size_t> slot = AiFreeSlot(bodies);
+    if (!slot)
+    {
+        return std::nullopt;
+    }
+    const std::size_t k = *slot;
+    SpriteBody& body = bodies[k + 1];
+    Entity& entity = entities[k];
+    body.parked = SpriteBody::Parked::NO;
+    body.list_end = false;
+    body.facing = static_cast<uint8_t>((spawn.facing & 3) << 6);
+    body.attack_strength = spawn.strength;
+    body.box.z = spawn.z;
+    body.speed = spawn.speed;
+    if (!spawn.gravity)
+    {
+        body.fall_rate = SpriteBody::FALL_RATE_NO_GRAVITY;
+    }
+    entity.ai_tile_source = spawn.tiles;
+    AiInitSpawned(index, k, spawn.type, (spawn.fine_x >> 4) & 0xFF, (spawn.fine_y >> 4) & 0xFF, spawn.fine_x & 0x0F, spawn.fine_y & 0x0F,
+                  spawn.behaviour, (spawn.tiles >> 13) & 3, bodies);
+    return k;
+}
+
+uint32_t EntityBehaviours::AiScreenShake()
+{
+    if (!run_parts)
+    {
+        throw world::Refused("screen_shake runs only while the entities run (an enemy AI's tick)");
+    }
+    if (!spawn_rules)
+    {
+        throw world::Unsupported{world::ENEMY_AI};
+    }
+    const uint32_t frames = spawn_rules->screen_shake.Frames();
+    journal.Undo(&shake_frames, [this, was = shake_frames] { shake_frames = was; });
+    shake_frames += frames;
+    return frames;
+}
+
+void EntityBehaviours::AiTileSwap(uint8_t trigger)
+{
+    if (!run_parts)
+    {
+        throw world::Refused("tile_swap runs only while the entities run (an enemy AI's tick)");
+    }
+    // The map's cells and the run's swaps put back with the AI call's undo (once a call: the first
+    // swap's sizes)
+    journal.Undo(&swap_journal, [this, writes = swap_journal.writes.size(), swaps = tile_swaps.size()] {
+        swap_journal.Undo(writes);
+        tile_swaps.resize(std::min(tile_swaps.size(), swaps));
+    });
+    if (!TriggerTileSwap(trigger))
+    {
+        throw world::Refused("DoTileSwap " + std::to_string(trigger) + ": the room has no such tile swap (the game hangs)");
+    }
+}
+
+void EntityBehaviours::AiWriteCram(uint8_t entry, uint16_t colour)
+{
+    if (!spawn_hooks.cram)
+    {
+        throw world::Unsupported{world::ENEMY_AI};
+    }
+    const uint16_t was = spawn_hooks.cram(entry, colour);
+    journal.Undo(reinterpret_cast<const char*>(&spawn_hooks) + entry, [this, entry, was] { spawn_hooks.cram(entry, was); });
+}
+
+void EntityBehaviours::AiLoadPal3Low()
+{
+    if (!spawn_hooks.pal3_low || !spawn_rules || !spawn_rules->pal3_low)
+    {
+        throw world::Unsupported{world::ENEMY_AI};
+    }
+    journal.Undo(&pal3_low, [this, was = pal3_low] {
+        pal3_low = was;
+        spawn_hooks.pal3_low(was);
+    });
+    pal3_low = true;
+    spawn_hooks.pal3_low(true);
+}
+
+uint16_t EntityBehaviours::AiTileSource(std::size_t index) const
+{
+    const Entity& entity = entities.at(index);
+    if (entity.ai_tile_source)
+    {
+        return static_cast<uint16_t>(*entity.ai_tile_source & ~0x0800);
+    }
+    // A room's sprite: its palette line, as the room's lists have it (the tiles' VRAM place is the
+    // engine's own: 0)
+    const int line = spawn_hooks.line ? spawn_hooks.line(index) : 0;
+    return static_cast<uint16_t>((line & 3) << 13);
+}
+
+void EntityBehaviours::AiSetTileSource(std::size_t index, uint16_t word)
+{
+    Entity& entity = entities.at(index);
+    const int line = (word >> 13) & 3;
+    const int was_line = spawn_hooks.line ? spawn_hooks.line(index) : line;
+    journal.Undo(&entity.ai_tile_source, [this, &entity, index, was = entity.ai_tile_source, was_line] {
+        entity.ai_tile_source = was;
+        if (spawn_hooks.set_line)
+        {
+            spawn_hooks.set_line(index, was_line);
+        }
+    });
+    entity.ai_tile_source = word;
+    if (line != was_line && spawn_hooks.set_line)
+    {
+        spawn_hooks.set_line(index, line);
+    }
+}
+
+std::optional<std::size_t> EntityBehaviours::SpawnChargeProjectile(const combat::EnemySlots::ChargeProjectile& spawn, SpriteList& bodies,
+                                                                    const HeightmapCells& heightmap, const CollisionRules& rules)
+{
+    if (!spawn_rules)
+    {
+        Log("The charged Ice Sword's projectile needs combat.yaml's spawn rules (spawn.slots): none spawns", "charge projectile");
+        return std::nullopt;
+    }
+    // FindFreeSpriteSlot, as AiSpawnProjectile's
+    const std::optional<std::size_t> slot = FindFreeSpriteSlot(bodies);
+    if (!slot)
+    {
+        return std::nullopt;
+    }
+    const std::size_t k = *slot;
+    const bool appended = k >= entities.size();
+    if (appended)
+    {
+        if (k != entities.size() || bodies.size() != k + 1)
+        {
+            throw std::logic_error("a spawn past the room's entities' end");
+        }
+        entities.emplace_back();
+        SpriteBody fresh;
+        fresh.moved_dir_flags = 0; // (ClearSpriteTable's zeros, past the table's end)
+        bodies.push_back(fresh);
+    }
+    SpriteBody& body = bodies[k + 1];
+    Entity& entity = entities[k];
+    // move.w d0,(a1); RotationAndSize = the facing; Z; SubX:SubY; TileSource; BehaviourLUTIndex; Speed
+    body.parked = SpriteBody::Parked::NO;
+    body.list_end = false;
+    body.facing = spawn.facing;
+    body.box.z = spawn.z;
+    body.speed = spawn.speed;
+    // InitSpawnedSprite: StateFlags and InteractFlags cleared, SpriteType, the look, the hitbox,
+    // the pose (SetSpriteRotationAnimFlags), RF_LAYOUT_DIRTY, the script
+    body.state_flags = 0;
+    body.interact = 0;
+    body.sprite_type = spawn.type;
+    entity.type = static_cast<uint16_t>((appended ? 0 : entity.type & 0x300) | spawn.type);
+    entity.enemy_ai = data.behaviours->FindEnemyAi(entity.type).has_value();
+    entity.ai_stopped = false;
+    const std::optional<SpawnLook> look = spawn_hooks.look ? spawn_hooks.look(entity.type) : std::nullopt;
+    if (look)
+    {
+        body.graphic = look->graphic;
+        body.size = look->size;
+        body.height = look->height;
+    }
+    else
+    {
+        Log("The charged Ice Sword's projectile is entity type " + std::to_string(entity.type) +
+                ", which entities/entities.yaml hasn't: it has no graphic, size or height (0)",
+            "spawn type " + std::to_string(entity.type));
+        body.graphic = 0;
+        body.size = 0;
+        body.height = 0;
+    }
+    CalcSpriteHitbox(body, spawn.cell_x, spawn.cell_y, spawn.sub_x, spawn.sub_y, heightmap, rules);
+    if (data.rules)
+    {
+        const auto special = data.rules->spawn_poses.find(body.graphic);
+        if (special != data.rules->spawn_poses.end() && !special->second.flip_with_facing)
+        {
+            body.ai_state = SpriteBody::AI_STATE_AMBUSH;
+            body.combat_flags = SpriteBody::CF_ALT_ANIM_BANK;
+        }
+    }
+    body.layout_dirty = true;
+    LoadBehaviourNow(k, spawn.behaviour, bodies);
+    // (No Init* field written: init_script stays the room's, as AiInitSpawned's)
+    entity.state.rotation_pose = true;
+    if (spawn_hooks.spawned)
+    {
+        spawn_hooks.spawned(k, (spawn.tiles >> 13) & 3, false);
+    }
+    return k;
+}
+
+bool EntityBehaviours::AiTeleportBesidePlayer(std::size_t index, uint16_t height)
+{
+    if (!run_parts)
+    {
+        throw world::Refused("teleport_beside_player runs only while the entities run (an enemy AI's tick)");
+    }
+    SpriteList& bodies = *run_parts->bodies;
+    if (index >= entities.size() || index + 1 >= bodies.size())
+    {
+        throw std::out_of_range("no entity " + std::to_string(index));
+    }
+    if (!spawn_rules)
+    {
+        throw world::Unsupported{world::ENEMY_AI};
+    }
+    const combat::SpawnRules& rules = *spawn_rules;
+    GameRandom& random = *run_parts->random;
+    journal.Body(bodies, index + 1);
+    // TeleportBesidePlayer (enemyteleport.asm): random(7) + 3 cells (addi.b), the other way for a
+    // random(2) not 0, then along X (Y the player's) for a random(2) not 0, else along Y. SubX and
+    // SubY stay.
+    auto offset = static_cast<uint8_t>(random.Next(rules.teleport_spread) + rules.teleport_near);
+    if (random.Next(rules.teleport_side_odds) & 0xFF)
+    {
+        offset = static_cast<uint8_t>(-offset);
+    }
+    const SpriteBody& player = bodies[0];
+    SpriteBody& body = bodies[index + 1];
+    int x = player.cell_x;
+    int y = player.cell_y;
+    if (random.Next(rules.teleport_axis_odds) & 0xFF)
+    {
+        x += static_cast<int8_t>(offset);
+    }
+    else
+    {
+        y += static_cast<int8_t>(offset);
+    }
+    body.parked = SpriteBody::Parked::NO;
+    // j_j_CalcSpriteHitbox (with the Z it had), then Z the player's and HitBoxZEnd Z + height
+    CalcSpriteHitbox(body, x, y, body.centre_x & 0x0F, body.centre_y & 0x0F, *run_parts->heightmap, *run_parts->rules);
+    body.box.z = player.box.z;
+    body.box.z_end = static_cast<uint16_t>(player.box.z + height);
+    // j_ValidateSpritePosition: refused (the carry), Z and HitBoxZEnd out of the way, the place
+    // kept; else the carry set
+    if (!ValidateSpritePosition(bodies, static_cast<int>(index) + 1, *run_parts->heightmap))
+    {
+        body.box.z = rules.teleport_fail_z;
+        body.box.z_end = rules.teleport_fail_z_end;
+        return false;
+    }
+    return true;
+}
+
+void EntityBehaviours::AiProjectilePalette(uint8_t entry)
+{
+    journal.Undo(&projectile_palette, [this, was = projectile_palette] {
+        projectile_palette = was;
+        if (spawn_hooks.projectile_palette)
+        {
+            spawn_hooks.projectile_palette(was);
+        }
+    });
+    projectile_palette = entry;
+    if (spawn_hooks.projectile_palette)
+    {
+        spawn_hooks.projectile_palette(entry);
+    }
+}
+
+void EntityBehaviours::AiCalcHitbox(std::size_t index)
+{
+    if (!run_parts)
+    {
+        throw world::Refused("calc_hitbox runs only while the entities run (an enemy AI's tick)");
+    }
+    SpriteList& bodies = *run_parts->bodies;
+    if (index >= entities.size() || index + 1 >= bodies.size())
+    {
+        throw std::out_of_range("no entity " + std::to_string(index));
+    }
+    journal.Body(bodies, index + 1);
+    SpriteBody& body = bodies[index + 1];
+    CalcSpriteHitbox(body, body.cell_x, body.cell_y, body.centre_x & 0x0F, body.centre_y & 0x0F, *run_parts->heightmap,
+                     *run_parts->rules);
+}
+
+std::optional<EntityBehaviours::AiPose> EntityBehaviours::TakeAiPose(std::size_t index)
+{
+    if (index >= entities.size())
+    {
+        return std::nullopt;
+    }
+    return std::exchange(entities[index].ai_pose, std::nullopt);
+}
+
+std::optional<std::pair<uint16_t, uint16_t>> EntityBehaviours::TakeSpecialPose(std::size_t index)
+{
+    if (index >= entities.size())
+    {
+        return std::nullopt;
+    }
+    return std::exchange(entities[index].state.special_pose, std::nullopt);
+}
+
 void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const HeightmapCells& heightmap, GameRandom& random,
-                            PendingHit& hit, const CollisionRules& rules)
+                            PendingHit& hit, const CollisionRules& rules, bool resumed)
 {
     BehaviourState& state = entities[index].state;
     const int self = static_cast<int>(index) + 1;
     // OnTick (spritebehaviourjumptable.asm:7-9): parked once it stands in a pit, and nothing more
-    // this tick (DespawnSpriteInPit pops OnTick's return). (UpdateCarriedSpritePos, :9, moves only a
-    // sprite the player carries or grabs: nothing does yet.)
-    if (DespawnSpriteInPit(bodies, self))
+    // this tick (DespawnSpriteInPit pops OnTick's return); then, carried or grabbed, it follows the
+    // player (UpdateCarriedSpritePos)
+    if (!resumed && DespawnSpriteInPit(bodies, self))
     {
         return;
+    }
+    if (!resumed)
+    {
+        UpdateCarriedSpritePos(bodies, self, data.actions ? data.actions->carry.keeps_facing_graphic : -1);
     }
     if (state.stopped == Stop::UNSUPPORTED || state.stopped == Stop::END || state.stopped == Stop::FAULT)
     {
@@ -861,14 +1879,26 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
     const BehaviourProgram& program = data.behaviours->program;
     Context context{program, state, entities[index].spawn, bodies, self, heightmap, rules, random, hit,
                     move_timed, move_to_target, entities[index], vblank, sounds, *this};
+    // After a cutscene: _runScript's ProcessNextCmdImmediately_2, on past its 2-byte record. What the
+    // tick did before the cutscene is kept: the undo below goes back to here only.
+    if (resumed)
+    {
+        behaviour::LoadNextCmd(context, resume_record);
+    }
     // What the tick may have to undo: see LOOP_VISITS
     const uint32_t entry = state.ptr;
     const BehaviourState state_before = state;
     const Entity::Spawn spawn_before = entities[index].spawn;
+    const uint16_t type_before = entities[index].type;
+    const bool enemy_ai_before = entities[index].enemy_ai;
     const SpriteBody body_before = bodies[static_cast<std::size_t>(self)];
     // And what it writes outside its sprite: the others' speeds SetEntitySpeed writes
     // (Context::SetSpeed), the flags (WriteFlag) and its Lua's writes (EngineWorld)
-    journal.Clear();
+    // (A tick inside an enemy AI's call, AiOnTick, keeps the journal: the call's undo needs it)
+    if (ai_depth == 0)
+    {
+        journal.Clear();
+    }
     const TickJournal::Mark journal_before = journal.Here(sounds, random);
     // And the map's cells (TriggerTileSwap)
     const std::size_t swap_writes_before = swap_journal.writes.size();
@@ -876,7 +1906,12 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
     const GameRandom random_before = random;
     const PendingHit hit_before = hit;
     const std::size_t sounds_before = sounds.size();
-    visits.clear();
+    // (Resumed in the frame it stopped in, after a cutscene that took no frame: the same tick's
+    // counts go on, so a loop back to the cutscene is caught as a loop)
+    if (!(resumed && resume_same_frame))
+    {
+        visits.clear();
+    }
     // ProcessNextCmd (:10-15): the command the word names, until one ends the tick; a word of 0
     // (EB_NULL) runs nothing
     for (;;)
@@ -901,6 +1936,8 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
             state = state_before;
             state.stopped = Stop::LOOP;
             entities[index].spawn = spawn_before;
+            entities[index].type = type_before;
+            entities[index].enemy_ai = enemy_ai_before;
             journal.RollBack(journal_before, bodies, sounds, random);
             bodies[static_cast<std::size_t>(self)] = body_before;
             random = random_before;
@@ -915,22 +1952,395 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
             }
             return;
         }
+        if (watch && watch->entity == index)
+        {
+            watch->arrivals += state.ptr == watch->record && watch->last != state.ptr ? 1 : 0;
+            watch->last = state.ptr;
+        }
         const Handler handler = handlers[state.cmd];
         if (!handler)
         {
             state.stopped = Stop::UNSUPPORTED;
             if (FirstTime("unsupported " + std::to_string(state.ptr)))
             {
-                data.log(program.Describe(state.ptr) + " is a command the engine doesn't run yet: each entity's script "
-                         "stops there (first: " + Name(index) + ")");
+                // (A cutscene's start waits for cutscenes: among them CSA_00F0 and CSA_00F1, the
+                // Wholesaler's welcome and farewell or steal, Behaviour602's)
+                const std::string what = program.Describe(state.ptr);
+                data.log(what + " is a command the engine doesn't run yet: each entity's script stops there (first: " +
+                         Name(index) + ")" + (what.find("Cutscene") != std::string::npos ? "; cutscene actions wait for cutscenes" : ""));
             }
             return;
         }
-        if (handler(context) == Flow::END_TICK && state.stopped != Stop::END)
+        const Flow flow = handler(context);
+        if (flow == Flow::SUSPEND)
+        {
+            // The cutscene runs now, the record not done: the tick so far stays (see Resume)
+            suspended = Suspended{index, suspend_request.value_or(0)};
+            if (suspend_text)
+            {
+                suspended->kind = Suspended::Kind::PRINT_TEXT;
+                suspended->string = *suspend_text;
+            }
+            suspend_request.reset();
+            suspend_text.reset();
+            return;
+        }
+        if (flow == Flow::END_TICK && state.stopped != Stop::END)
         {
             return;
         }
     }
+}
+
+const std::string& EntityBehaviours::RoutineName(std::size_t position) const
+{
+    static const std::string none;
+    const std::vector<std::string>& routines = data.behaviours->enemy_ai_routines;
+    return position < routines.size() ? routines[position] : none;
+}
+
+void EntityBehaviours::RunAi(std::size_t index, std::size_t position, SpriteList& bodies, GameRandom& random)
+{
+    Entity& entity = entities[index];
+    const std::string& routine = RoutineName(position);
+    if (entity.ai_stopped)
+    {
+        return;
+    }
+    script::ScriptSession* scripts = session.scripts;
+    script::ScriptHost* host = scripts ? scripts->Get() : nullptr;
+    if (!host || !host->HasAi(routine))
+    {
+        if (FirstTime("enemy AI " + routine))
+        {
+            const auto type = data.types ? data.types->find(entity.type) : EntityTypes::const_iterator{};
+            const std::string name = data.types && type != data.types->end() ? type->second.name + " (type " : "type (";
+            data.log("Entities of " + name + std::to_string(entity.type) + ") run enemy AI routine " +
+                     (routine.empty() ? std::string("(unnamed)") : routine) + " in the game, which " +
+                     (!host ? "the archive's Lua can't run (" + (scripts && !scripts->Error().empty() ? scripts->Error() : std::string("no Lua")) + ")"
+                            : std::string("the engine has no body for yet")) +
+                     ": until it has, they stand, but hurt they run their knockback script (the A routines' shared start), "
+                     "and its RunSpecialAI clears IF_HURT");
+        }
+        // (CB7, the interim) Every A routine starts btst #IF_HURT; bne: OnTick (the knockback
+        // script the hit loaded), which ends at its RunSpecialAI
+        if (index + 1 < bodies.size() && (bodies[index + 1].interact & SpriteBody::IF_HURT) && run_parts)
+        {
+            journal.Clear();
+            try
+            {
+                AiOnTick(index);
+            }
+            catch (const std::exception& e)
+            {
+                Log(Name(index) + "'s knockback (the interim for enemy AI routine " + routine + "): " + e.what(),
+                    "interim " + routine);
+            }
+        }
+        return;
+    }
+    // The tick's writes are the AI call's (its undo, a fault's), its OnTicks' inside it
+    journal.Clear();
+    const BehaviourProgram& program = data.behaviours->program;
+    Context context{program, entity.state, entity.spawn, bodies, static_cast<int>(index) + 1, *run_parts->heightmap,
+                    *run_parts->rules, random, *run_parts->hit, move_timed, move_to_target, entity, vblank, sounds, *this};
+    EngineWorld world(context);
+    ++ai_depth;
+    const script::ScriptHost::Outcome outcome =
+        host->CallAi(routine, script::ScriptHost::AiEntry::TICK, world, static_cast<int>(index));
+    --ai_depth;
+    using Kind = script::ScriptHost::Outcome::Kind;
+    if (outcome.kind == Kind::FAULT || outcome.kind == Kind::UNSUPPORTED)
+    {
+        // Its writes undone (the call's RollBack): it stands from now on in this room
+        entity.ai_stopped = true;
+        Log("Enemy AI " + routine + (host->IsStockAi(routine) ? " (stock: an engine bug)" : "") + " failed: " + outcome.message +
+                ": the entity stands (first: " + Name(index) + ")",
+            "ai fault " + routine);
+        return;
+    }
+    if (outcome.kind == Kind::NOT_MET)
+    {
+        return; // a mod's routine out of the frame's total: it stands this frame
+    }
+    // enemy_tick (observe-only: its writes are undone, its random numbers drawn back)
+    if (host->HasHook("enemy_tick"))
+    {
+        const std::size_t mark = world.Mark();
+        const int64_t args[] = {static_cast<int64_t>(index)};
+        world.ObserveOnly("enemy_tick");
+        host->CallHook("enemy_tick", world, args);
+        world.RollBack(mark);
+    }
+}
+
+void EntityBehaviours::AiLoadBehaviour(std::size_t index, uint16_t behaviour)
+{
+    Entity& entity = entities.at(index);
+    BehaviourState& state = entity.state;
+    journal.Undo(&state, [&state, was = state] { state = was; });
+    const BehaviourProgram& program = data.behaviours->program;
+    if (behaviour >= program.GetScriptCount())
+    {
+        // The game would sum the table of lengths on past its end: as a spawn's behaviour past the
+        // program (LoadSpawnScripts), the script stops
+        state.ptr = static_cast<uint32_t>(program.GetSize());
+        state.stopped = Stop::END;
+        Log(Name(index) + "'s enemy AI loads behaviour " + std::to_string(behaviour) + ", which the program hasn't: it runs no script",
+            "ai behaviour " + std::to_string(behaviour));
+        return;
+    }
+    // LoadSpriteBehaviour (loadspritebehaviour.asm:38-57): BehaviourLUTPtr, BehavCmd, BehavParam.
+    // (The engine's stop on the script it leaves is over: the new one runs.)
+    state.ptr = program.GetScriptStart(behaviour);
+    state.cmd = program.GetByte(state.ptr);
+    state.param = program.GetByte(state.ptr + 1);
+    state.stopped = Stop::NONE;
+    if (run_parts && index + 1 < run_parts->bodies->size())
+    {
+        SpriteList& bodies = *run_parts->bodies;
+        journal.Body(bodies, index + 1);
+        bodies[index + 1].behaviour_param = state.Word();
+    }
+}
+
+void EntityBehaviours::AiOnTick(std::size_t index)
+{
+    if (!run_parts)
+    {
+        throw world::Refused("on_tick runs only while the entities run (UpdateEntities: an enemy AI's tick, or what runs in one)");
+    }
+    if (ai_depth >= script::MAX_AI_DEPTH)
+    {
+        throw world::Refused("on_tick nests more than " + std::to_string(script::MAX_AI_DEPTH) +
+                             " deep inside enemy AI (the game's stack would overflow)");
+    }
+    RunParts parts = *run_parts;
+    SpriteList& bodies = *parts.bodies;
+    if (index >= entities.size() || index + 1 >= bodies.size())
+    {
+        throw std::out_of_range("no entity " + std::to_string(index));
+    }
+    Entity& entity = entities[index];
+    // What the tick writes, kept for the AI call's undo: its body, its script and spawn, its type,
+    // the pending hit (a hostile's step into the player). (Its tile swaps aren't: a failed call
+    // leaves them.)
+    journal.Body(bodies, index + 1);
+    journal.Undo(&entity, [&entity, state = entity.state, spawn = entity.spawn, type = entity.type, enemy_ai = entity.enemy_ai] {
+        entity.state = state;
+        entity.spawn = spawn;
+        entity.type = type;
+        entity.enemy_ai = enemy_ai;
+    });
+    PendingHit& hit = *parts.hit;
+    journal.Undo(&hit, [&hit, was = hit] { hit = was; });
+    // ((CB13) A suspension from before it, the cutscene whose RunEnemyAI_B runs it, CSA_0031's, isn't its own)
+    const bool was_suspended = suspended.has_value();
+    ++ai_depth;
+    Tick(index, bodies, *parts.heightmap, *parts.random, hit, *parts.rules);
+    --ai_depth;
+    bodies[index + 1].behaviour_param = entity.state.Word();
+    if (suspended && !was_suspended)
+    {
+        Log("A cutscene starts inside enemy AI's OnTick (" + Name(index) + "): the rest of the AI's tick runs on before it",
+            "ai suspend");
+    }
+}
+
+EntityBehaviours::Flow EntityBehaviours::RunSpecialAi(Context& c)
+{
+    const std::size_t index = static_cast<std::size_t>(c.self - 1);
+    Entity& entity = c.entity;
+    const auto position = data.behaviours->FindEnemyAi(entity.type);
+    // DispatchEnemyAI with d1 = 4 (RunEnemyAI_B): a type not in EnemyTable runs OnTick there, then
+    // RunEnemyAI_B's own bra j_j_OnTick runs it again
+    const auto tick = [&] {
+        try
+        {
+            AiOnTick(index);
+        }
+        catch (const std::exception& e)
+        {
+            c.state.stopped = Stop::FAULT;
+            Log(c.program.Describe(c.state.ptr) + " (behaviour command $2B): " + e.what() + ": the entity's script stops there (first: " +
+                    Name(index) + ")",
+                "ai b tick");
+        }
+    };
+    if (!position)
+    {
+        tick();
+        tick();
+        return Flow::END_TICK;
+    }
+    const std::string& routine = RoutineName(*position);
+    script::ScriptSession* scripts = session.scripts;
+    script::ScriptHost* host = scripts ? scripts->Get() : nullptr;
+    if (!host || !host->HasAi(routine))
+    {
+        // (CB7, the interim, for EnemyTable types only) The B routine isn't run: IF_HURT cleared,
+        // so the next hit lands, and the entity stands on the record (the A routine's interim runs
+        // nothing until it is hurt again)
+        journal.Body(c.bodies, static_cast<std::size_t>(c.self));
+        c.Body().interact = static_cast<uint8_t>(c.Body().interact & ~SpriteBody::IF_HURT);
+        Log(c.program.Describe(c.state.ptr) + " runs enemy AI routine " + routine + "'s B routine, which the engine " +
+                (!host ? std::string("can't run (no Lua)") : std::string("has no body for yet")) +
+                ": until it has, IF_HURT is cleared there and the entity stands (first: " + Name(index) + ")",
+            "ai b " + routine);
+        return Flow::END_TICK;
+    }
+    EngineWorld world(c);
+    ++ai_depth;
+    const script::ScriptHost::Outcome outcome =
+        host->CallAi(routine, script::ScriptHost::AiEntry::RESET, world, static_cast<int>(index));
+    --ai_depth;
+    using Kind = script::ScriptHost::Outcome::Kind;
+    if (outcome.kind == Kind::NOT_MET)
+    {
+        // A mod's routine out of the frame's total (limits.dispatch): not run this frame. $2B doesn't
+        // move the script on, so the next frame's tick reaches it again (as RunAi's: it stands)
+        return Flow::END_TICK;
+    }
+    if (outcome.kind != Kind::MET)
+    {
+        c.state.stopped = Stop::FAULT;
+        Log("Enemy AI " + routine + "'s B routine (behaviour command $2B) failed: " + outcome.message +
+                ": the entity's script stops there (first: " + Name(index) + ")",
+            "ai b fault " + routine);
+        return Flow::END_TICK;
+    }
+    tick();
+    return Flow::END_TICK;
+}
+
+BehaviourProgram::WalkResult EntityBehaviours::WalkLock(uint32_t from, WalkMode mode, uint32_t features,
+                                                       const InputPlaybackRules& rules, uint32_t target) const
+{
+    using Step = BehaviourProgram::WalkStep;
+    if (!HasData())
+    {
+        return {};
+    }
+    const BehaviourProgram& program = data.behaviours->program;
+    const auto ends_live = [&rules](std::size_t k) {
+        return k < rules.sequences.size() && !rules.sequences[k].steps.empty() && !rules.sequences[k].steps.back().IsHold();
+    };
+    const auto holds = [&rules](std::size_t k) {
+        return k < rules.sequences.size() && !rules.sequences[k].steps.empty() && rules.sequences[k].steps.back().IsHold();
+    };
+    return program.Walk(from, [&](uint32_t at) {
+        if (mode == WalkMode::REACH && at == target)
+        {
+            return Step::RELEASE;
+        }
+        const uint8_t cmd = program.GetByte(at);
+        const BehaviourProgram::Command* command = program.GetCommand(cmd);
+        if (!handlers[cmd] || !command)
+        {
+            return Step::STOP;
+        }
+        const std::string& name = command->name;
+        const uint8_t param = program.GetByte(at + 1);
+        // A cutscene: what it does to the lock (none run: it stops there, as an unbound command)
+        if (name == "StartLoCutscene" || name == "StartHiCutscene")
+        {
+            const uint16_t cutscene = static_cast<uint16_t>((name == "StartHiCutscene" ? 0x100 : 0) + param);
+            return cutscene_host.lock ? cutscene_host.lock(cutscene, mode) : Step::STOP;
+        }
+        // DespawnEntity parks it; Pause 0 (a command word of 0) halts it there for good
+        if (name == "DespawnEntity" || (name == "Pause" && param == 0))
+        {
+            return Step::STOP;
+        }
+        if (name == "WaitForCondition")
+        {
+            const cond::Compiled* condition = conditions->Find(param);
+            if (!condition || (!condition->condition->lua && (condition->features & ~features) != 0))
+            {
+                return Step::STOP;
+            }
+            return Step::GO;
+        }
+        if (mode == WalkMode::REACH)
+        {
+            return Step::GO;
+        }
+        if (name == "ResetPlayback")
+        {
+            return Step::RELEASE;
+        }
+        const bool lock = name == "LockPlayerInput";
+        if (lock || name == "PlaybackInput")
+        {
+            const std::size_t k = lock ? rules.lock : (param >= 0x80 ? 0 : param);
+            if (ends_live(k))
+            {
+                return Step::RELEASE;
+            }
+            return holds(k) && mode == WalkMode::TAKEOVER ? Step::RELEASE : Step::GO;
+        }
+        return Step::GO;
+    });
+}
+
+EntityBehaviours::Flow EntityBehaviours::StartCutscene(Context& c, uint16_t cutscene)
+{
+    const std::size_t index = static_cast<std::size_t>(c.self - 1);
+    std::string why;
+    if (!cutscene_host.check)
+    {
+        why = "the engine runs no cutscenes here";
+    }
+    else if (ai_depth > 0)
+    {
+        // Inside an enemy AI's call (its OnTick): the frame can't be held there
+        why = "it starts inside an enemy AI's tick, where the engine can't hold the frame";
+    }
+    else
+    {
+        why = cutscene_host.check(cutscene, index);
+    }
+    if (why.empty())
+    {
+        c.Suspend(cutscene);
+        return Flow::SUSPEND;
+    }
+    // As an unbound command: the script stops on the record for good, nothing of the cutscene run
+    c.state.stopped = Stop::UNSUPPORTED;
+    char name[16];
+    std::snprintf(name, sizeof(name), "%03u", static_cast<unsigned>(cutscene));
+    Log(c.program.Describe(c.state.ptr) + " starts Cutscene" + name + ", which the engine doesn't run yet (" + why +
+            "): each entity's script stops there (first: " + Name(index) + ")",
+        "cutscene " + std::to_string(c.state.ptr) + " " + std::to_string(cutscene));
+    return Flow::END_TICK;
+}
+
+EntityBehaviours::Flow EntityBehaviours::PrintText(Context& c)
+{
+    // ReloadTextbox, then PrintStringInstantly of main string BehavParam << 8 | the record's third
+    // byte, then LoadNextCmd(3) and ProcessNextCmd: the session's (Suspended, Kind::PRINT_TEXT)
+    const std::size_t index = static_cast<std::size_t>(c.self - 1);
+    const auto id = static_cast<uint16_t>((c.state.param << 8) | c.program.GetByte(c.state.ptr + 2));
+    std::string why = print_text_check ? print_text_check() : "the engine has no script textbox here";
+    if (why.empty() && ai_depth > 0)
+    {
+        why = "it runs inside an enemy AI's tick, where the engine can't hold the frame";
+    }
+    if (why.empty())
+    {
+        c.SuspendForText(id);
+        return Flow::SUSPEND;
+    }
+    c.state.stopped = Stop::UNSUPPORTED;
+    Log(c.program.Describe(c.state.ptr) + " prints main string " + std::to_string(id) + ", which the engine doesn't here (" + why +
+            "): each entity's script stops there (first: " + Name(index) + ")",
+        "print text " + std::to_string(c.state.ptr));
+    return Flow::END_TICK;
+}
+
+void EntityBehaviours::Watch(std::size_t index, uint32_t at)
+{
+    watch = Watched{index, at, index < entities.size() ? entities[index].state.ptr : 0, 0};
 }
 
 bool EntityBehaviours::IsFlagSet(uint16_t flag)
@@ -1021,9 +2431,10 @@ std::string EntityBehaviours::Describe(std::size_t index) const
     {
         text += " (halted)";
     }
-    if (entity.InitiallyHostile() && entity.enemy_ai)
+    if (entity.InitiallyHostile() && data.behaviours->FindEnemyAi(entity.type))
     {
-        text += " (enemy AI: stands)";
+        const auto position = data.behaviours->FindEnemyAi(entity.type);
+        text += " (enemy AI " + RoutineName(*position) + (entity.ai_stopped ? ": stopped, it stands)" : ")");
     }
     if (state.stopped != Stop::NONE)
     {

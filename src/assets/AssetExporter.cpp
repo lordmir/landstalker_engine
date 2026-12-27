@@ -6,6 +6,8 @@
 #include "ScriptFiles.h"
 
 #include <landstalker/main/ScriptData.h>
+#include <landstalker/dialogue/Dialogue.h>
+#include <landstalker/enemy_ai/EnemyAi.h>
 #include <landstalker/2d_maps/Tilemap2DRLE.h>
 #include <landstalker/3d_maps/RoomToYaml.h>
 #include <landstalker/3d_maps/Tilemap3D.h>
@@ -588,6 +590,7 @@ void AssetExporter::Export(const FileSink& output) const
     ExportManifest(sink);
     ExportStrings(sink);
     ExportGraphics(sink);
+    ExportEffectGraphics(sink);
 
     const auto rd = GetRoomData();
     // GetTilesets(), not GetAllTilesets(), which adds the intro's font
@@ -615,10 +618,15 @@ void AssetExporter::Export(const FileSink& output) const
     ExportEntities(sink);
     ExportEntitySpawnRules(sink);
     ExportPhysicsRules(sink);
+    ExportInputPlayback(sink);
     ExportEquipmentRules(sink);
     ExportBehaviours(sink);
     ExportEnemyAiTypes(sink);
+    ExportEnemyAiBodies(sink);
+    ExportCombatRules(sink);
+    ExportFridayRules(sink);
     ExportBehaviourCodeRules(sink);
+    ExportPlayerActionRules(sink);
 
     // Every map, whether a room uses it or not (from a ROM, every map is used)
     for (const auto& [name, entry] : rd->GetMaps())
@@ -635,6 +643,9 @@ void AssetExporter::Export(const FileSink& output) const
     ExportRoomEffects(sink);
     ExportTileSwapRules(sink);
     ExportRoomActions(sink);
+    ExportItemUse(sink);
+    ExportCutscenes(sink);
+    ExportDialogue(sink);
     ExportViewMasks(sink);
 
     ExportSound(sink);
@@ -642,6 +653,7 @@ void AssetExporter::Export(const FileSink& output) const
 
     ExportGameState(sink);
     ExportFlagNames(sink);
+    ExportDebugMenu(sink);
 
     // The archive's Lua (engine only: a ROM holds none), its manifest with no modules
     sink(ScriptFiles::MANIFEST, ToBytes(ScriptFiles::DefaultManifest()));
@@ -653,6 +665,11 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
     if (path == "manifest.yaml")
     {
         ExportManifest(sink);
+        return true;
+    }
+    if (StartsWith(path, "dialogue/") || path == Landstalker::Dialogue::ARTICLES_FILE)
+    {
+        ExportDialogue(sink);
         return true;
     }
     if (StartsWith(path, "strings/"))
@@ -681,6 +698,11 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
         ExportFlagNames(sink);
         return true;
     }
+    if (path == "state/debug_menu.yaml")
+    {
+        ExportDebugMenu(sink);
+        return true;
+    }
     if (path == ScriptFiles::MANIFEST)
     {
         sink(ScriptFiles::MANIFEST, ToBytes(ScriptFiles::DefaultManifest()));
@@ -689,6 +711,11 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
     if (StartsWith(path, "graphics/fonts/") || StartsWith(path, "graphics/tilemaps/"))
     {
         ExportGraphics(sink);
+        return true;
+    }
+    if (StartsWith(path, "graphics/effects/"))
+    {
+        ExportEffectGraphics(sink);
         return true;
     }
     for (const auto& bitmap : BITMAPS)
@@ -757,6 +784,11 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
                     ExportSpritePalettes(sink);
                     return true;
                 }
+            }
+            if (StartsWith(*name, RomLabels::Sprites::PALETTE_PROJECTILE_1 + "_"))
+            {
+                ExportSpritePalettes(sink);
+                return true;
             }
         }
         GetRoomData();
@@ -829,6 +861,16 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
         ExportRoomActions(sink);
         return true;
     }
+    if (path.compare(0, 6, "items/") == 0)
+    {
+        ExportItemUse(sink);
+        return true;
+    }
+    if (path.compare(0, 10, "cutscenes/") == 0)
+    {
+        ExportCutscenes(sink);
+        return true;
+    }
     if (path == Landstalker::ViewMasks::ARCHIVE_FILE)
     {
         ExportViewMasks(sink);
@@ -868,6 +910,11 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
         ExportPhysicsRules(sink);
         return true;
     }
+    if (path == "entities/input_playback.yaml")
+    {
+        ExportInputPlayback(sink);
+        return true;
+    }
     if (path == "entities/equipment.yaml")
     {
         ExportEquipmentRules(sink);
@@ -876,6 +923,26 @@ bool AssetExporter::Produce(const std::string& path, const FileSink& sink) const
     if (path == "entities/enemy_ai.yaml")
     {
         ExportEnemyAiTypes(sink);
+        return true;
+    }
+    if (path.rfind("entities/enemy_ai/", 0) == 0)
+    {
+        ExportEnemyAiBodies(sink);
+        return true;
+    }
+    if (path == "entities/combat.yaml")
+    {
+        ExportCombatRules(sink);
+        return true;
+    }
+    if (path == "entities/friday.yaml")
+    {
+        ExportFridayRules(sink);
+        return true;
+    }
+    if (path == "entities/player_actions.yaml")
+    {
+        ExportPlayerActionRules(sink);
         return true;
     }
     if (path == "entities/behaviour_rules.yaml")
@@ -1262,6 +1329,127 @@ void AssetExporter::ExportRoomActions(const FileSink& sink) const
         ToBytes(header + scd->GetRoomActionsYaml(Landstalker::RoomActions::Names::Default(names))));
 }
 
+void AssetExporter::ExportItemUse(const FileSink& sink) const
+{
+    // liblandstalker reads the item-use module by code shape (ItemUseCode.h): a module it can't
+    // read stops the export
+    const auto scd = game_data->GetScriptData();
+    if (!scd)
+    {
+        const auto it = load_errors.find("ScriptData");
+        throw std::runtime_error("The item use can't be read" + (it == load_errors.end() ? std::string{} : ": " + it->second));
+    }
+    if (!scd->GetItemUseData())
+    {
+        throw std::runtime_error("The item use can't be read: " + scd->GetItemUseDataError());
+    }
+    // The rooms by their rooms.yaml names (ExportRoomList)
+    const auto& rooms = GetRoomData()->GetRoomlist();
+    std::map<std::string, int64_t> indices;
+    for (std::size_t i = 0; i < rooms.size(); ++i)
+    {
+        indices.emplace(rooms[i]->name, static_cast<int64_t>(i));
+    }
+    Landstalker::ItemUse::RoomNames names;
+    names.name = [&rooms](int64_t room) -> std::optional<std::string>
+    {
+        return room >= 0 && room < static_cast<int64_t>(rooms.size()) ? std::optional<std::string>(rooms[room]->name) : std::nullopt;
+    };
+    names.index = [&indices](const std::string& name) -> std::optional<int64_t>
+    {
+        const auto it = indices.find(name);
+        return it == indices.cend() ? std::nullopt : std::optional<int64_t>(it->second);
+    };
+    for (const auto& [path, text] : scd->GetItemUseYaml(Landstalker::ItemUse::Names::Default(names)))
+    {
+        sink(path, ToBytes(text));
+    }
+}
+
+void AssetExporter::ExportDialogue(const FileSink& sink) const
+{
+    // liblandstalker reads the script modules by code shape (DialogueCode.h): modules it can't
+    // read stop the export
+    const auto scd = game_data->GetScriptData();
+    if (!scd)
+    {
+        const auto it = load_errors.find("ScriptData");
+        throw std::runtime_error("The dialogue scripts can't be read" + (it == load_errors.end() ? std::string{} : ": " + it->second));
+    }
+    if (!scd->GetDialogueData())
+    {
+        throw std::runtime_error("The dialogue scripts can't be read: " + scd->GetDialogueDataError());
+    }
+    // The rooms by their rooms.yaml names (ExportRoomList); the strings' text and the names as
+    // comments
+    const auto& rooms = GetRoomData()->GetRoomlist();
+    std::map<std::string, int64_t> indices;
+    for (std::size_t i = 0; i < rooms.size(); ++i)
+    {
+        indices.emplace(rooms[i]->name, static_cast<int64_t>(i));
+    }
+    Landstalker::Dialogue::RoomNames room_names;
+    room_names.name = [&rooms](int64_t room) -> std::optional<std::string>
+    {
+        return room >= 0 && room < static_cast<int64_t>(rooms.size()) ? std::optional<std::string>(rooms[room]->name) : std::nullopt;
+    };
+    room_names.index = [&indices](const std::string& name) -> std::optional<int64_t>
+    {
+        const auto it = indices.find(name);
+        return it == indices.cend() ? std::nullopt : std::optional<int64_t>(it->second);
+    };
+    auto names = Landstalker::Dialogue::Names::Default(room_names);
+    const auto sd = game_data->GetStringData();
+    const auto text = [sd](StringData::Type type) {
+        return [sd, type](int64_t id) -> std::optional<std::string>
+        {
+            if (!sd || id < 0 || static_cast<std::size_t>(id) >= sd->GetStringCount(type))
+            {
+                return std::nullopt;
+            }
+            return wstr_to_utf8(sd->GetString(type, static_cast<std::size_t>(id)));
+        };
+    };
+    names.string = text(StringData::Type::MAIN);
+    names.character = text(StringData::Type::NAMES);
+    names.special_character = text(StringData::Type::SPECIAL_NAMES);
+    names.item = text(StringData::Type::ITEM_NAMES);
+    for (const auto& [path, yaml] : scd->GetDialogueYaml(names))
+    {
+        sink(path, ToBytes(yaml));
+    }
+}
+
+void AssetExporter::ExportCutscenes(const FileSink& sink) const
+{
+    // liblandstalker reads the cutscene module by statement templates (CutsceneCode.h): a module it
+    // can't read stops the export. Every handler is one file, by its index (CutsceneNNN.yaml,
+    // decimal), and the module's shared subroutines one more (helpers.yaml); the dialogue ids'
+    // comments are the cutscene dialogue scripts' labels
+    const auto scd = game_data->GetScriptData();
+    if (!scd)
+    {
+        const auto it = load_errors.find("ScriptData");
+        throw std::runtime_error("The cutscenes can't be read" + (it == load_errors.end() ? std::string{} : ": " + it->second));
+    }
+    if (!scd->GetCutsceneData())
+    {
+        throw std::runtime_error("The cutscenes can't be read: " + scd->GetCutsceneDataError());
+    }
+    Landstalker::Cutscenes::Names names;
+    names.dialogue = [](int64_t id) -> std::optional<std::string>
+    {
+        const auto label = Landstalker::Labels::Get(Landstalker::Labels::C_CUTSCENE_SCRIPT, static_cast<int>(id));
+        return label ? std::optional<std::string>(Landstalker::wstr_to_utf8(*label)) : std::nullopt;
+    };
+    const auto& set = *scd->GetCutsceneData();
+    for (const auto& c : set.cutscenes)
+    {
+        sink(Landstalker::Cutscenes::FileName(c.index), ToBytes(Landstalker::Cutscenes::ToYaml(c, names)));
+    }
+    sink(Landstalker::Cutscenes::HELPERS_FILE, ToBytes(Landstalker::Cutscenes::HelpersToYaml(set.helpers, names)));
+}
+
 void AssetExporter::ExportViewMasks(const FileSink& sink) const
 {
     // Not the game's data (it never needs it): liblandstalker's list for the game's rooms, each room
@@ -1445,6 +1633,19 @@ void AssetExporter::ExportSpritePalettes(const FileSink& sink) const
         const auto& entry = spd->GetHiPalette(i);
         ExportPalette(sink, FileName("Sprite palette", entry->GetName()), *entry->GetData());
     }
+    // The projectiles' glows (ProjectilePalette1, LoadProjectilePalette's entries by d0 - 1), each
+    // with its slots, 8-9 (line 3's; the routine also writes them to line 1's 13-14).
+    // liblandstalker names them ProjectilePalette1:0, ...; ':' can't be in a file name.
+    for (uint8_t i = 0; i < spd->GetProjectile1PaletteCount(); ++i)
+    {
+        ExportPalette(sink, RomLabels::Sprites::PALETTE_PROJECTILE_1 + "_" + std::to_string(i), *spd->GetProjectile1Palette(i)->GetData());
+    }
+    // (CB12B) LoadPal3Low's colours (ProjectilePalette2: Gola's fireballs' glow), with its slots,
+    // 2-5 (line 3's)
+    if (spd->GetProjectile2PaletteCount() > 0)
+    {
+        ExportPalette(sink, RomLabels::Sprites::PALETTE_PROJECTILE_2, *spd->GetProjectile2Palette(0)->GetData());
+    }
 }
 
 void AssetExporter::ExportEntities(const FileSink& sink) const
@@ -1529,6 +1730,26 @@ void AssetExporter::ExportPhysicsRules(const FileSink& sink) const
             ", which doesn't exist");
     }
     sink("entities/physics.yaml", ToBytes(WithNewline(spd->GetPhysicsRulesYaml())));
+}
+
+void AssetExporter::ExportInputPlayback(const FileSink& sink) const
+{
+    // liblandstalker reads the table from its bytes and the uses from the code that plays it:
+    // without the uses (a game whose code isn't the original's there) nothing says what the doors,
+    // the ice, the recoil and the lock play
+    const auto spd = GetSpriteData();
+    if (!spd->GetInputPlaybackUses())
+    {
+        throw std::runtime_error("The input playback's uses can't be read: " + spd->GetInputPlaybackUsesError());
+    }
+    sink("entities/input_playback.yaml", ToBytes(
+        "# The input playback (InputPlayback, playbackinput.asm): scripted pad input that replaces the whole pad while it\n"
+        "# runs (ProcessControlScript, gameloop.asm:69-106). A step holds its buttons for `frames` frames (its timer); a\n"
+        "# sequence's last step holds them frames - 1, and its last frame reads the pad again. hold: true keeps the\n"
+        "# buttons until something stops the playback (ResetPlayback, a cutscene action, a door, a recoil). Buttons: up\n"
+        "# down left right a b c. Each sequence's comment names what plays it: uses (read only, from the code) and the\n"
+        "# behaviour scripts (B<id>) with a PlaybackInput of it or a LockPlayerInput.\n" +
+        WithNewline(spd->GetInputPlaybackYaml())));
 }
 
 void AssetExporter::ExportRoomMusic(const FileSink& sink) const
@@ -1826,7 +2047,101 @@ void AssetExporter::ExportEnemyAiTypes(const FileSink& sink) const
     {
         throw std::runtime_error("The enemy AI types can't be read: " + spd->GetEnemyAiTypesError());
     }
+    if (!spd->GetEnemyAiRoutines())
+    {
+        throw std::runtime_error("The enemy AI routines can't be read: " + spd->GetEnemyAiRoutinesError());
+    }
     sink("entities/enemy_ai.yaml", ToBytes(WithNewline(spd->GetEnemyAiTypesYaml())));
+}
+
+void AssetExporter::ExportEnemyAiBodies(const FileSink& sink) const
+{
+    // (API 10) Each ported module's values, read from the release's code by its template
+    // (liblandstalker refuses code that isn't the template's, naming the routine, the address or
+    // line and the first line that differs), and its canonical body, which the archive mirrors
+    const auto spd = GetSpriteData();
+    const auto& params = spd->GetEnemyAiParams();
+    if (!params)
+    {
+        throw std::runtime_error("The enemy AI's values can't be read: " + spd->GetEnemyAiParamsError());
+    }
+    for (const std::string& module : Landstalker::EnemyAi::Modules())
+    {
+        const auto found = params->find(module);
+        if (found == params->end())
+        {
+            throw std::runtime_error("The enemy AI's values can't be read: " + module + " has none");
+        }
+        sink("entities/enemy_ai/" + module + ".yaml", ToBytes(WithNewline(spd->GetEnemyAiParamsYaml(module))));
+        sink("entities/enemy_ai/" + module + ".lua", ToBytes(Landstalker::EnemyAi::CanonicalBody(module)));
+    }
+}
+
+void AssetExporter::ExportCombatRules(const FileSink& sink) const
+{
+    // liblandstalker reads them from the combat routines' code: without them nothing says how an
+    // enemy's stats decode, nor (from CB3 on) how combat runs
+    const auto spd = GetSpriteData();
+    if (!spd->GetCombatRules())
+    {
+        throw std::runtime_error("The combat rules can't be read: " + spd->GetCombatRulesError());
+    }
+    sink("entities/combat.yaml", ToBytes(WithNewline(spd->GetCombatRulesYaml())));
+}
+
+void AssetExporter::ExportFridayRules(const FileSink& sink) const
+{
+    // liblandstalker reads them from UpdateFridayAnimation's code and her paths: without them
+    // nothing says how she flies (revives, cutscenes)
+    const auto spd = GetSpriteData();
+    if (!spd->GetFridayRules())
+    {
+        throw std::runtime_error("Friday's rules can't be read: " + spd->GetFridayRulesError());
+    }
+    sink("entities/friday.yaml", ToBytes(WithNewline(spd->GetFridayRulesYaml())));
+}
+
+void AssetExporter::ExportPlayerActionRules(const FileSink& sink) const
+{
+    // liblandstalker reads them from the action button routines' code: without them the player's
+    // probes, chests and talk have nothing to run by
+    const auto spd = GetSpriteData();
+    if (!spd->GetPlayerActionRules())
+    {
+        throw std::runtime_error("The player action rules can't be read: " + spd->GetPlayerActionRulesError());
+    }
+    sink("entities/player_actions.yaml", ToBytes(WithNewline(spd->GetPlayerActionRulesYaml())));
+}
+
+void AssetExporter::ExportDebugMenu(const FileSink& sink) const
+{
+    // liblandstalker reads it from misc/debugmenu.asm's routines and lists: without it the debug
+    // menu has nothing to show
+    const auto spd = GetSpriteData();
+    if (!spd->GetDebugMenu())
+    {
+        throw std::runtime_error("The debug menu can't be read: " + spd->GetDebugMenuError());
+    }
+    sink("state/debug_menu.yaml", ToBytes("# The debug menu (misc/debugmenu.asm), read-only: the code's\n" + WithNewline(spd->GetDebugMenuYaml())));
+}
+
+void AssetExporter::ExportEffectGraphics(const FileSink& sink) const
+{
+    // The charged swords' and coin fall's tiles, and the ailments' icon frames, each a bitmap with
+    // its layout (ExportBitmap's block_layout: how the game stores each 8x8 tile of its blocks)
+    const auto gd = game_data->GetGraphicsData();
+    for (const auto& [folder, entries] : { std::pair{ "graphics/effects/sword/", gd->GetSwordEffects() },
+                                           std::pair{ "graphics/effects/status/", gd->GetStatusEffects() } })
+    {
+        if (entries.empty())
+        {
+            throw std::runtime_error(std::string("There are no effect graphics for ") + folder);
+        }
+        for (const auto& entry : entries)
+        {
+            ExportBitmap(sink, folder + FileName("Effect graphics", entry->GetName()), *entry->GetData(), nullptr, "");
+        }
+    }
 }
 
 void AssetExporter::ExportBehaviourCodeRules(const FileSink& sink) const

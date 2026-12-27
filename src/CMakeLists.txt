@@ -23,20 +23,43 @@ target_include_directories(${CMAKE_PROJECT_NAME}
 # logic, free of SDL (nothing here draws or plays), so the tests (tests/) can run them without a
 # window. Linked by the engine and its tests.
 add_library(dds520_core STATIC
+    ActionSequence.cpp
+    DebugMenu.cpp
+    dialogue/ScriptRunner.cpp
+    dialogue/TextPrinter.cpp
+    cutscenes/CutsceneDialogue.cpp
+    cutscenes/CutsceneRunner.cpp
+    combat/Faint.cpp
+    combat/EnemyDamage.cpp
+    combat/PlayerDamage.cpp
+    combat/Status.cpp
+    combat/Spawn.cpp
+    combat/Quake.cpp
+    combat/ScreenShake.cpp
+    ControllerEntropy.cpp
+    ControllerPlayback.cpp
     EntityPlacement.cpp
+    friday/Friday.cpp
     InventoryModel.cpp
+    items/ItemUseRunner.cpp
     PaletteAnimator.cpp
     Player.cpp
     PlayerAnimation.cpp
     RoomEntities.cpp
     EntityBehaviours.cpp
+    BehaviourCarry.cpp
     BehaviourCommands.cpp
     BehaviourStateCommands.cpp
     BehaviourConditions.cpp
+    BehaviourPlayback.cpp
+    PlaybackGuard.cpp
+    PlayerActions.cpp
     TickJournal.cpp
     EngineWorld.cpp
     LuaConditions.cpp
     RoomExits.cpp
+    RoomCutscenes.cpp
+    RoomDialogue.cpp
     RoomSession.cpp
     rooms/RoomActions.cpp
     rooms/SpawnWorld.cpp
@@ -52,6 +75,16 @@ if(NOT MSVC)
     target_compile_options(dds520_core PRIVATE -Wall -Wextra)
 endif()
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE dds520_core)
+
+# dds520_clock: the sound driver as the game's code waits on it (MusicClock: a silent Cube driver),
+# free of SDL: the engine's, and the scenario harness's
+add_library(dds520_clock STATIC DriverClock.cpp)
+target_include_directories(dds520_clock PUBLIC .)
+target_link_libraries(dds520_clock PUBLIC dds520_assets PRIVATE cube_audio_driver)
+if(NOT MSVC)
+    target_compile_options(dds520_clock PRIVATE -Wall -Wextra)
+endif()
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE dds520_clock)
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Audio.cpp

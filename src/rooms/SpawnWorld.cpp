@@ -287,7 +287,7 @@ void SpawnWorld::Write(world::Story story, int64_t value)
 {
     if (story == world::Story::PLAYBACK)
     {
-        SetPlayback(static_cast<uint16_t>(value));
+        WritePlayback(static_cast<uint16_t>(value), PlaybackWriter::LUA);
         return;
     }
     Story().Write(story, value);
@@ -343,6 +343,50 @@ std::string SpawnWorld::TypeName(int type) const
     return parts.story ? parts.story->TypeName(type) : std::string();
 }
 
+world::World::FridayView SpawnWorld::ReadFriday() const
+{
+    if (!parts.story)
+    {
+        throw world::Unsupported{world::GAME_STATE};
+    }
+    return parts.story->ReadFriday();
+}
+
+world::World::PlaybackView SpawnWorld::ReadPlayback() const
+{
+    if (!parts.story)
+    {
+        throw world::Unsupported{world::PLAYBACK};
+    }
+    PlaybackView view = parts.story->ReadPlayback();
+    // A write here keeps the offset (and so the sequence and step): only its owner is this world's
+    if (playback_writer != PlaybackWriter::NONE)
+    {
+        view.owner = playback_writer == PlaybackWriter::LUA ? "lua" : "room";
+    }
+    return view;
+}
+
+std::vector<std::vector<world::World::PlaybackStep>> SpawnWorld::PlaybackSequences() const
+{
+    if (!parts.story)
+    {
+        throw world::Unsupported{world::PLAYBACK};
+    }
+    return parts.story->PlaybackSequences();
+}
+
+void SpawnWorld::PlayInput(uint32_t)
+{
+    throw std::invalid_argument("game.play_input is called in a frame (room_load, frame, a condition), not as the room's entities spawn");
+}
+
+void SpawnWorld::LockPlayerInput()
+{
+    throw std::invalid_argument(
+        "game.lock_player_input is called in a frame (room_load, frame, a condition), not as the room's entities spawn");
+}
+
 std::string SpawnWorld::Describe(int body) const
 {
     if (body == world::PLAYER)
@@ -379,7 +423,10 @@ void SpawnWorld::RollBack(std::size_t mark)
         {
         case Undo::Kind::RECORD: parts.records[undo.slot] = std::move(undo.record); break;
         case Undo::Kind::FLAG: parts.state->flags.Set(undo.flag, undo.was_set); break;
-        case Undo::Kind::PLAYBACK: *parts.playback = undo.playback; break;
+        case Undo::Kind::PLAYBACK:
+            *parts.playback = undo.playback;
+            playback_writer = undo.writer;
+            break;
         }
         journal.pop_back();
     }
@@ -404,14 +451,15 @@ void SpawnWorld::SetFacing(int slot, int facing)
     SpawnRecord& r = Change(slot);
     r.facing = static_cast<uint8_t>((facing & 3) << FACING_SHIFT);
     r.pose_refresh = true;
-    // _initAmbush (loadroomsprites.asm:303-307): move.b #$40,CombatFlags (CF_ALT_ANIM_BANK, which
-    // RoomEntities keeps as alt_bank: of the record's bits, none)
+    // _initAmbush (loadroomsprites.asm:303-307): move.b #$10,AIState; move.b #$40,CombatFlags
+    // (CF_ALT_ANIM_BANK alone, which RoomEntities also keeps as alt_bank)
     if (parts.rules)
     {
         const auto special = parts.rules->spawn_poses.find(r.graphic);
         if (special != parts.rules->spawn_poses.end() && !special->second.flip_with_facing)
         {
-            r.combat = 0;
+            r.ai_state = SpriteBody::AI_STATE_AMBUSH;
+            r.combat = SpriteBody::CF_ALT_ANIM_BANK;
         }
     }
 }
@@ -470,6 +518,11 @@ void SpawnWorld::Retype(int slot, const Cond::Retype& retype)
 
 void SpawnWorld::SetPlayback(uint16_t word)
 {
+    WritePlayback(word, PlaybackWriter::ROOM);
+}
+
+void SpawnWorld::WritePlayback(uint16_t word, PlaybackWriter by)
+{
     if (!parts.playback)
     {
         throw world::Unsupported{world::PLAYBACK};
@@ -477,8 +530,10 @@ void SpawnWorld::SetPlayback(uint16_t word)
     Undo undo;
     undo.kind = Undo::Kind::PLAYBACK;
     undo.playback = *parts.playback;
+    undo.writer = playback_writer;
     journal.push_back(std::move(undo));
     *parts.playback = word;
+    playback_writer = by;
 }
 
 void SpawnWorld::WriteSpawn(int body, world::SpawnField field, int64_t value)

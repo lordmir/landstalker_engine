@@ -364,7 +364,9 @@ namespace
         }
 
         // Whole frames of the sprites' part of the game loop (:33-:41), with the player's gravity or a
-        // rise of their jump at :30, the pending hit reset each frame as the engine does (minor 8)
+        // rise of their jump at :30, the pending hit cleared each frame on both sides, so that each
+        // frame's comparison sees that frame's hits (the game keeps it until ProcessPlayerDamage takes
+        // it at :42, which the clear stands in for)
         {
             reset();
             std::string mismatch;

@@ -1,0 +1,49 @@
+# EB fix-up (review F-C): S-EB-3's tick, without its failure: the control that its writes are made.
+# Room247's ghost generator (slot 1) runs a mod body (files:) whose first tick spawns a small
+# fireball (a new slot 8: the room's sprites 8 from frame 0), writes CRAM line 0's colour 0
+# ($0EEE), AnimCtrl with AC_FRAME_DIRTY ($83) and RepeatPtr's high word ($1234), and returns: all
+# of it stays (AC_FRAME_DIRTY until the frame's UpdateSpriteFrame takes it: enemy_ai_engine_test
+# reads it the same frame, CheckFailuresUndoTheKit). The engine's alone (model: false: the model has
+# no mod bodies).
+id: S-EB-4-kit-writes-stay
+name: An AI tick's spawn, CRAM, AnimCtrl and RepeatPtr writes stay
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 247
+seed: 1
+player: {x: 344, y: 376, z: 64, facing: NE}
+health: 0x6000
+max_health: 0x6000
+model: false
+files:
+  entities/enemy_ai/GhostGen.lua: |
+    -- ai_api: 14
+    local P = ...
+    local function reset(e)
+        e:load_behaviour(P.stand.behaviour)
+        e.hurt = false
+    end
+    local function tick(e)
+        e.speed = 0
+        if DONE then return end
+        DONE = true
+        local ok, s = e:spawn_projectile(1, 0x100)
+        assert(ok and s.slot == 7, 'the fireball takes a new slot')
+        ai.write_cram(0, 0x0EEE)
+        e.anim_ctrl = 0x83
+        e.repeat_word = 0x1234
+        assert(entity(7).x ~= nil and e.repeat_word == 0x1234 and e.frame_dirty, 'the writes are there until the failure')
+    end
+    return ai.define("GhostGen", {tick = tick, reset = reset})
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+watch: {ai: true, boss: true}
+expect:
+  - {field: frames, equals: 4}
+  - {field: slots, from: 0, to: 3, equals: 8}
+  - {field: ai.bodies, from: 0, to: 3, equals: 8}
+  - {field: ai.entities, from: 0, to: 3, equals: 8}
+  - {field: ai.8.sprite, from: 0, equals: 103}
+  - {field: cram.0, from: 0, to: 3, equals: 0x0EEE}
+  - {field: ai.1.repeat_word, from: 0, to: 3, equals: 0x1234}
+  - {field: ai.1.anim_ctrl, from: 0, to: 3, equals: 3}

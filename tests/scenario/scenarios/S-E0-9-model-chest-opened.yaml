@@ -1,0 +1,22 @@
+# E0: the model keeps the chests opened as the engine does, and each chest's ChestIndex
+# (LookupChestContents: RoomChestOffsets' byte for the room plus the chests before it). Room657 is
+# the refill room (player_actions.yaml chest.refill_room: the crypt's bogus chests): its opened
+# chests are closed again as it loads (_chkChest's bclr, loadroomsprites.asm:261-264), so with every
+# chest opened in the new game (chests: all) its invisible cube's Behaviour352 (WaitForCondition 55,
+# AnyChestOpened1to4: entities 0-3, its four chests, any with its chest's flag; then SetFlag 8) waits
+# on: its chests' flags clear, every other chest's set. The model, its chests at ChestIndex 0 (no
+# index in the snapshot), read chest 0's flag (set) and ran on.
+id: S-E0-9-model-chest-opened
+name: The refill room's chests close as it loads, on the model too
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 657
+chests: all
+player: {x: 424, y: 296, z: 0, facing: NE}
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+watch:
+  flags: [0x008]
+expect:
+  - {field: flag.0x008, from: 0, to: 2, equals: 0}
+  - {field: slot5.offset, from: 0, to: 2, equals: 0}

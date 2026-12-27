@@ -1,0 +1,42 @@
+# CB12A: Miro's fight opens (Room417, the Labyrinth's B3F). Miro (slot 2, type 159, EnemyAI_Miro,
+# code/gamelogic/ai/enemies/miro.asm) on both sides: the engine's Lua body (entities/enemy_ai/Miro.lua)
+# and the model's 68000 run of the release's AI bank. His script (Behaviour832) is the game's without
+# its intro (the walk in, cutscene 327, the music): MakeHostile, RunSpecialAI; the controller (the
+# hidden chest, Behaviour831, slot 1) keeps only its health wait, Sprite2HealthBelow100 (condition
+# 127: the fight's end, cutscene 328), which holds. The player, in armour 0x0B, stands 2.5 cells SE
+# of him. He chases ($10) to the slash's box, and on frame 18 slashes ($26: behaviour 385, the slash
+# pose 15, its windup $100, the strike frame at 4 landing $1E00 from slot 2 with code $42, SND $61,
+# then its recovery and the backstep his script walks); on 74 he chases again (behaviour 6), slashing
+# again at 86. Every frame's slots, poses, hits and sounds must agree with the model; the same in
+# every release.
+id: S-CB12A-5-miro-slash
+name: Miro chases and slashes, backsteps and slashes again (his intro skipped)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 417
+seed: 1
+scripts:
+  831: [{WaitForCondition: {Condition: 127}}, {Pause: {Ticks: 0}}]
+  832: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+player: {x: 368, y: 656, z: 16, facing: NE}
+equip: {armour: 0x0B}
+max_health: 0x6300
+health: 0x6300
+frames: 100
+input:
+  - {frames: 100, buttons: []}
+expect:
+  - {field: frames, equals: 100}
+  - {field: slot2.ai_state, from: 0, to: 17, equals: 16}
+  - {field: slot2.ai_state, from: 18, to: 73, equals: 0x26}
+  - {field: slot2.script, from: 17, values: [384, 385]}
+  - {field: slot2.animation, from: 18, values: [1, 15, 15, 15, 15]}
+  - {field: slot2.frame, from: 21, values: [0, 1]}
+  - {field: slot2.action, from: 18, values: [0, 256, 256, 256, 512]}
+  - {field: slot2.ai_counter, from: 18, values: [0, 1, 2, 3, 4]}
+  - {field: hit_taken, from: 21, values: [none, 7680/2, none]}
+  - {field: hit_taken.code, from: 22, equals: 0x42}
+  - {field: sounds, from: 22, equals: "$61"}
+  - {field: slot2.ai_state, from: 74, to: 85, equals: 16}
+  - {field: slot2.script, from: 74, values: [384, 6]}
+  - {field: slot2.ai_state, from: 86, equals: 0x26}
+  - {field: slot1.param, from: 0, to: 99, equals: 127}

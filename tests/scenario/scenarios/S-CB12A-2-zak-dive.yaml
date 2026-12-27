@@ -1,0 +1,51 @@
+# CB12A: Zak's fight opens (Room492, the mountains' north). Zak (slot 4, type 133, EnemyAI_Zak,
+# code/gamelogic/ai/enemies/zak.asm) on both sides: the engine's Lua body (entities/enemy_ai/Zak.lua)
+# and the model's 68000 run of the release's AI bank. Flag 343 shows him (the room's
+# entity_visibility); his script (Behaviour629) is the game's without its intro (cutscene 253, the
+# walk in, the music): MakeHostile, RunSpecialAI; the controller (Behaviour630, slot 3) keeps only its
+# health wait, Sprite4HealthBelow100_2 (condition 110: the fight's end), which holds. His reset starts
+# the flight up (AIState $20): each frame the counter's step, gravity off, Z and HitBoxZEnd up 4, the
+# wing frame from the counter (QueuedAction (count & $0E) << 7), facing the player (GetDirToPlayer:
+# NW), SND $77; past rise_end ($1F, frame 32) the dive: SND $54, the commit height by random(2) kept
+# in RepeatPtr's high word; then each frame he hangs over the player (SetPosition to the player's X and
+# Y: centre 520,456 from 553,457), falling with gravity, until the player's Z + that height reaches
+# his (frame 52: QueuedAction $300); he lands on 57 (SND $5E, back to the chase, $10) and his blow
+# lands ($F00 from slot 4, SND $61). On frame 149 the leap slash ($24) hits again. Every frame's
+# slots, poses, hits and sounds must agree with the model; the same in every release.
+id: S-CB12A-2-zak-dive
+name: Zak flies up, dives onto the player and leap-slashes (his intro skipped)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 492
+seed: 1
+flags: [343]
+scripts:
+  629: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+  630: [{WaitForCondition: {Condition: 110}}, {Pause: {Ticks: 0}}]
+player: {x: 520, y: 456, z: 160, facing: NE}
+max_health: 0x6300
+health: 0x6300
+frames: 160
+input:
+  - {frames: 160, buttons: []}
+expect:
+  - {field: frames, equals: 160}
+  - {field: slot4.ai_state, from: 0, to: 56, equals: 0x20}
+  - {field: slot4.ai_counter, from: 0, values: [0, 1, 2, 3]}
+  - {field: slot4.ai_counter, from: 32, to: 56, equals: 32}
+  - {field: slot4.z, from: 0, values: [160, 164, 168, 172, 176, 180, 184, 188, 192, 196, 200, 204, 208, 212, 216, 220, 224, 228, 232, 236, 240, 244, 248, 252, 256, 260, 264, 268, 272, 276, 280, 284, 284, 283, 282, 281, 279, 277, 275, 273, 270, 267, 264, 260, 256, 252, 247, 241, 234, 226, 218, 210, 202, 194, 186, 178, 175]}
+  - {field: slot4.z_end, from: 29, values: [315, 319, 323, 323, 322]}
+  - {field: slot4.fall_rate, from: 31, values: [128, 0, 1, 2]}
+  - {field: slot4.action, from: 0, values: [2, 4, 260, 260, 516, 516, 772, 772, 1028, 1028, 1284, 1284, 1540, 1540, 1796, 1796, 4]}
+  - {field: slot4.facing, from: 1, to: 56, equals: 0xC0}
+  - {field: slot4.frame, from: 2, values: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]}
+  - {field: sounds, from: 1, to: 8, equals: "$77"}
+  - {field: sounds, from: 32, values: ["$54", ""]}
+  - {field: slot4.cx, from: 31, values: [553, 553, 520]}
+  - {field: slot4.cy, from: 31, values: [457, 457, 456]}
+  - {field: slot4.action, from: 51, values: [16, 768]}
+  - {field: slot4.ai_state, from: 57, equals: 0x10}
+  - {field: hit_taken, from: 56, values: [none, 3840/4, none]}
+  - {field: sounds, from: 57, equals: "$5E $61"}
+  - {field: slot4.ai_state, from: 148, values: [16, 0x24]}
+  - {field: hit_taken, from: 149, equals: 3840/4}
+  - {field: slot3.param, from: 0, to: 159, equals: 110}

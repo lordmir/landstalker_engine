@@ -1,0 +1,40 @@
+# CB12B: Ifrit's opening, on both sides (the engine's Lua body, the model's 68000 run of the
+# release's AI bank). Room404's Ifrit (slot 2, type 160, EnemyAI_Ifrit, code/gamelogic/ai/enemies/
+# ifrit.asm) opens with the teleport (state $22, invincible): it sinks (ACT 6, then 7), vanishes and
+# on its count's $14 surfaces in a random other pit, the north-east one ($221D: X 552) facing the
+# player, ready on frame 30. The player stands between the pits on its line (Y 472). The single cast
+# (state $23, frame 31): its count's $A throws a medium fireball (frame 41: slot 3, SPR_IFRITFIREBALL,
+# BHVS_PROJECTILE_64 837, a cell ahead, $20 above it), which burns the player on frame 47 ($F00 from
+# slot 3, $61). The spread of three (state $24, frame 52): straight, diagonally right and left (837,
+# 838, 839) on its count's $10 (frame 68: slots 3-5, the first spent one's slot taken again). Every
+# frame's slots, hits and sounds must agree; the same in every release.
+id: S-CB12B-6-ifrit-opening
+name: Ifrit teleports to a pit facing the player, throws one fireball, then a spread of three
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 404
+seed: 1
+player: {x: 496, y: 472, z: 64, facing: SE}
+max_health: 0x6300
+health: 0x6300
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+expect:
+  - {field: frames, equals: 120}
+  - {field: slot2.ai_state, from: 0, to: 29, equals: 0x22}
+  - {field: slot2.combat, from: 0, to: 29, equals: 1}
+  - {field: slot2.cx, from: 14, values: [440, 552]}
+  - {field: slot2.ai_state, from: 30, values: [0x10, 0x23]}
+  - {field: slots, from: 40, values: [2, 3]}
+  - {field: slot3.script, from: 41, equals: 837}
+  - {field: slot3.cx, from: 41, values: [532, 528, 524]}
+  - {field: slot3.z, from: 41, equals: 80}
+  - {field: hit_taken, from: 46, values: [none, 3840/3, none]}
+  - {field: sounds, from: 47, equals: "$61"}
+  - {field: slot2.ai_state, from: 52, to: 67, equals: 0x24}
+  - {field: slots, from: 67, values: [3, 5]}
+  - {field: slot3.script, from: 68, equals: 837}
+  - {field: slot4.script, from: 68, equals: 838}
+  - {field: slot5.script, from: 68, equals: 839}
+  - {field: slot4.cy, from: 68, equals: 452}
+  - {field: slot5.cy, from: 68, equals: 492}

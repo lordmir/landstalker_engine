@@ -1,0 +1,34 @@
+# CB7: a charged Magic Sword swing (equip sword 1, the meter full: the swing primes g_ChargedSword
+# 1). HandleAttack's damage is CalculatePlayerDamageOutput's ($11B at g_RNG 0, as S-BA6-8's
+# Mummy's swing hit would be; the floor's, so a Mummy 1's Defence 25 changes nothing) times combat.yaml's charged.boost[0] $1C0 / $100 (x1.75): $1EF, so
+# the Mummy 1's $500 goes to $311 (S-CB7-1's plain hit: $4E5 of a Lizard 1's $600; a Mummy 1 in
+# place of the Lizard 1, whose AI runs since CB8A); StartEnemyHitstun sets IF_HURT
+# and RenderFlags bit 0 (Magic's hit effect, hit_effect_bits; drawn by CB11's overlay), and with a
+# hit effect the knockback's IF_NO_DRAW flicker isn't toggled (InteractFlags $A3 every frame). The
+# knockback script and $67 as a plain hit. (CB9: behaviours frozen, :37 skipped: the Mummy 1's AI
+# runs now, and its rolls before the swing would move g_RNG off 0; the target is a dummy here.)
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-CB7-8-charged-magic
+name: A charged Magic Sword swing deals x1.75
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 35, x: 392, y: 368, z: 32, facing: SW, speed: 0, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+equip: {sword: 1}
+sword_charge: 0x3200
+behaviours: frozen
+frames: 8
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 6, buttons: []}
+watch: {sword: true}
+expect:
+  - {field: frames, equals: 8}
+  - {field: charged_sword, from: 0, values: [0, 1, 1, 1, 1, 1, 1, 1]}
+  - {field: slot8.health, from: 0, to: 4, equals: 1280}
+  - {field: slot8.health, from: 5, to: 7, equals: 785}
+  - {field: slot8.interact, from: 5, to: 7, equals: 0xA3}
+  - {field: slot8.script, from: 5, to: 7, equals: 10}
+  - {field: sounds, from: 5, equals: "$67"}

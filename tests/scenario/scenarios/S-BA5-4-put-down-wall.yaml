@@ -1,0 +1,36 @@
+# Button actions step 5: turned to face a wall cell (25,24 set to $0F00 by cells:) the put-down's
+# validation fails: each A press (frames 28 and 31) is taken (latch $60, pad 0x40) but the phase
+# stays held ($17), no sound, the crate stays on the head. Engine alone.
+id: S-BA5-4-put-down-wall
+name: A put-down into a wall is refused
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 1
+entities:
+  - {inject: {type: 22, x: 392, y: 376, z: 32, facing: NE, speed: 0, flags: {no_gravity: true}}}
+cells:
+  - {x: 25, y: 24, word: 0x0F00}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 34
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 23, buttons: []}
+  - {frames: 1, buttons: [down, right]}
+  - {frames: 2, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 2, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 3, buttons: []}
+watch: {action: true}
+expect:
+  - {field: frames, equals: 34}
+  - {field: carry_phase, from: 23, to: 33, equals: 23}
+  - {field: player.facing, from: 25, to: 33, equals: 64}
+  - {field: sword_mask, from: 27, values: [0, 96, 0, 0, 96, 0]}
+  - {field: controls, from: 27, values: [0, 64, 0, 0, 64, 0]}
+  - {field: player.head, from: 23, to: 33, equals: 78}
+  - {field: sounds, from: 23, to: 33, equals: ""}
+  - {field: slot8.cy, from: 23, to: 33, equals: 392}
+  - {field: slot8.state_flags, from: 23, to: 33, equals: 64}
+  - {field: player.animation, from: 25, values: [7, 5]}

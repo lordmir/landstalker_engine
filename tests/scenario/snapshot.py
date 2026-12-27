@@ -105,6 +105,14 @@ COMMANDS = {
     'SetFlag': (0x41, ['Flag']), 'WaitForFlagSet': (0x42, ['Flag']), 'ClearFlag': (0x43, ['Flag']),
     'WaitForFlagClear': (0x46, ['Flag']), 'ActivateSwitch': (0x49, []), 'ResetSwitch': (0x4A, []),
     'TriggerTileSwap': (0x57, ['Trigger']), 'WaitForCondition': (0x36, ['Condition']),
+    'PlaybackInput': (0x34, ['InputScript']), 'ResetPlayback': (0x35, []), 'LockPlayerInput': (0x37, []),
+    'RotatePlayer': (0x50, ['Direction']),
+    'StartHiCutscene': (0x64, ['Cutscene']),
+    # (CB10) the projectiles'
+    'ProjectileMove': (0x63, ['Ticks']), 'ProjectileDiagRight': (0x65, ['Ticks']), 'ProjectileDiagLeft': (0x66, ['Ticks']),
+    'ProjectileLevel': (0x67, []),
+    # (CB12A) the bosses' (EB_RunSpecialAI: the entity's routine of the AI bank, its B routine, each tick)
+    'RunSpecialAI': (0x2B, []),
 }
 # Parameters the archive writes in levels (liblandstalker's COORDINATE): the byte is 16 times the
 # value (MoveUp/DownAbsolute and MoveToZPosImmediate's Z, compared with or stored in the Z word)
@@ -168,6 +176,9 @@ def encode_script(commands, where):
                 value = (starts[value - 1] - starts[n]) & 0xFF
             elif name in COORDINATES:
                 value = round(value * 16)
+            elif byte == 0x64 and name == 'Cutscene':
+                # liblandstalker's HIGH_CUTSCENE: the cutscene's index, $100 + the byte
+                value -= 0x100
             if not 0 <= value <= 0xFF:
                 raise ValueError('%s: command %d: %s %d is not a byte' % (where, n + 1, name, value))
             out.append(value)
@@ -203,7 +214,7 @@ def rom_tables(disasm, release):
                              r'TreeWarpGfxSwapFlags|CheckTreeWarpFlags|LoadRoomMusic|HandleFloorWarpPad|_warpGo|'
                              r'_padWarp|RoomTransitionLookup|RoomFallDestination|RoomClimbDestination|RoomExits|'
                              r'InitialiseSprites|_clrActions|SetSpriteRotationAnimFlags|_chkMimic|_initAmbush|'
-                             r'_chkMushroom):',
+                             r'_chkMushroom|RoomChestOffsets):',
                              line)
             if not match or match.group(2) in labels:
                 continue
@@ -280,19 +291,59 @@ def rom_tables(disasm, release):
         while not rom[at] & 0x80:
             at += size
         room_tables.append(rom[start:at])
+    # RoomChestOffsets (chestlookup.asm): a byte a room, LookupChestContents' first ChestIndex for it
+    chest_offsets = rom[labels['RoomChestOffsets']:labels['RoomChestOffsets'] + 0x400]
     return offsets_at, offsets, table, enemies, stats, bytes(playback), music, swaps, swap_flags, gate, music_code, \
-        room_tables, spawn_poses_code(rom, labels, stem)
+        room_tables, spawn_poses_code(rom, labels, stem), chest_offsets
+
+
+def spawn_looks(disasm, release, types):
+    """(CB10) What InitSpawnedSprite (spritebehaviours.asm:2535-2562) gives a spawned sprite of each
+    type: {type: (graphic, size, height, anim_flags)}, from the release's own tables (the listing's
+    labels): LookupSpriteGfxIndex's SpriteGfxIdxLookup ({graphic, type} pairs), GetSpriteDims'
+    SpriteDimensionsLookup ({graphic, size, height}, $FF-ended; 8 and $10 otherwise) and
+    LookupSpriteAnimFlags' SpriteAnimFlags ({graphic, flags}, a negative flags byte ends it; $01
+    otherwise: AnimCtrl is 1)"""
+    stem = os.path.join(disasm, 'landstalker_' + release.lower())
+    labels = {}
+    with open(stem + '.lst', errors='replace') as listing:
+        for line in listing:
+            match = re.match(r'([0-9A-F]{8}) +(SpriteGfxIdxLookup|SpriteDimensionsLookup|SpriteAnimFlags):', line)
+            if match:
+                labels[match.group(2)] = int(match.group(1), 16)
+    rom = open(stem + '.bin', 'rb').read()
+    looks = {}
+    for t in types:
+        at = labels['SpriteGfxIdxLookup']
+        while rom[at + 1] != t:
+            at += 2
+        graphic = rom[at]
+        size, height, at = 8, 0x10, labels['SpriteDimensionsLookup']
+        while rom[at] != 0xFF:
+            if rom[at] == graphic:
+                size, height = rom[at + 1], rom[at + 2]
+                break
+            at += 3
+        flags, at = 1, labels['SpriteAnimFlags']
+        while rom[at + 1] < 0x80:
+            if rom[at] == graphic:
+                flags = rom[at + 1]
+                break
+            at += 2
+        looks[t] = (graphic, size, height, flags)
+    return looks
 
 
 def spawn_poses_code(rom, labels, stem):
     """The spawn poses the code gives graphics of its own, as each ROM has them: {graphic: (AnimationIndex,
-    AnimationFrame, CombatFlags or None to leave it)} for the mimic's and the mushroom's ambush pose
+    AnimationFrame, CombatFlags or None to leave it, AIState or None)} for the mimic's and the mushroom's ambush pose
     (SetSpriteRotationAnimFlags, loadroomsprites.asm:298-313: cmpi.b #SpriteB_Mimic,SpriteGraphic(a1);
     clr.w AnimationFrame(a1); _initAmbush: move.w #anim,AnimationIndex(a1), move.b #$10,AIState(a1),
     move.b #combat,CombatFlags(a1); _chkMushroom: cmpi.b #SpriteB_Mushroom,SpriteGraphic(a1); move.w
     #frame,AnimationFrame(a1)), and the ghost's animation (InitialiseSprites' _clrActions, :411-417: after
     clr.w, clr.w, move.b, cmpi.b #SpriteB_Ghost,SpriteGraphic(a1); bne.s; move.w #anim,AnimationIndex(a1);
-    its frame and combat flags left as they were: None)"""
+    its frame and combat flags left as they were: None). The ambush's AIState ($10, :305) is kept:
+    _chkEnemyType clears AIState but for the chest, the mimic and the mushroom (:443-450)"""
     def code(label, size, shape):
         at = labels[label]
         found = rom[at:at + size]
@@ -309,8 +360,9 @@ def spawn_poses_code(rom, labels, stem):
     ghost = code('_clrActions', 28, [(0, b'\x42\x69'), (4, b'\x42\x69'), (8, b'\x13\x7c\x00\xff'), (14, graphic_test),
                                       (18, sprite_graphic), (22, b'\x33\x7c'), (26, b'\x00\x24')])
     word = lambda data, at: data[at] << 8 | data[at + 1]
-    anim, combat = word(ambush, 2), ambush[15]
-    return {mimic[3]: (anim, 0, combat), mushroom[3]: (anim, word(mushroom, 10), combat), ghost[17]: (word(ghost, 24), None, None)}
+    anim, ai_state, combat = word(ambush, 2), ambush[9], ambush[15]
+    return {mimic[3]: (anim, 0, combat, ai_state), mushroom[3]: (anim, word(mushroom, 10), combat, ai_state),
+            ghost[17]: (word(ghost, 24), None, None, None)}
 
 
 def original_room(room, read):
@@ -368,10 +420,23 @@ def main(argv):
         return sheets[sid]
 
     base, rom_offsets, rom_table, enemies, enemy_stats, playback, music, swaps, swap_flags, gate, music_code, \
-        room_tables, spawn_poses = rom_tables(disasm, release)
+        room_tables, spawn_poses, chest_offsets = rom_tables(disasm, release)
 
+    # (CB12B) and the types the bosses' AI spawns itself (Ifrit's and Gola's _spawnFireball: their
+    # bodies' spawn.type, entities/enemy_ai/<routine>.yaml), InitSpawnedSprite's too
+    spawn_types = list(yaml.safe_load(read('entities/combat.yaml'))['spawn']['projectile_types'])
+    for routine in ('Ifrit', 'Gola'):
+        try:
+            params = yaml.safe_load(read('entities/enemy_ai/' + routine + '.yaml'))
+        except KeyError:
+            continue
+        spawn = params.get('spawn') if isinstance(params, dict) else None
+        if isinstance(spawn, dict) and isinstance(spawn.get('type'), int) and spawn['type'] not in spawn_types:
+            spawn_types.append(spawn['type'])
+    projectile_looks = spawn_looks(disasm, release, spawn_types)
     speeds = rules['speeds']
     chest = sprite_id(rules['chest']['sprite'])
+    chest_actions = yaml.safe_load(read('entities/player_actions.yaml'))['chest']
     item = sprite_id(rules['item']['sprite'])
     first_item = rules['first_item_type']
     drop_chances = rules['item_drop_chances']
@@ -392,6 +457,7 @@ def main(argv):
             out_name = scenario['id']
         else:
             room = yaml.safe_load(read('rooms/%s.yaml' % name))[name]
+            scenario = {}
         cells = list(csv.reader(io.StringIO(read('rooms/maps/%s/heightmap.csv' % room['map']))))
         # Where its pits and ladders lead are its original room's: LoadFallClimbDests looks them up
         # with FindRoomDest, which keys on GetOriginalRoomNum(g_CurrentRoom) (roomwarps.asm:249-279,
@@ -412,6 +478,10 @@ def main(argv):
         for at in range(0, len(blob), 32):
             out.append('B ' + bytes(blob[at:at + 32]).hex())
         out.append('E ' + ' '.join('%d' % enemy for enemy in enemies))
+        # (CB10) The projectiles' looks (J: type, graphic, size, height, AnimFlags), for the model's
+        # InitSpawnedSprite: the types SpawnSmallProjectile makes (combat.yaml's spawn.projectile_types)
+        for t, look in sorted(projectile_looks.items()):
+            out.append('J %d %d %d %d %d' % ((t,) + look))
         # EnemyStats' records (T), without the $FF that ends them
         out.append('T ' + bytes(enemy_stats).hex())
         # InputPlayback (I), the room's DoorTable entries (D), its index and the track its music index
@@ -454,6 +524,12 @@ def main(argv):
         stagger = 0
         chests = list(room.get('chests') or [])
         next_chest = 0
+        # The chests opened in the new game (the scenario's chests: none, a list or all), as
+        # _chkChest reads them (CheckIfChestOpened); the refill room's are closed again (its bclr)
+        opened = scenario.get('chests') or []
+        opened = (lambda index: True) if opened == 'all' else (lambda index, opened=set(opened): index in opened)
+        refill = room['index'] == chest_actions['refill_room']
+        chest_base = chest_offsets[dests['index']]
         for i, e in enumerate(room.get('entities') or []):
             f, t = e['flags'], e['type']
             graphic = item if t >= first_item else sprite_id(types[t]['sprite'])
@@ -476,10 +552,20 @@ def main(argv):
             # SetSpriteRotationAnimFlags (_npcSprite) sees the room's flags: _chkChest overrides a
             # chest's InteractFlags only after it (loadroomsprites.asm:248, :258)
             pose_interact = interact
+            chest_index = 0
+            chest_opened = False
             if graphic == chest:
                 interact = 0x01
                 gold = chests[next_chest] if next_chest < len(chests) else 0
+                # LookupChestContents: ChestIndex (AIState) RoomChestOffsets' byte for the original
+                # room plus g_chestCount, as a byte
+                chest_index = (chest_base + next_chest) & 0xFF
                 next_chest += 1
+                chest_opened = opened(chest_index) and not refill
+            elif spawn_poses.get(graphic) and spawn_poses[graphic][3] is not None:
+                # The ambush's AIState (_initAmbush, :305), which _chkEnemyType keeps: the record's
+                # ChestIndex value is AIState's
+                chest_index = spawn_poses[graphic][3]
             if size >= 12:
                 x16 += 8
                 y16 += 8
@@ -524,10 +610,17 @@ def main(argv):
             if t >= first_item:
                 item_id = t - first_item
                 anim, frame, hflip = (item_id & 0x38) >> 1, (item_id & 7) << 2, 1 if facing & 0x40 else 0
-            out.append('S %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d' % (
+            # An opened chest (_initChest, loadroomsprites.asm:266-273): contents $FF, the opened
+            # frame, its size or'd in and its height
+            if chest_opened:
+                gold = chest_actions['opened']
+                frame = rules['chest']['opened_frame'] << 2
+                size |= rules['chest']['opened_size']
+                height = rules['chest']['opened_height']
+            out.append('S %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d' % (
                 i + 1, x16 >> 4, y16 >> 4, x16 & 15, y16 & 15, facing | size, height, z, state, speed, graphic, interact,
                 fall, cmd, param, attack, drop, gold, e['dialogue'] << 2, combat, t, anim_flags, anim, frame, hflip,
-                behav))
+                behav, chest_index))
         with open(os.path.join(out_dir, out_name + '.txt'), 'w') as file:
             file.write('\n'.join(out) + '\n')
     return 0

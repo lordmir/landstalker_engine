@@ -1,0 +1,33 @@
+# E0: a room of more entities than the game's table holds (Room001's seven and 13 crates: 20), the
+# engine's alone (the model's table holds 15). ProjectAllSprites' loop looks at 15 slots at most
+# (moveq #14,d7; dbf: combat.yaml's controller_read.slots), so the engine's H is the full table's:
+# 8, as S-E0-3's (ControllerEntropy::High). The same g_RNG frame by frame.
+id: S-E0-4-rng-past-table
+name: The pad's reads step g_RNG with 20 entities as with a full table
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 22, x: 424, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 456, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 488, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 520, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 552, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 584, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 616, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 424, y: 392, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 456, y: 392, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 488, y: 392, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 520, y: 392, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 552, y: 392, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 584, y: 392, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 6
+input:
+  - {frames: 3, buttons: []}
+  - {frames: 2, buttons: [b]}
+  - {frames: 1, buttons: []}
+model: false
+expect:
+  - {field: slots, equals: 20}
+  - {field: rng, from: 0, values: [6655, 13310, 19965, 26844, 33723, 40378]}

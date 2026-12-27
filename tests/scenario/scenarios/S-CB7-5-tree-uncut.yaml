@@ -1,0 +1,25 @@
+# CB7: as S-CB7-4, without flag $018: _HandleEnemyDeath's tree branch makes it hostile again with
+# health $100 (no sound, no flag), the same frame it died; IF_HURT never set, every frame of the
+# swing from frame 6 to 19 hits and kills it again, each hit drawing the damage's Random($60): g_RNG
+# leaves S-CB7-4's from frame 7 on.
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-CB7-5-tree-uncut
+name: A Sacred Tree struck without the axe magic stands again
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 415
+player: {x: 856, y: 276, z: 32, facing: NE}
+frames: 24
+input:
+  - {frames: 2, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 21, buttons: []}
+watch: {sword: true, flags: [0x174]}
+expect:
+  - {field: frames, equals: 24}
+  - {field: slot1.health, from: 0, to: 23, equals: 0x100}
+  - {field: slot1.interact, from: 0, to: 23, equals: 0x81}
+  - {field: slot1.x, from: 0, to: 23, equals: 53}
+  - {field: slot1.state_flags, from: 0, to: 23, equals: 0}
+  - {field: flag.0x174, from: 0, to: 23, equals: 0}
+  - {field: sounds, from: 3, to: 23, equals: ""}
+  - {field: rng, from: 6, values: [56864, 44942, 21028]}

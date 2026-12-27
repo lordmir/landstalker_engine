@@ -553,6 +553,111 @@ namespace
                       Away(TowardsY(static_cast<uint16_t>(body.centre_y - player.centre_y))));
         return STAY;
     }
+
+    // (CB10) The projectiles' commands (SB:2102-2232). A step stopped by a sprite of its own
+    // SpriteType (d7 $FF, a0's) goes on; one stopped otherwise despawns it (EB_DespawnEntity:
+    // HideSprite, the tick over).
+    bool SameTypeBlocker(Context& c, const SpriteStep& step)
+    {
+        return step.by_sprite && step.blocker >= 0 &&
+               c.bodies.at(static_cast<std::size_t>(step.blocker)).sprite_type == c.Body().sprite_type;
+    }
+
+    // RotateFacingCW / RotateFacingCCW (SB:2161-2176): RotationAndSize's facing bits a quarter
+    // turn, the pose untouched
+    void RotateFacing(Context& c, bool clockwise)
+    {
+        SpriteBody& body = c.Body();
+        const auto turned = static_cast<uint8_t>((clockwise ? body.facing + 0x40 : body.facing - 0x40) & SpriteBody::FACING_MASK);
+        body.facing = static_cast<uint8_t>((body.facing & ~SpriteBody::FACING_MASK) | turned);
+    }
+
+    Flow DespawnProjectile(Context& c)
+    {
+        HideSprite(c.Body());
+        return STAY;
+    }
+
+    // The count (BehavParam) down: the next command at once at 0 (ProcessNextCmdImmediately_2)
+    Flow ProjectileCount(Context& c)
+    {
+        if (CountDown(c) != 0)
+        {
+            return STAY;
+        }
+        return Next(c, 2);
+    }
+
+    // $63 EB_ProjectileMove (SB:2102-2128): a step; on through its own kind, counted
+    Flow ProjectileMove(Context& c)
+    {
+        const SpriteStep step = Step(c, false);
+        if (step.blocked && !SameTypeBlocker(c, step))
+        {
+            return DespawnProjectile(c);
+        }
+        return ProjectileCount(c);
+    }
+
+    // $65 EB_ProjectileDiagRight, $66 EB_ProjectileDiagLeft (SB:2133-2205): a step, then a second
+    // turned a quarter (CW for the right, CCW for the left) and turned back. A step stopped by its
+    // own kind goes to the second step again, from the facing it has then (so one stopped on the
+    // second step turns a further quarter: the game's); one stopped otherwise turns back the
+    // other way (from the second step, to the facing it had; from the first, a quarter past it
+    // for the right, as _pdrDespawn's CCW alone; for the left _pdlDespawn's CW then _pdrDespawn's
+    // CCW, none) and despawns.
+    template <bool RIGHT> Flow ProjectileDiag(Context& c)
+    {
+        const auto despawn = [&c]()
+        {
+            if (!RIGHT)
+            {
+                RotateFacing(c, true); // _pdlDespawn: bsr RotateFacingCW; bra _pdrHit
+            }
+            RotateFacing(c, false);    // _pdrDespawn: bsr RotateFacingCCW; bra _pmHit
+            return DespawnProjectile(c);
+        };
+        SpriteStep step = Step(c, false);
+        if (step.blocked && !SameTypeBlocker(c, step))
+        {
+            return despawn();
+        }
+        // _pdrStep2 / _pdlStep2, again for each of its own kind it meets (the game loops so; a
+        // sprite boxed in by its own kind on every side would hang it, here it stops)
+        constexpr int TURNS_AT_MOST = 0x1000;
+        for (int turns = 0; turns < TURNS_AT_MOST; ++turns)
+        {
+            RotateFacing(c, RIGHT);
+            step = Step(c, false);
+            if (!step.blocked)
+            {
+                RotateFacing(c, !RIGHT);
+                return ProjectileCount(c);
+            }
+            if (!SameTypeBlocker(c, step))
+            {
+                return despawn();
+            }
+        }
+        c.Log(c.Name() + "'s diagonal step meets its own kind on every side: the game would hang there; it stays", "projectile diag");
+        return STAY;
+    }
+
+    // $67 EB_ProjectileLevel (SB:2211-2232): a step, then MoveSpriteDownToFloor; despawns when it
+    // lands or a step is stopped but by its own kind; never moves on to the next command
+    Flow ProjectileLevel(Context& c)
+    {
+        const SpriteStep step = Step(c, false);
+        if (step.blocked)
+        {
+            return SameTypeBlocker(c, step) ? STAY : DespawnProjectile(c);
+        }
+        if (MoveSpriteDownToFloor(c.bodies, c.self, c.heightmap, c.hit, c.ZPassType()))
+        {
+            return DespawnProjectile(c);
+        }
+        return STAY;
+    }
 }
 
 namespace behaviour
@@ -582,6 +687,10 @@ namespace behaviour
             {"FlashSpinAppear", 2, &FlashSpin<true>},
             {"FlashSpinDisappear", 2, &FlashSpin<false>},
             {"PlaySound", 2, &PlaySound},
+            {"ProjectileMove", 2, &ProjectileMove},
+            {"ProjectileDiagRight", 2, &ProjectileDiag<true>},
+            {"ProjectileDiagLeft", 2, &ProjectileDiag<false>},
+            {"ProjectileLevel", 1, &ProjectileLevel},
         };
         return bindings;
     }

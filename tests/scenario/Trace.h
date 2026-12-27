@@ -12,12 +12,15 @@
 //    "slots": [{"z": 47, "z_end": 62, "fall_rate": 1, "action": 16, "underneath": -1, "facing": 0,
 //               "pose": [4, 0, 0], "cx": 568, "cy": 676, "speed": 4, "no_rotate": false,
 //               "phase": 0, "jump_rate": 0, "state_flags": 0, "interact": 0, "x": 35, "y": 42,
-//               "bhv": {"script": 48, "offset": 0, "cmd": 17, "param": 63, "stop": ""}}, ...],
+//               "bhv": {"script": 48, "offset": 0, "cmd": 17, "param": 63, "stop": ""},
+//               "health": 1024, "combat": 0, "ai_state": 0, "ai_counter": 0}, ...],
 //    "pending_hit": {"strength": 512, "slot": 2, "code": 64} | null,
 //    "floor_event": {"kind": "PIT", "riding": true, "fall_sound": false, "room": 193,
 //                    "original": 192 | null} | null,
 //    "sounds": ["jump", "land", "climb"], "effects": [5], "health": 1280,
-//    "flags": "+313 -41", "tile_swaps": [0], "heightmap_hash": 2166136261, "map_hash": 2166136261}
+//    "flags": "+313 -41", "tile_swaps": [0], "heightmap_hash": 2166136261, "map_hash": 2166136261,
+//    "hurt_timer": 0, "special_animation": 0, "status": 0,
+//    "controls": 9, "playback": {"word": 2321, "offset": 23} | null}
 //
 // - Values are the game's: cx/cy in sixteenths (CentreX/Y, so the sub-position is cx & 15), z and
 //   head (HitBoxZEnd) as words, facing as RotationAndSize & $C0 (NE 0, SE 64, SW 128, NW 192),
@@ -36,15 +39,20 @@
 // - x, y and bhv come from engine hooks (EngineHooks.h); null when the engine has none:
 //   - x, y: the X and Y cell bytes (which a step's crossing moves, so not always cx >> 4);
 //   - bhv: the behaviour script (BehaviourLUTPtr as the script whose bytes hold it and the byte
-//     offset in it, BehavCmd, BehavParam), and stop: "unsupported" from the tick the entity reached
+//     offset in it, BehavCmd, BehavParam; script -1, offset -1 for a cleared pointer, the loot's
+//     clr.l BehaviourLUTPtr), and stop: "unsupported" from the tick the entity reached
 //     a command the engine doesn't run (it stays on it for good), "loop" on a frame the same-tick
 //     guard ended its tick (a goto chain that never reaches a command that ends a tick), "end" once
 //     it ran past the last script, else "".
-// - pending_hit: the player's contact hit this frame, if pending (g_PlayerPendingHit): its strength
-//   (Player_AttackStrength), the sprite that queued it, and the g_PlayerPendingHit byte (code: $80
-//   from QueueContactDamage, $40 | facing >> 6 from a hostile mover; null when the engine has no
-//   hook). The slot is compared only when the strength isn't 0 (a later hit of strength 0 in the
-//   same frame leaves the hit pending at 0; the model only logs hits of non-zero strength).
+// - pending_hit: the player's contact hit pending after the frame (g_PlayerPendingHit, which the
+//   game keeps until ProcessPlayerDamage, PlayerDeath, a cutscene or a load takes it: both sides
+//   run ProcessPlayerDamage at :42, which takes or drops it the frame it's queued, so it's pending
+//   after the frame only while g_PlayerAnimation holds it, or with no damage rules): its strength
+//   (Player_AttackStrength, the last writer's), the sprite that last queued it, and the
+//   g_PlayerPendingHit byte (code: $80 from QueueContactDamage, $40 | facing >> 6 from a hostile
+//   mover; null when the engine has no hook). The slot is compared only when the strength isn't 0
+//   (a later contact of strength 0 leaves the hit pending at 0; the model only logs hits of
+//   non-zero strength).
 // - floor_event: what ProcessFloorType started at :24 (the trace ends there: a room change): PIT,
 //   ELEVATOR, CLIMB, DOOR (the doorways, FLOOR_DOOR and the edge exits), STAIRS or WARP_PAD. The
 //   game changes rooms within that frame's GameLoop call, over many VBlanks; the frame traced ends
@@ -64,6 +72,25 @@
 // - heightmap_hash, map_hash: the room's heightmap and map layers as the frame left them, hashed as
 //   the game's 74x74 map buffers hold them (HashHeightmap, HashLayers: map space, $4000 and 0
 //   outside the room's).
+// - hurt_timer, special_animation, status: g_PlayerHurtTimer, g_PlayerAnimation and g_PlayerStatus'
+//   ailments (its bits 0-4: STATUS_POISON to STATUS_NOHEAL) after the frame; a slot's health its
+//   CurrentHealth word (CurrentSubHealth low), combat its CombatFlags (bit 0 CF_INVINCIBLE, 1
+//   CF_WALK_BACKWARDS, 2 CF_DIED, 6 CF_ALT_ANIM_BANK), ai_state and ai_counter its AIState and
+//   AICounter (API 10: the enemy AI's; a chest's AIState is its ChestIndex).
+// - hit_taken: the hit ProcessPlayerDamage took at :42 (g_PlayerPendingHit as it found it, set:
+//   a hit or the player's death), its strength (Player_AttackStrength), the slot it came from (-1
+//   a damage floor's), code, and damage (CalculateEnemyDamageOutput's); null on other frames.
+// - player_flags: the player's InteractFlags that combat keeps, after the frame: IF_NO_ROTATE ($01),
+//   IF_HURT ($02) and IF_NO_DRAW ($40) (Player_InteractFlags & $43).
+// - hit_effect: (CB10) the player's hit effect bits after the frame (Player_RenderFlags & 7:
+//   RF_HIT_MAGIC, a fireball's burn, set by ApplyContactDamage, cleared at hurt stage $10).
+// - controls: g_Controller1State as the frame's ProcessControlScript (:26) left it: the pad's
+//   buttons (controls.inc's CTRLBF_*), or those the controller playback played; on the frame that
+//   changes rooms (the trace ends at :24) the frame before's, which nothing has changed. playback:
+//   the controller playback after the frame, g_ControllerPlayback's word and g_InputPlaybackAddr
+//   less the table's start (InputPlayback, the archive's packed as the ROM holds it): on the frame
+//   that changes rooms, as :24 left it (a door's walk started, the new room's :26 not yet run). Both
+//   from engine hook 6 (EngineHooks.h).
 // - watched: what the scenario watches (its watch:), by name, after the frame: "flag.<id>" (0 or 1,
 //   the id as the scenario writes it) and "var.<name>" (a Lua variable's value, its initial while
 //   unset); written only when there are any.
@@ -76,6 +103,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace trace
@@ -107,6 +135,8 @@ namespace trace
         int jump_rate = 0, state_flags = 0, interact = 0;
         std::optional<int> x, y;          // engine hook
         std::optional<Behaviour> bhv;     // engine hook
+        int health = 0, combat = 0;
+        int ai_state = 0, ai_counter = 0; // (API 10) AIState, AICounter: the enemy AI's
         bool operator==(const Slot&) const = default;
     };
 
@@ -133,6 +163,8 @@ namespace trace
         Player player;
         std::vector<Slot> slots;
         std::optional<Hit> pending_hit;
+        std::optional<Hit> hit_taken;
+        int hit_damage = 0; // hit_taken's damage
         std::optional<FloorEvent> floor_event;
         std::vector<std::string> sounds;
         std::vector<int> effects;
@@ -141,6 +173,11 @@ namespace trace
         std::vector<int> tile_swaps;
         uint32_t heightmap_hash = 0, map_hash = 0;
         std::map<std::string, int64_t> watched;
+        int hurt_timer = 0, special_animation = 0, status = 0;
+        int player_flags = 0;
+        int hit_effect = 0; // (CB10)
+        std::optional<int> controls;                   // engine hook 6
+        std::optional<std::pair<int, int>> playback;   // engine hook 6: word, offset
     };
 
     // The game's map buffers' cells a side (g_ForegroundBlocks, g_BackgroundBlocks, g_HeightMap:
@@ -254,7 +291,8 @@ namespace trace
                               ", \"cmd\": " + std::to_string(t.bhv->cmd) + ", \"param\": " + std::to_string(t.bhv->param) +
                               ", \"stop\": \"" + t.bhv->stop + "\"}"
                         : std::string("null")) +
-                 "}";
+                 ", \"health\": " + std::to_string(t.health) + ", \"combat\": " + std::to_string(t.combat) +
+                 ", \"ai_state\": " + std::to_string(t.ai_state) + ", \"ai_counter\": " + std::to_string(t.ai_counter) + "}";
         }
         s += "], \"pending_hit\": ";
         s += f.pending_hit ? "{\"strength\": " + std::to_string(f.pending_hit->strength) +
@@ -284,6 +322,18 @@ namespace trace
             s += (i ? ", " : "") + std::to_string(f.tile_swaps[i]);
         }
         s += "], \"heightmap_hash\": " + std::to_string(f.heightmap_hash) + ", \"map_hash\": " + std::to_string(f.map_hash);
+        s += ", \"hurt_timer\": " + std::to_string(f.hurt_timer) + ", \"special_animation\": " +
+             std::to_string(f.special_animation) + ", \"status\": " + std::to_string(f.status) +
+             ", \"player_flags\": " + std::to_string(f.player_flags) + ", \"hit_effect\": " + std::to_string(f.hit_effect);
+        s += ", \"hit_taken\": ";
+        s += f.hit_taken ? "{\"strength\": " + std::to_string(f.hit_taken->strength) + ", \"slot\": " +
+                               std::to_string(f.hit_taken->slot) + ", \"code\": " + Optional(f.hit_taken->code) +
+                               ", \"damage\": " + std::to_string(f.hit_damage) + "}"
+                         : std::string("null");
+        s += ", \"controls\": " + Optional(f.controls) + ", \"playback\": " +
+             (f.playback ? "{\"word\": " + std::to_string(f.playback->first) + ", \"offset\": " +
+                               std::to_string(f.playback->second) + "}"
+                         : std::string("null"));
         if (!f.watched.empty())
         {
             s += ", \"watched\": {";
@@ -337,6 +387,20 @@ namespace trace
             return differ(name, (a) ? num(*(a)) : "null", (b) ? num(*(b)) : "null");                                   \
     }
             TRACE_FIELD("rng", e.rng, m.rng);
+            // What the frame played, before what it did with it
+            TRACE_HOOK("controls", e.controls, m.controls);
+            if (e.playback || hooks)
+            {
+                if (!e.playback && m.playback)
+                {
+                    return differ("playback", HOOK_MISSING, num(m.playback->first));
+                }
+                if (e.playback && m.playback)
+                {
+                    TRACE_FIELD("playback.word", e.playback->first, m.playback->first);
+                    TRACE_FIELD("playback.offset", e.playback->second, m.playback->second);
+                }
+            }
             TRACE_FIELD("player.cx", e.player.cx, m.player.cx);
             TRACE_FIELD("player.cy", e.player.cy, m.player.cy);
             TRACE_FIELD("player.z", e.player.z, m.player.z);
@@ -372,6 +436,10 @@ namespace trace
                 TRACE_FIELD(at + "jump_rate", a.jump_rate, b.jump_rate);
                 TRACE_FIELD(at + "state_flags", a.state_flags, b.state_flags);
                 TRACE_FIELD(at + "interact", a.interact, b.interact);
+                TRACE_FIELD(at + "health", a.health, b.health);
+                TRACE_FIELD(at + "combat", a.combat, b.combat);
+                TRACE_FIELD(at + "ai_state", a.ai_state, b.ai_state);
+                TRACE_FIELD(at + "ai_counter", a.ai_counter, b.ai_counter);
                 TRACE_HOOK(at + "x", a.x, b.x);
                 TRACE_HOOK(at + "y", a.y, b.y);
                 if (a.bhv || hooks)
@@ -433,6 +501,19 @@ namespace trace
                 return differ("effects", Join(e.effects), Join(m.effects));
             }
             TRACE_FIELD("health", e.health, m.health);
+            TRACE_FIELD("hurt_timer", e.hurt_timer, m.hurt_timer);
+            TRACE_FIELD("special_animation", e.special_animation, m.special_animation);
+            TRACE_FIELD("status", e.status, m.status);
+            TRACE_FIELD("player_flags", e.player_flags, m.player_flags);
+            TRACE_FIELD("hit_effect", e.hit_effect, m.hit_effect);
+            TRACE_FIELD("hit_taken", e.hit_taken.has_value(), m.hit_taken.has_value());
+            if (e.hit_taken)
+            {
+                TRACE_FIELD("hit_taken.strength", e.hit_taken->strength, m.hit_taken->strength);
+                TRACE_FIELD("hit_taken.slot", e.hit_taken->slot, m.hit_taken->slot);
+                TRACE_FIELD("hit_taken.code", e.hit_taken->code.value_or(-1), m.hit_taken->code.value_or(-1));
+                TRACE_FIELD("hit_taken.damage", e.hit_damage, m.hit_damage);
+            }
             if (e.flags != m.flags)
             {
                 return differ("flags", e.flags, m.flags);

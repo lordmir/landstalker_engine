@@ -78,7 +78,10 @@ namespace script
         std::vector<std::string> messages;
         for (const CeilingKey& key : CEILING_KEYS)
         {
-            Clamp(limits.*key.limit, ceiling.*key.ceiling, "limits." + std::string(key.name), key.name, messages);
+            if (key.limit)
+            {
+                Clamp(limits.*key.limit, ceiling.*key.ceiling, "limits." + std::string(key.name), key.name, messages);
+            }
         }
         for (auto& [id, limit] : limits.conditions)
         {
@@ -88,6 +91,21 @@ namespace script
         {
             Clamp(limit, ceiling.instructions, "limits.hooks." + hook, "instructions", messages);
         }
+        for (auto& [id, limit] : limits.items)
+        {
+            Clamp(limit, ceiling.instructions, "limits.items." + std::to_string(id), "instructions", messages);
+        }
+        if (limits.ai)
+        {
+            Clamp(*limits.ai, ceiling.instructions, "limits.ai", "instructions", messages);
+        }
+        // (API 12)
+        for (auto& [id, limit] : limits.cutscenes)
+        {
+            Clamp(limit, ceiling.instructions, "limits.cutscenes." + std::to_string(id), "instructions", messages);
+        }
+        Clamp(limits.cutscene_frames, ceiling.frames, "limits.cutscene_frames", "frames", messages);
+        Clamp(limits.item_frames, ceiling.frames, "limits.item_frames", "frames", messages);
         return messages;
     }
 
@@ -101,8 +119,10 @@ namespace script
             const Limit& normal = defaults.*key.ceiling;
             if (normal && (!set || *set > *normal))
             {
-                messages.push_back("Lua: the player's settings raise the ceiling of " + std::string(key.name) + " (lua.yaml's limits." +
-                                   std::string(key.name) + ") from " + LimitText(normal) + " to " + LimitText(set));
+                const std::string limits = key.limit ? "limits." + std::string(key.name)
+                                                     : "limits.cutscene_frames and item_frames";
+                messages.push_back("Lua: the player's settings raise the ceiling of " + std::string(key.name) + " (lua.yaml's " + limits +
+                                   ") from " + LimitText(normal) + " to " + LimitText(set));
             }
         }
         return messages;
@@ -374,6 +394,24 @@ namespace script
     {
         const ConditionText condition{std::string(where), std::string(text)};
         return CheckLuaConditions(library, std::span<const ConditionText>(&condition, 1), ceiling);
+    }
+
+    std::vector<Problem> CheckLuaRoomActions(const ScriptLibrary& library, std::span<const RoomActionText> actions,
+                                             const Ceiling& ceiling)
+    {
+        std::vector<Problem> problems;
+        if (actions.empty())
+        {
+            return problems;
+        }
+        Compiler compiler(CompileMemory(library.limits.memory, ceiling));
+        for (const RoomActionText& action : actions)
+        {
+            const std::vector<Problem> found =
+                compiler.Compile(RoomActionSource(action.text), "=" + RoomActionChunkName(action.name), action.where);
+            problems.insert(problems.end(), found.begin(), found.end());
+        }
+        return problems;
     }
 
     std::vector<Problem> CheckChunk(std::string_view where, std::string_view text)

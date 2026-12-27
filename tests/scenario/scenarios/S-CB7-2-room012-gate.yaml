@@ -1,0 +1,59 @@
+# CB7: Room012's gate opens once its enemies are dead (Behaviour166: ShowWhenCollisionClear,
+# WaitForCondition 2 NoLiveEnemies, SetFlag 87, DespawnEntity; TA_02 reads the hostiles' health,
+# which the engine keeps since CB7). The room's four enemies are moved round the player
+# (entities:), standing (Behaviour000): its two Orc 1s (slots 4 and 5, AI Orc1, ported: they
+# move on their own) NE of them, and in place of its two Mushroom 1s (slots 6 and 7) two Mummy 1s
+# (type 35; CB8A: Lizard 1s' AI runs now, and they would chase) SW of them: a Mushroom 1 stands as
+# height 1 (its ZEnd is its Z) until its AI raises it, and HandleAttack's Z test (d6 >= ZEnd: a
+# miss) never reaches it from the floor it stands on (S-CB9-5 opens the gate with the room's own
+# mushrooms). (CB9: the Mummy 1s' AI runs now too: they chase and swing, standing, $23, which moves
+# on g_RNG, so the death rolls differ from CB7's: slot 6 drops nothing, $6A on frame 35, and slot 7
+# leaves loot.) The maximum health is $6000: one hit kills. A on frame 2 (facing NE)
+# reaches both Orcs: slot 4 dies on frame 6 and slot 5 a frame later (frame 7): the kill leaves d6
+# at the player's Z + $1F (HandleAttack restores it only on a miss), above slot 5's Z, so the
+# second is hit on the next frame of the swing. Down on frame 28 turns the player SW; A on frame
+# 30 kills both Mummies on frame 34 ($66 each): the last live enemy gone, the same frame's
+# UpdateEntities finds condition 2 met: the gate (slot 3) sets flag 87 and despawns, and the
+# platform (slot 1, Behaviour078, WaitForCondition 2 too) goes on.
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-CB7-2-room012-gate
+name: Room012's gate opens when its enemies are killed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 12
+entities:
+  - {slot: 4, x: 360, y: 480, z: 16, behaviour: 0}
+  - {slot: 5, x: 376, y: 480, z: 16, behaviour: 0}
+  - {slot: 6, type: 35, x: 360, y: 528, z: 16, behaviour: 0}
+  - {slot: 7, type: 35, x: 376, y: 528, z: 16, behaviour: 0}
+player: {x: 368, y: 504, z: 16, facing: NE}
+max_health: 0x6000
+frames: 40
+input:
+  - {frames: 2, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 25, buttons: []}
+  - {frames: 1, buttons: [down]}
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 9, buttons: []}
+watch: {sword: true, flags: [87]}
+expect:
+  - {field: frames, equals: 40}
+  - {field: slot4.health, from: 0, to: 5, equals: 1024}
+  - {field: slot4.health, from: 6, values: [0, 1]}
+  - {field: slot5.health, from: 0, to: 6, equals: 1024}
+  - {field: slot5.health, from: 7, values: [0, 1]}
+  - {field: sounds, from: 5, values: ["", "$66", "$66", ""]}
+  - {field: slot6.health, from: 0, to: 33, equals: 1280}
+  - {field: slot7.health, from: 0, to: 33, equals: 1280}
+  - {field: slot6.health, from: 34, values: [0, 0]}
+  - {field: slot6.x, from: 35, values: [127]}
+  - {field: slot7.health, from: 34, values: [0, 1]}
+  - {field: sounds, from: 34, values: ["$66 $66", "$6A"]}
+  - {field: flag.87, from: 0, to: 33, equals: 0}
+  - {field: flag.87, from: 34, to: 39, equals: 1}
+  - {field: slot3.offset, from: 0, to: 33, equals: 1}
+  - {field: slot3.state_flags, from: 34, to: 39, equals: 1}
+  - {field: slot3.x, from: 34, to: 39, equals: 127}
+  - {field: slot1.offset, from: 0, to: 33, equals: 0}
+  - {field: slot1.offset, from: 34, values: [3]}

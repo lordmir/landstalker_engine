@@ -1,0 +1,163 @@
+# Button actions step 3: a wall sign (CheckTalk's first part, playeractions.asm:633-649, 748-795).
+# Room751 (Mir's Tower entrance), the player on (55,47), floor type $11 (FLOOR_SIGN_NW1, the first
+# of the first bank: read facing NE), facing NE into the wall: A pressed on frame 1 reads slot
+# (type - 1) & 3 = 0 (g_currentSpeakerScriptID), the room's character 98 (97 in the Japanese
+# release), with no turn and no frame for one (_signTalk calls PlayerTalk straight away): the
+# harness's text opens on 1-3, shows on 4, closes on 5-6, and the game goes on in 7. The press is
+# taken (_talkFinish: the pad's A and C only, the latch $60): no swing. The model runs no action
+# button (:31, not mirrored yet): engine alone.
+# Re-baselined with the dialogue scripts: its character's script (DS7) only queues a talk cutscene
+# (action 7: Cutscene136, CSA_0088), which runs at once (its dialogue the cutscene-dialogue
+# placeholder, answered No): no text of the action's own; each A pressed every other frame from
+# frame 12 reads it again.
+id: S-BA3-1-sign-751-slot0
+name: A wall sign read
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 751
+model: false
+player: {x: 888, y: 760, z: 96, facing: NE}
+frames: 120
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 10, buttons: []}
+  - {frames: 108, buttons: [a], every: 2}
+watch: {action: true, cutscene: true}
+expect:
+  - {field: texts, from: 0, to: 119, equals: 0}
+  - {field: text.string, from: 0, to: 119, equals: -1}
+  - {field: text.speaker, from: 0, to: 119, equals: -1}
+  - {field: text.slot, from: 0, to: 119, equals: -1}
+  - {field: text.sign, from: 0, to: 119, equals: 0}
+  - {field: cutscene.started, from: 0, values: [-1]}
+  - {field: cutscene.started, from: 1, values: [136]}
+  - {field: cutscene.started, from: 2, to: 11, equals: -1}
+  - {field: cutscene.started, from: 12, values: [136]}
+  - {field: cutscene.started, from: 13, to: 15, equals: -1}
+  - {field: cutscene.started, from: 16, values: [136]}
+  - {field: cutscene.started, from: 17, to: 19, equals: -1}
+  - {field: cutscene.started, from: 20, values: [136]}
+  - {field: cutscene.started, from: 21, to: 23, equals: -1}
+  - {field: cutscene.started, from: 24, values: [136]}
+  - {field: cutscene.started, from: 25, to: 27, equals: -1}
+  - {field: cutscene.started, from: 28, values: [136]}
+  - {field: cutscene.started, from: 29, to: 31, equals: -1}
+  - {field: cutscene.started, from: 32, values: [136]}
+  - {field: cutscene.started, from: 33, to: 35, equals: -1}
+  - {field: cutscene.started, from: 36, values: [136]}
+  - {field: cutscene.started, from: 37, to: 39, equals: -1}
+  - {field: cutscene.started, from: 40, values: [136]}
+  - {field: cutscene.started, from: 41, to: 43, equals: -1}
+  - {field: cutscene.started, from: 44, values: [136]}
+  - {field: cutscene.started, from: 45, to: 47, equals: -1}
+  - {field: cutscene.started, from: 48, values: [136]}
+  - {field: cutscene.started, from: 49, to: 51, equals: -1}
+  - {field: cutscene.started, from: 52, values: [136]}
+  - {field: cutscene.started, from: 53, to: 55, equals: -1}
+  - {field: cutscene.started, from: 56, values: [136]}
+  - {field: cutscene.started, from: 57, to: 59, equals: -1}
+  - {field: cutscene.started, from: 60, values: [136]}
+  - {field: cutscene.started, from: 61, to: 63, equals: -1}
+  - {field: cutscene.started, from: 64, values: [136]}
+  - {field: cutscene.started, from: 65, to: 67, equals: -1}
+  - {field: cutscene.started, from: 68, values: [136]}
+  - {field: cutscene.started, from: 69, to: 71, equals: -1}
+  - {field: cutscene.started, from: 72, values: [136]}
+  - {field: cutscene.started, from: 73, to: 75, equals: -1}
+  - {field: cutscene.started, from: 76, values: [136]}
+  - {field: cutscene.started, from: 77, to: 79, equals: -1}
+  - {field: cutscene.started, from: 80, values: [136]}
+  - {field: cutscene.started, from: 81, to: 83, equals: -1}
+  - {field: cutscene.started, from: 84, values: [136]}
+  - {field: cutscene.started, from: 85, to: 87, equals: -1}
+  - {field: cutscene.started, from: 88, values: [136]}
+  - {field: cutscene.started, from: 89, to: 91, equals: -1}
+  - {field: cutscene.started, from: 92, values: [136]}
+  - {field: cutscene.started, from: 93, to: 95, equals: -1}
+  - {field: cutscene.started, from: 96, values: [136]}
+  - {field: cutscene.started, from: 97, to: 99, equals: -1}
+  - {field: cutscene.started, from: 100, values: [136]}
+  - {field: cutscene.started, from: 101, to: 103, equals: -1}
+  - {field: cutscene.started, from: 104, values: [136]}
+  - {field: cutscene.started, from: 105, to: 107, equals: -1}
+  - {field: cutscene.started, from: 108, values: [136]}
+  - {field: cutscene.started, from: 109, to: 111, equals: -1}
+  - {field: cutscene.started, from: 112, values: [136]}
+  - {field: cutscene.started, from: 113, to: 115, equals: -1}
+  - {field: cutscene.started, from: 116, values: [136]}
+  - {field: cutscene.started, from: 117, to: 119, equals: -1}
+  - {field: cutscene.ended, from: 0, to: 2, equals: -1}
+  - {field: cutscene.ended, from: 3, values: [136]}
+  - {field: cutscene.ended, from: 4, to: 13, equals: -1}
+  - {field: cutscene.ended, from: 14, values: [136]}
+  - {field: cutscene.ended, from: 15, to: 17, equals: -1}
+  - {field: cutscene.ended, from: 18, values: [136]}
+  - {field: cutscene.ended, from: 19, to: 21, equals: -1}
+  - {field: cutscene.ended, from: 22, values: [136]}
+  - {field: cutscene.ended, from: 23, to: 25, equals: -1}
+  - {field: cutscene.ended, from: 26, values: [136]}
+  - {field: cutscene.ended, from: 27, to: 29, equals: -1}
+  - {field: cutscene.ended, from: 30, values: [136]}
+  - {field: cutscene.ended, from: 31, to: 33, equals: -1}
+  - {field: cutscene.ended, from: 34, values: [136]}
+  - {field: cutscene.ended, from: 35, to: 37, equals: -1}
+  - {field: cutscene.ended, from: 38, values: [136]}
+  - {field: cutscene.ended, from: 39, to: 41, equals: -1}
+  - {field: cutscene.ended, from: 42, values: [136]}
+  - {field: cutscene.ended, from: 43, to: 45, equals: -1}
+  - {field: cutscene.ended, from: 46, values: [136]}
+  - {field: cutscene.ended, from: 47, to: 49, equals: -1}
+  - {field: cutscene.ended, from: 50, values: [136]}
+  - {field: cutscene.ended, from: 51, to: 53, equals: -1}
+  - {field: cutscene.ended, from: 54, values: [136]}
+  - {field: cutscene.ended, from: 55, to: 57, equals: -1}
+  - {field: cutscene.ended, from: 58, values: [136]}
+  - {field: cutscene.ended, from: 59, to: 61, equals: -1}
+  - {field: cutscene.ended, from: 62, values: [136]}
+  - {field: cutscene.ended, from: 63, to: 65, equals: -1}
+  - {field: cutscene.ended, from: 66, values: [136]}
+  - {field: cutscene.ended, from: 67, to: 69, equals: -1}
+  - {field: cutscene.ended, from: 70, values: [136]}
+  - {field: cutscene.ended, from: 71, to: 73, equals: -1}
+  - {field: cutscene.ended, from: 74, values: [136]}
+  - {field: cutscene.ended, from: 75, to: 77, equals: -1}
+  - {field: cutscene.ended, from: 78, values: [136]}
+  - {field: cutscene.ended, from: 79, to: 81, equals: -1}
+  - {field: cutscene.ended, from: 82, values: [136]}
+  - {field: cutscene.ended, from: 83, to: 85, equals: -1}
+  - {field: cutscene.ended, from: 86, values: [136]}
+  - {field: cutscene.ended, from: 87, to: 89, equals: -1}
+  - {field: cutscene.ended, from: 90, values: [136]}
+  - {field: cutscene.ended, from: 91, to: 93, equals: -1}
+  - {field: cutscene.ended, from: 94, values: [136]}
+  - {field: cutscene.ended, from: 95, to: 97, equals: -1}
+  - {field: cutscene.ended, from: 98, values: [136]}
+  - {field: cutscene.ended, from: 99, to: 101, equals: -1}
+  - {field: cutscene.ended, from: 102, values: [136]}
+  - {field: cutscene.ended, from: 103, to: 105, equals: -1}
+  - {field: cutscene.ended, from: 106, values: [136]}
+  - {field: cutscene.ended, from: 107, to: 109, equals: -1}
+  - {field: cutscene.ended, from: 110, values: [136]}
+  - {field: cutscene.ended, from: 111, to: 113, equals: -1}
+  - {field: cutscene.ended, from: 114, values: [136]}
+  - {field: cutscene.ended, from: 115, to: 117, equals: -1}
+  - {field: cutscene.ended, from: 118, values: [136]}
+  - {field: cutscene.ended, from: 119, values: [-1]}
+  - {field: controls, from: 0, values: [0]}
+  - {field: controls, from: 1, to: 3, equals: 64}
+  - {field: controls, from: 4, to: 11, equals: 0}
+  - {field: controls, from: 12, to: 14, equals: 64}
+  - {field: controls, from: 15, values: [0]}
+  - {field: controls, from: 16, to: 18, equals: 64}
+  - {field: controls, from: 19, values: [0]}
+  - {field: controls, from: 20, to: 22, equals: 64}
+  - {field: controls, from: 23, values: [0]}
+  - {field: controls, from: 24, to: 26, equals: 64}
+  - {field: controls, from: 27, values: [0]}
+  - {field: controls, from: 28, to: 30, equals: 64}
+  - {field: controls, from: 31, values: [0]}
+  - {field: controls, from: 32, to: 34, equals: 64}
+  - {field: controls, from: 35, values: [0]}
+  - {field: controls, from: 36, to: 38, equals: 64}
+  - {field: controls, from: 39, values: [0]}
+  - {field: controls, from: 40, values: [64]}

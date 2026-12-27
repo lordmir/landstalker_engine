@@ -260,7 +260,139 @@ void InventoryMenu::ShowUseMessage(uint16_t id)
     message->SetAdvanceInput([this]() { return pad.a || pad.b || pad.c; });
     message->SetTextItem(0, id);
     message->DisplayText(GetArt(id).use_verb);
-    SDL_Log("Used item %u (the game's item handlers aren't done yet)", id);
+    if (!use_program)
+    {
+        SDL_Log("Used item %u (no item use: nothing done)", id);
+    }
+}
+
+void InventoryMenu::SetItemUse(std::shared_ptr<const items::ItemUseProgram> program, std::function<ItemUseHost()> host)
+{
+    use_program = std::move(program);
+    use_host = std::move(host);
+}
+
+void InventoryMenu::TickExtraText()
+{
+    if (!use_program)
+    {
+        model.FinishExtraText(false);
+        return;
+    }
+    if (!use_menu)
+    {
+        // ItemMenuSelect's _printExploredPercent, _printRibbonText or _printSpellBookText, into the
+        // same textbox after the use string
+        use_menu = std::make_unique<items::ItemUseMenu>(use_program, static_cast<uint8_t>(*model.GetUsedItem()));
+        const auto extra = use_menu->GetExtraText();
+        if (!extra)
+        {
+            model.FinishExtraText(false);
+            return;
+        }
+        const ItemUseHost host = use_host ? use_host() : ItemUseHost{};
+        if (host.state)
+        {
+            message->SetNumber(static_cast<uint32_t>(use_menu->GetExploredPercent(*host.state)));
+        }
+        message->DisplayText(*extra);
+        use_text = true;
+    }
+    message->OnTick(0);
+    if (message->IsIdle())
+    {
+        // Answered with A, B or C, still held: ItemMenuExit's ReadMenuExitButtons
+        use_text = false;
+        const bool held = pad.b || pad.start;
+        use_menu->Skip(held);
+        model.FinishExtraText(held);
+        if (held)
+        {
+            // No UseItem, no post-use
+            const auto item = static_cast<uint8_t>(*model.GetUsedItem());
+            SDL_Log("%s", items::DescribeUse(item, "Pre", items::UseResult::SKIPPED, false).c_str());
+            const ItemUseHost host = use_host ? use_host() : ItemUseHost{};
+            if (host.on_use)
+            {
+                host.on_use(item, items::UseResult::SKIPPED);
+            }
+            use_menu.reset();
+        }
+    }
+}
+
+namespace {
+// The menu's world: the room's, its sounds the menu's
+class MenuWorld : public items::ItemWorld
+{
+public:
+    MenuWorld(items::ItemWorld& room, std::vector<int>& sounds) : room(room), sounds(sounds) {}
+    uint16_t GetRoom() const override { return room.GetRoom(); }
+    int64_t GetPlayer(Landstalker::ItemUse::PlayerField field) const override { return room.GetPlayer(field); }
+    bool AnyHostileEnemies() const override { return room.AnyHostileEnemies(); }
+    bool LifeStockNearby(uint8_t item, int slots) const override { return room.LifeStockNearby(item, slots); }
+    void PlaySound(uint8_t sound) override { sounds.push_back(sound); }
+    bool TileSwap(uint8_t trigger) override { return room.TileSwap(trigger); }
+
+private:
+    items::ItemWorld& room;
+    std::vector<int>& sounds;
+};
+}
+
+void InventoryMenu::TickUse(std::vector<int>& sounds)
+{
+    const ItemUseHost host = use_program && use_host ? use_host() : ItemUseHost{};
+    if (!host.state || !host.world || !host.random)
+    {
+        model.FinishUse(false);
+        use_menu.reset();
+        return;
+    }
+    if (!use_menu)
+    {
+        use_menu = std::make_unique<items::ItemUseMenu>(use_program, static_cast<uint8_t>(*model.GetUsedItem()));
+    }
+    use_menu->SetLua(host.lua);
+    if (use_text)
+    {
+        message->OnTick(0);
+        if (!message->IsIdle())
+        {
+            return;
+        }
+        use_text = false;
+        use_menu->TextDone();
+    }
+    MenuWorld world(*host.world, sounds);
+    switch (use_menu->Tick(*host.state, world, *host.random))
+    {
+    case items::ItemUseMenu::Status::FRAME:
+        return;
+    case items::ItemUseMenu::Status::TEXT:
+        // PrintString into the menu's textbox, waiting for its prompt
+        if (const auto& id = use_menu->GetTextString())
+        {
+            message->DisplayText(*id);
+        }
+        else
+        {
+            GameText text = TextFromUtf8(use_menu->GetTextLiteral());
+            text.push_back(TextChar::Ctrl(TextChar::Control::CONTINUE_PROMPT));
+            message->DisplayText(text);
+        }
+        use_text = true;
+        message->OnTick(0);
+        return;
+    case items::ItemUseMenu::Status::DONE:
+        break;
+    }
+    model.FinishUse(use_menu->PostArmed());
+    if (host.on_use)
+    {
+        host.on_use(static_cast<uint8_t>(*model.GetUsedItem()), use_menu->GetResult());
+    }
+    use_menu.reset();
 }
 
 std::vector<int> InventoryMenu::Tick(const Joypad& joypad)
@@ -280,6 +412,19 @@ std::vector<int> InventoryMenu::Tick(const Joypad& joypad)
         {
             model.FinishMessage();
         }
+    }
+    if (model.GetPhase() == InventoryModel::Phase::EXTRA_TEXT)
+    {
+        TickExtraText();
+    }
+    if (model.GetPhase() == InventoryModel::Phase::USE)
+    {
+        TickUse(sounds);
+    }
+    else if (model.GetPhase() != InventoryModel::Phase::EXTRA_TEXT)
+    {
+        use_menu.reset();
+        use_text = false;
     }
     return sounds;
 }

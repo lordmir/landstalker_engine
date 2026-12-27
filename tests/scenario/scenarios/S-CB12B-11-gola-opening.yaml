@@ -1,0 +1,55 @@
+# CB12B: Gola's fight opening, the engine's alone (the cutscenes; the model runs none). Room112: the
+# Invisible Cube's Behaviour889 runs cutscene 338 on frame 0 (it starts and ends that frame), then
+# waits on condition 137 (Gola below 100 HP). Gola (slot 2, type 162, EnemyAI_Gola, code/gamelogic/
+# ai/enemies/gola.asm) runs Behaviour888: MoveDownAbsolute 6 (Z 239 to 96 by frame 143), cutscene
+# 339 (frames 144-266: the dialogue box is the stub, answered No), ResetPlayback, MakeHostile and
+# RunSpecialAI. Her B routine rises (state $25, frame 267), at the top (frame 339) she swoops in on
+# the player's line (state $24, BHVS 865, frames 340-411) and, low, breathes fire (state $22, frame
+# 413, $71): the CRAM pulse - colours 0 and 15 deep red ($000E, written as 14) on the first tick of
+# each 3 and black again on the second, with ProjectilePalette2's colours in line 3's 2-5 (pal3.2
+# 206 from frame 414) - and a level-flying fireball every third tick (BHVS_PROJECTILE_LEVEL 872:
+# the first in slot 3 on frame 416), which burns the player on frame 421 ($1400 from slot 3, $61).
+# Her pause over, she rises again (state $25, frame 473). The same in every release.
+id: S-CB12B-11-gola-opening
+name: Gola's fight opens with her descent, cutscene 339 and her flame breath pulsing the backdrop red
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 112
+seed: 1
+player: {x: 464, y: 456, z: 64, facing: NW}
+max_health: 0x6300
+health: 0x6300
+model: false
+frames: 480
+input:
+  - {frames: 480, buttons: []}
+watch: {boss: true, cutscene: true}
+expect:
+  - {field: frames, equals: 480}
+  - {field: cutscene.started, from: 0, equals: 338}
+  - {field: cutscene.ended, from: 0, equals: 338}
+  - {field: slot1.script, from: 1, to: 479, equals: 889}
+  - {field: slot2.z, from: 0, equals: 239}
+  - {field: slot2.z, from: 143, to: 266, equals: 96}
+  - {field: cutscene.started, from: 144, equals: 339}
+  - {field: cutscene, from: 144, to: 266, equals: 339}
+  - {field: cutscene.ended, from: 267, equals: 339}
+  - {field: slot2.ai_state, from: 0, to: 266, equals: 0}
+  - {field: slot2.ai_state, from: 267, to: 338, equals: 0x25}
+  - {field: slot2.ai_state, from: 339, values: [0x10, 0x24]}
+  - {field: slot2.script, from: 340, equals: 865}
+  - {field: slot2.ai_state, from: 341, to: 411, equals: 0x24}
+  - {field: slot2.ai_state, from: 412, values: [0x10, 0x22]}
+  - {field: sounds, from: 413, equals: "$71"}
+  - {field: slot2.script, from: 413, equals: 899}
+  - {field: cram.0, from: 0, to: 413, equals: 0}
+  - {field: cram.0, from: 414, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {field: cram.15, from: 414, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {field: pal3.2, from: 0, to: 413, equals: -1}
+  - {field: pal3.2, from: 414, to: 479, equals: 206}
+  - {field: slot3.script, from: 416, equals: 872}
+  - {field: slot3.cx, from: 416, values: [430, 434, 438, 442, 446]}
+  - {field: hit_taken, from: 0, to: 420, equals: none}
+  - {field: hit_taken, from: 421, equals: 5120/3}
+  - {field: sounds, from: 421, equals: "$61"}
+  - {field: cram.0, from: 471, values: [14, 0]}
+  - {field: slot2.ai_state, from: 473, equals: 0x25}

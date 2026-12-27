@@ -1,0 +1,37 @@
+# M0 (enemy combat F2): Nigel's swing on a ported enemy, checked against the model's ROM-run :31
+# (ProcessActionButton), :33 (HandleAttack) and :34 (ProcessDeadEnemies) on its own RAM
+# (ModelCombat.h). An Orc 1 (type 4, AI Orc1) injected hostile in Room001 (slot 8, Behaviour000,
+# health 1024: $0400), facing the player, who faces it 24 away. A on frame 1: ACT_ATTACK1 at :31
+# (player.action $0100, $51); the Orc's AI, which reads the player, rolls its moves (ai_state $23).
+# The swing's frame 5 hits it (HandleAttack: $67, health 1024 to 706, IF_HURT, the knockback
+# script 10 with the player's facing): pushed NE 2 a frame for 4 frames, falling off the ledge
+# (frames 10-20). Script 10's RunSpecialAI ($2B) on frame 21 runs RunEnemyAI_B through
+# j_RunEnemyAI_B (ModelCombat's intercept runs the model's AI there): the Orc's B routine clears
+# IF_HURT and goes back to the chase (ai_state $10, script 6).
+id: S-EB0-1-orc-hit-recover
+name: A ported Orc hit by the swing is knocked back and recovers through $2B
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 4, x: 392, y: 368, z: 32, facing: SW, speed: 0, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 30
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 28, buttons: []}
+watch: {sword: true}
+expect:
+  - {field: frames, equals: 30}
+  - {field: swing_frame, from: 0, values: [0, 1, 2, 3, 4, 5, 6]}
+  - {field: player.action, from: 1, to: 4, equals: 0x0100}
+  - {field: sounds, from: 1, values: ["$51", "", "", "", "$67"]}
+  - {field: slot8.ai_state, from: 1, to: 4, equals: 0x23}
+  - {field: slot8.health, from: 0, to: 4, equals: 1024}
+  - {field: slot8.health, from: 5, to: 29, equals: 706}
+  - {field: slot8.interact, mask: 0x02, from: 5, to: 20, equals: 0x02}
+  - {field: slot8.script, from: 5, to: 20, equals: 10}
+  - {field: slot8.ai_state, from: 5, to: 20, equals: 0}
+  - {field: slot8.interact, mask: 0x02, from: 21, to: 29, equals: 0}
+  - {field: slot8.script, from: 21, to: 22, equals: 6}
+  - {field: slot8.ai_state, from: 21, to: 22, equals: 0x10}

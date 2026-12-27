@@ -140,6 +140,17 @@ std::string DumpState(const GameState& state, const FlagNames& flag_names, const
     out << "transient: {sword_charge: " << Hex(state.transient.sword_charge, 4)
         << ", temp_health: " << Hex(state.transient.temp_health, 4)
         << ", menu_locked: " << (state.transient.menu_locked ? "true" : "false");
+    if (state.transient.item_being_used != 0)
+    {
+        out << ", item_being_used: " << Hex(state.transient.item_being_used, 2);
+    }
+    // Friday's animation, when she is animating or shown
+    const auto& friday = state.transient.friday;
+    if (friday.current != 0 || friday.y != 0)
+    {
+        out << ", friday: {current: " << Hex(friday.current, 2) << ", next: " << Hex(friday.next, 2)
+            << ", framecount: " << Hex(friday.framecount, 2) << ", x: " << Hex(friday.x, 4) << ", y: " << Hex(friday.y, 4) << "}";
+    }
     if (!state.transient.values.empty())
     {
         out << ", values: " << values(state.transient.values);

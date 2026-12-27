@@ -27,6 +27,25 @@ namespace
     constexpr std::size_t IDLE_ANIMATION_ALT = 2;
     constexpr std::size_t JUMP_ANIMATION = 4;
     constexpr std::size_t JUMP_ANIMATION_FULL = 8;
+    // The attack poses (LoadAttackAnimFrame: AnimationIndex $08, or $38 with full animations) and
+    // the damage pose (LoadDamageAnimFrame: $18, or $20 with dedicated jump frames), likewise; an
+    // attack's frame is its ACT_ATTACK1-7 number less 1 (AnimationFrame 0 to $18)
+    constexpr std::size_t ATTACK_ANIMATION = 2;
+    constexpr std::size_t ATTACK_ANIMATION_FULL = 14;
+    constexpr std::size_t DAMAGE_ANIMATION = 6;
+    constexpr std::size_t DAMAGE_ANIMATION_ALT = 8;
+    // The pick-up pose (_pickupFrame, spriteanimation.asm:149-170: AnimationIndex $10, or $18 with a
+    // second idle bank), which QueuedAction's low byte $FF asks for; its frame from PrevAction's carry
+    // and attack bits ($07C0), the first ($40) frame 0
+    constexpr std::size_t PICKUP_ANIMATION = 4;
+    constexpr std::size_t PICKUP_ANIMATION_ALT = 6;
+    constexpr uint8_t PICKUP_ACTION = 0xFF;
+    constexpr uint16_t PICKUP_POSE_MASK = 0x07C0;
+    constexpr uint16_t PICKUP_POSE_FIRST = 0x40;
+    // QueuedAction's attack and damage bits (actions.inc: ACT_ATTACK_MASK, ACT_ATTACK1, ACT_DAMAGE)
+    constexpr uint16_t ACT_ATTACK_MASK = 0x0700;
+    constexpr uint16_t ACT_ATTACK1 = 0x0100;
+    constexpr uint16_t ACT_DAMAGE = 0x2000;
     // The walk cycles (LoadWalkAnimFrame, spriteanimation.asm:197-301): the first animation of the
     // pair (AnimationIndex / 4: _walk8's $0008; _walk4's $0018 and _walk2's $0008 in the other bank,
     // CF_ALT_ANIM_BANK), the frame mask (as AnimationFrame * 4 has it: 8, 4 or 2 frames), and the
@@ -225,6 +244,11 @@ SpritePaletteRef RoomEntities::GetPalette(const RoomEntity& placed, const Entity
         }
     }
     palette.undarkened = GetUndarkenedColours(line);
+    return OwnPalette(palette);
+}
+
+SpritePaletteRef RoomEntities::OwnPalette(const Palette& palette)
+{
     // One palette for every entity in the same colours
     for (std::size_t key = 0; key < palettes.size(); ++key)
     {
@@ -235,6 +259,356 @@ SpritePaletteRef RoomEntities::GetPalette(const RoomEntity& placed, const Entity
     }
     palettes.push_back(palette);
     return SpritePaletteRef::Own(static_cast<int>(palettes.size() - 1));
+}
+
+std::optional<EntityBehaviours::SpawnLook> RoomEntities::LookUpSpawn(uint16_t type) const
+{
+    if (!data.types)
+    {
+        return std::nullopt;
+    }
+    const auto found = data.types->find(type);
+    if (found == data.types->end())
+    {
+        return std::nullopt;
+    }
+    EntityBehaviours::SpawnLook look;
+    look.graphic = found->second.sprite;
+    const std::shared_ptr<const SpriteSheet> sheet = data.sheets ? data.sheets(look.graphic) : nullptr;
+    if (sheet)
+    {
+        look.size = static_cast<uint8_t>(sheet->size);
+        look.height = static_cast<uint8_t>(sheet->height);
+    }
+    return look;
+}
+
+void RoomEntities::Spawned(std::size_t index, uint16_t type, int line, const SpriteBody& body, const RoomGraphics& room)
+{
+    if (index > entities.size())
+    {
+        throw std::out_of_range("a spawn past the room's entities' end");
+    }
+    if (index == entities.size())
+    {
+        entities.emplace_back();
+        records.emplace_back();
+    }
+    else
+    {
+        // Over a hidden one (FindFreeSpriteSlot's $7F7F with SF_HIDDEN): what it was, kept for
+        // CheckRespawnGhost (the game's Init* fields, which the spawn doesn't write)
+        if (displaced.size() <= index)
+        {
+            displaced.resize(index + 1);
+        }
+        if (!displaced[index])
+        {
+            displaced[index] = Slot{entities[index], records[index]};
+        }
+    }
+    if (unglowed.size() < entities.size())
+    {
+        unglowed.resize(entities.size());
+    }
+    unglowed[index].reset();
+    Entity& entity = entities[index];
+    entity = Entity{};
+    SpawnRecord& record = records[index];
+    record = SpawnRecord{};
+    record.type = type;
+    record.palette = static_cast<uint8_t>(line & 3);
+    record.graphic = body.graphic;
+    record.size = body.size;
+    record.height = body.height;
+    record.facing = body.facing;
+    record.interact = body.interact;
+    entity.type = type;
+    entity.sprite = body.graphic;
+    entity.speed = body.speed;
+    entity.position.x = body.centre_x >> 4;
+    entity.position.sub_x = body.centre_x & 0x0F;
+    entity.position.y = body.centre_y >> 4;
+    entity.position.sub_y = body.centre_y & 0x0F;
+    entity.position.z = body.box.z;
+    entity.position.facing = static_cast<Facing>(body.facing >> 6);
+    entity.no_rotate = body.interact & SpriteBody::IF_NO_ROTATE;
+    entity.sheet = data.sheets ? data.sheets(entity.sprite) : nullptr;
+    if (!entity.sheet || !data.types)
+    {
+        Log("A sprite enemy AI spawns (entity type " + std::to_string(type) + ") isn't shown: its sprite " +
+            std::to_string(entity.sprite) + " can't be read");
+        return;
+    }
+    const SpriteSheet& sheet = *entity.sheet;
+    entity.drawable = true;
+    entity.size = body.size;
+    entity.height = body.height;
+    entity.animation_flags = sheet.animation_flags;
+    entity.idle_cycle = (sheet.animation_flags & SpriteSheet::ANIM_ONE_IDLE_FRAME) == 0;
+    if (data.rules)
+    {
+        const auto special = data.rules->spawn_poses.find(entity.sprite);
+        entity.alt_bank = special != data.rules->spawn_poses.end() && !special->second.flip_with_facing;
+    }
+    // SetSpriteRotationAnimFlags (InitSpawnedSprite's): the pose for its facing
+    entity.pose = GetRotationPose(sheet, entity.sprite, entity.position.facing, entity.no_rotate);
+    entity.spawn_hflip = entity.pose.hflip;
+    entity.high_priority = IsSpriteHighPriority(room.map, entity.position, entity.size);
+    // InitSpritePalettes' palette for its type in its TileSource's line (GetSpritePalette)
+    RoomEntity placed;
+    placed.palette = static_cast<uint8_t>(line & 3);
+    const auto found = data.types->find(type);
+    entity.palette = GetPalette(placed, found != data.types->end() ? found->second : EntityType{}, room);
+    ApplyProjectilePalette(index);
+    if (!ChooseSheetFrame(sheet, entity.pose))
+    {
+        Log("A sprite enemy AI spawns isn't shown: sprite " + std::to_string(entity.sprite) + " has no frame " +
+            std::to_string(entity.pose.frame) + " in animation " + std::to_string(entity.pose.animation));
+    }
+}
+
+void RoomEntities::Retyped(std::size_t index, uint8_t type, const SpriteBody& body, const RoomGraphics& room)
+{
+    if (index >= entities.size() || index >= records.size())
+    {
+        return;
+    }
+    Entity& entity = entities[index];
+    SpawnRecord& record = records[index];
+    entity.type = static_cast<uint16_t>((entity.type & 0x300) | type);
+    record.type = static_cast<uint16_t>((record.type & 0x300) | type);
+    record.graphic = body.graphic;
+    record.size = body.size;
+    record.height = body.height;
+    entity.sprite = body.graphic;
+    entity.sheet = data.sheets ? data.sheets(entity.sprite) : nullptr;
+    const std::string which = (room.info.name.empty() ? "room " + std::to_string(room.info.index) : room.info.name) +
+                              "'s entity " + std::to_string(index);
+    if (!entity.sheet || !data.types || !data.rules)
+    {
+        entity.drawable = false;
+        Log(which + " isn't shown: a cutscene retypes it to sprite " + std::to_string(entity.sprite) + ", which can't be read");
+        return;
+    }
+    const SpriteSheet& sheet = *entity.sheet;
+    entity.drawable = true;
+    entity.size = body.size;
+    entity.height = body.height;
+    entity.animation_flags = sheet.animation_flags;
+    entity.idle_cycle = (sheet.animation_flags & SpriteSheet::ANIM_ONE_IDLE_FRAME) == 0;
+    entity.no_rotate = body.interact & SpriteBody::IF_NO_ROTATE;
+    const auto special = data.rules->spawn_poses.find(entity.sprite);
+    entity.alt_bank = special != data.rules->spawn_poses.end() && !special->second.flip_with_facing;
+    entity.position.facing = static_cast<Facing>(body.facing >> 6);
+    entity.pose = GetRotationPose(sheet, entity.sprite, entity.position.facing, entity.no_rotate);
+    entity.spawn_hflip = entity.pose.hflip;
+    entity.frame_dirty = true;
+    RoomEntity placed;
+    placed.palette = static_cast<uint8_t>(record.palette & 3);
+    const auto found = data.types->find(record.type);
+    entity.palette = GetPalette(placed, found != data.types->end() ? found->second : EntityType{}, room);
+    if (index < unglowed.size())
+    {
+        unglowed[index].reset();
+    }
+    ApplyProjectilePalette(index);
+    if (!ChooseSheetFrame(sheet, entity.pose))
+    {
+        Log(which + " isn't shown: sprite " + std::to_string(entity.sprite) + " has no frame " + std::to_string(entity.pose.frame) +
+            " in animation " + std::to_string(entity.pose.animation));
+    }
+}
+
+std::optional<RoomEntities::Slot> RoomEntities::GetSlot(std::size_t index) const
+{
+    if (index >= entities.size() || index >= records.size())
+    {
+        return std::nullopt;
+    }
+    return Slot{entities[index], records[index]};
+}
+
+void RoomEntities::Unspawn(std::size_t index, const std::optional<Slot>& was)
+{
+    if (!was)
+    {
+        if (index + 1 == entities.size() && index + 1 == records.size())
+        {
+            entities.pop_back();
+            records.pop_back();
+            if (unglowed.size() > entities.size())
+            {
+                unglowed.resize(entities.size());
+            }
+        }
+        return;
+    }
+    if (index < entities.size() && index < records.size())
+    {
+        entities[index] = was->entity;
+        records[index] = was->record;
+        if (index < unglowed.size())
+        {
+            unglowed[index].reset();
+        }
+        // The spawn that kept what the slot was undone: nothing displaced any more
+        if (index < displaced.size() && displaced[index] && displaced[index]->record.type == was->record.type &&
+            displaced[index]->record.graphic == was->record.graphic && displaced[index]->entity.sprite == was->entity.sprite)
+        {
+            displaced[index].reset();
+        }
+        ApplyProjectilePalette(index);
+    }
+}
+
+void RoomEntities::Respawned(std::size_t index)
+{
+    if (index >= displaced.size() || !displaced[index] || index >= entities.size() || index >= records.size())
+    {
+        return;
+    }
+    entities[index] = displaced[index]->entity;
+    records[index] = displaced[index]->record;
+    displaced[index].reset();
+    if (index < unglowed.size())
+    {
+        unglowed[index].reset();
+    }
+    ApplyProjectilePalette(index);
+}
+
+void RoomEntities::ApplyProjectilePalette(std::size_t index)
+{
+    if (index >= entities.size() || index >= records.size())
+    {
+        return;
+    }
+    Entity& entity = entities[index];
+    const int line = records[index].palette & 3;
+    if ((line != 1 && line != 3) || entity.palette.source != SpritePaletteRef::Source::OWN)
+    {
+        return;
+    }
+    if (unglowed.size() < entities.size())
+    {
+        unglowed.resize(entities.size());
+    }
+    const SpritePaletteRef base = unglowed[index].value_or(entity.palette);
+    if (!projectile_palette && !(line == 1 && line1_colours) && !(line == 3 && line3_low))
+    {
+        entity.palette = base;
+        unglowed[index].reset();
+        return;
+    }
+    // LoadProjectilePalette's CRAM writes: line 3's colours 8-9 ($C0700000), line 1's 13-14
+    // ($C03A0000); (CB11) a cutscene's line 1 13-14 after them
+    Palette glowing = palettes.at(static_cast<std::size_t>(base.key));
+    if (projectile_palette)
+    {
+        const int first = line == 3 ? combat::SpawnRules::PROJECTILE_LINE_SLOT : combat::SpawnRules::PROJECTILE_ALT_LINE_SLOT;
+        glowing.colours[static_cast<std::size_t>(first)] = (*projectile_palette)[0];
+        glowing.colours[static_cast<std::size_t>(first + 1)] = (*projectile_palette)[1];
+    }
+    if (line == 1 && line1_colours)
+    {
+        glowing.colours[combat::SpawnRules::PROJECTILE_ALT_LINE_SLOT] = (*line1_colours)[0];
+        glowing.colours[combat::SpawnRules::PROJECTILE_ALT_LINE_SLOT + 1] = (*line1_colours)[1];
+    }
+    // (CB12B) LoadPal3Low's: line 3's colours 2-5 ($C0640000)
+    if (line == 3 && line3_low)
+    {
+        for (std::size_t i = 0; i < line3_low->size(); ++i)
+        {
+            glowing.colours[combat::SpawnRules::PAL3_LOW_SLOT + i] = (*line3_low)[i];
+        }
+    }
+    unglowed[index] = base;
+    entity.palette = OwnPalette(glowing);
+}
+
+void RoomEntities::SetProjectilePalette(const std::optional<std::array<uint16_t, 2>>& colours)
+{
+    projectile_palette = colours;
+    for (std::size_t k = 0; k < entities.size(); ++k)
+    {
+        ApplyProjectilePalette(k);
+    }
+    // The burn's line (1): the first line-1 entity's colours (each has the line to itself here),
+    // else any own palette's 1 and 15 (every line's), with the projectile's in 13-14
+    burn_palette.reset();
+    if (palettes.empty())
+    {
+        return;
+    }
+    std::optional<Palette> line;
+    for (std::size_t k = 0; k < entities.size() && k < records.size() && !line; ++k)
+    {
+        const SpritePaletteRef ref = k < unglowed.size() && unglowed[k] ? *unglowed[k] : entities[k].palette;
+        if ((records[k].palette & 3) == 1 && ref.source == SpritePaletteRef::Source::OWN)
+        {
+            line = palettes.at(static_cast<std::size_t>(ref.key));
+        }
+    }
+    if (!line)
+    {
+        line = Palette{};
+        line->colours[1] = palettes.front().colours[1];
+        line->colours[15] = palettes.front().colours[15];
+        line->undarkened = palettes.front().undarkened;
+    }
+    if (projectile_palette)
+    {
+        line->colours[combat::SpawnRules::PROJECTILE_ALT_LINE_SLOT] = (*projectile_palette)[0];
+        line->colours[combat::SpawnRules::PROJECTILE_ALT_LINE_SLOT + 1] = (*projectile_palette)[1];
+    }
+    if (line1_colours)
+    {
+        line->colours[combat::SpawnRules::PROJECTILE_ALT_LINE_SLOT] = (*line1_colours)[0];
+        line->colours[combat::SpawnRules::PROJECTILE_ALT_LINE_SLOT + 1] = (*line1_colours)[1];
+    }
+    burn_palette = OwnPalette(*line);
+}
+
+void RoomEntities::SetLine1Colours(const std::optional<std::array<uint16_t, 2>>& colours)
+{
+    line1_colours = colours;
+    SetProjectilePalette(projectile_palette);
+}
+
+void RoomEntities::SetLine3Low(const std::optional<std::array<uint16_t, 4>>& colours)
+{
+    line3_low = colours;
+    SetProjectilePalette(projectile_palette);
+}
+
+int RoomEntities::GetLine(std::size_t index) const
+{
+    return index < records.size() ? records[index].palette & 3 : 0;
+}
+
+void RoomEntities::SetLine(std::size_t index, int line, const RoomGraphics& room)
+{
+    if (index >= entities.size() || index >= records.size() || (records[index].palette & 3) == (line & 3))
+    {
+        return;
+    }
+    records[index].palette = static_cast<uint8_t>(line & 3);
+    Entity& entity = entities[index];
+    if (!data.types)
+    {
+        return;
+    }
+    // InitSpritePalettes' palette for its type in its line (GetSpritePalette), as Spawned's
+    RoomEntity placed;
+    placed.palette = static_cast<uint8_t>(line & 3);
+    const auto found = data.types->find(records[index].type);
+    entity.palette = GetPalette(placed, found != data.types->end() ? found->second : EntityType{}, room);
+    if (index < unglowed.size())
+    {
+        unglowed[index].reset();
+    }
+    ApplyProjectilePalette(index);
 }
 
 void RoomEntities::Spawn(const RoomGraphics& room, const GameState* state)
@@ -292,6 +666,11 @@ void RoomEntities::Spawn(const RoomGraphics& room, const GameState* state)
         entity.parked = entity.hidden_by_items;
         entity.speed = placed.speed >= 0 && static_cast<std::size_t>(placed.speed) < rules.speeds.size() ? rules.speeds[placed.speed] : 0;
         record.type = placed.type;
+        // An item's id (:136-140: move.b d0,GoldOrChestContents, the type less $C0)
+        if (placed.type >= rules.first_item_type)
+        {
+            record.gold = static_cast<uint8_t>(placed.type - rules.first_item_type);
+        }
         record.palette = static_cast<uint8_t>(placed.palette & 3);
         record.script = scripts[index];
         // Its record, and the Init* fields _saveInitState copies from it, last (:524-537): one that
@@ -317,7 +696,8 @@ void RoomEntities::Spawn(const RoomGraphics& room, const GameState* state)
             }
             record.init = EntityBehaviours::Entity::Spawn{record.parked == SpriteBody::Parked::X ? ITEM_PARKED_CELL : record.x,
                                                           record.y, record.sub_x, record.sub_y, record.facing, record.size,
-                                                          record.height, record.graphic, record.interact, record.z, record.combat};
+                                                          record.height, record.graphic, record.interact, record.z, record.combat,
+                                                          record.gold, record.type};
         };
         const std::string which = room_name + "'s entity " + std::to_string(index);
 
@@ -345,15 +725,57 @@ void RoomEntities::Spawn(const RoomGraphics& room, const GameState* state)
         {
             const auto special = rules.spawn_poses.find(entity.sprite);
             entity.alt_bank = special != rules.spawn_poses.end() && !special->second.flip_with_facing;
+            // _initAmbush's AIState and CombatFlags (:303-307), which _chkEnemyType keeps (:446-449)
+            if (entity.alt_bank)
+            {
+                record.ai_state = SpriteBody::AI_STATE_AMBUSH;
+                record.combat = SpriteBody::CF_ALT_ANIM_BANK;
+            }
         }
         entity.size = sheet.size;
         entity.height = sheet.height;
         entity.pose = GetSpawnPose(placed, item, sheet, entity.sprite);
+        // A chest (_chkChest, loadroomsprites.asm:251-271): its contents and index
+        // (LookupChestContents: RoomEntity::chest_found and chest_index), and if its flag says it
+        // was opened (CheckIfChestOpened), opened (_initChest: contents $FF, the opened frame,
+        // size and height) unless the room is the refill room, whose bclr clears the flag instead
+        // (RefilledChests: the caller's to write)
+        if (!item && entity.sprite == rules.chest_sprite)
+        {
+            if (!placed.chest_index)
+            {
+                Log(which + " is a chest without a chest_index (its room isn't in the chest table): it holds nothing");
+            }
+            else
+            {
+                record.ai_state = *placed.chest_index;
+                record.gold = placed.chest_found.value_or(0);
+                if (!placed.chest_found)
+                {
+                    Log(which + "'s chest index " + std::to_string(*placed.chest_index) +
+                        " is past the chest table: the game reads the bytes after it, here 0");
+                }
+                if (state && state->chests.IsSet(*placed.chest_index))
+                {
+                    if (data.actions && room.info.index == data.actions->chest.refill_room)
+                    {
+                        refilled_chests.push_back(*placed.chest_index);
+                    }
+                    else
+                    {
+                        record.gold = data.actions ? data.actions->chest.opened : 0xFF;
+                        entity.pose.frame = rules.chest_opened_frame;
+                        entity.size = rules.chest_opened_size;
+                        entity.height = rules.chest_opened_height;
+                    }
+                }
+            }
+        }
         entity.spawn_hflip = entity.pose.hflip;
         entity.idle_cycle = (sheet.animation_flags & SpriteSheet::ANIM_ONE_IDLE_FRAME) == 0;
         entity.animation_flags = sheet.animation_flags;
-        CentreWideSprite(entity.position, sheet.size, rules.wide_min_size, rules.wide_offset);
-        entity.high_priority = IsSpriteHighPriority(room.map, entity.position, sheet.size);
+        CentreWideSprite(entity.position, entity.size, rules.wide_min_size, rules.wide_offset);
+        entity.high_priority = IsSpriteHighPriority(room.map, entity.position, entity.size);
         entity.palette = GetPalette(placed, type->second, room);
         // A pose its sheet lacks shows a stand-in, as any later pose's would (ChooseSheetFrame: the
         // drawing logs it); one with no frame to stand in for it isn't drawn, but animates
@@ -389,12 +811,15 @@ void RoomEntities::Spawn(const RoomGraphics& room, const GameState* state)
         {
             record.fall_rate = FALL_RATE_NO_GRAVITY;
         }
-        // A hostile one's stats (GetEnemyStats, :455-459): CF_INVINCIBLE
+        // A hostile one's stats (GetEnemyStats, :455-459): CF_INVINCIBLE, and its gold
         if (record.interact & SpriteBody::IF_HOSTILE)
         {
             SpriteBody stats;
+            stats.combat_flags = record.combat;
+            stats.gold = record.gold;
             ApplyEnemyStats(stats, type->second, rules);
             record.combat = stats.combat_flags;
+            record.gold = stats.gold;
         }
         save_init();
     }
@@ -512,21 +937,59 @@ void RoomEntities::Retype(std::size_t index, const RoomGraphics& room)
     }
 }
 
+void RoomEntities::BecomeLoot(std::size_t index, const SpriteBody& body)
+{
+    Entity& entity = entities.at(index);
+    entity.sprite = body.graphic;
+    entity.sheet = data.sheets ? data.sheets(entity.sprite) : nullptr;
+    entity.size = body.size;
+    entity.height = body.height;
+    entity.palette = SpritePaletteRef::Player();
+    entity.pose = SpritePose{};
+    entity.no_rotate = true;
+    entity.alt_bank = false;
+    entity.walk_backwards = false;
+    entity.no_draw = false;
+    entity.frame_dirty = true;
+    if (!entity.sheet)
+    {
+        entity.drawable = false;
+        Log("A dropped item isn't shown: its sprite " + std::to_string(entity.sprite) + " can't be read");
+        return;
+    }
+    entity.drawable = true;
+    entity.animation_flags = entity.sheet->animation_flags;
+    entity.idle_cycle = !(entity.animation_flags & SpriteSheet::ANIM_ONE_IDLE_FRAME);
+    if (!ChooseSheetFrame(*entity.sheet, entity.pose))
+    {
+        Log("A dropped item isn't shown: sprite " + std::to_string(entity.sprite) + " has no first frame");
+    }
+}
+
 void RoomEntities::Clear()
 {
     entities.clear();
     records.clear();
     palettes.clear();
+    projectile_palette.reset();
+    line1_colours.reset();
+    line3_low.reset(); // (CB12B)
+    unglowed.clear();
+    displaced.clear();
+    burn_palette.reset();
+    refilled_chests.clear();
     life_stock_without_flag = false;
     life_stock_alarms = 0;
 }
 
-bool RoomEntities::OnTick(const SpriteList& bodies)
+bool RoomEntities::OnTick(SpriteList& bodies, const std::vector<uint16_t>* previous_actions)
 {
-    // UpdateSpriteFrame (spriteanimation.asm:32-133, :172-301, :366-415) for each entity but those
-    // parked out of the room (UpdateFrames skips them at X $7F: the flag tables hid them, or a pit
-    // took them), for what it did this frame and the last: no attacking, damage or pick-up poses
-    // yet. A pose a command reset (frame_dirty) is reset here, and LoadSprites, after the update,
+    // UpdateSpriteFrame (spriteanimation.asm:32-133, :172-415) for each entity but those parked out
+    // of the room (UpdateFrames skips them at X $7F: the flag tables hid them, or a pit took them),
+    // for what it did this frame and the last: no pick-up poses yet. A hurt one (IF_HURT) without a
+    // hit effect showing flickers (bchg IF_NO_DRAW, its body's); the idle and walk cycles' count
+    // (AnimPhase) is the body's, which enemy AI uses too (Sync brings it, and it goes back to the
+    // body). A pose a command reset (frame_dirty) is reset here, and LoadSprites, after the update,
     // clears every sprite's mark (spriterender.asm:177-186, :340-344), parked or not, but a hidden
     // one's that it lists for RF_LAYOUT_DIRTY (see frame_dirty).
     const auto load_sprites = [&bodies](Entity& entity, std::size_t index)
@@ -546,11 +1009,29 @@ bool RoomEntities::OnTick(const SpriteList& bodies)
             load_sprites(entity, index);
             continue;
         }
+        SpriteBody* body = index + 1 < bodies.size() ? &bodies[index + 1] : nullptr;
+        if (body && (body->interact & SpriteBody::IF_HURT) && (body->hit_effect & SpriteBody::RF_HIT_EFFECT) == 0)
+        {
+            body->interact ^= SpriteBody::IF_NO_DRAW;
+            entity.no_draw = body->interact & SpriteBody::IF_NO_DRAW;
+        }
         const uint8_t flags = entity.animation_flags;
         const SpritePose before = entity.pose;
-        const uint16_t previous = entity.previous_action;
+        // (CB9) UpdateSpriteFrame's d2 is the body's PrevAction as the frame left it: an enemy AI
+        // writes it (a mushroom's rise, a mimic's leap, a ghost's respawn: $FFFF)
+        const uint16_t previous = previous_actions && index + 1 < previous_actions->size()
+                                      ? (*previous_actions)[index + 1]
+                                      : entity.previous_action;
         const uint16_t action = entity.action;
         entity.previous_action = action;
+        // (CB12A) _chkAnim: AnimCtrl's low bits 0 (Mir's hover), the pose as it stands, its mark
+        // cleared (_clrForce), its cycle's count untouched
+        if (!entity.animates)
+        {
+            entity.frame_dirty = false;
+            load_sprites(entity, index);
+            continue;
+        }
         // CheckAnimActionChanged: a different action from the last frame's marks the pose to reset
         // (its $FFFF fix-up only matters for the pick-up pose)
         const auto action_changed = [&]()
@@ -605,9 +1086,72 @@ bool RoomEntities::OnTick(const SpriteList& bodies)
                 reset_frame();
             }
         };
-        if (entity.frame_dirty)
+        // LoadDamageAnimFrame: a sprite with damage frames (AnimFlags bit 5), as the action changes to
+        // one with ACT_DAMAGE: frame 0 of the damage pose for its facing (turned round, walking
+        // backwards: GetRotatedAnimIdx)
+        const auto damage = [&]()
+        {
+            if ((flags & SpriteSheet::ANIM_DEDICATED_DAMAGE_FRAMES) && action_changed())
+            {
+                entity.pose.frame = 0;
+                SetRotatedPose(entity.pose, (flags & SpriteSheet::ANIM_DEDICATED_JUMP_FRAMES) ? DAMAGE_ANIMATION_ALT : DAMAGE_ANIMATION,
+                               entity.walk_backwards ? Round(entity.position.facing) : entity.position.facing);
+            }
+        };
+        // _pickupFrame (:149-170), QueuedAction's low byte $FF (a ninja's stance): unless it keeps to
+        // one orientation, PrevAction cleared, and as the action changes from PrevAction as it was
+        // (CheckAnimActionChanged, $FFFF read as 0), the pick-up pose for its facing (AnimationIndex
+        // $10, or $18 with a second idle bank) at the frame PrevAction's carry and attack bits give
+        // ((bits - $40) >> 4 as AnimationFrame), or with none the idle pose's frame 0 (the second
+        // bank's for CF_ALT_ANIM_BANK)
+        const auto pickup = [&]()
+        {
+            if (entity.no_rotate)
+            {
+                return;
+            }
+            uint16_t d2 = previous_actions && index + 1 < previous_actions->size() ? (*previous_actions)[index + 1] : previous;
+            if (body)
+            {
+                body->prev_action = 0;
+            }
+            entity.previous_action = 0;
+            if (action == d2)
+            {
+                return;
+            }
+            entity.frame_dirty = true;
+            d2 = d2 == ACTION_NONE ? 0 : static_cast<uint16_t>(d2 & PICKUP_POSE_MASK);
+            std::size_t first = 0;
+            if (d2 == 0)
+            {
+                entity.pose.frame = 0;
+                first = entity.alt_bank ? IDLE_ANIMATION_ALT : IDLE_ANIMATION;
+            }
+            else
+            {
+                entity.pose.frame = static_cast<std::size_t>((d2 - PICKUP_POSE_FIRST) >> 6);
+                first = (flags & SpriteSheet::ANIM_DEDICATED_IDLE_FRAMES) ? PICKUP_ANIMATION_ALT : PICKUP_ANIMATION;
+            }
+            if (flags & SpriteSheet::ANIM_NO_ROTATE)
+            {
+                entity.pose.animation = first;
+                entity.pose.hflip = false;
+                return;
+            }
+            SetRotatedPose(entity.pose, first, entity.position.facing);
+        };
+        if ((flags & SpriteSheet::ANIM_DEDICATED_DAMAGE_FRAMES) && (action & ACT_DAMAGE))
+        {
+            damage(); // before the reset (_chkAnim)
+        }
+        else if (entity.frame_dirty)
         {
             reset_frame();
+        }
+        else if ((action & 0xFF) == PICKUP_ACTION)
+        {
+            pickup();
         }
         else if (action == 0)
         {
@@ -616,6 +1160,21 @@ bool RoomEntities::OnTick(const SpriteList& bodies)
         else if (entity.no_rotate)
         {
             // Keeps its pose, its idle cycle paused
+        }
+        else if (action & ACT_DAMAGE)
+        {
+            damage();
+        }
+        else if (action & ACT_ATTACK_MASK)
+        {
+            // LoadAttackAnimFrame (:308-337), as the action changes: the attack pose for its facing
+            // (turned round, walking backwards), its frame the attack's number less 1
+            if (action_changed())
+            {
+                entity.pose.frame = std::min<std::size_t>(((action & ACT_ATTACK_MASK) - ACT_ATTACK1) >> 8, 6);
+                SetRotatedPose(entity.pose, (flags & SpriteSheet::ANIM_FULL_ANIMATIONS) ? ATTACK_ANIMATION_FULL : ATTACK_ANIMATION,
+                               entity.walk_backwards ? Round(entity.position.facing) : entity.position.facing);
+            }
         }
         else if (!(action & ACT_AIR_MASK) && (action & ACT_WALK_MASK))
         {
@@ -637,6 +1196,10 @@ bool RoomEntities::OnTick(const SpriteList& bodies)
                                entity.walk_backwards ? Round(entity.position.facing) : entity.position.facing);
             }
         }
+        if (body)
+        {
+            body->anim_phase = entity.phase;
+        }
         // LoadSprites, after the update, clears the mark (spriterender.asm:177-186, :340-344)
         load_sprites(entity, index);
         changed = changed || entity.pose.animation != before.animation || entity.pose.frame != before.frame ||
@@ -651,6 +1214,8 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
     const SpawnRecord& record = records.at(index);
     SpriteBody body;
     body.box.z = record.z;
+    // (CB10) SpriteType: the Dialogue word's low byte, the type as CheckFlags' retypes left it
+    body.sprite_type = static_cast<uint8_t>(record.type & 0xFF);
     const auto cells = [&map = room.map](int x, int y) { return map.GetHeightmapCell(x, y); };
     if (!entity.sheet || !data.rules)
     {
@@ -668,14 +1233,17 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
     body.state_flags = record.state_flags;
     body.fall_rate = record.fall_rate;
     body.combat_flags = record.combat;
+    body.gold = record.gold;
+    body.ai_state = record.ai_state;
     body.facing = record.facing;
     body.speed = entity.speed;
     // RF_LAYOUT_DIRTY: a room action's retype set it
     body.layout_dirty = record.layout_dirty;
-    // A hostile one's stats (GetEnemyStats, :455-459): its AttackStrength, and whether it is
-    // permanent, by the type it spawned as (InitialiseSprites looks them up before CheckFlags). Its
-    // CombatFlags are the record's, CF_INVINCIBLE as Spawn's GetEnemyStats set it: a room action's
-    // facing on an ambush sprite has since cleared it (_initAmbush's move.b #$40,CombatFlags)
+    // A hostile one's stats (GetEnemyStats, :455-459): its health, defence, gold, AttackStrength,
+    // drop, and whether it is permanent, by the type it spawned as (InitialiseSprites looks them up
+    // before CheckFlags). Its CombatFlags are the record's, CF_INVINCIBLE as Spawn's GetEnemyStats
+    // set it: a room action's facing on an ambush sprite has since cleared it (_initAmbush's
+    // move.b #$40,CombatFlags: CF_ALT_ANIM_BANK alone)
     if ((body.interact & SpriteBody::IF_HOSTILE) && data.types)
     {
         const auto type = data.types->find(entity.type);
@@ -685,6 +1253,9 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
             body.combat_flags = record.combat;
         }
     }
+    // MaxHealth, for every sprite, from its CurrentHealth as InitialiseSprites left it
+    // (_saveInitState, :537): 0 for one that isn't hostile
+    body.max_health = body.health;
     // InitSpritePositions skips a sprite at X $7F (:559-560): a hidden one's box is never worked
     // out, left as ClearSpriteTable's zeros under HideSprite's $7F bytes (MoveSpriteOffscreen: its
     // SF_HIDDEN is the record's), its z as the room has it. An item the item rules hid has only its X
@@ -764,7 +1335,24 @@ void RoomEntities::Walk(Entity& entity, uint16_t previous)
     SetRotatedPose(entity.pose, first, entity.walk_backwards ? Round(entity.position.facing) : entity.position.facing);
 }
 
-void RoomEntities::SetRotationPose(std::size_t index)
+void RoomEntities::SetPose(std::size_t index, const SpritePose& pose, std::optional<uint8_t> facing)
+{
+    Entity& entity = entities.at(index);
+    entity.pose = pose;
+    if (facing)
+    {
+        entity.position.facing = static_cast<Facing>(*facing >> 6);
+    }
+    // The LoadSprites after it shows it and clears AC_FRAME_DIRTY: the next update doesn't reset it
+    entity.frame_dirty = false;
+    if (entity.sheet && !ChooseSheetFrame(*entity.sheet, entity.pose))
+    {
+        Log("Entity " + std::to_string(index) + " has no frame " + std::to_string(pose.frame) + " in animation " +
+            std::to_string(pose.animation) + " to show");
+    }
+}
+
+void RoomEntities::SetRotationPose(std::size_t index, std::optional<Facing> pose_facing)
 {
     Entity& entity = entities.at(index);
     if (!entity.sheet || !data.rules)
@@ -787,7 +1375,7 @@ void RoomEntities::SetRotationPose(std::size_t index)
     // frame 0, and mirrored by its facing unless its sprite keeps to one orientation (AF_SINGLE_ORIENT:
     // its flip left as it was) (:284-296, :316-324)
     const uint8_t flags = entity.animation_flags;
-    const Facing facing = entity.position.facing;
+    const Facing facing = pose_facing.value_or(entity.position.facing);
     entity.pose.animation = IsFacingCamera(facing) && !entity.no_rotate ? 1 : 0;
     if (flags == rules.animation_offset_flags)
     {
@@ -797,6 +1385,50 @@ void RoomEntities::SetRotationPose(std::size_t index)
     if (!(flags & SpriteSheet::ANIM_NO_ROTATE))
     {
         entity.pose.hflip = IsMirroredFacing(facing);
+    }
+}
+
+std::pair<SpritePose, bool> RoomEntities::RotationPoseFor(std::size_t index, Facing way, bool no_rotate, const SpritePose& from) const
+{
+    const Entity& entity = entities.at(index);
+    SpritePose pose = from;
+    if (!entity.sheet || !data.rules)
+    {
+        return {pose, false};
+    }
+    // As SetRotationPose: the ambush pose (its flip as it was), else away from the camera or towards
+    // it unless IF_NO_ROTATE, the animation offset, frame 0, mirrored by the way unless the sprite
+    // keeps to one orientation
+    const EntitySpawnRules& rules = *data.rules;
+    const auto special = rules.spawn_poses.find(entity.sprite);
+    if (special != rules.spawn_poses.end() && !special->second.flip_with_facing)
+    {
+        pose.animation = special->second.animation;
+        pose.frame = special->second.frame;
+        return {pose, true};
+    }
+    const uint8_t flags = entity.animation_flags;
+    pose.animation = IsFacingCamera(way) && !no_rotate ? 1 : 0;
+    if (flags == rules.animation_offset_flags)
+    {
+        pose.animation += rules.animation_offset;
+    }
+    pose.frame = 0;
+    if (!(flags & SpriteSheet::ANIM_NO_ROTATE))
+    {
+        pose.hflip = IsMirroredFacing(way);
+    }
+    return {pose, false};
+}
+
+void RoomEntities::SetAiPose(std::size_t index, const SpritePose& pose)
+{
+    Entity& entity = entities.at(index);
+    entity.pose = pose;
+    if (entity.sheet && !ChooseSheetFrame(*entity.sheet, entity.pose))
+    {
+        Log("Entity " + std::to_string(index) + " has no frame " + std::to_string(pose.frame) + " in animation " +
+            std::to_string(pose.animation) + " to show");
     }
 }
 
@@ -826,6 +1458,12 @@ void RoomEntities::Sync(std::size_t index, const SpriteBody& body, const RoomMap
     entity.frame_dirty = entity.frame_dirty || reset_pose;
     entity.no_draw = body.interact & SpriteBody::IF_NO_DRAW;
     entity.walk_backwards = body.combat_flags & SpriteBody::CF_WALK_BACKWARDS;
+    entity.animates = (body.anim_ctrl & 0x7F) != 0; // (CB12A) AnimCtrl's low bits
+    // (CB9) CF_ALT_ANIM_BANK as the body has it: an ambusher's AI sets and clears it (a mushroom's
+    // disguise, a mimic's), and UpdateSpriteFrame reads it each frame (:100, :167, :224, :303)
+    entity.alt_bank = body.combat_flags & SpriteBody::CF_ALT_ANIM_BANK;
+    // AnimPhase: the body's (enemy AI's writes to it this frame), which OnTick steps on
+    entity.phase = body.anim_phase;
     // RefreshSpriteFacing posed it at once (SetSpriteRotationAnimFlags), which UpdateFrames' reset
     // (frame_dirty) stands for, but UpdateFrames skips a parked sprite (a turn, then DespawnEntity)
     if (reset_pose && (entity.parked || entity.hidden_by_flags))

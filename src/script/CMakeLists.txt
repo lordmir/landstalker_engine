@@ -273,6 +273,8 @@ add_library(dds520_script STATIC
     Coroutines.cpp
     DataFormats.cpp
     LuaApi.cpp
+    AiApi.cpp
+    BodyApi.cpp
     Package.cpp
     Sandbox.cpp
     ScriptHost.cpp

@@ -22,6 +22,11 @@ struct SpriteSheet
     std::vector<std::vector<uint8_t>> frames;
     // Each animation's frames, as indices into frames, in the game's animation order
     std::vector<std::vector<uint16_t>> animations;
+    // (CB11) Each frame's VDP pieces (sheet.yaml's frame_pieces, liblandstalker's
+    // GetSubSpriteCount): the sprite table entries BuildSpritePieces makes for it, at most 8, which
+    // RunQuakeEffect's search for free entries counts
+    std::vector<uint8_t> pieces;
+    static constexpr int MAX_PIECES = 8;
 
     // The size of whatever is drawn with it, as the game keeps it for each sprite
     // (SpriteDimensionsLookup, looked up by sprite in GetSpriteDims): its hitbox half-size, in

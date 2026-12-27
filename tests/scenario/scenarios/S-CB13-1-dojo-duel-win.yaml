@@ -1,0 +1,62 @@
+# CB13: Fahl's dojo (Room676), a duel won, the engine's alone (cutscenes). A on frame 1 talks to Fahl
+# (slot 1): his talk's CSA_0030 (cutscene 48, Yes) clears the wins byte (g_Flags + $3A, flags
+# $1D0-$1D7), sets FAHL_DUEL_ACTIVE ($02F, frame 4) and STATUS_NOHEAL, TempHealth = health, health
+# $FF. His script (Behaviour216) walks him out and starts CSA_0031 (cutscene 49) on frame 128: the
+# retype (retype_enemy by_wins) to FahlEnemyList's first entry, Orc1: IF_HOSTILE (interact $80), its
+# enemy stats (health $0400), _fahlApplySprite's sound ($67, the action's first), then RunEnemyAI_B
+# (its B routine: the chase, AIState $10, behaviour 6), then the four pops (abandoned). A pressed
+# every other frame swings the sword ($51) until Orc1 dies on frame 244 (ProcessDeadEnemies' scripted
+# branch: flag 8, $66). The cube (Behaviour332) waits 30 frames, then CSA_0032 (cutscene 50: back to
+# type 1, IF_HOSTILE cleared, the sound again; health not 0, so the wins byte counts 1: flag $1D0)
+# and CSA_0077 (cutscene 119: Fahl's script Behaviour333), both on frame 274, which walks him back
+# and runs CSA_0031 again on frame 338: the wins byte, set to 3 on frame 300 (flag $1D1, standing in
+# for two more wins), picks FahlEnemyList's entry 3, Orc2 (health $0500). The same in every release.
+id: S-CB13-1-dojo-duel-win
+name: Fahl's duel retypes him to Orc1, the win counts, the next round starts
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 676
+seed: 1
+model: false
+player: {x: 320, y: 336, z: 16, facing: NW}
+max_health: 0x2000
+health: 0x2000
+cutscene_answer: yes
+frames: 400
+flag_events:
+  - {frame: 300, set: [0x1D1], clear: []}
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 398, buttons: [a], every: 2}
+watch: {cutscene: true, faint: true, flags: [0x2F]}
+expect:
+  - {field: frames, equals: 400}
+  - {field: cutscene.started, from: 2, values: [48]}
+  - {field: cutscene.ended, from: 4, values: [48]}
+  - {field: flags, from: 4, values: ["+47"]}
+  - {field: health, from: 4, to: 399, equals: 0xFF}
+  - {field: status, from: 4, to: 399, equals: 0x10}
+  - {field: flag.0x2F, from: 4, to: 399, equals: 1}
+  - {field: slot1.interact, from: 127, values: [0x10, 0x80, 0x80]}
+  - {field: slot1.health, from: 127, values: [0, 0x400, 0x400]}
+  - {field: slot1.ai_state, from: 127, values: [0, 0x10]}
+  - {field: slot1.script, from: 127, values: [216, 6]}
+  - {field: slot1.speed, from: 128, equals: 1}
+  - {field: cutscene.started, from: 128, values: [49, -1]}
+  - {field: cutscene.ended, from: 128, values: [49, -1]}
+  - {field: cutscene.abandoned, from: 128, values: [1, 0]}
+  - {field: action_sound, from: 127, values: [-1, 0x67, -1]}
+  - {field: slot1.interact, from: 129, to: 243, equals: 0x80}
+  - {field: slot1.interact, from: 244, to: 337, equals: 0}
+  - {field: flags, from: 244, values: ["+8"]}
+  - {field: sounds, from: 244, values: ["$66"]}
+  - {field: flags, from: 274, values: ["-8 +464"]}
+  - {field: cutscene.started, from: 274, values: [119]}
+  - {field: action_sound, from: 273, values: [-1, 0x67, -1]}
+  - {field: slot1.script, from: 273, values: [6, 333]}
+  - {field: slot1.health, from: 337, values: [0xFE3F, 0x500]}
+  - {field: slot1.interact, from: 337, values: [0, 0x80]}
+  - {field: slot1.script, from: 337, values: [333, 6]}
+  - {field: cutscene.started, from: 338, values: [49]}
+  - {field: cutscene.abandoned, from: 338, values: [1]}
+  - {field: action_sound, from: 338, values: [0x67]}

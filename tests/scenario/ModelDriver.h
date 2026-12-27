@@ -26,6 +26,7 @@
 //   S slot X Y SubX SubY RotationAndSize Height Z StateFlags Speed SpriteGraphic InteractFlags
 //     FallRate BehavCmd BehavParam AttackStrength ItemDropProbability GoldOrChestContents Dialogue
 //     CombatFlags SpriteType AnimFlags AnimationIndex AnimationFrame HFlip BehaviourLUTIndex
+//     ChestIndex (AIState: a chest's LookupChestContents index, an ambush's $10, else 0)
 //   P address                             where the release's SpriteBehaviourOffsets is (its ROM)
 //   B hex...                              SpriteBehaviourOffsets ++ SpriteBehaviourTable, in order
 //   E type...                             EnemyTable's sprite ids, in order
@@ -51,12 +52,16 @@
 //                                         order, to its end marker
 //   K byte bit                            CheckTreeWarpFlags' gate flag (its TestFlag's operands: the
 //                                         g_Flags byte and the bit)
+//   J type graphic size height flags      (CB10) what InitSpawnedSprite gives a spawned projectile of
+//                                         that type (SpriteGfxIdxLookup, SpriteDimensionsLookup,
+//                                         SpriteAnimFlags: the release's tables)
 // (AnimationIndex and AnimationFrame in the game's units: 4 a step; BehavCmd and BehavParam as
 // LoadSpriteBehaviour and the phase stagger leave them)
 
 #include "Trace.h"
 #include "behav_model.h"
 #include "behav_state_model.h"
+#include "damage_model.h"
 #include "ram_story.h"
 // The release's own DoCustomRoomActions, run as CheckFlags runs it (ROM bytes alone)
 #include "../rooms/RoomActionOracle.h"
@@ -90,7 +95,7 @@ namespace scenario
         bool fall = false, climb = false;
         struct Row
         {
-            int v[26] = {};
+            int v[27] = {};
         };
         std::vector<Row> rows;
         uint32_t behaviour_address = 0;
@@ -106,6 +111,7 @@ namespace scenario
         std::array<lsbs::FlagTable, 3> swap_flags;     // Q
         int gate_byte = 0, gate_bit = 0;               // K
         Ram::RoomTables room_tables;                   // U
+        std::map<int, std::array<int, 4>> spawn_looks; // J (CB10): a projectile type's graphic, size, height, AnimFlags
     };
 
     // Reads a snapshot, or says why it can't
@@ -166,6 +172,13 @@ namespace scenario
                 {
                     snapshot.behaviours.push_back(static_cast<uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
                 }
+            }
+            else if (kind == 'J')
+            {
+                int type = 0;
+                std::array<int, 4> look{};
+                in >> type >> look[0] >> look[1] >> look[2] >> look[3];
+                snapshot.spawn_looks[type] = look;
             }
             else if (kind == 'E')
             {
@@ -313,6 +326,9 @@ namespace scenario
         Config config;
         Snapshot room;
         int count = 0; // the player and the room's sprites, to the end of the list as the room loaded
+        // The entities whose slots ProjectAllSprites' d6 counts for the controller read, if not the
+        // model's own table's (a model standing in for a larger room: scenario_test's model_slots)
+        std::optional<std::size_t> read_slots;
         // :37 UpdateEntities runs (the scenario's behaviours: run), else it's skipped (frozen)
         bool behaviours = true;
         // POLICY: the most times a tick runs any one record (with the same RepeatCount) before it is
@@ -329,9 +345,41 @@ namespace scenario
         // The scenario's Lua conditions (scenario_test: the same host code as the engine's, on a
         // RamWorld over this RAM), by $36's param; and the story they read besides the flags
         std::function<LuaResult(World&, int slot, uint8_t id)> lua;
+        // (API 10) The enemy AI (scenario_test: the release's own AI bank on the 68000 oracle,
+        // tests/combat/AiRom.h, over this RAM, its OnTick this model's): for slot, RunEnemyAI's A
+        // routine (b false) or RunEnemyAI_B (the behaviour command $2B). False where the engine
+        // doesn't run the type's routine yet (POLICY: it stands, or its script stops at the $2B)
+        std::function<bool(World&, int slot, bool b)> run_ai;
+        // (CB9) RunEnemyAI's parked branch, CheckRespawnGhost (and FinishGhostRespawn's B routine),
+        // for a parked slot that is initially hostile: unset, it does nothing
+        std::function<void(World&, int slot)> respawn_ai;
         reference::Story story;
         // Slots a Lua condition stopped (FAULT or UNSUPPORTED): never run again, as the engine's
         std::array<bool, 16> lua_stopped{};
+        // The sprite that last queued the player's pending hit (the log's last ContactDamage), which
+        // stays pending, frame after frame, as g_PlayerPendingHit does: -1 none yet
+        int hit_attacker = -1;
+        // The player's damage (lsdm: the damage floors at :24, ProcessPlayerDamage at :42): the
+        // defence, the boots worn and the paralysis count it reads
+        lsdm::DamageRam damage;
+        // (M0) The sword's RAM besides Ram's (g_SwordSwingFrame, g_SwordButtonMask, g_CarryPhase,
+        // g_LockPlayerActions): what the action button (:31), HandleAttack (:33), ProcessDeadEnemies
+        // (:34) and EB_Loot read and write (ram.inc), as the engine's state has them as the room loads
+        struct SwordRam
+        {
+            uint8_t equippedSword = 0;      // g_EquippedSword $FF114E (an item id, 0 none)
+            uint8_t equippedRing = 0;       // g_EquippedRing $FF1151
+            uint16_t chargeMeter = 0;       // g_SwordChargeMeter $FF120A
+            uint16_t chargedSwordW = 0;     // g_ChargedSwordW $FF12E4 (g_ChargedSword its low byte)
+            uint16_t goldenStatueTimer = 0; // g_GoldenStatueTimer $FF12EC
+            uint8_t gaiaAttackQueued = 0;   // g_GaiaAttackQueued $FF1157
+        } sword;
+        // (M0) The release's own code for :31 (ProcessActionButton), :33 (HandleAttack), :34
+        // (ProcessDeadEnemies) and the loot's command $2D (EB_Loot), run on this RAM (scenario_test:
+        // ModelCombat.h, the 68000 interpreter over the model's RAM, given --rom). Unset: the model
+        // runs no action button, only HandleAttack's action clear, no deaths, and $2D isn't run
+        std::function<void(World&)> action_button, handle_attack, process_dead_enemies;
+        std::function<void(World&, int slot)> loot;
         World() = default;
         World(const World&) = delete;
         World& operator=(const World&) = delete;
@@ -356,7 +404,9 @@ namespace scenario
     // Enable/DisableRotation, MoveRandomTime, MoveNoClip, UpdateSpriteFacing; and the vertical ones:
     // Jump, MoveUp/DownRelative, Enable/DisableGravity, MoveUp/DownTimed, MoveUp/DownAbsolute,
     // MoveUp/DownUntilCollision, MoveToXYPosImmediate, MoveToZPosImmediate, ResetToInitParams,
-    // MoveUpToInitPos
+    // MoveUpToInitPos; and the carry's (ThrownObject, PutDownObject, Item, ThrownItem, PutDownItem,
+    // SpecialAnimation: the model's action button (ModelCombat.h) stops at a pick-up or a carry,
+    // an anomaly, so its Item never sees one)
     inline bool EngineCommand(uint8_t cmd)
     {
         using namespace lsbm;
@@ -392,13 +442,24 @@ namespace scenario
                cmd == 0x53 || cmd == 0x54 || (cmd >= 0x5B && cmd <= 0x62) ||
                // the state's: SetFlag, WaitForFlagSet, ClearFlag, WaitForFlagClear, ActivateSwitch,
                // ResetSwitch, TriggerTileSwap
-               cmd == 0x41 || cmd == 0x42 || cmd == 0x43 || cmd == 0x46 || cmd == 0x49 || cmd == 0x4A || cmd == 0x57;
+               cmd == 0x41 || cmd == 0x42 || cmd == 0x43 || cmd == 0x46 || cmd == 0x49 || cmd == 0x4A || cmd == 0x57 ||
+               // the controller playback's: PlaybackInput, ResetPlayback, LockPlayerInput; RotatePlayer
+               cmd == 0x34 || cmd == 0x35 || cmd == 0x37 || cmd == 0x50 ||
+               // the carry's: ThrownObject, PutDownObject, Item, ThrownItem, PutDownItem, SpecialAnimation
+               cmd == 0x10 || cmd == 0x16 || cmd == 0x2E || cmd == 0x2F || cmd == 0x32 || cmd == 0x55 ||
+               // (CB10) the projectiles': ProjectileMove, ProjectileDiagRight, ProjectileDiagLeft,
+               // ProjectileLevel
+               cmd == 0x63 || cmd == 0x65 || cmd == 0x66 || cmd == 0x67;
     }
 
     // Where BehaviourLUTPtr is, as the trace gives it: the script whose bytes hold it (-1 past them all)
     // and the byte offset in it
     inline std::pair<int, int> LocateScript(const lsbm::BRam& r, uint32_t ptr)
     {
+        if (ptr == 0)
+        {
+            return {-1, -1}; // (M0) cleared (clr.l BehaviourLUTPtr: the loot's, _dropFinish)
+        }
         const int offset = static_cast<int>(ptr - lsbm::kSpriteBehaviourTable);
         int start = 0;
         for (int index = 0; index < 0x400; ++index)
@@ -498,7 +559,7 @@ namespace scenario
         }
     }
 
-    inline void PutSlot(Ram& r, int slot, const Snapshot::Row& row)
+    inline void PutSlot(lsbm::BRam& r, int slot, const Snapshot::Row& row)
     {
         const int* v = row.v;
         const uint32_t a = static_cast<uint32_t>(slot) * SPRITE_SIZE;
@@ -530,8 +591,24 @@ namespace scenario
         r.sb(a + off::MovedDirFlags, 0xFF);           // loadroomsprites.asm:414
         r.sw(a + off::SpriteUnderneath, 0xFFFF);      // :430
         r.sw(a + lsbm::boff::BehaviourLUTIndex, uint16_t(v[25]));
-        // _saveInitState (:524-537), before CheckFlags hides any: the spawn as the snapshot has it
-        // (CurrentHealth, so MaxHealth, isn't in the snapshot: 0)
+        r.sb(a + off::AIState, uint8_t(v[26]));
+        // A hostile one's health, CurrentSubHealth, Defence and ItemDrop, which the snapshot hasn't
+        // (GetEnemyStats, :455-459: the rest of what it writes is the snapshot's, which a scenario
+        // may have changed)
+        if (r.b(a + off::InteractFlags) & 0x80)
+        {
+            lsbm::BRam stats;
+            stats.enemyStats = r.enemyStats;
+            stats.sb(a + off::SpriteType, r.b(a + off::SpriteType));
+            lsbm::GetEnemyStats(stats, a);
+            for (const uint32_t o : {lsbm::boff::CurrentHealth, lsbm::boff::CurrentSubHealth, lsbm::boff::ItemDrop})
+            {
+                r.sb(a + o, stats.b(a + o));
+            }
+            r.sw(a + lsbm::boff::Defence, stats.w(a + lsbm::boff::Defence));
+        }
+        // _saveInitState (:524-537), before CheckFlags hides any: the spawn as the snapshot has it,
+        // MaxHealth its CurrentHealth (0 for one that isn't hostile)
         r.sw(a + lsbm::boff::InitX, r.w(a + off::X));
         r.sw(a + lsbm::boff::InitSubX, r.w(a + off::SubX));
         r.sw(a + lsbm::boff::InitRotAndSize, r.w(a + off::RotationAndSize));
@@ -542,6 +619,7 @@ namespace scenario
         r.sb(a + lsbm::boff::InitGoldOrChestCont, r.b(a + off::GoldOrChestContents));
         r.sb(a + lsbm::boff::InitCombatFlags, r.b(a + off::CombatFlags));
         r.sw(a + lsbm::boff::InitDialogue, r.w(a + off::Dialogue));
+        r.sw(a + lsbm::boff::MaxHealth, r.w(a + lsbm::boff::CurrentHealth));
     }
 
     // The RAM as InitSprites and InitPlayerForRoom leave it, the snapshot's sprites as they are (the
@@ -578,6 +656,7 @@ namespace scenario
         w.lua_stopped.fill(false);
         w.notes.clear();
         r.ClearSpriteTable();
+        w.hit_attacker = -1;
         int last = 0;
         for (const Snapshot::Row& row : w.room.rows)
         {
@@ -600,6 +679,10 @@ namespace scenario
                 r.sb(a + off::BehavParam, uint8_t(r.b(a + off::BehavParam) - r.behavPhaseStagger));
                 r.behavPhaseStagger = uint8_t((r.behavPhaseStagger + 3) & 0x0F);
             }
+            // (CB9) _saveInitState's :531 and :533 (after the load, :434: CheckRespawnGhost's
+            // restore reads them)
+            r.sw(a + lsbm::boff::InitBehavParam, r.w(a + off::BehavParam));
+            lsbm::wl(r, a + lsbm::boff::InitBehaviourLUTPtr, lsbm::rl(r, a + off::BehaviourLUTPtr));
             if (r.b(a + off::BehavCmd) != row.v[13] || r.b(a + off::BehavParam) != row.v[14])
             {
                 throw std::runtime_error("slot " + std::to_string(row.v[0]) + ": the snapshot's script start (" +
@@ -702,7 +785,10 @@ namespace scenario
         r.sw(off::Z, uint16_t(p.z));
         r.sw(off::SpriteUnderneath, 0xFFFF);
         r.sb(off::MovedDirFlags, 0x0F);
-        r.sb(off::AnimCtrl, 0x01);
+        // Player_AnimCtrl 0: InitLoadGameState clears the player's entry (mapload.asm:104-122), and
+        // only a cutscene's transformation sets it ($8141, $814D: UpdatePlayerStatusEffects' $01
+        // once LoadSprites clears AC_FRAME_DIRTY), which the model doesn't run
+        r.sb(off::AnimCtrl, 0x00);
         r.heightmap = [&heightmap = w.room.heightmap](uint16_t rel) { return heightmap(rel); };
         // The state's RAM: g_Flags, the map layers (the snapshot's cells; 0 elsewhere, as ExtractMap
         // pads them) and the heightmap, g_CurrentRoom and the ROM's tile swaps; the room's flags'
@@ -731,6 +817,8 @@ namespace scenario
             throw std::runtime_error("the room's flags apply a tile swap the room hasn't: the game hangs as it loads");
         }
         r.unmodelled = [&state = w.state](lsbm::BRam& m, uint32_t a5, uint8_t cmd) { return lsbs::Dispatch(m, state, a5, cmd); };
+        // EB_PlaybackInput's and EB_LockPlayerInput's jsr PlaybackInput (the snapshot's I table)
+        r.playbackInput = [](lsbm::BRam& m, uint8_t d0) { PlaybackInput(m, d0); };
         HashMap(w);
         if (p.arrival_mode)
         {
@@ -768,6 +856,10 @@ namespace scenario
         // an exit under them waits for them to leave it and come back (the engine's start too,
         // Player::Enter)
         r.prevGroundHeight = r.w(off::GroundHeight);
+        // d6 as LoadRoom_0's LoadSprites leaves it (mapload.asm:179), which the first frame's
+        // controller read adds into g_RNG (the game's fade-in after it, FadeInFromDarkness' dbf,
+        // would leave $FFFF: the harness's load has none, as the engine's start)
+        r.d6 = lsgm::ProjectAllSpritesD6(r);
     }
 
     // UpdateSpriteFrame without behaviours (spriteanimation.asm)
@@ -864,18 +956,29 @@ namespace scenario
         const uint16_t d2 = r.w(a + off::PrevAction);
         const uint16_t d0 = r.w(a + off::QueuedAction);
         r.sw(a + off::PrevAction, d0);
+        // A hurt sprite (IF_HURT) without a hit effect showing flickers: bchg #IF_NO_DRAW (:36-41)
+        if ((r.b(a + off::InteractFlags) & 0x02) && (r.b(a + off::RenderFlags) & 0x07) == 0)
+        {
+            r.sb(a + off::InteractFlags, uint8_t(r.b(a + off::InteractFlags) ^ 0x40));
+        }
         if ((r.b(a + off::AnimCtrl) & 0x7F) == 0)
         {
             r.sb(a + off::AnimCtrl, uint8_t(r.b(a + off::AnimCtrl) & 0x7F));
             return;
         }
         const uint8_t d3 = r.b(a + ANIM_FLAGS);
-        if ((d3 & 0x20) && (d0 & 0x2000)) { r.anomaly = true; return; } // damage: not without behaviours
         const auto changed = [&]() -> bool { // CheckAnimActionChanged :402-415
             if (d0 == d2) return false;
             r.sb(a + off::AnimCtrl, uint8_t(r.b(a + off::AnimCtrl) | 0x80));
             return true;
         };
+        const auto damage = [&]() { // LoadDamageAnimFrame :380-396
+            if (!(d3 & 0x20)) return;
+            if (!changed()) return;
+            r.sw(a + off::AnimationFrame, 0);
+            RotatedAnimIdx(r, a, (d3 & 0x04) ? 0x20 : 0x18);
+        };
+        if ((d3 & 0x20) && (d0 & 0x2000)) return damage(); // :47-51
         const auto idle = [&]() { // LoadIdleAnimFrame :87-92
             if (!(d3 & 0x01)) // _idleCycle :172-195
             {
@@ -896,10 +999,30 @@ namespace scenario
             ResetFrame(r, a, d3);
         };
         if (r.b(a + off::AnimCtrl) & 0x80) return ResetFrame(r, a, d3); // :55-56
-        if ((d0 & 0xFF) == 0xFF) { r.anomaly = true; return; }           // pick-up pose: not in step 1
+        if ((d0 & 0xFF) == 0xFF) // _pickupFrame :145-170 (a ninja's stance)
+        {
+            if (r.b(a + off::InteractFlags) & 0x01) return;
+            r.sw(a + off::PrevAction, 0);
+            if (!changed()) return;
+            const uint16_t bits = (d2 == 0xFFFF ? 0 : d2) & 0x07C0;
+            if (bits == 0) // _pickupIdle
+            {
+                r.sw(a + off::AnimationFrame, 0);
+                return RotatedFrame(r, a, (r.b(a + off::CombatFlags) & 0x40) ? 8 : 0, d3);
+            }
+            r.sw(a + off::AnimationFrame, uint16_t((bits - 0x40) >> 4));
+            return RotatedFrame(r, a, (d3 & 0x02) ? 0x18 : 0x10, d3);
+        }
         if (d0 == 0) return idle();
         if (r.b(a + off::InteractFlags) & 0x01) return; // :61-62
-        if (d0 & 0x0700) { r.anomaly = true; return; }
+        if (d0 & 0x2000) return damage(); // :63-65
+        if (d0 & 0x0700) // LoadAttackAnimFrame :308-337
+        {
+            if (!changed()) return;
+            const uint16_t attack = d0 & 0x0700;
+            r.sw(a + off::AnimationFrame, attack == 0x0700 ? 0x18 : uint16_t((attack - 0x0100) >> 6));
+            return RotatedAnimIdx(r, a, (d3 & 0x40) ? 0x38 : 0x08);
+        }
         if (d0 & 0x0030) // LoadJumpAnimFrame :366-378
         {
             if (!(d3 & 0x04)) return idle();
@@ -1000,6 +1123,8 @@ namespace scenario
         const auto spr = m.spr;
         const uint16_t rng = m.rng;
         const uint8_t pending_before = m.playerPendingHit;
+        const uint16_t playback_before = m.controllerPlayback;
+        const uint16_t playback_addr_before = m.inputPlaybackAddr;
         const std::size_t log_size = m.log.size();
         // And the state's: the flags, the map's buffers (saved by the tick's first swap) and its log
         const auto flags_before = w.state.flagRam;
@@ -1021,6 +1146,8 @@ namespace scenario
                 m.spr = spr;
                 m.rng = rng;
                 m.playerPendingHit = pending_before;
+                m.controllerPlayback = playback_before;
+                m.inputPlaybackAddr = playback_addr_before;
                 m.log.resize(log_size);
                 w.state.flagRam = flags_before;
                 w.state.log.resize(state_log_size);
@@ -1034,6 +1161,19 @@ namespace scenario
                 }
                 w.stop[static_cast<std::size_t>(slot)] = Stop::LOOP;
                 w.notes.insert("slot " + std::to_string(slot) + ": a same-tick loop");
+                return;
+            }
+            // $2B EB_RunSpecialAI (jmp j_RunEnemyAI_B): the type's B routine, then OnTick (twice
+            // OnTick for a type without AI), which returns to OnTick's caller: the tick ends
+            if (cmd == 0x2B && w.run_ai)
+            {
+                if (!w.run_ai(w, slot, true))
+                {
+                    // (POLICY, CB7's interim) A routine the engine doesn't run: its B routine isn't
+                    // run, IF_HURT is cleared, and the tick ends on the record
+                    m.sb(a5 + off::InteractFlags, uint8_t(m.b(a5 + off::InteractFlags) & ~0x02));
+                    w.notes.insert("slot " + std::to_string(slot) + ": $2B of a routine the engine doesn't run");
+                }
                 return;
             }
             // $36 EB_WaitForCondition (spritebehaviours.asm:1735-1742) with a Lua condition: met, on 2
@@ -1055,6 +1195,13 @@ namespace scenario
             }
             if (lua == LuaResult::NOT_MET)
             {
+                break;
+            }
+            // (M0) $2D EB_Loot (spritebehaviours.asm:1324-1442): the release's own, which ends the
+            // tick (its rts)
+            if (cmd == 0x2D && w.loot)
+            {
+                w.loot(w, slot);
                 break;
             }
             if (!EngineCommand(cmd))
@@ -1103,12 +1250,31 @@ namespace scenario
             if (x & 0x80) return;                 // :182
             if (m.b(a5 + lsbm::boff::InitInteractFlags) & 0x80) // :184-185 RunEnemyAI
             {
-                if (x == 0x7F) continue; // CheckRespawnGhost: AI (POLICY: not run)
+                if (x == 0x7F) // CheckRespawnGhost (CB9: the release's own code, respawn_ai)
+                {
+                    if (w.respawn_ai)
+                    {
+                        w.respawn_ai(w, slot);
+                    }
+                    continue;
+                }
                 const uint16_t type = m.w(a5 + off::Dialogue) & 0x03FF;
                 if (std::find(w.room.enemy_types.begin(), w.room.enemy_types.end(), type) != w.room.enemy_types.end())
                 {
+                    // Its A routine (the release's own code, run_ai), unless the engine doesn't run
+                    // the routine yet (POLICY: it stands)
+                    if (w.stop[static_cast<std::size_t>(slot)] != Stop::FAULT && w.run_ai && w.run_ai(w, slot, false))
+                    {
+                        continue;
+                    }
                     w.notes.insert("slot " + std::to_string(slot) + ": type " + std::to_string(type) + " has enemy AI");
-                    continue; // its AI pair (POLICY: not run, it stands)
+                    // (POLICY, CB7's interim) Hurt, the A routines' shared start: OnTick (the
+                    // knockback script the hit loaded)
+                    if (w.stop[static_cast<std::size_t>(slot)] != Stop::FAULT && (m.b(a5 + off::InteractFlags) & 0x02))
+                    {
+                        OnTick(w, slot);
+                    }
+                    continue;
                 }
                 OnTick(w, slot); // a type not in EnemyTable: j_j_OnTick
                 continue;
@@ -1126,45 +1292,82 @@ namespace scenario
         std::string flags;            // g_Flags' changes (trace::FlagChanges)
         std::vector<int> tile_swaps;  // the triggers of the frame's tile swaps, in order
         int vblanks = 0;              // the VBlanks the frame waited for besides its own (Ram::vblanks)
+        // The hit :42 took (g_PlayerPendingHit, Player_AttackStrength as it found them) and its damage;
+        // the slot is the trace's, from the log (hit_attacker)
+        std::optional<std::pair<int, int>> taken; // code, strength
+        int damage = 0;
     };
 
-    // One frame of step 1 (GameLoop, gameloop.asm:23-49, without the action button :31)
+    // g_PlayerStatus' ailments (status.inc: STATUS_POISON to STATUS_NOHEAL), the trace's status
+    constexpr uint8_t STATUS_AILMENTS = 0x1F;
+
+    // One frame of step 1 (GameLoop, gameloop.asm:23-49; the action button :31, HandleAttack :33 and
+    // ProcessDeadEnemies :34 only through World's hooks: the release's own code, ModelCombat.h)
     inline FrameOut Frame(World& w, uint8_t pad)
     {
         lsbm::BRam& r = w.r;
         FrameOut out;
-        r.playerPendingHit = 0; // the engine's per-frame rule (design minor 8)
-        r.sw(off::AttackStrength, 0);
         r.log.clear();
         w.state.log.clear();
         const auto flags_before = w.state.flagRam;
         out.riding = !(r.w(off::SpriteUnderneath) & 0x8000);
+        // The last frame's :58 RestorePalette0 (after its Sleep: the flash shown for that frame),
+        // and the VBlank it waits for after a flash (FlushDMACopyQueue), before this frame's code:
+        // g_RNG and the frame count moved on
+        const int restore_vblanks = lsdm::RestorePalette0(w.damage);
+        r.rng = static_cast<uint16_t>(r.rng + restore_vblanks);
+        r.vblankCounterLow = static_cast<uint8_t>(r.vblankCounterLow + restore_vblanks);
         // The player's health as the story has it (the goddess statue's heal reads and writes it)
         r.sw(off::CurrentHealth, static_cast<uint16_t>(w.story.health));
         r.sw(off::MaxHealth, static_cast<uint16_t>(w.story.max_health));
-        out.floor = ProcessFloorType(r); // :24
+        // :24 (the damage floors' handlers, else the rest of the dispatch)
+        out.floor = lsdm::HandleDamageFloor(r, w.damage) ? FloorTransitionResult{} : ProcessFloorType(r);
         w.story.health = r.w(off::CurrentHealth);
         // The VBlanks it waited for (the goddess statue's), each moving g_RNG and the frame count on
         // before the rest of the frame
-        out.vblanks = r.vblanks;
+        out.vblanks = restore_vblanks + r.vblanks;
         r.rng = static_cast<uint16_t>(r.rng + r.vblanks);
         r.vblankCounterLow = static_cast<uint8_t>(r.vblankCounterLow + r.vblanks);
         r.vblanks = 0;
         if (out.floor.kind == FloorTransition::None)
         {
             r.sw(off::QueuedAction, uint16_t(r.playerAction() & 0x1000)); // :25
-            ProcessControlScript(r, pad);                                 // :26
-            ProcessJumpAndFall(r);                                        // :30
-            HandleDirectionalInput(r, w.config);                          // :32
-            for (uint32_t a = kSprite1; a < kEndOfSpriteTable; a += SPRITE_SIZE) // :33 HandleAttack
+            if (w.read_slots)
             {
-                r.sw(a + off::QueuedAction, uint16_t(r.w(a + off::QueuedAction) & 0x4000));
+                r.d6 = static_cast<uint16_t>(SPRITE_SIZE * (1 + std::min<std::size_t>(*w.read_slots, 15)));
+            }
+            ProcessControlScript(r, pad);                                 // :26
+            r.rng = static_cast<uint16_t>(r.rng + r.rngAdded);            // (its reads' entropy)
+            r.rngAdded = 0;
+            ProcessJumpAndFall(r);                                        // :30
+            if (w.action_button)
+            {
+                w.action_button(w);                                       // :31 ProcessActionButton
+            }
+            HandleDirectionalInput(r, w.config);                          // :32
+            if (w.handle_attack)
+            {
+                w.handle_attack(w);                                       // :33 HandleAttack
+            }
+            else
+            {
+                for (uint32_t a = kSprite1; a < kEndOfSpriteTable; a += SPRITE_SIZE) // :33 (its clear)
+                {
+                    r.sw(a + off::QueuedAction, uint16_t(r.w(a + off::QueuedAction) & 0x4000));
+                }
+            }
+            if (w.process_dead_enemies)
+            {
+                w.process_dead_enemies(w);                                // :34 ProcessDeadEnemies
             }
             FindSpritesUnderneath(r);     // :35
             ResetSpriteActions(r);        // :36
             if (w.behaviours)
             {
+                // (CB9) The player's health as the story has it: the drainers' RemoveHealth
+                r.sw(off::CurrentHealth, static_cast<uint16_t>(w.story.health));
                 UpdateEntities(w);        // :37
+                w.story.health = r.w(off::CurrentHealth);
             }
             ValidateSpritesUnderneath(r); // :38
             MoveWithPlatformZ(r);         // :39
@@ -1180,11 +1383,60 @@ namespace scenario
                 }
             }
             MoveSpritesWithPlatforms(r);                                        // :41
+            r.sw(off::CurrentHealth, static_cast<uint16_t>(w.story.health));
+            {
+                const int code = r.playerPendingHit, strength = r.w(off::AttackStrength);
+                const lsdm::DamageOut damage = lsdm::ProcessPlayerDamage(r, w.damage); // :42
+                if (damage.hit || damage.died)
+                {
+                    out.taken = std::pair{code, strength};
+                    out.damage = damage.damage;
+                }
+            }
+            w.story.health = r.w(off::CurrentHealth);
             r.sw(kPlayer + off::PrevAction, r.w(kPlayer + off::QueuedAction)); // :43 (playeranim.asm:17-19)
             UpdateFrames(r);                                                    // :44
-            LoadSpritesClearDirty(r);                                           // :46
+            {
+                const auto flag = [&w](uint16_t id) {
+                    return id / 8u < w.state.flagRam.size() && ((w.state.flagRam[id / 8u] >> (id & 7)) & 1) != 0;
+                };
+                if (lsdm::LoadPlayerSpecialAnimation(r, flag) == lsdm::Faint::END) // :45
+                {
+                    // The collapse's end (the duel's actions, the rescue, the revive, game over) is
+                    // the engine's alone (model: false)
+                    r.anomaly = true;
+                    std::fprintf(stderr, "LoadPlayerSpecialAnimation's end: not modelled\n");
+                }
+            }
+            {
+                // :46: the player's entry built (ProjectSpriteToScreen lists them unless IF_NO_DRAW,
+                // or with RF_LAYOUT_DIRTY; LoadSpriteFrames passes SF_HIDDEN over), its status icon
+                const bool built = (!(r.b(off::InteractFlags) & (1 << lsdm::IF_NO_DRAW)) || (r.b(off::RenderFlags) & 0x80)) &&
+                                   !btstb(r.b(off::StateFlags), SF_HIDDEN);
+                LoadSpritesClearDirty(r);                                       // :46
+                if (built)
+                {
+                    lsdm::LoadStatusGfx(r, w.damage);
+                }
+                const bool drawn = built && !(r.b(off::InteractFlags) & (1 << lsdm::IF_NO_DRAW));
+                w.damage.iconShown = drawn && (r.playerStatus & 0x0F) && w.damage.a280 ? w.damage.a280 - 1 : -1;
+            }
+            r.sw(off::CurrentHealth, static_cast<uint16_t>(w.story.health));
+            lsdm::UpdatePlayerStatusEffects(r, w.damage);                       // :48
+            w.story.health = r.w(off::CurrentHealth);
         }
         out.log = r.log;
+        for (const std::string& entry : out.log)
+        {
+            if (entry.rfind("ContactDamage:", 0) == 0)
+            {
+                w.hit_attacker = std::stoi(entry.substr(14));
+            }
+            else if (entry == "FloorDamage")
+            {
+                w.hit_attacker = -1;
+            }
+        }
         std::vector<uint16_t> set, cleared;
         for (std::size_t i = 0; i < w.state.flagRam.size(); ++i)
         {
@@ -1250,16 +1502,15 @@ namespace scenario
                                      : stop == Stop::LOOP      ? "loop"
                                      : stop == Stop::FAULT     ? "fault"
                                                                : ""};
+            s.health = r.w(a + lsbm::boff::CurrentHealth);
+            s.combat = r.b(a + off::CombatFlags);
+            s.ai_state = r.b(a + off::AIState);
+            s.ai_counter = r.b(a + off::AICounter);
             t.slots.push_back(s);
         }
-        int attacker = -1;
         for (const std::string& entry : out.log)
         {
-            if (entry.rfind("ContactDamage:", 0) == 0)
-            {
-                attacker = std::stoi(entry.substr(14));
-            }
-            else if (entry.rfind("VFX:", 0) == 0)
+            if (entry.rfind("VFX:", 0) == 0)
             {
                 t.effects.push_back(std::stoi(entry.substr(4)));
             }
@@ -1284,10 +1535,23 @@ namespace scenario
         }
         if (r.playerPendingHit)
         {
-            t.pending_hit = trace::Hit{r.w(off::AttackStrength), attacker, r.playerPendingHit};
+            t.pending_hit = trace::Hit{r.w(off::AttackStrength), w.hit_attacker, r.playerPendingHit};
+        }
+        if (out.taken)
+        {
+            t.hit_taken = trace::Hit{out.taken->second, w.hit_attacker, out.taken->first};
+            t.hit_damage = out.damage;
         }
         t.health = static_cast<int>(w.story.health);
+        t.hurt_timer = r.playerHurtTimer;
+        t.special_animation = r.playerAnimation;
+        t.status = r.playerStatus & STATUS_AILMENTS;
+        t.player_flags = r.b(off::InteractFlags) & 0x43;
+        t.hit_effect = r.b(off::RenderFlags) & 7; // (CB10)
         t.flags = out.flags;
+        // g_Controller1State, and the controller playback (g_InputPlaybackAddr as the table's index)
+        t.controls = r.controller1;
+        t.playback = std::pair<int, int>{r.controllerPlayback, r.inputPlaybackAddr};
         t.tile_swaps = out.tile_swaps;
         t.heightmap_hash = w.heightmap_hash;
         t.map_hash = w.map_hash;

@@ -41,6 +41,13 @@
 // 5. Which of the frame's sounds the behaviour scripts played (PlaySound), which the trace names by
 //    their id ("$53") even where a player's sound has the same (the jump's):
 //      events.script_sounds_at, events.script_sound_count                 (RoomSession::Events)
+// 6. The controller playback (g_ControllerPlayback's word, g_InputPlaybackAddr less the table's
+//    start) and the pad the frame read (g_Controller1State, the playback's buttons or the joypad's):
+//      session.GetPlayer().GetPlayback().Word(), .Offset()                (ControllerPlayback)
+//      session.GetPlayer().GetControls()                                  (Player)
+//    and a scenario's set-up of it (player.playback: off, lock, or a sequence started), on the
+//    session's playback:
+//      session.GetPlayback().Stop(owner), .Lock(owner), .Start(k, owner)
 //
 // The harness also reads, as the engine has them now: the body's centre_x/centre_y (CentreX/Y),
 // action (QueuedAction: walk bits 0-3, fall 4, jump 5, riding 11), the entity's pose, speed (the
@@ -54,6 +61,7 @@
 #include <cstdint>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 namespace hooks
 {
@@ -87,16 +95,25 @@ namespace hooks
             const auto data = assets.GetBehaviours();
             const auto& state = session.GetBehaviours().GetEntities().at(k).state;
             const auto at = data ? data->program.Locate(state.ptr) : decltype(data->program.Locate(state.ptr)){};
-            if (!at)
-            {
-                return std::nullopt;
-            }
-            const auto& where = *at;
             using Stop = std::remove_cvref_t<decltype(state.stopped)>;
             const char* stop = state.stopped == Stop::UNSUPPORTED ? "unsupported"
                                : state.stopped == Stop::LOOP      ? "loop"
                                : state.stopped == Stop::END       ? "end"
                                                                   : FaultName(state.stopped);
+            if (!at)
+            {
+                // (M0) A pointer cleared (clr.l BehaviourLUTPtr: the loot's) is script -1, offset -1
+                using State = std::remove_cvref_t<decltype(state)>;
+                if constexpr (requires { State::NO_SCRIPT; })
+                {
+                    if (state.ptr == State::NO_SCRIPT)
+                    {
+                        return trace::Behaviour{-1, -1, static_cast<int>(state.cmd), static_cast<int>(state.param), stop};
+                    }
+                }
+                return std::nullopt;
+            }
+            const auto& where = *at;
             return trace::Behaviour{static_cast<int>(where.script), static_cast<int>(where.offset),
                                     static_cast<int>(state.cmd), static_cast<int>(state.param), stop};
         }
@@ -153,6 +170,61 @@ namespace hooks
                       })
         {
             return index >= events.script_sounds_at && index - events.script_sounds_at < events.script_sound_count;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    // Hook 6: the controller playback's word and offset, and the frame's pad
+    template <class Session> std::optional<std::pair<int, int>> Playback(const Session& session)
+    {
+        if constexpr (requires {
+                          session.GetPlayer().GetPlayback().Word();
+                          session.GetPlayer().GetPlayback().Offset();
+                      })
+        {
+            const auto& playback = session.GetPlayer().GetPlayback();
+            return std::pair<int, int>{static_cast<int>(playback.Word()), static_cast<int>(playback.Offset())};
+        }
+        else
+        {
+            return std::nullopt;
+        }
+    }
+    template <class Session> std::optional<int> Controls(const Session& session)
+    {
+        if constexpr (requires { session.GetPlayer().GetControls(); })
+        {
+            return static_cast<int>(session.GetPlayer().GetControls());
+        }
+        else
+        {
+            return std::nullopt;
+        }
+    }
+    // Hook 6's set-up: off, the lock, or sequence k started (by a scenario); whether the engine can
+    enum class PlaybackSetUp
+    {
+        OFF,
+        LOCK,
+        SEQUENCE,
+    };
+    template <class Session> bool SetPlayback(Session& session, PlaybackSetUp setup, std::size_t k)
+    {
+        if constexpr (requires { session.GetPlayback().Start(k, {}); })
+        {
+            auto& playback = session.GetPlayback();
+            using Owner = std::remove_cvref_t<decltype(playback.GetOwner())>;
+            const Owner owner{Owner::Kind::SCENARIO};
+            switch (setup)
+            {
+            case PlaybackSetUp::OFF: playback.Stop(owner); return true;
+            case PlaybackSetUp::LOCK: playback.Lock(owner); return true;
+            case PlaybackSetUp::SEQUENCE: return playback.Start(k, owner);
+            }
+            return false;
         }
         else
         {

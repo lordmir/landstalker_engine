@@ -1,0 +1,22 @@
+# Two entities lock in one frame: Room308's three guards (slots 1 and 3 b792, slot 2 b793: Pause 15,
+# LockPlayerInput, MoveRelative 128, ...). All three reach LockPlayerInput on frame 15, each storing
+# W $00FE (the last, slot 3, the lock's owner), and each runs on into its walk in the same tick.
+id: S-PB6
+name: Three entities lock the player in one frame
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 308
+player: {x: 408, y: 440, z: 32, facing: NE}
+frames: 100
+input:
+  - {frames: 100, buttons: [up]}
+expect:
+  - {field: playback.word, from: 0, to: 14, equals: 0}
+  - {field: playback.word, from: 15, to: 99, equals: 0x00FE}
+  - {field: slot1.offset, from: 14, values: [2, 3]}
+  - {field: slot2.offset, from: 14, values: [2, 3]}
+  - {field: slot3.offset, from: 14, values: [2, 3]}
+  - {field: slot1.cy, from: 14, values: [344, 345, 346]}
+  - {field: slot2.cy, from: 14, values: [344, 345, 346]}
+  - {field: slot3.cy, from: 14, values: [344, 345, 346]}
+  - {field: controls, from: 16, to: 99, equals: 0}
+  - {field: player.action, from: 15, to: 99, equals: 0}

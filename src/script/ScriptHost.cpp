@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace script
 {
@@ -266,6 +267,9 @@ namespace script
             OpenArchive(L);
             OpenDataFormats(L);
             OpenApi(L);
+            OpenAi(L);
+            OpenBodies(L);
+            OpenStockEnv(L);
             if (host.options.random_seed)
             {
                 lua_getglobal(L, "math");
@@ -309,13 +313,71 @@ namespace script
 
         struct CallArgs
         {
+            // (API 12) A body's segment: its coroutine resumed (with answer, a DIALOGUE's or ASK's)
+            ScriptHost::Impl::Body* body = nullptr;
+            std::optional<bool> answer;
             int ref = LUA_NOREF; // the function's reference, or (index set) its list's
             lua_Integer index = 0;
             int self = 0;
             std::string chunk;
             bool condition = true;
             std::span<const int64_t> args;
+            bool with_self = false; // (not a condition) self's handle first: an enemy AI routine's call
         };
+
+        std::string GlobalHint(lua_State* L, const std::string& message);
+        std::string Traceback(lua_State* L, int level);
+
+        // (API 12) A body's segment's part in Lua (protected, armed): its coroutine resumed (the
+        // budget carried into it, an abort raised again here) up to its next yield or its end: true;
+        // an error in it: nil and its message (where it raised), its traceback the host's
+        int ResumeBodyFunction(lua_State* L, const CallArgs& args)
+        {
+            ScriptHost::Impl& host = HostOf(L);
+            ScriptHost::Impl::Body& body = *args.body;
+            lua_State* co = body.thread;
+            int narg = 0;
+            if (!body.started)
+            {
+                // Its function is on the thread's stack (StartBody); an item pass gets the item
+                body.started = true;
+                if (body.info.kind == ScriptHost::BodyKind::ITEM)
+                {
+                    lua_pushinteger(co, body.info.id);
+                    narg = 1;
+                }
+            }
+            else if (args.answer)
+            {
+                lua_pushboolean(co, *args.answer);
+                narg = 1;
+            }
+            int status = LUA_OK;
+            int nres = 0;
+            ResumeThread(L, co, narg, &status, &nres);
+            if (status == LUA_YIELD || status == LUA_OK)
+            {
+                lua_pop(co, nres);
+                if (status == LUA_OK)
+                {
+                    host.body_call->request = ScriptHost::BodyCall::Request{};
+                }
+                lua_pushboolean(L, 1);
+                return 1;
+            }
+            std::size_t length = 0;
+            const char* text = lua_type(co, -1) == LUA_TSTRING ? lua_tolstring(co, -1, &length) : ToString(co, -1);
+            if (lua_type(co, -1) != LUA_TSTRING)
+            {
+                length = std::strlen(text);
+            }
+            std::string message(text, std::min(length, MAX_MESSAGE));
+            message = ReadablePosition(Capped(message + GlobalHint(L, message), MAX_MESSAGE));
+            host.fault_traceback = Capped(Traceback(co, 0), MAX_MESSAGE);
+            lua_pushnil(L);
+            lua_pushlstring(L, message.data(), message.size());
+            return 2;
+        }
 
         // A call's part in Lua (protected, armed): fn(self) (a condition) or fn(args...) (a hook);
         // a condition's result turned into what the host reads (here, where a __tostring of it is
@@ -328,6 +390,10 @@ namespace script
             {
                 lua_gc(L, LUA_GCCOLLECT);
             }
+            if (args->body)
+            {
+                return ResumeBodyFunction(L, *args);
+            }
             lua_rawgeti(L, LUA_REGISTRYINDEX, args->ref);
             if (args->index > 0)
             {
@@ -336,11 +402,15 @@ namespace script
             }
             if (!args->condition)
             {
+                if (args->with_self)
+                {
+                    PushBody(L, args->self);
+                }
                 for (const int64_t value : args->args)
                 {
                     lua_pushinteger(L, value);
                 }
-                lua_call(L, static_cast<int>(args->args.size()), 0);
+                lua_call(L, static_cast<int>(args->args.size()) + (args->with_self ? 1 : 0), 0);
                 lua_pushboolean(L, 1);
                 return 1;
             }
@@ -788,6 +858,21 @@ namespace script
         return "=" + FileName(where) + " (Lua)";
     }
 
+    // An item pass's source: its body with the item.* table as a local (one line before it: its
+    // line numbers are the text's)
+    constexpr std::string_view ITEM_PASS_PREFIX = "local item = item; ";
+    std::string ItemPassSource(std::string_view text)
+    {
+        return std::string(ITEM_PASS_PREFIX) + std::string(text);
+    }
+    // (API 12) A cutscene body's source: its text, with the cutscene table as a local (one line: its
+    // line numbers are the text's)
+    constexpr std::string_view BODY_PREFIX = "local cutscene = cutscene; ";
+    std::string BodySource(std::string_view text)
+    {
+        return std::string(BODY_PREFIX) + std::string(text);
+    }
+
     std::string RoomActionChunkName(std::string_view name)
     {
         // A "=" chunk name is shown up to LUA_IDSIZE - 1 bytes
@@ -863,6 +948,64 @@ namespace script
                                                           : "the scripts' VM couldn't start: " + message);
             }
         }
+        // (API 10) The enemy AI's bodies (entities/enemy_ai/), before the mods' modules (which may
+        // wrap them: ai.stock, ai.common), ai_common first, each top level run with its values (P)
+        // and no world: a stock body on the engine's budget (STOCK_AI_LOAD), an edited one under
+        // limits.load, liblandstalker's canonical text loaded too for ai.stock. One that fails is
+        // logged: the entities whose AI it is stand.
+        if (!impl->library->ai_error.empty())
+        {
+            impl->LogOnce("Lua: " + impl->library->ai_error + ": the entities whose enemy AI it is stand");
+        }
+        bool common_edited = false;
+        for (const ScriptLibrary::AiBody& body : impl->library->ai_bodies)
+        {
+            common_edited = common_edited || (body.name == "ai_common" && !body.stock);
+        }
+        const auto load_body = [&](const ScriptLibrary::AiBody& body, bool canonical, bool stock) {
+            impl->abort = Abort::NONE;
+            impl->abort_message.clear();
+            impl->fault_traceback.clear();
+            impl->ai_loading = body.name;
+            impl->ai_loading_canonical = canonical;
+            impl->ai_loading_stock = stock;
+            impl->loading = canonical ? "liblandstalker's " + body.name + ".lua" : body.path;
+            {
+                Armed armed(*impl, L, stock ? Limit{STOCK_AI_LOAD} : impl->library->limits.load,
+                            stock ? "the stock enemy AI's load budget" : "limits.load");
+                lua_pushcfunction(L, MessageHandler);
+                lua_pushcfunction(L, RunAiBody);
+                lua_pushlightuserdata(L, const_cast<ScriptLibrary::AiBody*>(&body));
+                lua_pushboolean(L, canonical ? 1 : 0);
+                const int status = lua_pcall(L, 2, 0, 1);
+                if (status != LUA_OK)
+                {
+                    std::string message;
+                    std::string traceback;
+                    ReadFault(L, status, *impl, message, traceback);
+                    impl->LogOnce("Lua: " + impl->loading + " didn't load: " + message + " (the entities whose enemy AI " +
+                                  body.name + " is stand)");
+                }
+                lua_settop(L, 0);
+            }
+            impl->EndCallMessages();
+            impl->ai_loading.clear();
+            impl->ai_loading_canonical = false;
+            impl->ai_loading_stock = false;
+            impl->loading.clear();
+        };
+        for (const ScriptLibrary::AiBody& body : impl->library->ai_bodies)
+        {
+            if (!body.stock)
+            {
+                load_body(body, true, true);
+                impl->LogOnce("Lua: " + body.path + " isn't liblandstalker's canonical body: it runs as mod Lua (limits.ai), " +
+                              "and writing the archive back to a ROM or the disassembly refuses it");
+            }
+            load_body(body, false, body.stock && !common_edited);
+        }
+        impl->abort = Abort::NONE;
+        impl->abort_message.clear();
         // The listed modules' top levels, in the library's order (require runs one sooner), each
         // under limits.load with no world. One that fails is marked failed; the others load.
         for (const ScriptLibrary::Module& module : impl->library->modules)
@@ -936,6 +1079,18 @@ namespace script
         return Compile(where, text, id, std::nullopt);
     }
 
+    ScriptHost::FunctionRef ScriptHost::ItemPass(std::string_view where, std::string_view text)
+    {
+        // Compiled as a room action's body is (its chunk named after where), its source declaring
+        // the item.* table as a local
+        return Compile(where, ItemPassSource(text), std::nullopt, RoomActionChunkName(std::string(where)));
+    }
+
+    ScriptHost::FunctionRef ScriptHost::CutsceneBody(std::string_view where, std::string_view text)
+    {
+        return Compile(where, BodySource(text), std::nullopt, RoomActionChunkName(FileName(where)));
+    }
+
     ScriptHost::FunctionRef ScriptHost::RoomAction(std::string_view where, std::string_view text, std::string_view name)
     {
         return Compile(where, text, std::nullopt, RoomActionChunkName(name.empty() ? FileName(where) : std::string(name)));
@@ -957,7 +1112,11 @@ namespace script
         // (A room action's problems name it as its runtime messages do: "<name> (Lua) line 2: ...")
         args.where = room_action ? *room_action : std::string(where);
         args.chunk = room_action ? "=" + *room_action : ConditionChunk(where);
-        args.source = room_action ? RoomActionSource(text) : ConditionSource(text);
+        args.source = room_action ? (text.substr(0, ITEM_PASS_PREFIX.size()) == ITEM_PASS_PREFIX ||
+                                             text.substr(0, BODY_PREFIX.size()) == BODY_PREFIX
+                                         ? std::string(text)
+                                         : RoomActionSource(text))
+                                  : ConditionSource(text);
         int status = LUA_OK;
         {
             impl->abort = Abort::NONE;
@@ -991,7 +1150,12 @@ namespace script
         ScriptHost::Outcome Call(ScriptHost::Impl& host, CallArgs& args, world::World& world, Limit limit,
                                  const std::string& limit_name, Abort* aborted = nullptr)
         {
-            lua_State* L = host.L;
+            // (API 10) A call inside a call (an enemy AI routine's, through its kit's OnTick and the
+            // behaviour command $2B, or a Lua condition its OnTick reaches) runs on the thread the
+            // outer one runs on, with its own budget (Armed: the outer one's put back after), and
+            // gives the outer call its world back after; the outer call's record holds it
+            const bool nested = host.depth > 0 && host.running;
+            lua_State* L = nested ? host.running : host.L;
             ScriptHost::Outcome outcome;
             const int base = lua_gettop(L);
             if (!lua_checkstack(L, 8))
@@ -1000,12 +1164,16 @@ namespace script
                 outcome.message = "the scripts' VM has no room to call";
                 return outcome;
             }
+            world::World* const outer_world = host.world;
             world::World* target = &world;
-            host.record.clear();
-            if (host.options.record)
+            if (!nested)
             {
-                host.recording.emplace(world, host.record);
-                target = &*host.recording;
+                host.record.clear();
+                if (host.options.record)
+                {
+                    host.recording.emplace(world, host.record);
+                    target = &*host.recording;
+                }
             }
             host.world = target;
             host.abort = Abort::NONE;
@@ -1013,6 +1181,7 @@ namespace script
             host.fault_traceback.clear();
             host.missing = 0;
             const std::size_t mark = target->Mark();
+            const std::size_t started = host.started_cutscenes.size();
             int status = LUA_OK;
             {
                 Armed armed(host, L, limit, limit_name);
@@ -1052,7 +1221,7 @@ namespace script
                     lua_gc(L, LUA_GCCOLLECT);
                 }
             }
-            host.world = nullptr;
+            host.world = outer_world;
             if (aborted)
             {
                 *aborted = host.abort;
@@ -1062,9 +1231,17 @@ namespace script
             if (outcome.kind == ScriptHost::Outcome::Kind::FAULT || outcome.kind == ScriptHost::Outcome::Kind::UNSUPPORTED)
             {
                 target->RollBack(mark);
+                host.started_cutscenes.resize(std::min(host.started_cutscenes.size(), started));
+                if (outcome.traceback.empty() && args.body)
+                {
+                    outcome.traceback = host.fault_traceback; // (a body's: its coroutine's)
+                }
             }
-            host.EndCallMessages();
-            host.recording.reset();
+            if (!nested)
+            {
+                host.EndCallMessages();
+                host.recording.reset();
+            }
             return outcome;
         }
     }
@@ -1158,6 +1335,75 @@ namespace script
             not_met.instructions = outcome.instructions;
             return not_met;
         }
+        return outcome;
+    }
+
+    bool ScriptHost::HasAi(std::string_view routine) const
+    {
+        return impl->ai_routines.find(routine) != impl->ai_routines.end();
+    }
+
+    bool ScriptHost::IsStockAi(std::string_view routine) const
+    {
+        const auto found = impl->ai_routines.find(routine);
+        return found != impl->ai_routines.end() && found->second.stock;
+    }
+
+    ScriptHost::Outcome ScriptHost::CallAi(std::string_view routine, AiEntry entry, world::World& world, int self)
+    {
+        Outcome outcome;
+        const auto found = impl->ai_routines.find(routine);
+        if (found == impl->ai_routines.end())
+        {
+            outcome.kind = Outcome::Kind::FAULT;
+            outcome.message = "no enemy AI routine " + std::string(routine);
+            return outcome;
+        }
+        const Impl::AiRoutine& defined = found->second;
+        CallArgs args;
+        args.ref = entry == AiEntry::TICK ? defined.tick : defined.reset;
+        args.self = self;
+        args.condition = false;
+        args.with_self = true;
+        args.chunk = defined.where;
+        if (args.ref == LUA_NOREF)
+        {
+            outcome.kind = Outcome::Kind::MET; // no reset: nothing to run
+            return outcome;
+        }
+        if (impl->ai_depth >= MAX_AI_DEPTH)
+        {
+            outcome.kind = Outcome::Kind::FAULT;
+            outcome.message = std::string(routine) + ": enemy AI calls nest more than " + std::to_string(MAX_AI_DEPTH) +
+                              " deep (its OnTick reaching $2B, RunSpecialAI, again): the game's stack would overflow";
+            return outcome;
+        }
+        ++impl->ai_depth;
+        if (defined.stock)
+        {
+            outcome = Call(*impl, args, world, Limit{STOCK_AI_INSTRUCTIONS}, "the stock enemy AI's budget");
+        }
+        else
+        {
+            // A mod's: limits.ai (unset: limits.instructions), within what is left of the frame's total
+            const ScriptLibrary::Limits& limits = impl->library->limits;
+            FrameShare share;
+            if (ShareOfFrame(*impl, limits.ai.value_or(limits.instructions), limits.ai ? "limits.ai" : "limits.instructions", share))
+            {
+                Abort aborted = Abort::NONE;
+                outcome = Call(*impl, args, world, share.limit, share.name, &aborted);
+                if (StoppedByFrame(*impl, share, outcome, aborted))
+                {
+                    outcome = Outcome{};
+                    outcome.message = std::string(routine) + " ran out of the frame's total (limits.dispatch)";
+                }
+            }
+            else
+            {
+                outcome.message = std::string(routine) + ": the frame's total (limits.dispatch) is spent";
+            }
+        }
+        --impl->ai_depth;
         return outcome;
     }
 
@@ -1346,6 +1592,148 @@ namespace script
             outcome.kind = Outcome::Kind::MET; // ran to its end (CallFunction's true)
         }
         return outcome;
+    }
+
+    int ScriptHost::StartBody(FunctionRef fn, const BodyInfo& info)
+    {
+        struct Make
+        {
+            int fn = LUA_NOREF;
+            int ref = LUA_NOREF;
+            lua_State* thread = nullptr;
+            void operator()(lua_State* T)
+            {
+                lua_State* co = lua_newthread(T);
+                // Armed at each resume (Transfer), not with its creator's count
+                lua_sethook(co, nullptr, 0, 0);
+                lua_rawgeti(T, LUA_REGISTRYINDEX, fn);
+                lua_xmove(T, co, 1);
+                thread = co;
+                ref = luaL_ref(T, LUA_REGISTRYINDEX);
+            }
+        } make{fn.ref};
+        if (!Protected(impl->L, make))
+        {
+            return 0;
+        }
+        const int id = impl->next_body++;
+        impl->bodies[id] = Impl::Body{make.ref, make.thread, info, false};
+        return id;
+    }
+
+    ScriptHost::Outcome ScriptHost::ResumeBody(int id, world::World& world, BodyCall& call, std::optional<bool> answer)
+    {
+        call = BodyCall{};
+        const auto found = impl->bodies.find(id);
+        if (found == impl->bodies.end())
+        {
+            Outcome gone;
+            gone.kind = Outcome::Kind::FAULT;
+            gone.message = "the body has ended";
+            return gone;
+        }
+        Impl::Body& body = found->second;
+        const ScriptLibrary::Limits& limits = impl->library->limits;
+        Limit limit = limits.instructions;
+        std::string name = "limits.instructions";
+        CallArgs args;
+        args.body = &body;
+        args.answer = answer;
+        args.condition = false;
+        switch (body.info.kind)
+        {
+        case BodyKind::CUTSCENE:
+            if (const auto it = limits.cutscenes.find(static_cast<uint16_t>(body.info.id)); it != limits.cutscenes.end())
+            {
+                limit = it->second;
+                name = LimitName("limits.cutscenes", std::to_string(body.info.id));
+            }
+            break;
+        case BodyKind::ITEM:
+            if (const auto it = limits.items.find(static_cast<uint8_t>(body.info.id)); it != limits.items.end())
+            {
+                limit = it->second;
+                name = LimitName("limits.items", std::to_string(body.info.id));
+            }
+            break;
+        }
+        // Each segment a dispatch of its own (a frozen frame runs no other Lua), counted to the
+        // frame's total after; the total stopping it is a fault (its yield can't be run again)
+        struct OneShot
+        {
+            ScriptHost* host;
+            ~OneShot() { host->EndOneShot(); }
+        } one_shot{this};
+        BeginOneShot();
+        FrameShare share;
+        if (!ShareOfFrame(*impl, limit, name, share))
+        {
+            Outcome spent;
+            spent.kind = Outcome::Kind::FAULT;
+            spent.message = "wasn't resumed: limits.dispatch is 0";
+            return spent;
+        }
+        if (body.info.kind == BodyKind::ITEM && body.info.item)
+        {
+            lua_State* L = impl->L;
+            lua_getglobal(L, "item");
+            if (lua_istable(L, -1))
+            {
+                lua_pushinteger(L, body.info.id);
+                lua_setfield(L, -2, "id");
+            }
+            lua_pop(L, 1);
+            impl->item_call = body.info.item;
+        }
+        impl->body = &body;
+        impl->body_call = &call;
+        Abort aborted = Abort::NONE;
+        Outcome outcome = Call(*impl, args, world, share.limit, share.name, &aborted);
+        impl->body = nullptr;
+        impl->body_call = nullptr;
+        impl->item_call = nullptr;
+        StoppedByFrame(*impl, share, outcome, aborted);
+        if (outcome.kind == Outcome::Kind::NOT_MET)
+        {
+            outcome.kind = Outcome::Kind::MET;
+        }
+        if (outcome.kind != Outcome::Kind::MET)
+        {
+            call = BodyCall{}; // (its effects undone with its writes)
+        }
+        return outcome;
+    }
+
+    void ScriptHost::EndBody(int id)
+    {
+        const auto found = impl->bodies.find(id);
+        if (found == impl->bodies.end())
+        {
+            return;
+        }
+        luaL_unref(impl->L, LUA_REGISTRYINDEX, found->second.ref);
+        impl->bodies.erase(found);
+    }
+
+    Limit ScriptHost::BodyFrames(BodyKind kind) const
+    {
+        const ScriptLibrary::Limits& limits = impl->library->limits;
+        switch (kind)
+        {
+        case BodyKind::CUTSCENE: return limits.cutscene_frames;
+        case BodyKind::ITEM: return limits.item_frames;
+        }
+        return limits.cutscene_frames;
+    }
+
+    std::vector<int64_t> ScriptHost::TakeStartedCutscenes()
+    {
+        return std::exchange(impl->started_cutscenes, {});
+    }
+
+    void ScriptHost::SetRunningCutscene(std::optional<int64_t> id)
+    {
+        impl->running_cutscene = id;
     }
 
     void ScriptHost::BeginOneShot()

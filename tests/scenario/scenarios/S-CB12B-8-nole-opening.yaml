@@ -1,0 +1,46 @@
+# CB12B: Nole's fight opening, the engine's alone (the cutscenes; the model runs none). Room111: the
+# Invisible Cube's Behaviour885 runs cutscene 335 on frame 0 (Nole, slot 3, not hostile). The player
+# walks NE (Up) onto the lift (slot 1, Behaviour877: SomethingStandsOnMe) on frame 21: tile swap 7,
+# LockPlayerInput (playback $00FE); MoveUntilCollision carries the player up the corridor to frame
+# 292, PlaybackInput 59 walks them off, tile swap 2 on frame 332 (the corridor's heightmap blocked),
+# DecayFlash, flag 8 on frame 408 and the lift gone. Nole's Behaviour884 (WaitForFlagSet 8) starts
+# cutscene 334 that frame (CSA_014E: the corridor's west column ORed $4000, already $4000 after swap
+# 2; the dialogue; Nole shown: interact 0 from frame 410), ended on frame 422 with Nole's theme
+# ($2F); MoveNoClip 32, ResetPlayback (frame 484), MakeHostile and RunSpecialAI: his B routine
+# (state $20, the teleport). On frame 564 he throws his axe (SpawnSmallProjectile into slot 1,
+# BHVS 540, $5C; its TileSource his: Nole.lua's tile_source write), which hits the player on frame 566
+# ($1E00 from slot 1). The same in every release.
+id: S-CB12B-8-nole-opening
+name: Nole's fight opens with the lift, cutscene 334 and his first axe
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 111
+seed: 1
+player: {x: 488, y: 840, z: 64, facing: NE}
+max_health: 0x6300
+health: 0x6300
+model: false
+frames: 570
+input:
+  - {frames: 40, buttons: [up]}
+  - {frames: 530, buttons: []}
+watch: {cutscene: true, flags: [8]}
+expect:
+  - {field: frames, equals: 570}
+  - {field: cutscene.started, from: 0, equals: 335}
+  - {field: tile_swaps, from: 21, equals: "7"}
+  - {field: playback.word, from: 20, values: [0, 254]}
+  - {field: slot1.offset, from: 291, values: [7, 10]}
+  - {field: tile_swaps, from: 332, equals: "2"}
+  - {field: heightmap_hash, from: 331, values: [519414098, 2079663105]}
+  - {field: flag.8, from: 407, values: [0, 1]}
+  - {field: cutscene.started, from: 408, equals: 334}
+  - {field: heightmap_hash, from: 408, to: 569, equals: 2079663105}
+  - {field: slot3.interact, from: 409, values: [64, 0]}
+  - {field: cutscene.ended, from: 422, equals: 334}
+  - {field: sounds, from: 422, equals: "$2F"}
+  - {field: playback.word, from: 483, values: [254, 0]}
+  - {field: slot3.interact, from: 484, equals: 128}
+  - {field: slot3.ai_state, from: 483, values: [0, 0x20]}
+  - {field: sounds, from: 564, equals: "$5C"}
+  - {field: slot1.script, from: 564, equals: 540}
+  - {field: hit_taken, from: 565, values: [none, 7680/1]}

@@ -1,0 +1,35 @@
+# CB7: room 93's statue (Mercator Castle's south tower) opens the way once struck: Golem Statue 1
+# (type 119, health 255: CurrentHealth $FF00, invincible), Behaviour529: MakeInvisible,
+# ShowWhenCollisionClear, WaitForFlagSet 262, ClearFlag $143, WaitForFlagSet $143, TriggerTileSwap
+# 0, SetFlag $142 (ROOM_093). With flag 262 set it waits on $143 (SWEEP_ATTACK_HIT). The sweep
+# reaching an invincible hostile (HandleAttack, combat.asm) sets $143 and plays the clink ($52), on
+# every frame of the swing it reaches it (no IF_HURT is set: frames 9-23); the statue's script, on
+# the first (frame 9), swaps tile swap 0 and sets $142. Its health is untouched.
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-CB7-3-room093-clink
+name: Room 93's invincible statue clinks and sets flag $143
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 93
+flags: [262]
+player: {x: 536, y: 520, z: 16, facing: NE}
+frames: 30
+input:
+  - {frames: 5, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 24, buttons: []}
+watch: {sword: true, flags: [0x143, 0x142]}
+expect:
+  - {field: frames, equals: 30}
+  - {field: sounds, from: 5, equals: "$51"}
+  - {field: sounds, from: 6, to: 8, equals: ""}
+  - {field: sounds, from: 9, to: 23, equals: "$52"}
+  - {field: sounds, from: 24, to: 29, equals: ""}
+  - {field: flag.0x143, from: 0, to: 8, equals: 0}
+  - {field: flag.0x143, from: 9, to: 29, equals: 1}
+  - {field: flag.0x142, from: 0, to: 8, equals: 0}
+  - {field: flag.0x142, from: 9, to: 29, equals: 1}
+  - {field: tile_swaps, from: 9, equals: "0"}
+  - {field: slot1.health, from: 0, to: 29, equals: 0xFF00}
+  - {field: slot1.interact, from: 0, to: 29, equals: 0xC0}
+  - {field: slot1.offset, from: 0, to: 8, equals: 8}
+  - {field: slot1.offset, from: 9, to: 29, equals: 16}

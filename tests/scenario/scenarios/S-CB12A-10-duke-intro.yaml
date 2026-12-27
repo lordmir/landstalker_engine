@@ -1,0 +1,36 @@
+# CB12A: Duke's fight as the game opens it (Room348, unchanged), the engine's alone (cutscenes). The
+# controller (Behaviour619, slot 4) starts cutscene 244 on frame 0 and waits on AnyLiveEnemy (98,
+# passing as Duke turns hostile) and Sprite5HealthBelow100 (107, from frame 33); Duke's script (Behaviour618, slot 5) pauses 16, starts cutscene
+# 242 (frames 16-32: his dialogue, the placeholder box), plays the music ($2F), MakeHostile (IF_HOSTILE:
+# interact $90) and RunSpecialAI: from frame 32 his AI (entities/enemy_ai/Duke.lua) runs each tick:
+# the chase ($10, behaviour 6), the guard ($21: CF_INVINCIBLE) on 34 for 40 frames, and again at 75.
+# The same in every release.
+id: S-CB12A-10-duke-intro
+name: Duke's intro cutscenes run, then his AI takes over (the room unchanged)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+model: false
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 80
+input:
+  - {frames: 80, buttons: []}
+watch: {cutscene: true}
+expect:
+  - {field: frames, equals: 80}
+  - {field: cutscene.started, from: 0, values: [244, -1]}
+  - {field: cutscene.ended, from: 0, values: [244, -1]}
+  - {field: cutscene.started, from: 15, values: [-1, 242, -1]}
+  - {field: cutscene, from: 16, to: 31, equals: 242}
+  - {field: cutscene.ended, from: 31, values: [-1, 242, -1]}
+  - {field: sounds, from: 32, equals: "$2F"}
+  - {field: slot5.interact, from: 31, values: [16, 144]}
+  - {field: slot5.ai_state, from: 0, to: 31, equals: 0}
+  - {field: slot5.ai_state, from: 32, values: [16, 16, 33]}
+  - {field: slot5.script, from: 31, values: [618, 6, 6, 0]}
+  - {field: slot5.combat, from: 34, values: [64, 65]}
+  - {field: slot5.ai_state, from: 74, values: [16, 33]}
+  - {field: slot4.param, from: 1, to: 32, equals: 98}
+  - {field: slot4.param, from: 33, to: 79, equals: 107}

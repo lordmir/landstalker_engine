@@ -1,0 +1,41 @@
+# CB12B: Gola's flame breath, on both sides (the engine's Lua body, the model's 68000 run of the
+# release's AI bank). As S-CB12B-13, seed 2: after her fireballs she chooses the breath (state $22,
+# frame 246, $71). Her count's 1 and 2 write CRAM line 0's colours 0 and 15 (deep red, then black:
+# CRAM alone, so RestorePalette0, which tests g_Pal0Active's colour 0, takes no VBlank of its own:
+# g_RNG goes on as the model's), and each 3rd tick she spits a level-flying fireball (BHVS 872, a cell
+# ahead at her height: frames 249, 252, 255, 258, 261) that sinks 4 a tick. The second (slot 6, frame
+# 252) starts inside the first's box as that one sinks: CheckZMoveCollision lets one SPR_GOLAFIREBALL
+# pass another (combat.yaml's contact.z_pass_type), so it flies on as the first does. The first burns
+# the player on frame 254 ($1400 from slot 4, $61). Every frame's slots, hits, sounds and g_RNG must
+# agree; the same in every release.
+id: S-CB12B-14-gola-breath
+name: Gola breathes fire, her level-flying fireballs passing through each other as they sink
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 112
+seed: 2
+cutscenes: false
+scripts:
+  888: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+player: {x: 464, y: 456, z: 64, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 262
+input:
+  - {frames: 262, buttons: []}
+expect:
+  - {field: frames, equals: 262}
+  - {field: slot2.ai_state, from: 245, values: [0x10, 0x22]}
+  - {field: sounds, from: 246, equals: "$71"}
+  - {field: slot2.script, from: 246, equals: 899}
+  - {field: slot2.ai_counter, from: 246, values: [0, 1, 2, 0, 1, 2, 0, 1, 2]}
+  - {field: rng, from: 246, values: [933, 4516, 8099, 11682]}
+  - {field: slot4.script, from: 249, equals: 872}
+  - {field: slot4.cx, from: 249, values: [430, 434, 438, 442, 446]}
+  - {field: slot4.z, from: 249, values: [92, 88, 84, 80, 76]}
+  - {field: slot6.script, from: 252, equals: 872}
+  - {field: slot6.cx, from: 252, values: [430, 434, 438, 442, 446, 450, 454, 458]}
+  - {field: slot6.z, from: 252, values: [92, 88, 84, 80, 76, 72, 68, 64]}
+  - {field: hit_taken, from: 0, to: 253, equals: none}
+  - {field: hit_taken, from: 254, equals: 5120/4}
+  - {field: sounds, from: 254, equals: "$61"}
+  - {field: slot7.script, from: 258, equals: 872}

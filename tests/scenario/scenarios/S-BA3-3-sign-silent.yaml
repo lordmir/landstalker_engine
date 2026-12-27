@@ -1,0 +1,24 @@
+# Button actions step 3: a wall sign whose room has no characters. Room485's floor type $12 cells
+# (bank A, slot 1, read facing NE; out of bounds to the player, $40, so only placed there) in a room
+# whose dialogue list is empty: GetDialogueForRoom finds none and PlayerTalk says nothing (logged),
+# but the press is taken all the same (_talkFinish: the latch $60, the pad's A): no text, no swing,
+# no frame of the action's. The sign census's silent signs (Room485 slot 1, Rooms 766-772 slot 0)
+# are all so. Engine alone.
+id: S-BA3-3-sign-silent
+name: A wall sign with no character says nothing
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 485
+model: false
+player: {x: 584, y: 488, z: 0, facing: NE}
+frames: 6
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 4, buttons: []}
+watch: {action: true}
+expect:
+  - {field: texts, from: 0, to: 5, equals: 0}
+  - {field: sword_mask, from: 0, values: [0, 0x60, 0, 0, 0, 0]}
+  - {field: controls, from: 0, values: [0, 0x40, 0, 0, 0, 0]}
+  - {field: swing_frame, from: 0, to: 5, equals: 0}
+  - {field: sounds, from: 1, to: 5, equals: ""}

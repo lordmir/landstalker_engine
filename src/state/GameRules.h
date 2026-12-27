@@ -21,6 +21,15 @@ namespace GameRules
     // place). The rules' values, in the game's order: flags_set, then flag_bytes.
     GameState NewGame(std::shared_ptr<const GameStateRules> rules, const NewGameRules& new_game,
                       std::function<uint8_t(uint16_t item)> max_quantity);
+    // What a game's load does to the combat RAM (GameState::Transient::Combat) before the save's
+    // blocks are read in: all of it 0. The RAM is cleared from g_Pal0Base up at power on and at a
+    // game over (ResetVDPAndClearRAM, startup.asm), which is how the title screen and its save-select
+    // screen are reached, and LoadGame's InitLoadGameState (mapload.asm:95-119) clears the player's
+    // struct (Player_AttackStrength in it), g_PlayerPendingHit, g_PlayerHurtTimer and
+    // g_PlayerAnimation again. A new game (NewGame) starts with it 0 too. Only the combat RAM: the
+    // RAM clear also zeroes the rest of what isn't saved (g_SwordChargeMeter, say), which a save
+    // system loading a game must zero as well.
+    void InitLoadGameState(GameState& state);
     // What the intro's end changes, which the engine doesn't play (CSA_0112 then CSA_0113,
     // dialogueactions.asm): the item consumed (left carried with none), the flags cleared, and the
     // place the game starts in
@@ -39,12 +48,18 @@ namespace GameRules
     // Life Stock no longer shows from 99 hearts, ItemHideRules::life_stock_max_health)
     void AddToMaxHealth(GameState& state, uint16_t amount);
 
-    // GetItem's Life Stock gain: the rules' life_stock_max_health_gain (AddToMaxHealth), then
-    // life_stock_health_gain (AddHealth). Nothing goes in the inventory. A chest's Life Stock
-    // (_chLifestock, playeractions.asm:931-946) has its own code and operands (cmpi.b #$3E, then
-    // two move.w #$0100 before AddToMaxHealth and AddHealth), not read yet: until chests are, they
-    // are taken to be GetItem's (they are in every release), and a chest's gain is this too. A
-    // chest never calls GetItem, so it sets no sold flag.
+    // A Life Stock's gain: max_health (AddToMaxHealth), then health (AddHealth). Nothing goes in the
+    // inventory, and no sold flag is set.
+    struct LifeStockGains
+    {
+        uint16_t max_health = 0;
+        uint16_t health = 0;
+    };
+    void GainLifeStock(GameState& state, const LifeStockGains& gains);
+    // GetItem's: the rules' life_stock_max_health_gain and life_stock_health_gain. A chest's Life
+    // Stock (_chLifestock, playeractions.asm:931-946) has its own code and operands (ActionRules::
+    // Chest::max_health_gain and health_gain, PlayerActions' chest), and never calls GetItem, so
+    // it sets no sold flag.
     void GainLifeStock(GameState& state);
     // GetItem (scriptfuncs_items.asm), as shops and scripts give items: the rules' Life Stock gains
     // (GainLifeStock), then sets the room's sold flag (SetLifestockSoldFlag: the loaded room's

@@ -86,11 +86,10 @@ namespace
         n.location = {139, 0x3E, 0x18, 8, 8, 0x90, 0x90, 0};
         n.health = 0x3FF;
         n.max_health = 0x3FF;
+        n.controls_locked = true; // move.w #$00FE,(g_ControllerPlayback).l (ClearGameData)
         n.flags_set = {0x13B};    // SetFlag FLAG_INTRO_IN_PROGRESS (LoadGame)
         n.flag_bytes = {{0x3B, 3}}; // move.b #$03,(g_Flags+FLAGBYTE_CHICKEN_TOSS_BEST).l
-        n.intro_end.consume_item = 29; // CSA_0112: move.b #$1D,d0
-        n.intro_end.location = {148, 0x20, 0x26, 8, 8, 0x90, 0, 2}; // CSA_0113: ROOM_CAVE_GAME_BEGIN, DIR_SW
-        n.intro_end.flags_cleared = {0x13B};
+        n.intro_end.cutscenes = {0x112, 0x113}; // CSA_0112, CSA_0113: what the intro's end changes is read from their steps
         return n;
     }
     // LoadRoomMusic (mapload.asm)
@@ -174,8 +173,6 @@ namespace
             {LR::STATE_SWORD_CHARGE, 8, true, false},
             {LR::STATE_GET_ITEM, 0, true, false},
             {LR::STATE_LOAD_GAME_NEW, 0, false, true},
-            {LR::STATE_INTRO_CONSUME, 0, false, true},
-            {LR::STATE_INTRO_END, 0, false, true},
             {LR::STATE_INIT_LOAD_GAME, 0x10, false, true},
             {LR::STATE_HUD_ITEM, 0, true, false},
         };
@@ -256,7 +253,7 @@ namespace
         sprites.InjectIntoRom(copy);
         for (const auto& label : {LR::ROOM_MUSIC_CODE, LR::STATE_LOAD_GAME_NEW, LR::STATE_CLEAR_GAME_DATA, LR::STATE_LOAD_ROOM,
                  LR::STATE_SET_ROOM_VISITED, LR::STATE_TEMP_HEALTH_RESTORE, LR::STATE_GET_ITEM_QTY, LR::STATE_SET_ITEM_QTY,
-                 LR::STATE_ADD_GOLD, LR::STATE_SWORD_CHARGE, LR::STATE_GET_ITEM, LR::STATE_INTRO_CONSUME, LR::STATE_INTRO_END,
+                 LR::STATE_ADD_GOLD, LR::STATE_SWORD_CHARGE, LR::STATE_GET_ITEM,
                  LR::STATE_INIT_LOAD_GAME, LR::STATE_HUD_ITEM, LR::STATE_DEBUG_MODE_ENABLE, LS::SPAWN_ITEM_LIMIT_CODE, LS::SPAWN_OVERLAP_CODE})
         {
             const auto section = rom.get_section(label);
@@ -284,11 +281,9 @@ namespace
         n.location = {140, 0x10, 0x11, 4, 11, 0x40, 0x41, 0};
         n.health = 0x200;
         n.max_health = 0x500;
+        n.controls_locked = false; // ClearGameData's move.w #$0000,(g_ControllerPlayback).l
         n.flags_set = {0x144};
         n.flag_bytes = {{0x3F, 0xA5}};
-        n.intro_end.consume_item = 28;
-        n.intro_end.location = {200, 0x21, 0x22, 3, 12, 0x30, 0, 3};
-        n.intro_end.flags_cleared = {0x015};
         return n;
     }
     Music ChangedMusic(Music music)
@@ -402,8 +397,11 @@ namespace
         start.location.facing = 2;
         CHECK_MSG(!rooms.SetNewGameRules(start), "us: a new game's facing no code sets is refused");
         start = StockNewGame();
-        start.intro_end.location.room = 2000;
+        start.location.room = 2000;
         CHECK_MSG(!rooms.SetNewGameRules(start), "us: a room there isn't is refused");
+        start = StockNewGame();
+        start.intro_end.cutscenes = {0x113};
+        CHECK_MSG(!rooms.SetNewGameRules(start), "us: an intro's end other than the code's cutscenes is refused");
         start = StockNewGame();
         start.flag_bytes = {{0x40, 1}};
         CHECK_MSG(!rooms.SetNewGameRules(start), "us: a flag byte past the flags is refused");
@@ -426,8 +424,8 @@ namespace
         const std::string state_yaml = get_state(rooms), new_yaml = get_new(rooms), music_yaml = get_music(rooms);
         CHECK_MSG(state_yaml.find("duel_flag: 0x02F  # CheckTempHealthRestore: if set, cleared and the health restored (FAHL_DUEL_ACTIVE)") !=
                       std::string::npos, "us: the state YAML names the duel flag (" + state_yaml + ")");
-        CHECK_MSG(new_yaml.find("location: {room: Room148, x: 0x20, y: 0x26, sub_x: 0x08, sub_y: 0x08, z: 0x90, facing: SW}") != std::string::npos,
-                  "us: the new game YAML gives the intro's end (" + new_yaml + ")");
+        CHECK_MSG(new_yaml.find("intro_end: {cutscenes: [Cutscene274, Cutscene275]}") != std::string::npos,
+                  "us: the new game YAML names the intro's end's cutscenes (" + new_yaml + ")");
         CheckApply(rooms, apply_state, get_state, state_yaml, true, "its own state YAML");
         CheckApply(rooms, apply_new, get_new, new_yaml, true, "its own new game YAML");
         CheckApply(rooms, apply_music, get_music, music_yaml, true, "its own music YAML");
@@ -439,8 +437,11 @@ namespace
                    false, "a key twice");
         CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "sword_charge_full: 0x3200", "sword_charge_full: 0x3000"), true,
                    "another full sword charge");
-        CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "room: Room148", "room: NoSuchRoom"), false, "a room there isn't");
-        CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "facing: SW", "facing: S"), false, "a facing there isn't");
+        CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "room: Room139", "room: NoSuchRoom"), false, "a room there isn't");
+        CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "[Cutscene274, Cutscene275]", "[Cutscene275]"), false,
+                   "an intro's end other than the code's cutscenes");
+        CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "[Cutscene274, Cutscene275]", "[Cutscene274, Room148]"), false,
+                   "an intro's end naming no cutscene");
         CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "flags_set: [0x13B]", "flags_set: [0x200]"), false, "a flag set past the game's");
         CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "flags_set: [0x13B]", "flags_set: [0x13B, 0x13C]"), false, "two flags set");
         CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "floor: 0x90, facing: NE}", "floor: 0x90, facing: SW}"), false,
@@ -543,11 +544,15 @@ namespace
         const std::filesystem::path root;
     };
 
+    // The cutscene actions: no longer the new game's (its intro's end is read from the cutscenes),
+    // so no save of the state's rules writes them
+    const std::string CUTSCENE_CODE_FILE = "code/scripthandling/dialogueactions.asm";
+
     // The code files the state's rules are read from
     const std::vector<std::string>& CodeFiles()
     {
         static const std::vector<std::string> files = {LR::ROOM_MUSIC_CODE_FILE, LR::STATE_SAVE_CODE_FILE, LR::STATE_STATS_CODE_FILE,
-            LR::STATE_ITEMS_CODE_FILE, LR::STATE_CUTSCENE_CODE_FILE, LR::STATE_HUD_CODE_FILE, LS::SPAWN_CODE_FILE};
+            LR::STATE_ITEMS_CODE_FILE, CUTSCENE_CODE_FILE, LR::STATE_HUD_CODE_FILE, LS::SPAWN_CODE_FILE};
         return files;
     }
 
@@ -609,17 +614,13 @@ namespace
             // As constants where the disassembly has them: flags.inc's names, the items' and the
             // directions'; else in hex
             const std::string mapload = ReadText(copy.root / LR::ROOM_MUSIC_CODE_FILE);
-            const std::string cutscene = ReadText(copy.root / LR::STATE_CUTSCENE_CODE_FILE);
+            CHECK_MSG(ReadText(copy.root / CUTSCENE_CODE_FILE) == before[CUTSCENE_CODE_FILE],
+                      "us asm: the cutscene actions are left as they were (the intro's end is the cutscenes')");
             const std::string spawn_code = ReadText(copy.root / LS::SPAWN_CODE_FILE);
             const std::regex flag_set(R"(setflag\s+FLAG_\w+)", std::regex::icase);
             CHECK_MSG(std::regex_search(mapload, flag_set), "us asm: the new game's flag is written as its constant");
             const std::regex duel(R"(clearflag\s+\$1FD\b)", std::regex::icase);
             CHECK_MSG(std::regex_search(mapload, duel), "us asm: a flag without a name is written in hex");
-            CHECK_MSG(cutscene.find("#DIR_NW,(Player_RotationAndSize).l") != std::string::npos, "us asm: the facing is written as its constant");
-            CHECK_MSG(cutscene.find("ClearFlag\tFLAG_SWAMP_SHRINE_BOSS_DEAD") != std::string::npos ||
-                          std::regex_search(cutscene, std::regex(R"(clearflag\s+FLAG_SWAMP_SHRINE_BOSS_DEAD)", std::regex::icase)),
-                      "us asm: the flag cleared is written as its constant");
-            CHECK_MSG(cutscene.find("#$00C8,(g_CurrentRoom).l") != std::string::npos, "us asm: a room is written in hex");
             CHECK_MSG(mapload.find("#$04,(Player_SubX).l") != std::string::npos && mapload.find("#$0B,(Player_SubY).l") != std::string::npos,
                       "us asm: the new game's sub-position is written into InitLoadGameState");
             CHECK_MSG(spawn_code.find("#$0007,(g_CurrentRoom).l") != std::string::npos, "us asm: the exempt room is written in hex");
@@ -763,15 +764,29 @@ namespace
         // Stock name: the inventory would be indexed past its end
         state_refused({{state_file, Replace(Replace(state_text, "inventory_items: 64", "inventory_items: 32"), "  item: 62", "  item: 30")}},
                       state_file, "fewer items than the item entities");
-        state_refused({{new_file, Replace(new_text, "room: Room148", "room: NoSuchRoom")}}, new_file, "a room there isn't");
-        state_refused({{new_file, Replace(new_text, "facing: SW", "facing: S")}}, new_file, "a facing there isn't");
+        state_refused({{new_file, Replace(new_text, "room: Room139", "room: NoSuchRoom")}}, new_file, "a room there isn't");
         state_refused({{new_file, Replace(new_text, "sub_x: 0x08", "sub_x: 0x10")}}, new_file, "a sub-position past the cell");
         state_refused({{new_file, Replace(new_text, "facing: NE", "facing: N")}}, new_file, "a new game facing there isn't");
         state_refused({{new_file, Replace(new_text, "y: 0x18, sub_x: 0x08,", "y: 0x18,")}}, new_file, "a new game without its sub-position");
         state_refused({{new_file, Replace(new_text, "floor: 0x90, facing: NE", "floor: 0x90")}}, new_file, "a new game without its facing");
         state_refused({{new_file, Replace(new_text, "flags_set: [0x13B]", "flags_set: [0x200]")}}, new_file, "a flag past the flags");
         state_refused({{new_file, Replace(new_text, "flag_bytes: {0x3B: 0x03}", "flag_bytes: {0x40: 0x03}")}}, new_file, "a flag byte past the flags");
-        state_refused({{new_file, Replace(new_text, "consume_item: 29", "consume_item: 64")}}, new_file, "an item past the inventory");
+        // The intro's end: its cutscenes named, the rest read from their steps (CutsceneFiles::ReadIntroEnd)
+        const std::string intro = "intro_end: {cutscenes: [Cutscene274, Cutscene275]}";
+        state_refused({{new_file, Replace(new_text, intro, "intro_end: {cutscenes: [Cutscene274, Cutscene999]}")}}, new_file,
+                      "an intro's end cutscene there isn't");
+        state_refused({{new_file, Replace(new_text, intro, "intro_end: {cutscenes: [Cutscene275]}")}}, new_file,
+                      "an intro's end that takes no item");
+        state_refused({{new_file, Replace(new_text, intro, "intro_end: {consume_item: 29}")}}, new_file, "the intro's end's old form");
+        {
+            const std::string file = "cutscenes/Cutscene275.yaml";
+            state_refused({{file, std::string("Index: 275\nRaw: {reason: test, bytes: \"4E75\"}\n")}}, file, "an intro's end cutscene in Raw code");
+            // Its room edited: the game proper starts there
+            const auto moved = ArchiveOverlay::Open(zip, {{file, Replace(files.ReadText(file), "set: {room: Room148}", "set: {room: Room149}")}});
+            CHECK_MSG(moved->GetGameStateError().empty() && moved->GetCutscenesError().empty(), where + "a cutscene's room edited reads");
+            CHECK_MSG(Thrown([&] { CHECK_MSG(moved->GetNewGameRules().intro_end.location.room == 149, where + "the intro's end moves with Cutscene275's room"); })
+                          .empty(), where + "the moved intro's end reads");
+        }
         state_refused({{names_file, names_text + "0x200: PAST\n"}}, names_file, "a name for a flag past the flags");
         state_refused({{names_file, names_text + "0x001: lower_case\n"}}, names_file, "a name that isn't one");
         state_refused({{names_file, names_text + "0x000: AGAIN\n"}}, names_file, "a flag named twice");

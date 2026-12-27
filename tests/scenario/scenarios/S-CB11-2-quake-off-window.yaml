@@ -1,0 +1,66 @@
+# CB11: the charged Gaia Sword's quake with its one enemy outside the game's window: the rumble and
+# the debris, no damage. Room 1, its two Orcs and two Mushrooms made not hostile, a hostile Mummy 1
+# (a dummy) at 600, 360, Z 0: its anchor 240 pixels right of the player's, outside the window the
+# game's ProjectSpriteToScreen projects into (-192 to 191 across), so its ScreenX:ScreenY is 0. The
+# Gaia Sword (4) equipped, the meter full: the charged swing's frame $0B (frame 11) runs
+# _ScreenQuakeAttack in place of the sweep. The Mummy, hostile, not hurt, not permanent, is only
+# marked (tst.l ScreenX; beq _quakeMark): d6 1, so GaiaEffect runs, a set piece of VBlank waits
+# (RoomSession's QUAKE step): frame 11 ends at LoadMagicSwordGfx's first FlushDMACopyQueue (the
+# Gaia Sword equipped for it, effect.f180 still the last), frame 12 its tiles (effect.f180 4),
+# frame 13 the colours, the rumble ($59) and RunQuakeEffect: the last LoadSprites filled 10 entries
+# from 16 (the pieces of the player's and the four in the window's frames: sheet.yaml's
+# frame_pieces), so the debris takes entry 26 on, 41 pieces (min(62 - 10, $28) + 1;
+# InitQuakeDebris' two random numbers each), then each frame the
+# shake (4, 0, 4...), UpdateQuakeDebris and the VBlank: the first wave ends on frame 62, the second
+# on frame 112, then the pieces go as they reach the bottom, the last on frame 169; frames 170-172
+# put the sword back (its tiles, its colours: three more waits); frame 173 is the rest of frame 11
+# (:34 on). Only the VBlank moves g_RNG from frame 13 to 173 but the recycled pieces' numbers. The
+# Mummy's health and InteractFlags never change. The same in every release. The engine's alone (the
+# model leaves at the release: _ScreenQuakeAttack isn't modelled).
+id: S-CB11-2-quake-off-window
+name: The Gaia quake with its enemy outside the game's window rumbles and deals no damage
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {slot: 2, flags: {hostile: false}}
+  - {slot: 3, flags: {hostile: false}}
+  - {slot: 4, flags: {hostile: false}}
+  - {slot: 5, flags: {hostile: false}}
+  - {inject: {type: 35, x: 600, y: 360, z: 0, facing: NE, speed: 0, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: SW}
+equip: {sword: 4}
+sword_charge: 0x3200
+behaviours: frozen
+model: false
+frames: 176
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 174, buttons: []}
+watch: {action: true, quake: true}
+expect:
+  - {field: frames, equals: 176}
+  - {field: charged_sword, from: 1, to: 175, equals: 4}
+  - {field: quake, from: 0, to: 10, equals: 0}
+  - {field: quake, from: 11, to: 172, equals: 1}
+  - {field: quake, from: 173, to: 175, equals: 0}
+  - {field: swing_frame, from: 11, to: 173, equals: 11}
+  - {field: swing_frame, from: 174, values: [12, 13]}
+  - {field: vdp_entries, from: 10, equals: 10}
+  - {field: effect.f180, from: 0, to: 11, equals: 0}
+  - {field: effect.f180, from: 12, to: 175, equals: 4}
+  - {field: sounds, from: 13, equals: "$59"}
+  - {field: quake.first, from: 13, to: 169, equals: 26}
+  - {field: quake.pieces, from: 12, values: [0, 41, 41]}
+  - {field: quake.pieces, from: 13, to: 111, equals: 41}
+  - {field: quake.pieces, from: 112, values: [40, 37, 36, 36, 35]}
+  - {field: quake.pieces, from: 149, to: 168, equals: 1}
+  - {field: quake.pieces, from: 169, to: 175, equals: 0}
+  - {field: quake.waves, from: 61, values: [0, 1]}
+  - {field: quake.waves, from: 111, values: [1, 2]}
+  - {field: quake.shake, from: 13, values: [4, 0, 4, 0]}
+  - {field: quake.shake, from: 170, to: 175, equals: 0}
+  - {field: rng, from: 10, values: [39541, 43124, 43125, 44912, 44913]}
+  - {field: rng, from: 168, values: [24282, 24283, 24284, 24285, 24286, 24287, 27870]}
+  - {field: slot8.health, from: 0, to: 175, equals: 1280}
+  - {field: slot8.interact, from: 0, to: 175, equals: 0xA1}

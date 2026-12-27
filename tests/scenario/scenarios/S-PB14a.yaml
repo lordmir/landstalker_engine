@@ -1,0 +1,25 @@
+# The jump latch under a played B, with S-PB14b: Room068, its first cook's script replaced: [Pause
+# 40, PlaybackInput 19, Pause 0], the pad's B held throughout. Frame 0's B jumps (landing on 24) and
+# stays held. Frame 40's tick starts sequence 19 (B for 1 frame, then up-right for 65), played from
+# frame 41: its B finds B already held (g_Controller1State's last B), so it doesn't jump. When the
+# sequence ends (frame 106) the pad's B, after the played up-right, is a new press: a jump.
+id: S-PB14a
+name: A played B over a held B doesn't jump
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [{Pause: {Ticks: 40}}, {PlaybackInput: {InputScript: 19}}, {Pause: {Ticks: 0}}]
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 120
+input:
+  - {frames: 120, buttons: [b]}
+expect:
+  - {field: playback.word, from: 39, values: [0, 0x1001, 0x0941]}
+  - {field: controls, from: 0, to: 41, equals: 16}
+  - {field: controls, from: 42, to: 105, equals: 9}
+  - {field: controls, from: 106, to: 119, equals: 16}
+  - {field: sounds, from: 0, values: [jump]}
+  - {field: sounds, from: 25, to: 105, equals: ""}
+  - {field: sounds, from: 106, values: [jump]}
+  - {field: player.z, from: 24, to: 105, equals: 0}
+  - {field: player.action, from: 41, values: [0, 1]}

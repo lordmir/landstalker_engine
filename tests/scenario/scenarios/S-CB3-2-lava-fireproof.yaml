@@ -1,0 +1,23 @@
+# CB3: S-CB3-1-lava with Fireproof Boots worn (g_EquippedBoots = ITM_FIREPROOFBOOTS, 5): HandleLava
+# (floortypes.asm:372-376) returns at its cmpi.b/beq, so nothing hurts the player standing on the
+# lava: no hit, no sound, no timer, no recoil, the health kept.
+id: S-CB3-2-lava-fireproof
+name: Fireproof Boots keep the lava from hurting the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 404
+behaviours: frozen
+player: {x: 504, y: 520, z: 64, facing: NE}
+health: 0x1000
+max_health: 0x1000
+equip: {boots: 5}
+frames: 70
+input:
+  - {frames: 70, buttons: []}
+expect:
+  - {field: player.ground, from: 0, to: 69, equals: 0x0429}
+  - {field: hit_taken, from: 0, to: 69, equals: none}
+  - {field: pending_hit, from: 0, to: 69, equals: none}
+  - {field: health, from: 0, to: 69, equals: 0x1000}
+  - {field: hurt_timer, from: 0, to: 69, equals: 0}
+  - {field: playback.word, from: 0, to: 69, equals: 0}
+  - {field: player.cy, from: 0, to: 69, equals: 520}

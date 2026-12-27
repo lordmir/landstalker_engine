@@ -1,0 +1,35 @@
+# CB11: cutscene 339 (CSA_0153, Duke's fall before the last fight), runnable now
+# (sword_effect_tiles). An injected Mummy 1 starts it (StartHiCutscene, script 14 replaced) on frame
+# 2; after its sound, pose and redraw it loads the Magic Sword's tiles into $F180 (only: no
+# second_copy) and colours $08C and $02C into line 2's 13-14 in CRAM, g_Pal2Base and g_Pal2Active:
+# the player's line (palette2.13 $08C from frame 3). Its ten rounds of visual effect 6 and
+# _mirFlicker (the third entity, slot 3 here, hit_magic and hurt: its overlay in $F180's tiles) and
+# CopyBasePaletteToActivePalette keep them (the base has them); UpdateEquipPal ("palette:
+# equipment", after the dialogue) puts the equipment's back (frame 125); the cutscene ends on 125.
+# The same in every release. The engine's alone (cutscenes).
+id: S-CB11-9-cutscene339-sword-tiles
+name: Cutscene 339 loads the Magic Sword's tiles and the player's line's colours until UpdateEquipPal
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+entities:
+  - {inject: {type: 35, x: 392, y: 344, z: 32, facing: SW, speed: 0, behaviour: 14}}
+scripts:
+  14: [{Pause: {Ticks: 2}}, {StartHiCutscene: {Cutscene: 339}}, {Pause: {Ticks: 60}}]
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 130
+input:
+  - {frames: 130, buttons: []}
+watch: {quake: true, cutscene: true}
+expect:
+  - {field: frames, equals: 130}
+  - {field: cutscene.started, from: 2, equals: 339}
+  - {field: cutscene.ended, from: 125, equals: 339}
+  - {field: effect.f180, from: 2, values: [0, 1]}
+  - {field: effect.f180, from: 3, to: 129, equals: 1}
+  - {field: effect.9880, from: 0, to: 129, equals: 0}
+  - {field: palette2.13, from: 2, values: [-1, 0x8C]}
+  - {field: palette2.13, from: 3, to: 124, equals: 0x8C}
+  - {field: palette2.13, from: 125, to: 129, equals: -1}
+  - {field: slot3.interact, from: 2, values: [0x80, 0x82]}
+  - {field: overlay.3, from: 3, values: [1]}

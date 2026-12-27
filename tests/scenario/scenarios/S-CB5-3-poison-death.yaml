@@ -1,0 +1,33 @@
+# CB5: poison's hit on a player with less than a heart. Room001, health $80, poisoned with
+# g_PoisonStepCounter $80. Frame 0's walking step is a hit: RemoveHealth($100) leaves 0 and
+# UpdatePlayerStatusEffects branches to PlayerDeath (combat.asm:972-973 beq.w; combat.asm:846-855):
+# no flash, g_PoisonHitsLeft untouched (8); g_PlayerAnimation 1, PlaybackInput(8) (the death's
+# playback: the pad dropped from frame 1), SND_NigelDie ($65), g_PlayerStatus cleared (the icon
+# built at :46 that frame, gone after). The collapse counts on (:45, faint stages as S-CB4-1) up to
+# frame 59, before its end. Both sides.
+id: S-CB5-3-poison-death
+name: Poison's hit on a player with less than a heart kills them
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+player: {x: 392, y: 392, z: 32, facing: SW}
+health: 0x80
+status: 1
+status_counts: {poison_steps: 0x80, poison_hits_left: 8}
+watch:
+  status: true
+frames: 60
+input:
+  - {frames: 60, buttons: [down, left]}
+expect:
+  - {field: health, from: 0, to: 59, equals: 0}
+  - {field: status, from: 0, to: 59, equals: 0}
+  - {field: special_animation, from: 0, values: [1, 2, 3]}
+  - {field: special_animation, from: 59, equals: 60}
+  - {field: sounds, from: 0, equals: $65}
+  - {field: status.palette0, from: 0, to: 59, equals: 0}
+  - {field: status.poison_hits_left, from: 0, to: 59, equals: 8}
+  - {field: status.poison_steps, from: 0, to: 59, equals: 0x81}
+  - {field: status.icon_shown, from: 0, values: [0, -1]}
+  - {field: controls, from: 1, to: 59, equals: 0}
+  - {field: player.cy, from: 0, to: 59, equals: 394}

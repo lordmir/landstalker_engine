@@ -1,0 +1,39 @@
+# Cutscenes C8: a room load inside a cutscene, through a warp. Room601 (Gumi) with b122 (slot 1)
+# replaced by `StartLoCutscene 7, Pause 0`, the player on the room's exit (warp 0: 19,57, to Room453
+# at 44,19). Cutscene007 (CSA_0007): g_CurrentRoom its transition (CheckForRoomTransition: 601 with no
+# flags), FadeOutToDarkness (7 steps of 3 frames: frames 0-20, a step darker as each starts; the
+# screen blanked after the last), then WarpToRoomNoFade: LookupWarpDestination finds the warp at the
+# player's cell, so g_OriginalRoom and g_CurrentRoom are Room453 and the player is put on 44,19 (cx
+# 712, cy 312); LoadRoom_0 on frame 21 (the engine's load frames, 21-40), FadeInFromDarkness (the
+# screen unblanked as it starts, frames 41-61), then the abandon: frame 62 goes on at :38 in the new
+# room, b122's script gone with Room601.
+id: S-C8-1-gumi-warp
+name: A cutscene's warp to the next room
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 601
+scripts:
+  122: [{StartLoCutscene: {Cutscene: 7}}, {Pause: {Ticks: 0}}]
+player: {x: 312, y: 920, z: 96, facing: SW}
+model: false  # the model doesn't run cutscenes
+watch: {cutscene: true}
+frames: 64
+input:
+  - {frames: 64, buttons: []}
+expect:
+  - {field: cutscene.started, from: 0, values: [7, -1]}
+  - {field: cutscene, from: 0, to: 61, equals: 7}
+  - {field: darkness, from: 0, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {field: blanked, from: 0, to: 19, equals: 0}
+  - {field: blanked, from: 20, to: 40, equals: 1}
+  - {field: blanked, from: 41, to: 63, equals: 0}
+  - {field: room, from: 0, to: 20, equals: 601}
+  - {field: original_room, from: 0, to: 20, equals: 601}
+  - {field: room, from: 21, to: 63, equals: 453}
+  - {field: original_room, from: 21, to: 63, equals: 453}
+  - {field: darkness, from: 21, to: 40, equals: 7}
+  - {field: darkness, from: 41, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0, 0]}
+  - {field: player.cx, from: 21, to: 63, equals: 712}
+  - {field: player.cy, from: 21, to: 63, equals: 312}
+  - {field: cutscene.ended, from: 61, values: [-1, 7, -1]}
+  - {field: cutscene.abandoned, from: 61, values: [0, 1, 0]}
+  - {field: cutscene, from: 62, to: 63, equals: -1}

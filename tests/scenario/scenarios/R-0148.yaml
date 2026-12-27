@@ -2,6 +2,9 @@
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
 # release's own code. #23 (customroomactions1.asm:332-343): with GOLAS_EYE_USED (0x156) set, slot 2
 # to 0x1B,0x2B.
+# Slot 1 (B138: WaitForFlagClear 5, LockPlayerInput, Pause 30, StartHiCutscene 284) takes the
+# controller playback's lock on frame 0 (W $00FE, sequence 9: playback.word 254, offset 37) and
+# stops at its cutscene on frame 30 (unrun), so the player is held throughout.
 id: R-0148
 name: "Room 148 after Gola's Eye: slot 2 at 0x1B,0x2B"
 releases: [US, EUR, DE, FR, JP, BETA]

@@ -1,0 +1,51 @@
+# CB12A: Mir's fight opens (Room784, his room atop the tower). Mir (slot 4, type 124, EnemyAI_Mir,
+# code/gamelogic/ai/enemies/mir.asm) on both sides: the engine's Lua body (entities/enemy_ai/Mir.lua)
+# and the model's 68000 run of the release's AI bank. His script (Behaviour381) is the game's without
+# its intro (cutscenes 146-148, the walks): MakeHostile; the controller (Behaviour390, slot 3) keeps only
+# its health wait, Sprite4HealthBelow100 (condition 68: the fight's end), which holds. He starts in
+# AIState 0, the cast's (every state but $10): turned to the player by GetDirToPlayer and
+# SetSpriteRotationAnimFlags (SE: the camera-facing bank) with the cast's animation added (pose 3),
+# IF_NO_ROTATE, the counter up 1 a frame, LoadMagicSwordEffect at 1, LoadProjectilePalette at 2; at
+# $F (frame 14) the fireball, thrown SE into slot 6 (FindFreeSpriteSlot: the parked second Mir's,
+# $7F7F), which flies 4 a frame and hits the player on 29 ($300 from slot 6, code $42); at $1E (frame
+# 29) he hovers ($10): the flee behaviour (614) while the player is inside the far ring, out of the
+# near one; at 34 the near ring: a cast again ($20), this one's fireball (frame 80) taking a new slot 7.
+# Every frame's slots, poses, hits and sounds must agree with the model; the same in every release.
+id: S-CB12A-4-mir-cast
+name: Mir casts, throws into a parked slot, hovers and casts again (his intro skipped)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 784
+seed: 1
+scripts:
+  381: [MakeHostile, {Pause: {Ticks: 0}}]
+  390: [{WaitForCondition: {Condition: 68}}, {Pause: {Ticks: 0}}]
+player: {x: 368, y: 384, z: 16, facing: NE}
+max_health: 0x6300
+health: 0x6300
+frames: 100
+input:
+  - {frames: 100, buttons: []}
+expect:
+  - {field: frames, equals: 100}
+  - {field: slot4.ai_state, from: 0, to: 28, equals: 0}
+  - {field: slot4.ai_counter, from: 0, values: [1, 2, 3]}
+  - {field: slot4.animation, from: 0, to: 14, equals: 3}
+  - {field: slot4.frame, from: 13, values: [0, 0, 1]}
+  - {field: slot4.action, from: 13, values: [256, 256, 512]}
+  - {field: slot4.no_rotate, from: 0, to: 28, equals: "true"}
+  - {field: slot6.script, from: 13, values: [0, 540, 540]}
+  - {field: slot6.cx, from: 13, values: [32512, 368, 368]}
+  - {field: slot6.cy, from: 14, values: [316, 320, 324]}
+  - {field: slot6.z, from: 14, equals: 32}
+  - {field: slot6.combat, from: 14, equals: 1}
+  - {field: hit_taken, from: 28, values: [none, 768/6, none]}
+  - {field: hit_taken.code, from: 29, equals: 0x42}
+  - {field: slot4.ai_state, from: 29, values: [16, 16, 16, 16, 16, 32]}
+  - {field: slot4.script, from: 30, values: [614]}
+  - {field: slot4.animation, from: 30, values: [1]}
+  - {field: slot4.no_rotate, from: 30, to: 33, equals: "false"}
+  - {field: slot4.cx, from: 29, values: [368, 364, 360, 356, 352]}
+  - {field: slots, from: 0, to: 79, equals: 6}
+  - {field: slots, from: 80, to: 99, equals: 7}
+  - {field: slot7.script, from: 80, equals: 540}
+  - {field: slot7.cy, from: 80, values: [316, 320]}

@@ -1,5 +1,6 @@
 # design §9 S-BH6. Room633: townsfolk on b1 `MoveTimed 16, Pause 64, TurnRandom, Goto 0`, speed 1,
-# with `seed: 0x1234` on both sides (g_RNG as frame 0 starts; VBlank steps it after every frame).
+# with `seed: 0x1234` on both sides (g_RNG as frame 0 starts; the pad's read, ReadControllerInput,
+# and the VBlank step it every frame).
 # The stagger (loadroomsprites.asm: each b1 entity, in room order, starts its first param that much
 # lower; the stagger += 3, & $0F) gives MoveTimed 16, 13, 10, 7 (slots 1-4), 4 (slot 6), 1 (slot 7,
 # whose first tick ends the walk), 14 (slot 11, the stagger having wrapped to 2); frame 0's tick
@@ -16,7 +17,7 @@ frames: 200
 input:
   - {frames: 200, buttons: []}
 expect:
-  - {field: rng, from: 0, values: [4661, 4662, 4663]}
+  - {field: rng, from: 0, values: [9779, 14898, 20017]}
   - {field: slot1.param, from: 0, equals: 15}
   - {field: slot2.param, from: 0, equals: 12}
   - {field: slot3.param, from: 0, equals: 9}
@@ -31,10 +32,10 @@ expect:
   # slot 1's on 79
   - {field: slot7.facing, from: 63, values: [64, 192]}
   - {field: slot6.facing, from: 66, values: [192, 0]}
-  - {field: slot11.facing, from: 76, values: [128, 192]}
-  - {field: slot1.facing, from: 78, values: [128, 0]}
+  - {field: slot11.facing, from: 76, values: [128, 0]}
+  - {field: slot1.facing, from: 78, values: [128, 192]}
   - {field: slot1.offset, from: 78, values: [4, 5, 0]}
-  - {field: rng, from: 78, values: [60925, 5601, 5602]}
-  - {field: slot1.cy, from: 80, values: [439, 438]}
-  - {field: slot2.facing, from: 155, values: [64, 128]}
-  - {field: slot1.facing, from: 158, values: [0, 192]}
+  - {field: rng, from: 78, values: [19687, 60329, 65448]}
+  - {field: slot1.cy, from: 80, values: [440, 440]}
+  - {field: slot2.facing, from: 155, values: [192, 128]}
+  - {field: slot1.facing, from: 158, values: [192, 0]}

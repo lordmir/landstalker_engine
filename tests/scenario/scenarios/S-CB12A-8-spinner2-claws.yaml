@@ -1,0 +1,36 @@
+# CB12A: King Nole's palace's Spinner (Room121, B1F's arena). Spinner 2 (slot 2, type 170, also
+# EnemyAI_Spinner) on both sides: the engine's Lua body (entities/enemy_ai/Spinner.lua) and the model's
+# 68000 run of the release's AI bank. Its script (Behaviour895) is the game's, unchanged: RunSpecialAI
+# (the room has no intro; the controller, Behaviour875 on slot 1, waits for NoLiveEnemies, the fight's
+# end, which holds). The player stands three and a half cells SE of it. It chases ($10) and on frame 24
+# claws in place ($23: CF_INVINCIBLE, SND $51 at the counter's 5, the strike at $A landing $1E00 from
+# slot 2 with code $42 and SND $61), to $14 (frame 44); on 56 it lunges ($21: behaviour 26, SND $51 at
+# 5, invincible), chasing at 76 and clawing again at 77. Every frame's slots, poses, hits and sounds
+# must agree with the model; the same in every release.
+id: S-CB12A-8-spinner2-claws
+name: Spinner 2 claws, lunges and claws again (its own script)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 121
+seed: 1
+player: {x: 456, y: 480, z: 0, facing: NE}
+equip: {armour: 0x0B}
+max_health: 0x6300
+health: 0x6300
+frames: 90
+input:
+  - {frames: 90, buttons: []}
+expect:
+  - {field: frames, equals: 90}
+  - {field: slot2.ai_state, from: 0, to: 23, equals: 16}
+  - {field: slot2.ai_state, from: 24, to: 43, equals: 0x23}
+  - {field: slot2.combat, from: 24, values: [0, 1]}
+  - {field: sounds, from: 29, equals: "$51"}
+  - {field: hit_taken, from: 33, values: [none, 7680/2, none]}
+  - {field: sounds, from: 34, equals: "$61"}
+  - {field: slot2.ai_state, from: 44, to: 55, equals: 16}
+  - {field: slot2.ai_state, from: 56, to: 75, equals: 0x21}
+  - {field: slot2.script, from: 56, equals: 26}
+  - {field: slot2.cy, from: 56, values: [461, 463, 465, 467, 469, 471]}
+  - {field: sounds, from: 61, equals: "$51"}
+  - {field: slot2.ai_state, from: 76, values: [16, 0x23]}
+  - {field: slot1.param, from: 0, to: 89, equals: 2}

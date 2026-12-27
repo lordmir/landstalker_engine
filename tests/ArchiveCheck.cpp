@@ -3,7 +3,11 @@
 // what the game's code can't mean:
 // - the warp pads' and the rooms' music (rooms/room_effects.yaml's warp_pad, sound/room_music.yaml);
 // - each room's has_warp_tree (BigTreeLocations) as its file says, the releases' ten rooms, and a
-//   value that isn't true or false, or none, refused;
+//   value that isn't true or false, or none, refused; each room's shop (FindShopForRoom's
+//   ShopScript record): dialogue/shops.yaml's (GetShopRecord), the releases' 28 rooms (and with the
+//   ROM, liblandstalker's read of its records the same, its special items too), the Massan shop's
+//   record and special items as the game's, an edit of dialogue/shops.yaml the room's record, and
+//   a shop block in a room's own file refused (one source);
 // - the equipment's rules (entities/equipment.yaml) and the player's colours they select;
 // - the inventory's tables (entities/inventory.bin, equip_inventory.bin), their entries items of
 //   entities/entities.yaml;
@@ -34,7 +38,8 @@
 // - the room actions (rooms/room_actions.yaml, CheckRoomActions): the releases' 36, read; every slot
 //   one names is one of its rooms' entities (an original_room entry's: of every room standing in for
 //   it), the end of the list's at most the room's count; refused, naming the file, a room
-//   rooms.yaml lacks, a flag past the state's, a raw: entry, and no file at all, the rest reading
+//   rooms.yaml lacks, a flag past the state's, a raw: entry, a lua: entry that can't compile (by
+//   entry and line, the archive's Lua loading or not), and no file at all, the rest reading
 //   regardless but no game played from it (GameRoomActions: the engine refuses it). Warnings: the tree-warp clearing's music and flag other than sound/room_music.yaml's
 //   tree_warp_track and rooms/tile_swaps.yaml's gate flag, and a room keyed after it with as many
 //   entities as it scans (the a5 quirk: its writes would land past the sprite table).
@@ -42,13 +47,30 @@
 //   masked room one with tile swaps and loading as it does without them but for its masks; refused,
 //   naming the file: no file, a room rooms.yaml lacks, an unknown key, and (that room alone) a
 //   rectangle outside its map or over a cell one of its swaps writes.
+// - the input playback (entities/input_playback.yaml, CheckInputPlayback): the releases' 61 sequences
+//   and uses (the doors', the floor door's timer, the ice's, the recoil's, the death's, the stuns',
+//   the lock's and the rescue's), every PlaybackInput a behaviour script holds playing one of them;
+//   with the release's ROM given (--rom), the table its bytes (or the sequences that differ, listed);
+//   and refused, naming the file and the line, no file, an empty sequence, a step with neither frames
+//   nor hold, a step after a hold, START or an unknown button, frames 0, 254 and 255, an unknown key,
+//   a uses index past the table; 128 frames read. new_game.yaml's controls_locked: true, and refused
+//   when missing.
+// - the combat values (entities/combat.yaml, CheckCombat): the releases' values, the enemy stats
+//   decoded by its enemy_stats, physics.yaml's floors.damage, a routine named in enemy_ai.yaml for
+//   each type, and the effect graphics (graphics/effects/sword/ and status/) laid out as the overlay
+//   and the status icon load them; refused, naming the file: no combat.yaml or one missing values,
+//   no floors.damage, no routines or too few. The status effects' values (CB5: the icon's place and
+//   masks, the confusion's table), the rules the engine makes of them, each icon frame the masks
+//   pick loaded as the engine loads it; refused, a status.confusion of 3 entries or past 15.
 // liblandstalker's reads of the state's values from each ROM, and the refusals of a state file that
 // is missing or names what the game hasn't, are ll_state_read_test's.
 // The values are those of the six releases (the same in each), read byte by byte from their ROMs by
 // liblandstalker's own test (code_tables_read_test). The archives are the user's, given as
 // arguments, and read in memory: nothing is written to them. Not run by ctest.
 //
-//   archive_check ARCHIVE.zip...
+//   archive_check ARCHIVE.zip [--rom ROM.bin]...
+//
+// --rom: the release's ROM (the disassembly's build), for the archive before it
 
 #include "ArchiveOverlay.h"
 #include "Check.h"
@@ -57,10 +79,19 @@
 #include "RoomTransitionLookup.h"
 #include "TileSwaps.h"
 #include "YamlBlock.h"
+#include "combat/Status.h"
 #include "conditions/ConditionData.h"
+#include "cutscenes/CutsceneRunner.h"
+#include "items/ItemUseRunner.h"
 #include "rooms/RoomActionData.h"
 #include "script/ScriptLibrary.h"
 
+#include <landstalker/main/AsmUtils.h>
+#include <landstalker/main/Rom.h>
+#include <landstalker/main/RomLabels.h>
+#include <landstalker/main/ScriptData.h>
+#include <landstalker/cutscenes/Cutscenes.h>
+#include <landstalker/dialogue/DialogueCode.h>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -68,7 +99,10 @@
 #include <cstdio>
 #include <map>
 #include <optional>
+#include <variant>
 #include <set>
+#include <sstream>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -80,6 +114,12 @@ namespace
     constexpr uint16_t NOLE_WARP_ROOM = 170;
     // BigTreeLocations (each room's has_warp_tree)
     const std::set<uint16_t> BIG_TREE_ROOMS = {424, 451, 454, 458, 474, 484, 488, 501, 561, 564};
+    // ShopScript's records (script/*/shops/shoptable.asm: the same 28 rooms in every release)
+    // The Massan shop (ShopScript's first record), and ShopSpecialItemsScript's records
+    constexpr uint16_t MASSAN_SHOP = 596;
+    constexpr std::size_t SPECIAL_ITEM_RECORDS = 19;
+    const std::set<uint16_t> SHOP_SCRIPT_ROOMS = {41,  305, 392, 517, 526, 596, 597, 598, 607, 608, 613, 615, 623, 641,
+                                                  660, 678, 695, 699, 701, 719, 721, 729, 733, 736, 745, 747, 749, 775};
     const std::vector<uint16_t> SWORD_ITEMS = {0, 1, 3, 2, 4, 5};
     const std::vector<uint16_t> ARMOUR_ITEMS = {0, 9, 10, 11, 12, 0};
     const std::map<uint16_t, uint16_t> ARMOUR_DEFENCE = {{9, 0xE6}, {10, 0xCC}, {11, 0xB3}, {12, 0x80}};
@@ -247,6 +287,7 @@ namespace
         const YAML::Node names = YAML::Load(Text(files, "rooms/rooms.yaml"))["rooms"];
         std::set<uint16_t> nole_rooms;
         std::set<uint16_t> big_tree_rooms;
+        std::set<uint16_t> shop_rooms;
         int tree_rooms = 0;
         for (uint16_t index = 0; index < assets->GetRoomCount(); ++index)
         {
@@ -261,12 +302,37 @@ namespace
                 // Its has_warp_tree as the file says
                 CHECK_MSG(room.info.has_warp_tree == yaml["has_warp_tree"].as<bool>(), name + "'s has_warp_tree read");
                 if (room.info.has_warp_tree) big_tree_rooms.insert(index);
+                CHECK_MSG(room.info.is_shop == yaml["is_shop"].as<bool>(), name + "'s is_shop read");
+                CHECK_MSG(!yaml["shop"].IsDefined(), name + " has no shop block of its own (dialogue/shops.yaml's)");
+                if (assets->GetShopRecord(index)) shop_rooms.insert(index);
             });
             CHECK_MSG(error.empty(), name + " reads: " + error);
         }
         CHECK(nole_rooms == std::set<uint16_t>{NOLE_WARP_ROOM});
         CHECK(tree_rooms > 0);
         CHECK(big_tree_rooms == BIG_TREE_ROOMS);
+        CHECK(shop_rooms == SHOP_SCRIPT_ROOMS);
+        // The Massan shop's (Room596): ShopScript's first record (shoptable.asm), and the special
+        // items any room's (the Detox, Anticurse and Awakening books', the Record Book's, the Hotel
+        // Register's and the Island Map's), in the table's order
+        const auto massan = assets->GetShopRecord(MASSAN_SHOP);
+        CHECK_MSG(massan.has_value(), "the Massan shop has a ShopScript record");
+        if (massan)
+        {
+            CHECK_EQ(massan->price_modifier, 0x10);
+            CHECK_EQ(massan->lifestock_price_modifier, 0x08);
+            // (The scripts' lines are each release's own)
+            CHECK(massan->on_enter.kind == ShopAction::Kind::SCRIPT);
+            CHECK(massan->on_leave.kind == ShopAction::Kind::SCRIPT);
+            CHECK(massan->on_pickup == (ShopAction{ShopAction::Kind::CODE, 0, "Shop596_PickUp"}));
+            CHECK(massan->on_put_down == (ShopAction{ShopAction::Kind::CODE, 0, "Shop596_PutDown"}));
+            CHECK(massan->on_steal.kind == ShopAction::Kind::SCRIPT);
+            CHECK_EQ(massan->special.size(), 6u);
+            for (const auto& item : massan->special)
+            {
+                CHECK_MSG(!item.room, "the Massan shop's special items are any room's");
+            }
+        }
 
         // The equipment, and the colours its lists select: an item's first entry
         const EquipmentRules& rules = assets->GetEquipmentRules();
@@ -510,6 +576,41 @@ namespace
                 }
                 const auto assets = open({{"rooms/Room424.yaml", std::string(room424).replace(at, key.size(), "has_warp_tree: false")}});
                 CHECK(!assets->GetRoom(424).info.has_warp_tree);
+            }
+            // A ShopScript room's shop (Room041, the Mercator dungeon's removed save room: a
+            // ShopScript record, though no shop) is dialogue/shops.yaml's alone: a shop block in the
+            // room's own file is refused, naming it; an edit of dialogue/shops.yaml's record is the
+            // room's (its markup, its words: a CS_NULL a function that only returns), and with the
+            // record gone the room has none
+            const std::string room41 = Text(ZipFiles(zip), "rooms/Room041.yaml");
+            const std::string map_key = "\n  map_position:";
+            const std::size_t map_at = room41.find(map_key);
+            CHECK_MSG(map_at != std::string::npos, "Room041.yaml has a map_position");
+            if (map_at != std::string::npos)
+            {
+                const auto assets = open({{"rooms/Room041.yaml", std::string(room41).insert(map_at, "\n  shop: {price_modifier: 0x10}")}});
+                const std::string error = Thrown([&] { assets->GetRoom(41); });
+                CheckRefused(error, "Room041.yaml", "a room with a shop block of its own");
+                CHECK_MSG(Has(error, "dialogue/shops.yaml"), "the refusal names dialogue/shops.yaml: " + error);
+            }
+            const std::string shops_file = Text(ZipFiles(zip), "dialogue/shops.yaml");
+            const std::string room41_entry = "  - Room: Room041";
+            const std::size_t entry_at = shops_file.find(room41_entry);
+            const std::size_t markup_at = shops_file.find("ItemMarkup: 16", entry_at);
+            CHECK_MSG(entry_at != std::string::npos && markup_at != std::string::npos, "dialogue/shops.yaml has Room041's record");
+            if (entry_at != std::string::npos && markup_at != std::string::npos)
+            {
+                const auto plain = open({});
+                const auto room41_shop = plain->GetShopRecord(41);
+                CHECK_MSG(room41_shop && room41_shop->on_pickup == (ShopAction{ShopAction::Kind::CODE, 0, "CS_NULL"}),
+                          "Room041's pick-up is CS_NULL (a function that only returns)");
+                const auto edited = open({{"dialogue/shops.yaml", std::string(shops_file).replace(markup_at, 14, "ItemMarkup: 12")}});
+                const auto shop41 = edited->GetShopRecord(41);
+                CHECK_MSG(shop41 && shop41->price_modifier == 12, "an edit of dialogue/shops.yaml's markup is the room's");
+                const auto other = open({{"dialogue/shops.yaml", std::string(shops_file).replace(entry_at, room41_entry.size(), "  - Room: Room040")}});
+                CHECK_MSG(other->GetDialogueError().empty(), "a record moved to Room040 reads: " + other->GetDialogueError());
+                CHECK(!other->GetShopRecord(41).has_value());
+                CHECK(other->GetShopRecord(40).has_value());
             }
             // And with more tracks than the game's, made-up music, the tree warp is that track's
             const auto made_up = open({{music, "tracks: [0x25, 0x03, 0x13, 0x01, 0x02, 0x21, 0x23, 0x1D, 0x13, 0x26, 0x27, 0x0A,"
@@ -1279,7 +1380,383 @@ namespace
         refused(changed("clear_flag: 0x14B", "clear_flag: 0x200"), "a flag past the state's", "0x200");
         refused(changed("      - hide: [0, 1]", "      - hide: [0, 1]\n  - room: Room001\n    raw: {reason: test, bytes: \"4E75\"}"),
                 "a raw entry", "raw code");
+        // A lua: entry's text compiled as the archive opens (RoomActionFiles::CheckLua): one that
+        // can't compile refused, naming the entry and its line; one that compiles read, and still
+        // read (its entries the others) when the archive's Lua doesn't load
+        const std::string lua_entry = "      - hide: [0, 1]\n  - room: Room001\n    lua: |\n      local slot = 1\n";
+        refused(changed("      - hide: [0, 1]", lua_entry + "      if slot then hide(slot\n"), "a lua: entry that can't compile",
+                "entry 2 (room Room001) (Lua) can't run");
+        CHECK_MSG(Has(changed("      - hide: [0, 1]", lua_entry + "      if slot then\n")->GetRoomActionsError(), "line 3"),
+                  "a lua: entry that can't compile: the line is the entry's own");
+        {
+            const auto good = changed("      - hide: [0, 1]", lua_entry + "      if slot == 2 then return end\n");
+            CHECK_MSG(good->GetRoomActionsError().empty(), "a lua: entry that compiles is read: " + good->GetRoomActionsError());
+            CHECK_EQ(good->GetRoomActionsError().empty() ? good->GetRoomActions().entries.size() : 0, std::size_t{37});
+        }
+        {
+            const std::string at = "      - hide: [0, 1]";
+            const auto it = text.find(at);
+            std::string with_lua = text;
+            with_lua.replace(it == std::string::npos ? 0 : it, at.size(), lua_entry + "      return\n");
+            const auto no_lua = ArchiveOverlay::Open(zip, {{path, with_lua}, {"lua/lua.yaml", std::string("api: [\n")}});
+            CHECK_MSG(!no_lua->GetScriptsError().empty(), "a lua.yaml that can't be read: the Lua doesn't load");
+            CHECK_MSG(no_lua->GetRoomActionsError().empty(),
+                      "a lua: entry that compiles, the archive's Lua not loading: read (" + no_lua->GetRoomActionsError() + ")");
+            with_lua.replace(with_lua.find("      return\n"), 13, "      return(\n");
+            const auto broken = ArchiveOverlay::Open(zip, {{path, with_lua}, {"lua/lua.yaml", std::string("api: [\n")}});
+            CHECK_MSG(Has(broken->GetRoomActionsError(), "entry 2 (room Room001) (Lua) can't run"),
+                      "a lua: entry that can't compile, the archive's Lua not loading: refused (" + broken->GetRoomActionsError() + ")");
+        }
     }
+    // The item use (items/item_use.yaml, items/use/): the releases' 23 handlers read, 19 the engine
+    // runs and 4 it shows the placeholder for (a capability it hasn't: items/ItemUseRunner.h), every
+    // item past the 64 the inventory has refused; a game is played from it; refused, naming the
+    // file, the rest reading: no module file, a room rooms.yaml lacks, a flag past the state's, a
+    // step the format hasn't, a raw pass, an id past the inventory's, a file in a subfolder
+    void CheckItemUse(const std::filesystem::path& zip)
+    {
+        const ZipFiles files(zip);
+        const auto assets = ArchiveOverlay::Open(zip);
+        CHECK_MSG(assets->GetItemUseError().empty(), "item use read: " + assets->GetItemUseError());
+        if (!assets->GetItemUseError().empty())
+        {
+            return;
+        }
+        const Landstalker::ItemUse::ItemUseData& data = assets->GetItemUse();
+        CHECK_EQ(data.entries.size(), std::size_t{23});
+        int runs = 0, placeholders = 0;
+        for (const auto& [index, entry] : data.entries)
+        {
+            CHECK_MSG(index < 0x40, "item " + std::to_string(index) + " is in the inventory's 64");
+            CHECK_MSG(entry.pre.has_value(), "item " + std::to_string(index) + " has a Pre");
+            (items::FindMissing(entry, data.module, items::EngineCapabilities()) ? placeholders : runs) += 1;
+        }
+        // (The placeholders: 26, 32, 50 and 54; the Golden Statue, 20, (CB5b) the Death Statue, 44,
+        // and (CB11) the Statue of Gaia, 19, run)
+        CHECK_EQ(runs, 19);
+        CHECK_EQ(placeholders, 4);
+        CHECK_MSG(Thrown([&] { CHECK_MSG(GameItemUse(assets).get() == &assets->GetItemUse(), "a game runs the archive's item use"); }).empty(),
+                  "a game is played from the archive");
+
+        const auto changed = [&](const std::string& path, const std::string& from, const std::string& to)
+        {
+            const std::string text = files.ReadText(path);
+            const auto at = text.find(from);
+            CHECK_MSG(at != std::string::npos, path + " has " + from);
+            return ArchiveOverlay::Open(zip, {{path, std::string(text).replace(at == std::string::npos ? 0 : at, from.size(), to)}});
+        };
+        const auto refused = [&](const std::shared_ptr<const AssetSource>& changed_assets, const std::string& path, const std::string& what,
+                                 const std::string& why)
+        {
+            CheckRefused(changed_assets->GetItemUseError(), path, what);
+            CHECK_MSG(Has(changed_assets->GetItemUseError(), why), what + ": says " + why + " (\"" + changed_assets->GetItemUseError() + "\")");
+            CheckRefused(Thrown([&] { changed_assets->GetItemUse(); }), path, what + " (GetItemUse)");
+            const std::string game = Thrown([&] { GameItemUse(changed_assets); });
+            CHECK_MSG(Has(game, "No game can be played") && Has(game, why), what + ": no game is played (\"" + game + "\")");
+            CHECK_MSG(changed_assets->GetRoomsError().empty() && changed_assets->GetRoomActionsError().empty(), what + ": the rest reads");
+        };
+        const std::string idol = "items/use/Item049.yaml";
+        refused(ArchiveOverlay::Open(zip, {{"items/item_use.yaml", std::nullopt}}), "items/item_use.yaml", "no module file", "items/item_use.yaml");
+        refused(changed(idol, "{room: Room433}", "{room: Room9999}"), idol, "a room rooms.yaml lacks", "Room9999");
+        refused(changed(idol, "set_flag: 0x006", "set_flag: 0x200"), idol, "a flag past the state's", "0x200");
+        refused(changed(idol, "    - tile_swap: 1", "    - teleport: 1"), idol, "a step the format hasn't", "teleport");
+        refused(ArchiveOverlay::Open(zip, {{idol, std::string("Index: 49\nPre:\n  Raw: {reason: test, bytes: \"4E75\"}\n")}}), idol, "a raw pass",
+                "raw code");
+        refused(changed(idol, "Index: 49", "Index: 64"), idol, "an id past the inventory's", "64");
+        {
+            const std::string text = files.ReadText(idol);
+            refused(ArchiveOverlay::Open(zip, {{"items/use/more/Item049.yaml", text}}), "items/use/more", "a file in a subfolder", "more");
+        }
+    }
+
+    // The dialogue scripts (dialogue/*.yaml, strings/item_articles.yaml): read, with no Raw code; the
+    // tables their full size (324 characters, 340 cutscene-dialogue entries, from the layout), the
+    // shop tables' 28 and 19 records, every ShopScript room in rooms.yaml; every string a word prints
+    // in strings/main.txt; every queued cutscene a cutscenes/CutsceneNNN.yaml (when the archive has
+    // cutscenes); with --rom, the ROM's own data (Dialogue::ReadRom). Information lines: the
+    // functions no entry reaches. Refused, naming the file, the rest reading: no script file, a
+    // FallsInto that isn't the next function, an unknown Jump, Raw code, a flag past the state's, a
+    // room rooms.yaml lacks.
+    void CheckDialogue(const std::string& archive, const std::optional<std::filesystem::path>& rom)
+    {
+        namespace D = Landstalker::Dialogue;
+        const ZipFiles files(archive);
+        const auto assets = ArchiveOverlay::Open(archive);
+        CHECK_MSG(assets->GetDialogueError().empty(), "dialogue read: " + assets->GetDialogueError());
+        if (!assets->GetDialogueError().empty())
+        {
+            return;
+        }
+        const D::DialogueData& data = assets->GetDialogue();
+        CHECK_MSG(Thrown([&] { CHECK_MSG(GameDialogue(assets).get() == &data, "a game runs the archive's dialogue"); }).empty(),
+                  "a game is played from it");
+        CHECK_EQ(data.characters.size(), std::size_t{324});
+        CHECK_EQ(data.cutscenes.size(), std::size_t{340});
+        CHECK_EQ(data.shops.size(), std::size_t{28});
+        CHECK_EQ(data.special_items.size(), std::size_t{19});
+        CHECK_MSG(!D::FirstRaw(data), "no Raw code");
+        for (const auto& line : D::Unreachable(data))
+        {
+            std::printf("  info: %s\n", line.c_str());
+        }
+        // The rooms and strings
+        const auto room_count = assets->GetRoomCount();
+        for (const auto& shop : data.shops)
+        {
+            CHECK_MSG(shop.room >= 0 && shop.room < static_cast<int64_t>(room_count), "ShopScript's room " + std::to_string(shop.room) + " exists");
+        }
+        std::size_t strings = 0;
+        {
+            std::istringstream main(files.ReadText("strings/main.txt"));
+            std::string line;
+            while (std::getline(main, line))
+            {
+                ++strings;
+            }
+        }
+        std::size_t printed = 0;
+        for (const auto& w : data.script)
+        {
+            if (w.kind == D::Word::Kind::STRING)
+            {
+                CHECK_MSG(w.value < strings, "string " + std::to_string(w.value) + " is in strings/main.txt (" + std::to_string(strings) + ")");
+                ++printed;
+            }
+        }
+        CHECK_MSG(printed > 1000, "the blob prints strings: " + std::to_string(printed));
+        // The cutscenes queued (the words' Cutscene, QueueCutscene)
+        if (files.Read(Landstalker::Cutscenes::FileName(0)) || files.Read(Landstalker::Cutscenes::FileName(1)))
+        {
+            std::set<int64_t> queued;
+            for (const auto& w : data.script)
+            {
+                if (w.kind == D::Word::Kind::CUTSCENE)
+                {
+                    queued.insert(w.value);
+                }
+            }
+            for (const auto* list : { &data.character_functions, &data.cutscene_functions, &data.shop_functions, &data.special_item_functions })
+            {
+                for (const auto& f : *list)
+                {
+                    for (const auto& st : f.statements)
+                    {
+                        if (st.kind == D::Statement::Kind::QUEUE_CUTSCENE)
+                        {
+                            queued.insert(st.operand.value);
+                        }
+                    }
+                }
+            }
+            for (const int64_t id : queued)
+            {
+                CHECK_MSG(files.Read(Landstalker::Cutscenes::FileName(static_cast<int>(id))).has_value(),
+                          "queued cutscene " + Landstalker::Cutscenes::FileName(static_cast<int>(id)) + " exists");
+            }
+        }
+        if (rom)
+        {
+            const Landstalker::Rom game(rom->string());
+            CHECK_MSG(D::ReadRom(game) == data, "the archive's dialogue is the ROM's");
+        }
+        // Refusals
+        const auto changed = [&](const std::string& path, const std::string& from, const std::string& to)
+        {
+            const std::string text = files.ReadText(path);
+            const auto at = text.find(from);
+            CHECK_MSG(at != std::string::npos, path + " has " + from);
+            return ArchiveOverlay::Open(archive, {{path, std::string(text).replace(at == std::string::npos ? 0 : at, from.size(), to)}});
+        };
+        const auto refused = [&](const std::shared_ptr<const AssetSource>& changed_assets, const std::string& path, const std::string& what,
+                                 const std::string& why)
+        {
+            CheckRefused(changed_assets->GetDialogueError(), path, what);
+            CHECK_MSG(Has(changed_assets->GetDialogueError(), why), what + ": says " + why + " (\"" + changed_assets->GetDialogueError() + "\")");
+            CheckRefused(Thrown([&] { changed_assets->GetDialogue(); }), path, what + " (GetDialogue)");
+            CHECK_MSG(changed_assets->GetRoomsError().empty() && changed_assets->GetItemUseError().empty(), what + ": the rest reads");
+            // No game is played from it (the talks', signs' and shops' scripts and records are its)
+            const std::string game = Thrown([&] { GameDialogue(changed_assets); });
+            CheckRefused(game, path, what + " (GameDialogue)");
+            CHECK_MSG(Has(game, "No game can be played") && Has(game, why), what + ": no game is played (\"" + game + "\")");
+        };
+        refused(ArchiveOverlay::Open(archive, {{D::SCRIPT_FILE, std::nullopt}}), D::SCRIPT_FILE, "no script file", "missing");
+        {
+            // Character022 (Linda) falls into Character022_2 (the shared tail, Character022_1 before it)
+            const std::string text = files.ReadText(D::CHARACTERS_FILE);
+            const auto at = text.find("    FallsInto: ");
+            CHECK_MSG(at != std::string::npos, "a FallsInto");
+            const auto end = text.find('\n', at);
+            std::string broken = text;
+            broken.replace(at, end - at, "    FallsInto: Character000");
+            refused(ArchiveOverlay::Open(archive, {{D::CHARACTERS_FILE, broken}}), D::CHARACTERS_FILE, "a FallsInto that isn't the next function",
+                    "isn't the next function");
+        }
+        refused(changed(D::CHARACTERS_FILE, "  - Jump: Character000", "  - Jump: Nobody"), D::CHARACTERS_FILE, "an unknown Jump", "Nobody");
+        {
+            const std::string text = files.ReadText(D::CUTSCENES_FILE);
+            const auto at = text.find("Functions:\n");
+            CHECK_MSG(at != std::string::npos, "the cutscene functions");
+            std::string raw = text;
+            raw.insert(at + 11, "  - Function: RawTest\n    Raw: {Reason: test, Bytes: \"4E75\"}\n");
+            refused(ArchiveOverlay::Open(archive, {{D::CUTSCENES_FILE, raw}}), D::CUTSCENES_FILE, "Raw code", "raw code");
+        }
+        {
+            // The first flag of the first list made 0x3FF
+            const std::string text = files.ReadText(D::PROGRESS_FILE);
+            const auto at = text.find("{Flag: 0x");
+            CHECK_MSG(at != std::string::npos, "a progress flag");
+            std::string broken = text;
+            broken.replace(at + 9, 3, "3FF");
+            refused(ArchiveOverlay::Open(archive, {{D::PROGRESS_FILE, broken}}), D::PROGRESS_FILE, "a flag past the state's",
+                    "past the game state's");
+        }
+        refused(changed(D::SHOPS_FILE, "  - Room: ", "  - Room: Room9999 #"), D::SHOPS_FILE, "a room rooms.yaml lacks", "Room9999");
+    }
+
+    // The cutscenes (cutscenes/CutsceneNNN.yaml, cutscenes/helpers.yaml): the releases' 347 handlers
+    // and 18 helpers read, none Raw, every call and goto naming a cutscene, helper or label there
+    // is, every entity script's StartLoCutscene below min(256, N) and StartHiCutscene in [256, N);
+    // refused, naming the file, the rest reading: Raw code, a call of a helper there isn't, a
+    // missing file (a gap), a room rooms.yaml lacks, a flag past the state's, no helpers' file
+    void CheckCutscenes(const std::filesystem::path& zip)
+    {
+        namespace C = Landstalker::Cutscenes;
+        const ZipFiles files(zip);
+        const auto assets = ArchiveOverlay::Open(zip);
+        CHECK_MSG(assets->GetCutscenesError().empty(), "cutscenes read: " + assets->GetCutscenesError());
+        if (!assets->GetCutscenesError().empty())
+        {
+            return;
+        }
+        const C::CutsceneSet& set = assets->GetCutscenes();
+        const int count = static_cast<int>(set.cutscenes.size());
+        CHECK_EQ(set.cutscenes.size(), std::size_t{347});
+        CHECK_EQ(set.helpers.size(), std::size_t{18});
+        int calls = 0;
+        const auto targets = [&](const C::Value& body, const std::string& where)
+        {
+            C::ForEachStep(body, where, [&](const C::Value& step, const std::string& at)
+                {
+                    const std::string op = step.Op();
+                    if (op != "call" && op != "goto")
+                    {
+                        return;
+                    }
+                    ++calls;
+                    const C::Value& t = step.fields[0].second;
+                    const C::Value* cutscene = t.IsStr() ? &t : t.Find("cutscene");
+                    const C::Value* helper = t.Find("helper");
+                    if (cutscene && cutscene->IsStr())
+                    {
+                        const auto index = C::CutsceneIndex(cutscene->text);
+                        CHECK_MSG(index && *index < count, at + ": " + op + " " + cutscene->text + " is a cutscene there is");
+                    }
+                    else
+                    {
+                        CHECK_MSG(helper && helper->IsStr() && set.FindHelper(helper->text), at + ": " + op + " names a helper there is");
+                    }
+                });
+        };
+        for (const auto& c : set.cutscenes)
+        {
+            CHECK_MSG(!c.raw, C::CutsceneName(c.index) + " is steps, not Raw");
+            targets(c.body, C::CutsceneName(c.index));
+        }
+        for (const auto& h : set.helpers)
+        {
+            CHECK_MSG(!h.raw, h.name + " is steps, not Raw");
+            targets(h.body, h.name);
+        }
+        CHECK_MSG(calls > 50, "the cutscenes call and go to others (" + std::to_string(calls) + ")");
+        // The entity scripts' starts (EB_StartLoCutscene: BehavParam, 0-255; EB_StartHiCutscene: 256 + it)
+        if (const auto behaviours = assets->GetBehaviours())
+        {
+            const BehaviourProgram& program = behaviours->program;
+            int starts = 0;
+            for (uint32_t offset = 0; offset < program.GetSize(); ++offset)
+            {
+                const BehaviourProgram::Command* command = program.IsRecordStart(offset) ? program.GetCommand(program.GetByte(offset)) : nullptr;
+                if (!command || (command->name != "StartLoCutscene" && command->name != "StartHiCutscene"))
+                {
+                    continue;
+                }
+                ++starts;
+                const int param = program.GetByte(offset + 1);
+                if (command->name == "StartLoCutscene")
+                {
+                    CHECK_MSG(param < std::min(256, count), program.Describe(offset) + " starts a cutscene there is (below " +
+                        std::to_string(std::min(256, count)) + ")");
+                }
+                else
+                {
+                    CHECK_MSG(256 + param < count, program.Describe(offset) + " starts a cutscene there is (256 to " + std::to_string(count - 1) + ")");
+                }
+            }
+            CHECK_MSG(starts > 0, "entity scripts start cutscenes");
+        }
+        else
+        {
+            CHECK_MSG(false, "the behaviours read: " + assets->GetBehavioursError());
+        }
+
+        const auto refused = [&](const ArchiveOverlay::Changes& changes, const std::string& file, const std::string& what, const std::string& why)
+        {
+            const auto changed = ArchiveOverlay::Open(zip, changes);
+            CheckRefused(changed->GetCutscenesError(), file, what);
+            CHECK_MSG(Has(changed->GetCutscenesError(), why), what + ": says " + why + " (\"" + changed->GetCutscenesError() + "\")");
+            CheckRefused(Thrown([&] { changed->GetCutscenes(); }), file, what + " (GetCutscenes)");
+            CHECK_MSG(changed->GetRoomsError().empty() && changed->GetItemUseError().empty(), what + ": the rest reads");
+        };
+        const auto replaced = [&](const std::string& path, const std::string& from, const std::string& to)
+        {
+            std::string text = files.ReadText(path);
+            const auto at = text.find(from);
+            CHECK_MSG(at != std::string::npos, path + " has " + from);
+            if (at != std::string::npos) text.replace(at, from.size(), to);
+            return ArchiveOverlay::Changes{{path, text}};
+        };
+        const std::string file = "cutscenes/Cutscene002.yaml";
+        refused({{file, std::string("Index: 2\nRaw: {reason: test, bytes: \"4E75\"}\n")}}, file, "Raw code", "Raw code");
+        refused(replaced(file, "dialogue: 0x00A", "call: {helper: nobody}"), "cutscenes/", "a call of a helper there isn't", "nobody");
+        refused({{"cutscenes/Cutscene100.yaml", std::nullopt}}, "Cutscene100.yaml", "a missing file", "missing");
+        refused(replaced("cutscenes/Cutscene275.yaml", "set: {room: Room148}", "set: {room: Room9999}"), "cutscenes/Cutscene275.yaml",
+                "a room rooms.yaml lacks", "Room9999");
+        refused(replaced("cutscenes/Cutscene275.yaml", "clear_flag: 0x13B", "clear_flag: 0x200"), "cutscenes/Cutscene275.yaml",
+                "a flag past the state's", "0x200");
+        refused({{"cutscenes/helpers.yaml", std::nullopt}}, "cutscenes/helpers.yaml", "no helpers' file", "missing");
+
+        // The runner's vocabulary (cutscene::CheckVocabulary: main's Init plays no game from a set
+        // with a problem): the archive's names only what the runner knows, its dialogues the table's;
+        // a field, value, test, RAM name, dialogue key or colour the runner doesn't know, or a
+        // dialogue past the table, is named with its file
+        const int dialogues = assets->GetDialogueError().empty() ? static_cast<int>(assets->GetDialogue().cutscenes.size()) : 0;
+        CHECK_MSG(dialogues > 0, "the cutscene dialogues read: " + assets->GetDialogueError());
+        {
+            const std::string vocabulary = cutscene::CheckVocabulary(set, dialogues);
+            CHECK_MSG(vocabulary.empty(), "the cutscenes name only what the runner knows (" + vocabulary + ")");
+        }
+        const auto unknown = [&](const ArchiveOverlay::Changes& changes, const std::string& file, const std::string& what, const std::string& why)
+        {
+            const auto changed = ArchiveOverlay::Open(zip, changes);
+            CHECK_MSG(changed->GetCutscenesError().empty(), what + ": the cutscenes read (" + changed->GetCutscenesError() + ")");
+            if (!changed->GetCutscenesError().empty())
+            {
+                return;
+            }
+            const std::string error = cutscene::CheckVocabulary(changed->GetCutscenes(), dialogues);
+            CHECK_MSG(Has(error, file) && Has(error, why), what + ": says " + file + " and " + why + " (\"" + error + "\")");
+        };
+        unknown(replaced(file, "dialogue: 0x00A", "set: {player: {centre_xx: 1}}"), file, "an unknown field", "no field centre_xx");
+        unknown(replaced(file, "dialogue: 0x00A", "set: {someone: {x: 1}}"), file, "an unknown target", "no value someone");
+        unknown(replaced(file, "dialogue: 0x00A", "set: {ram: {no_such_ram: 1}}"), file, "an unknown RAM name", "no_such_ram");
+        unknown(replaced(file, "dialogue: 0x00A", "if: {moon: 1}\n    then:\n      - wait: 1"), file, "an unknown test", "no test moon");
+        unknown(replaced(file, "dialogue: 0x00A", "wait_until: {player: {heigth: 0}}"), file, "an unknown field tested", "no field heigth");
+        unknown(replaced(file, "dialogue: 0x00A", "dialogue: {id: 0x00A, hlod: 2}"), file, "an unknown dialogue key", "no dialogue key hlod");
+        unknown(replaced(file, "dialogue: 0x00A", "dialogue: " + std::to_string(dialogues)), file, "a dialogue past the table",
+                "isn't one of the " + std::to_string(dialogues));
+        unknown(replaced(file, "dialogue: 0x00A", "fade: {out: purple}"), file, "an unknown colour", "no fade colour purple");
+    }
+
     // The view masks (rooms/view_masks.yaml): every room the file lists loads with its rectangles and
     // has tile swaps, and is otherwise as it loads without them (drawing only: the map, heightmap,
     // swaps, warps and entities the same); refused, naming the file: no file, a room rooms.yaml
@@ -1371,34 +1848,620 @@ namespace
             }
         });
     }
+
+    // The input playback (entities/input_playback.yaml) and new_game.yaml's controls_locked
+    // With the release's ROM: liblandstalker's read of ShopScript's records (FindShopForRoom's table,
+    // which RoomToYaml writes each room's shop from) gives the releases' 28 rooms, and its special items
+    ShopAction ToShopAction(const Landstalker::ScriptTable::Action& action)
+    {
+        if (const auto* script = std::get_if<uint16_t>(&action))
+        {
+            return {ShopAction::Kind::SCRIPT, *script, {}};
+        }
+        return {ShopAction::Kind::CODE, 0, std::get<std::string>(action)};
+    }
+
+    void CheckShopScriptRom(const std::string& archive, const std::optional<std::filesystem::path>& rom)
+    {
+        if (!rom)
+        {
+            return;
+        }
+        const Landstalker::Rom game(rom->string());
+        const Landstalker::ScriptData script(game);
+        CHECK_MSG(script.GetShopTablesError().empty(), "the ROM's shop tables read: " + script.GetShopTablesError());
+        const std::vector<uint16_t> rooms = script.GetShopScriptRooms();
+        CHECK_EQ(rooms.size(), SHOP_SCRIPT_ROOMS.size());
+        CHECK(std::set<uint16_t>(rooms.begin(), rooms.end()) == SHOP_SCRIPT_ROOMS);
+        // ShopSpecialItemsScript: the releases' 19 records
+        const auto items = script.GetItemTable();
+        CHECK_MSG(items && items->size() == SPECIAL_ITEM_RECORDS, "the ROM's special items: " + std::to_string(items ? items->size() : 0));
+        // The archive's shop blocks (the disassembly's too) are the ROM's records: each room's
+        // modifiers and five words, and the special items the room can find (its own and any
+        // room's), in the table's order, each a whole record's words and its data
+        const auto assets = OpenAssetSource(archive);
+        const auto shops = script.GetShopTable();
+        for (const auto& shop : shops ? *shops : std::vector<Landstalker::ScriptTable::Shop>{})
+        {
+            const std::string name = archive + ": room " + std::to_string(shop.room) + "'s shop";
+            const std::optional<ShopRecord> read = assets->GetShopRecord(shop.room);
+            CHECK_MSG(read.has_value(), name + " is in the archive");
+            if (!read)
+            {
+                continue;
+            }
+            // (The words' routines by name: the ROM's labels; the archive's ScriptJumps name their
+            // functions, the generated names, but for GainItem and the bare rts CS_NULL)
+            ShopRecord expected;
+            expected.price_modifier = shop.markup;
+            expected.lifestock_price_modifier = shop.lifestock_markup;
+            expected.on_enter = ToShopAction(shop.actions[0]);
+            expected.on_leave = ToShopAction(shop.actions[1]);
+            expected.on_pickup = ToShopAction(shop.actions[2]);
+            expected.on_put_down = ToShopAction(shop.actions[3]);
+            expected.on_steal = ToShopAction(shop.actions[4]);
+            for (const auto& item : items ? *items : std::vector<Landstalker::ScriptTable::Item>{})
+            {
+                if ((item.shop & 0x8000) == 0 && item.shop != shop.room)
+                {
+                    continue;
+                }
+                ShopSpecialItem special;
+                special.item = item.item;
+                if ((item.shop & 0x8000) == 0)
+                {
+                    special.room = item.shop;
+                }
+                for (const auto& action : item.actions)
+                {
+                    special.actions.push_back(ToShopAction(action));
+                }
+                special.data = item.other;
+                expected.special.push_back(special);
+            }
+            const auto named = [](ShopRecord record) {
+                const auto strip = [](ShopAction& a) {
+                    if (a.kind == ShopAction::Kind::CODE && a.code != "CS_NULL" && a.code != "GainItem") a.code = "*";
+                };
+                for (ShopAction* a : {&record.on_enter, &record.on_leave, &record.on_pickup, &record.on_put_down, &record.on_steal}) strip(*a);
+                for (ShopSpecialItem& item : record.special)
+                {
+                    for (ShopAction& a : item.actions) strip(a);
+                }
+                return record;
+            };
+            CHECK_MSG(named(*read) == named(expected), name + " is the ROM's record");
+        }
+    }
+
+    // The chests: one source, the rooms' chests lists (with no_chests_flag), which the engine lays
+    // out as the game's table (AssetSource::GetChestTable) and from which it gives each chest its
+    // index and contents (LookupChestContents, by GetOriginalRoomNum's room). With the ROM: the
+    // table is its RoomChestOffsets and ChestContents, byte for byte, and every room's chests are
+    // what the game would read there. Without: an edit of a room's list is what its variant's
+    // chest holds, and the keys the engine derives are refused in the YAML.
+    void CheckChests(const std::filesystem::path& zip, const std::optional<std::filesystem::path>& rom)
+    {
+        const auto assets = ArchiveOverlay::Open(zip);
+        const AssetSource::ChestTable& table = assets->GetChestTable();
+        CHECK_EQ(table.offsets.size(), assets->GetRoomCount());
+        const RoomTransitions& transitions = assets->GetRoomTransitions();
+        // Each room's chests, as the engine set them up (index, contents)
+        std::vector<std::vector<std::pair<uint8_t, std::optional<uint8_t>>>> chests(assets->GetRoomCount());
+        std::size_t count = 0;
+        for (std::size_t room = 0; room < assets->GetRoomCount(); ++room)
+        {
+            for (const RoomEntity& entity : assets->GetRoom(static_cast<uint16_t>(room)).entities)
+            {
+                if (entity.chest_index)
+                {
+                    chests[room].emplace_back(*entity.chest_index, entity.chest_found);
+                    ++count;
+                }
+            }
+        }
+        CHECK_MSG(count > 200, zip.string() + ": the chests have indices (" + std::to_string(count) + ")");
+        // Room712 stands in for Room711 (on flag 320): its chest is Room711's, the Thunder Sword (3),
+        // though its own list says 63. Room629 stands in for Room627, which has none: it reads the
+        // table past Room627's start, which is the next list's, Lifestock (62), Room629's own.
+        CHECK(OriginalRoom(transitions, 712) == 711 && OriginalRoom(transitions, 629) == 627);
+        CHECK_MSG(chests[712].size() == 1 && chests[712][0].first == table.offsets[711] && chests[712][0].second == 3,
+                  zip.string() + ": Room712's chest is Room711's, the Thunder Sword");
+        CHECK_MSG(chests[629].size() == 1 && chests[629][0].first == table.offsets[627] && chests[629][0].second == 62,
+                  zip.string() + ": Room629's chest reads Room627's place in the table");
+        if (rom)
+        {
+            const Landstalker::Rom game(rom->string());
+            const uint32_t offsets_begin = Landstalker::Disasm::ReadOffset16(game, Landstalker::RomLabels::Rooms::CHEST_OFFSETS);
+            const uint32_t contents_begin = Landstalker::Disasm::ReadOffset16(game, Landstalker::RomLabels::Rooms::CHEST_CONTENTS);
+            const uint32_t contents_end = game.get_section(Landstalker::RomLabels::Rooms::CHEST_SECTION).end;
+            const auto offsets = game.read_array<uint8_t>(offsets_begin, contents_begin - offsets_begin);
+            const auto contents = game.read_array<uint8_t>(contents_begin, contents_end - contents_begin);
+            CHECK_MSG(offsets.size() >= table.offsets.size() && std::equal(table.offsets.begin(), table.offsets.end(), offsets.begin()),
+                      zip.string() + ": the chest offsets are the ROM's RoomChestOffsets");
+            // The ROM's section may be padded with $FF after the lists
+            CHECK_MSG(contents.size() >= table.contents.size() && std::equal(table.contents.begin(), table.contents.end(), contents.begin()) &&
+                          std::all_of(contents.begin() + static_cast<std::ptrdiff_t>(std::min(contents.size(), table.contents.size())),
+                                      contents.end(), [](uint8_t b) { return b == 0xFF; }),
+                      zip.string() + ": the chest contents are the ROM's ChestContents");
+            // Every chest, as the game sets it up from the ROM's bytes
+            bool all = true;
+            for (std::size_t room = 0; room < chests.size(); ++room)
+            {
+                const uint16_t original = OriginalRoom(transitions, static_cast<uint16_t>(room));
+                for (std::size_t k = 0; k < chests[room].size(); ++k)
+                {
+                    const auto index = static_cast<uint8_t>(offsets[original] + k);
+                    const std::optional<uint8_t> found = index < table.contents.size() ? std::optional<uint8_t>(contents[index]) : std::nullopt;
+                    if (chests[room][k] != std::pair{index, found})
+                    {
+                        CHECK_MSG(false, zip.string() + ": room " + std::to_string(room) + "'s chest " + std::to_string(k) + " isn't the ROM's");
+                        all = false;
+                    }
+                }
+            }
+            CHECK_MSG(all, zip.string() + ": every chest is the ROM's (" + std::to_string(count) + ")");
+        }
+        // An edit of Room711's list is Room712's chest: one source
+        {
+            const std::string room711 = Text(ZipFiles(zip), "rooms/Room711.yaml");
+            const std::string from = "  chests:\n    - 3";
+            CHECK_MSG(Has(room711, from), "Room711.yaml lists the Thunder Sword");
+            std::string edited = room711;
+            if (Has(edited, from))
+            {
+                edited.replace(edited.find(from), from.size(), "  chests:\n    - 5");
+            }
+            const auto changed = ArchiveOverlay::Open(zip, {{"rooms/Room711.yaml", edited}});
+            const RoomGraphics room712 = changed->GetRoom(712);
+            const auto found = std::find_if(room712.entities.begin(), room712.entities.end(), [](const RoomEntity& e) { return e.chest_index.has_value(); });
+            CHECK_MSG(found != room712.entities.end() && found->chest_found == 5, "Room711's list edited is Room712's chest");
+        }
+        // Refused: the derived keys, a chests list that isn't one, a room with no_chests_flag and chests
+        {
+            const std::string room712 = Text(ZipFiles(zip), "rooms/Room712.yaml");
+            const std::string key = "chest_contents: 63";
+            CHECK_MSG(Has(room712, key), "Room712.yaml's chest has chest_contents: 63");
+            for (const std::string& extra : {std::string("chest_index: 194"), std::string("chest_found: 3")})
+            {
+                std::string edited = room712;
+                if (Has(edited, key))
+                {
+                    const std::size_t at = edited.find(key);
+                    const std::size_t indent = at - edited.rfind('\n', at) - 1;
+                    edited.insert(edited.find('\n', at) + 1, std::string(indent, ' ') + extra + "\n");
+                }
+                const auto changed = ArchiveOverlay::Open(zip, {{"rooms/Room712.yaml", edited}});
+                CheckRefused(Thrown([&] { changed->GetRoom(712); }), "Room712.yaml", "a chest's " + extra);
+            }
+            const std::string list = "  chests:\n    - 63";
+            CHECK_MSG(Has(room712, list), "Room712.yaml lists 63");
+            const auto refused = [&](const std::string& to, const std::string& what)
+            {
+                std::string edited = room712;
+                if (Has(edited, list))
+                {
+                    edited.replace(edited.find(list), list.size(), to);
+                }
+                const auto changed = ArchiveOverlay::Open(zip, {{"rooms/Room712.yaml", edited}});
+                CHECK_MSG(changed->GetRoomCount() == 0, what + ": no rooms");
+                CheckRefused(changed->GetRoomsError(), "Room712.yaml", what);
+            };
+            refused("  chests: 63", "a chests list that isn't a list");
+            refused("  chests:\n    - 256", "a chest of 256");
+            std::string flagged = room712;
+            const std::string flag = "no_chests_flag: false";
+            if (Has(flagged, flag))
+            {
+                flagged.replace(flagged.find(flag), flag.size(), "no_chests_flag: true");
+            }
+            const auto changed = ArchiveOverlay::Open(zip, {{"rooms/Room712.yaml", flagged}});
+            CheckRefused(changed->GetRoomsError(), "Room712.yaml", "a room with no_chests_flag and chests");
+        }
+    }
+
+    void CheckInputPlayback(const std::filesystem::path& zip, const std::optional<std::filesystem::path>& rom)
+    {
+        const std::string path = "entities/input_playback.yaml";
+        const auto assets = ArchiveOverlay::Open(zip);
+        CHECK_MSG(assets->GetInputPlaybackError().empty(), "the input playback read: " + assets->GetInputPlaybackError());
+        if (!assets->GetInputPlaybackError().empty())
+        {
+            return;
+        }
+        const InputPlaybackRules& rules = assets->GetInputPlaybackRules();
+        // The releases': 61 sequences, the code's uses (the same in all six)
+        CHECK_EQ(rules.sequences.size(), static_cast<std::size_t>(61));
+        const auto ways = [](const InputPlaybackRules::Ways& w) { return std::vector<std::size_t>{w.ne, w.se, w.sw, w.nw}; };
+        CHECK_MSG(ways(rules.doors) == (std::vector<std::size_t>{2, 0, 3, 1}), "uses.doors: HandleFloorDoorNE/SE/SW/NW's");
+        CHECK_EQ(rules.door_warp_timer, 2);
+        CHECK_MSG(ways(rules.ice) == (std::vector<std::size_t>{54, 55, 56, 57}), "uses.ice: HandleIceNE..NW's");
+        CHECK_MSG(ways(rules.recoil) == (std::vector<std::size_t>{7, 5, 6, 4}), "uses.recoil: DamageRecoilCmd's");
+        CHECK_MSG(rules.death == 8 && rules.gola_stun == 8 && rules.stone_warrior_stun == 8, "uses.death and enemy_stun: 8");
+        CHECK_MSG(rules.lock == 9 && rules.rescue_lock == 9, "uses.lock and rescue_lock: 9");
+        CHECK_MSG(rules.sequences.size() > 9 && rules.sequences[9].steps.size() == 1 && rules.sequences[9].steps[0].IsHold() &&
+                      rules.sequences[9].steps[0].buttons == 0 && rules.sequences[9].name == "Lock",
+                  "sequence 9, Lock: a hold with no buttons");
+        // Every PlaybackInput a script holds plays one of them (its byte through ext.w: $80 or more
+        // plays sequence 0)
+        const auto behaviours = assets->GetBehaviours();
+        CHECK_MSG(behaviours != nullptr, "the behaviours read: " + assets->GetBehavioursError());
+        if (behaviours)
+        {
+            const auto& program = behaviours->program;
+            std::size_t plays = 0;
+            for (uint32_t at = 0; at < program.GetSize(); ++at)
+            {
+                const auto* command = program.IsRecordStart(at) ? program.GetCommand(program.GetByte(at)) : nullptr;
+                if (!command || command->name != "PlaybackInput")
+                {
+                    continue;
+                }
+                ++plays;
+                const uint8_t param = program.GetByte(at + 1);
+                const std::size_t sequence = param >= 0x80 ? 0 : param;
+                CHECK_MSG(sequence < rules.sequences.size(), program.Describe(at) + ": sequence " + std::to_string(param) + " is in the table");
+            }
+            CHECK_EQ(plays, static_cast<std::size_t>(47));
+        }
+        // With the release's ROM: the table its bytes (61 sequences, each one's pairs then $80, the
+        // $FF pad), or the sequences that differ
+        if (rom)
+        {
+            const Landstalker::Rom game(rom->string());
+            const auto section = game.get_section(Landstalker::RomLabels::Sprites::INPUT_PLAYBACK_SECTION);
+            const auto bytes = game.read_array<uint8_t>(section.begin, section.size());
+            std::vector<std::vector<uint8_t>> rom_sequences(1);
+            for (std::size_t i = 0; i < bytes.size() && !(bytes[i] == 0xFF && rom_sequences.back().empty()); ++i)
+            {
+                if (bytes[i] == 0x80)
+                {
+                    rom_sequences.emplace_back();
+                    continue;
+                }
+                rom_sequences.back().push_back(bytes[i]);
+            }
+            rom_sequences.pop_back();
+            std::string differ;
+            for (std::size_t k = 0; k < std::max(rom_sequences.size(), rules.sequences.size()); ++k)
+            {
+                std::vector<uint8_t> have;
+                if (k < rules.sequences.size())
+                {
+                    for (const auto& step : rules.sequences[k].steps)
+                    {
+                        have.push_back(step.buttons);
+                        have.push_back(step.timer);
+                    }
+                }
+                if (k >= rom_sequences.size() || k >= rules.sequences.size() || have != rom_sequences[k])
+                {
+                    differ += (differ.empty() ? "" : ", ") + std::to_string(k);
+                }
+            }
+            CHECK_MSG(differ.empty(), "the table is the ROM's (" + rom->string() + "): " +
+                                          (differ.empty() ? std::string("the same") : "sequences " + differ + " differ"));
+        }
+
+        // Refused, naming the file and the line
+        const std::string text = Text(ZipFiles(zip), path);
+        const auto changed = [&](const std::string& from, const std::string& to)
+        {
+            std::string out = text;
+            const auto at = out.find(from);
+            CHECK_MSG(at != std::string::npos, "the file holds \"" + from + "\"");
+            return at == std::string::npos ? out : out.replace(at, from.size(), to);
+        };
+        const std::string first = "    steps: [{buttons: [down, right], frames: 18}]\n";
+        const auto refused = [&](const std::optional<std::string>& file, const std::string& what, const std::string& why, bool line = true)
+        {
+            const auto changed_assets = ArchiveOverlay::Open(zip, {{path, file}});
+            const std::string error = changed_assets->GetInputPlaybackError();
+            CheckRefused(error, path, what);
+            CHECK_MSG(Has(error, why) && (!line || Has(error, "line ")), what + ": saying " + why + (line ? " and the line" : "") +
+                                                                            " (\"" + error + "\")");
+            CHECK_MSG(!Thrown([&] { changed_assets->GetInputPlaybackRules(); }).empty(), what + ": no rules");
+            CHECK_MSG(changed_assets->GetRoomsError().empty() && changed_assets->GetPhysicsError().empty(), what + ": the rest reads");
+        };
+        refused(std::nullopt, "no input playback", path, false);
+        refused(changed(first, "    steps: []\n"), "an empty sequence", "at least one step");
+        refused(changed(first, "    steps: [{buttons: [down, right]}]\n"), "a step with neither frames nor hold", "must give frames");
+        refused(changed(first, "    steps: [{buttons: [], hold: true}, {buttons: [down, right], frames: 18}]\n"), "a step after a hold",
+                "follows a hold");
+        refused(changed(first, "    steps: [{buttons: [down, start], frames: 18}]\n"), "START", "START ends a sequence");
+        refused(changed(first, "    steps: [{buttons: [down, jump], frames: 18}]\n"), "an unknown button", "'jump'");
+        for (const char* frames : {"0", "254", "255"})
+        {
+            refused(changed(first, "    steps: [{buttons: [down, right], frames: " + std::string(frames) + "}]\n"),
+                    std::string("frames ") + frames, "1-253");
+        }
+        refused(changed(first, "    steps: [{buttons: [down, right], frames: 18, speed: 1}]\n"), "an unknown key", "unknown key 'speed'");
+        refused(changed("  lock: 9", "  lock: 61"), "a uses index past the table", "uses.lock is sequence 61", false);
+        // 128 frames: the archive's to hold (only the ROM's byte-wise seek can't)
+        const auto long_step = ArchiveOverlay::Open(zip, {{path, changed(first, "    steps: [{buttons: [down, right], frames: 128}]\n")}});
+        CHECK_MSG(long_step->GetInputPlaybackError().empty() && !long_step->GetInputPlaybackRules().sequences.empty() &&
+                      long_step->GetInputPlaybackRules().sequences[0].steps.size() == 1 &&
+                      long_step->GetInputPlaybackRules().sequences[0].steps[0].timer == 128,
+                  "128 frames read: " + long_step->GetInputPlaybackError());
+
+        // new_game.yaml: the new game starts locked (ClearGameData), and the key is required
+        const std::string new_game = "state/new_game.yaml";
+        CHECK_MSG(assets->GetGameStateError().empty() && assets->GetNewGameRules().controls_locked, "new_game.yaml: controls_locked: true");
+        std::string new_text = Text(ZipFiles(zip), new_game);
+        const auto key = new_text.find("controls_locked: true");
+        CHECK_MSG(key != std::string::npos, "new_game.yaml holds controls_locked: true");
+        if (key != std::string::npos)
+        {
+            const auto end = new_text.find('\n', key);
+            new_text.erase(key, end + 1 - key);
+            CheckRefused(ArchiveOverlay::Open(zip, {{new_game, new_text}})->GetGameStateError(), new_game, "new_game.yaml without controls_locked");
+        }
+    }
+
+    // A graphics/effects/ bitmap's layout: its tile size (pixels), count and bit depth
+    struct EffectLayout
+    {
+        int tile_width = 0, tile_height = 0, tiles = 0, bpp = 0;
+        std::string block;
+    };
+    std::optional<EffectLayout> ReadEffectLayout(const ZipFiles& files, const std::string& base)
+    {
+        const auto yaml = files.Read(base + ".yaml");
+        if (!yaml || !files.Read(base + ".png"))
+        {
+            return std::nullopt;
+        }
+        const YAML::Node node = YAML::Load(std::string(yaml->begin(), yaml->end()));
+        EffectLayout layout;
+        layout.tile_width = node["tile_width"].as<int>();
+        layout.tile_height = node["tile_height"].as<int>();
+        layout.tiles = node["tiles"].as<int>();
+        layout.bpp = node["bpp"].as<int>();
+        layout.block = node["block_layout"] ? node["block_layout"].as<std::string>() : "";
+        return layout;
+    }
+
+    // The combat values (entities/combat.yaml), the damage floors (physics.yaml's floors.damage), the
+    // enemy AI routines (enemy_ai.yaml's routines) and the effect graphics (graphics/effects/)
+    void CheckCombat(const std::filesystem::path& zip)
+    {
+        const auto assets = ArchiveOverlay::Open(zip);
+        CHECK_MSG(assets->GetEntitiesError().empty(), "the entities and combat.yaml read: " + assets->GetEntitiesError());
+        if (assets->GetEntitiesError().empty())
+        {
+            // The six releases' (combat_read_test reads them from the ROMs and the disassembly)
+            const auto& combat = assets->GetCombatRules();
+            CHECK_MSG(combat.Get("sweep", "hit_sound") == 0x67 && combat.Get("sweep", "clink_sound") == 0x52 &&
+                          combat.Get("enemy_death", "sound") == 0x66 && combat.Get("player_attack", "spread") == 0x60 &&
+                          combat.GetList("charged", "boost") == std::vector<int64_t>({0x1C0, 0x180, 0x200, 0x140}),
+                      "combat.yaml holds the game's values");
+            const auto& stats = assets->GetEntitySpawnRules().enemy_stats;
+            CHECK_MSG(stats.invincible_health == 0xFF && stats.defence_shift == 7 && stats.attack_mask == 0x7F && stats.attack_shift == 8,
+                      "the enemy stats decode by combat.yaml's enemy_stats");
+        }
+        const std::string combat_path = "entities/combat.yaml";
+        CheckRefused(ArchiveOverlay::Open(zip, {{combat_path, std::nullopt}})->GetEntitiesError(), combat_path, "no combat.yaml");
+        CheckRefused(ArchiveOverlay::Open(zip, {{combat_path, "enemy_stats: {invincible_health: 0xff}\n"}})->GetEntitiesError(), combat_path,
+                     "a combat.yaml without most of its values");
+        const auto& physics = assets->GetPhysicsRules();
+        CHECK_MSG(assets->GetPhysicsError().empty() && physics.spikes_damage.floor == 0x10 && physics.spikes_damage.strength == 0x100 &&
+                      physics.spikes_damage.blocked_by == 6 && physics.swamp_damage.floor == 0x19 && physics.swamp_damage.strength == 0x100 &&
+                      physics.swamp_damage.blocked_by == 0 && physics.lava_damage.floor == 0x29 && physics.lava_damage.strength == 0x500 &&
+                      physics.lava_damage.blocked_by == 5,
+                  "physics.yaml's floors.damage holds the game's damage floors");
+        const std::string physics_path = "entities/physics.yaml";
+        std::string physics_text = Text(ZipFiles(zip), physics_path);
+        const auto damage = physics_text.find("  damage:");
+        const auto arrival = physics_text.find("\narrival:");
+        CHECK_MSG(damage != std::string::npos && arrival != std::string::npos && damage < arrival, "physics.yaml has floors.damage");
+        if (damage != std::string::npos && arrival != std::string::npos && damage < arrival)
+        {
+            physics_text.erase(damage, arrival + 1 - damage);
+            CheckRefused(ArchiveOverlay::Open(zip, {{physics_path, physics_text}})->GetPhysicsError(), physics_path,
+                         "a physics.yaml without floors.damage");
+        }
+        const auto behaviours = assets->GetBehaviours();
+        CHECK_MSG(behaviours && behaviours->enemy_ai_routines.size() == behaviours->enemy_ai_types.size() &&
+                      behaviours->enemy_ai_routines.size() == 70 && behaviours->enemy_ai_routines.front() == "Orc1" &&
+                      behaviours->enemy_ai_routines.back() == "StoneWarrior",
+                  "enemy_ai.yaml names a routine for each type");
+        const std::string ai_path = "entities/enemy_ai.yaml";
+        const std::string ai_text = Text(ZipFiles(zip), ai_path);
+        const auto routines = ai_text.find("routines:");
+        CHECK_MSG(routines != std::string::npos, "enemy_ai.yaml has routines");
+        if (routines != std::string::npos)
+        {
+            CheckRefused(ArchiveOverlay::Open(zip, {{ai_path, ai_text.substr(0, routines)}})->GetBehavioursError(), ai_path,
+                         "an enemy_ai.yaml without routines");
+            CheckRefused(ArchiveOverlay::Open(zip, {{ai_path, ai_text.substr(0, routines) + "routines: [Orc1]\n"}})->GetBehavioursError(),
+                         ai_path, "an enemy_ai.yaml with one routine");
+        }
+
+        // The effect graphics, as the overlay and the status icon load them: a charged sword's 2
+        // frames of 4x6 tiles ($600 bytes into VRAM $F180, LoadMagicSwordGfx), Gaia's and the coin
+        // fall's 3 of 4x4 (the same $600 bytes); an ailment's frames of 4x4 ($200 bytes into $A280,
+        // UpdateStatusEffectIcon); 4 bits a pixel
+        const ZipFiles files(zip);
+        const auto tile_count = [](const EffectLayout& layout) { return layout.tiles * (layout.tile_width / 8) * (layout.tile_height / 8); };
+        for (const auto& [name, frames, width, height] : {std::tuple{"MagicSwordGfx", 2, 32, 48}, std::tuple{"IceSwordGfx", 2, 32, 48},
+                                                          std::tuple{"ThunderSwordGfx", 2, 32, 48}, std::tuple{"GaiaSwordGfx", 3, 32, 32},
+                                                          std::tuple{"CoinFallGfx", 3, 32, 32}})
+        {
+            const auto layout = ReadEffectLayout(files, std::string("graphics/effects/sword/") + name);
+            CHECK_MSG(layout && layout->tiles == frames && layout->tile_width == width && layout->tile_height == height && layout->bpp == 4 &&
+                          tile_count(*layout) == 0x600 / 32,
+                      std::string("graphics/effects/sword/") + name + ": " + std::to_string(frames) + " frames, $600 bytes");
+        }
+        int status_frames = 0;
+        for (const auto& [ailment, count] : {std::pair{"Poison", 4}, std::pair{"Confusion", 4}, std::pair{"Paralysis", 4}, std::pair{"Curse", 2}})
+        {
+            for (int frame = 1; frame <= count; ++frame)
+            {
+                const std::string base = std::string("graphics/effects/status/") + ailment + "AnimFrame" + std::to_string(frame);
+                const auto layout = ReadEffectLayout(files, base);
+                CHECK_MSG(layout && layout->tiles == 1 && layout->bpp == 4 && tile_count(*layout) == 0x200 / 32 && layout->block == "Block 4x4",
+                          base + ": one 4x4 frame, $200 bytes");
+                status_frames += layout ? 1 : 0;
+            }
+        }
+        CHECK_MSG(status_frames == 14, "the ailments' 14 icon frames");
+
+        // The status effects (CB5): the game's values, the rules the engine makes of them, and the
+        // icon's frames as the engine loads them (AssetSource::GetEffectTiles): as many as each
+        // list's frame mask picks, 32x32 each
+        if (assets->GetEntitiesError().empty())
+        {
+            const auto& combat = assets->GetCombatRules();
+            CHECK_MSG(combat.Get("status", "icon_left") == 0x10 && combat.Get("status", "icon_up") == 0x40 &&
+                          combat.Get("status", "icon_period_mask") == 7 && combat.Get("status", "icon_frame_mask") == 0x18 &&
+                          combat.Get("status", "curse_icon_frame_mask") == 8 &&
+                          combat.GetList("status", "confusion") ==
+                              std::vector<int64_t>({0, 2, 1, 0, 8, 10, 9, 0, 4, 6, 5, 0, 0, 0, 0, 0}),
+                      "combat.yaml's status holds the game's icon and confusion values");
+            try
+            {
+                const combat::StatusRules rules = combat::MakeStatusRules(combat);
+                const char* const lists[] = {"Poison", "Confusion", "Paralysis", "Curse"};
+                for (std::size_t icon = 0; icon < combat::STATUS_ICONS; ++icon)
+                {
+                    const std::size_t frames = combat::StatusIconFrames(static_cast<combat::StatusIcon>(icon), rules);
+                    for (std::size_t frame = 1; frame <= frames; ++frame)
+                    {
+                        const std::string name = std::string("status/") + lists[icon] + "AnimFrame" + std::to_string(frame);
+                        try
+                        {
+                            const TileImages tiles = assets->GetEffectTiles(name);
+                            CHECK_MSG(tiles.width == 32 && tiles.height == 32 && tiles.tiles.size() == 1 && tiles.bpp <= 4,
+                                      "graphics/effects/" + name + ": the icon's 32x32 frame, as the engine loads it");
+                        }
+                        catch (const std::exception& e)
+                        {
+                            CHECK_MSG(false, "graphics/effects/" + name + " loads: " + e.what());
+                        }
+                    }
+                }
+            }
+            catch (const std::exception& e)
+            {
+                CHECK_MSG(false, std::string("the status rules made of combat.yaml: ") + e.what());
+            }
+        }
+        std::string combat_text = Text(files, combat_path);
+        const auto confusion = combat_text.find("  confusion: [");
+        CHECK_MSG(confusion != std::string::npos, "combat.yaml has status.confusion");
+        if (confusion != std::string::npos)
+        {
+            const auto end = combat_text.find('\n', confusion);
+            std::string short_list = combat_text;
+            short_list.replace(confusion, end - confusion, "  confusion: [0x0, 0x2, 0x1]");
+            CheckRefused(ArchiveOverlay::Open(zip, {{combat_path, short_list}})->GetEntitiesError(), combat_path,
+                         "a combat.yaml whose status.confusion has 3 entries");
+            std::string past = combat_text;
+            past.replace(confusion, end - confusion, "  confusion: [0x10, 0x2, 0x1, 0x0, 0x8, 0xa, 0x9, 0x0, 0x4, 0x6, 0x5, 0x0, 0x0, 0x0, 0x0, 0x0]");
+            CheckRefused(ArchiveOverlay::Open(zip, {{combat_path, past}})->GetEntitiesError(), combat_path,
+                         "a combat.yaml whose status.confusion names a direction past 15");
+        }
+    }
+
+    // Friday's animation (entities/friday.yaml): the game's values, the same in all six releases
+    // (friday_tests in liblandstalker reads them from the ROMs and the disassemblies; the oracle runs
+    // them against each ROM's code), and the file's refusals
+    void CheckFriday(const std::filesystem::path& zip)
+    {
+        const auto assets = ArchiveOverlay::Open(zip);
+        CHECK_MSG(assets->GetFridayError().empty(), "friday.yaml reads: " + assets->GetFridayError());
+        if (assets->GetFridayError().empty())
+        {
+            const FridayRules& r = assets->GetFridayRules();
+            CHECK_MSG(r.graphic == 0x63 && r.vram == 0x7F0 && r.frame_tiles == 4 && r.size == 0xA08 && r.tile == 0xC7F0,
+                      "friday.yaml's sprite: graphic $63 at VRAM $7F0, 4 tiles a frame");
+            CHECK_MSG(r.fly_up_y == 0xC8 && r.fly_up_x == 0x118 && r.fly_up_speed == 2 && r.sway_step == 4 && r.sway_centre == 0x118 &&
+                          r.sway_end == 0x40 && r.hover_speed == 1 && r.hover_x == 0x118 && r.shake_step == 1 && r.perch_y == 0xA6 &&
+                          r.perch_x == 0x115 && r.fly_down_speed == 2 && r.path_flap_step == 4,
+                      "friday.yaml's flight values");
+            CHECK_MSG(r.sway[0] == -3 && r.sway[7] == -16 && r.spell_tiles == 8 && r.spell_second_frame == 4 && r.spell_third_frame == 8 &&
+                          r.spell_sound == 0x76 && r.spell_end == 0x3C && r.flash_colour == 0xEEE &&
+                          (r.flash_cram == std::array<uint32_t, 2>{0xC0000000, 0xC01E0000}),
+                      "friday.yaml's sway table and spell");
+            std::vector<std::size_t> moves;
+            for (const FridayRules::Path& path : r.paths)
+            {
+                moves.push_back(path.moves.size());
+            }
+            CHECK_MSG((moves == std::vector<std::size_t>({16, 25, 39, 2, 5, 2, 1, 1, 1, 7, 1, 2, 104, 9, 7}) && r.paths[0].x == 448 &&
+                           r.paths[0].y == 168 && r.paths[0].moves[0] == FridayRules::Move{5, 416, 176}),
+                      "friday.yaml's 15 paths");
+        }
+        const std::string path = "entities/friday.yaml";
+        const std::string text = Text(ZipFiles(zip), path);
+        CheckRefused(ArchiveOverlay::Open(zip, {{path, std::nullopt}})->GetFridayError(), path, "no friday.yaml");
+        CheckRefused(Thrown([&] { ArchiveOverlay::Open(zip, {{path, std::nullopt}})->GetFridayRules(); }), path, "no friday.yaml (GetFridayRules)");
+        CheckRefused(ArchiveOverlay::Open(zip, {{path, "sprite: [\n"}})->GetFridayError(), path, "a friday.yaml that isn't YAML");
+        const auto speed = text.find("speed: 0x2");
+        CHECK_MSG(speed != std::string::npos, "friday.yaml has a speed of 2");
+        if (speed != std::string::npos)
+        {
+            std::string fast = text;
+            fast.replace(speed, 10, "speed: 0x20");
+            CheckRefused(ArchiveOverlay::Open(zip, {{path, fast}})->GetFridayError(), path, "a friday.yaml with a speed past 8");
+        }
+        const auto paths = text.find("\npaths:");
+        CHECK_MSG(paths != std::string::npos, "friday.yaml has paths");
+        if (paths != std::string::npos)
+        {
+            CheckRefused(ArchiveOverlay::Open(zip, {{path, text.substr(0, paths + 1)}})->GetFridayError(), path, "a friday.yaml without paths");
+        }
+        // A refused friday.yaml leaves the rest of the archive read
+        CHECK_MSG(ArchiveOverlay::Open(zip, {{path, std::nullopt}})->GetEntitiesError().empty(), "no friday.yaml: the entities still read");
+    }
 }
 
 int main(int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::fprintf(stderr, "usage: %s ARCHIVE.zip...\n", argv[0]);
+        std::fprintf(stderr, "usage: %s ARCHIVE.zip [--rom ROM.bin]...\n", argv[0]);
         return 2;
     }
     for (int i = 1; i < argc; ++i)
     {
         const int failed = check::failed;
+        const std::string archive = argv[i];
+        std::optional<std::filesystem::path> rom;
+        if (i + 1 < argc && std::string(argv[i + 1]) == "--rom")
+        {
+            if (i + 2 >= argc)
+            {
+                std::fprintf(stderr, "--rom needs a ROM\n");
+                return 2;
+            }
+            rom = argv[i + 2];
+            i += 2;
+        }
         try
         {
-            CheckValues(argv[i]);
-            CheckState(argv[i]);
-            CheckRefusals(argv[i]);
-            CheckScripts(argv[i]);
-            CheckTransitions(argv[i]);
-            CheckConditionSlots(argv[i]);
-            CheckRoomActions(argv[i]);
-            CheckViewMasks(argv[i]);
+            CheckInputPlayback(archive, rom);
+            CheckShopScriptRom(archive, rom);
+            CheckChests(archive, rom);
+            CheckValues(archive);
+            CheckState(archive);
+            CheckRefusals(archive);
+            CheckScripts(archive);
+            CheckTransitions(archive);
+            CheckConditionSlots(archive);
+            CheckRoomActions(archive);
+            CheckItemUse(archive);
+            CheckCutscenes(archive);
+            CheckDialogue(archive, rom);
+            CheckViewMasks(archive);
+            CheckCombat(archive);
+            CheckFriday(archive);
         }
         catch (const std::exception& e)
         {
             CHECK_MSG(false, std::string("threw: ") + e.what());
         }
-        std::printf("%s: %s\n", argv[i], check::failed == failed ? "passed" : "FAILED");
+        std::printf("%s: %s\n", archive.c_str(), check::failed == failed ? "passed" : "FAILED");
     }
     std::printf("archive_check: %d checks, %d failed\n", check::passed + check::failed, check::failed);
     return check::failed ? 1 : 0;

@@ -1,0 +1,50 @@
+# CB9: Room808's Ghost 1s (type 32, SPR_GHOST1) drain the player to death. The player stands in the
+# corridor west of the generator (slot 5, type 143, SPR_GHOSTGEN), their health $100 of $1000. The
+# room's six ghosts spawn on the generator's cells: InitSpritePositions parks the two whose place
+# another holds (slots 6 and 9, X $7F: _chkGhost's MoveSpriteOffscreen); the others materialise
+# (AIState $20, EnemyAI_Ghost1's B routine at the load: its AnimCtrl's AC_FRAME_DIRTY) and chase
+# ($10) from frame 31. Slot 4 reaches the player first: on frame 65 _tryGrab takes them (AIState
+# $21, its roll drawn and never used), and its first drain tick (frame 66, AICounter 0) plays $5C
+# and takes draining.amount ($80) with RemoveHealth: $80 left; it holds them (their hurt timer
+# counted up from 1) while its counter steps. Slot 7 grabs them on frame 79 and drains on frame 80:
+# their health gone, the player is shown again and PlayerDeath starts the collapse ($65,
+# g_PlayerAnimation counting from 2). From then the two holders let go (the collapse) and grab
+# again on alternate frames. Meanwhile parked slot 6's RunEnemyAI runs CheckRespawnGhost each
+# frame: once the generator's cells are clear (frame 84) it comes back (Init* restored, its health
+# MaxHealth, FinishGhostRespawn: its B routine materialises it, AIState $20) and chases from frame
+# 116. The scenario ends before the collapse's end (the model's limit). Both sides: the model runs
+# the release's own EnemyAI_Ghost1 and RunEnemyAI (CheckRespawnGhost) (scenario_test's
+# ModelAiMemory: the model's RemoveHealth, PlayerDeath, ValidateSpritePosition, CalcSpriteHitbox).
+id: S-CB9-1-ghost-drain-death
+name: Room808's ghosts drain the player to death
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 808
+player: {x: 408, y: 328, z: 32, facing: NE}
+health: 0x100
+max_health: 0x1000
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+expect:
+  - {field: frames, equals: 120}
+  - {field: slot6.x, from: 0, to: 83, equals: 127}
+  - {field: slot9.x, from: 0, to: 40, equals: 127}
+  - {field: slot4.ai_state, from: 0, to: 30, equals: 0x20}
+  - {field: slot4.ai_state, from: 31, to: 64, equals: 0x10}
+  - {field: slot4.ai_state, from: 65, to: 80, equals: 0x21}
+  - {field: slot4.ai_counter, from: 65, values: [0, 1, 2, 3]}
+  - {field: health, from: 0, to: 65, equals: 0x100}
+  - {field: health, from: 66, to: 79, equals: 0x80}
+  - {field: health, from: 80, to: 119, equals: 0}
+  - {field: sounds, from: 64, values: ["", "", "$5C", ""]}
+  - {field: hurt_timer, from: 66, values: [2, 3, 4]}
+  - {field: slot7.ai_state, from: 78, values: [0x10, 0x21, 0x21, 0x10, 0x21]}
+  - {field: sounds, from: 79, values: ["", "$5C $65", ""]}
+  - {field: special_animation, from: 0, to: 79, equals: 0}
+  - {field: special_animation, from: 80, values: [2, 3, 4]}
+  - {field: slot6.x, from: 84, to: 119, equals: 28}
+  - {field: slot6.y, from: 84, values: [20]}
+  - {field: slot6.health, from: 84, values: [1024]}
+  - {field: slot6.ai_state, from: 84, to: 115, equals: 0x20}
+  - {field: slot6.ai_state, from: 116, values: [0x10]}
+  - {field: slot6.script, from: 116, values: [6]}

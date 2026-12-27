@@ -91,7 +91,7 @@ enum : uint8_t {
     BHV_SET_DIR_180 = 0x24, BHV_TURN_180_IMM = 0x25, BHV_FOLLOW_PLAYER_JUMP = 0x26, BHV_JUMP = 0x27,
     BHV_ENABLE_ROTATION = 0x28, BHV_DISABLE_ROTATION = 0x29, BHV_MOVE_RANDOM_TIME = 0x2A,
     BHV_FOLLOW_PLAYER_NO_JUMP = 0x2C, BHV_MOVE_UP_RELATIVE = 0x30, BHV_MOVE_DOWN_RELATIVE = 0x31,
-    BHV_FLEE_PLAYER = 0x33, BHV_LOCK_PLAYER_INPUT = 0x37, BHV_ENABLE_GRAVITY = 0x38, BHV_DISABLE_GRAVITY = 0x39,
+    BHV_FLEE_PLAYER = 0x33, BHV_PLAYBACK_INPUT = 0x34, BHV_RESET_PLAYBACK = 0x35, BHV_LOCK_PLAYER_INPUT = 0x37, BHV_ENABLE_GRAVITY = 0x38, BHV_DISABLE_GRAVITY = 0x39,
     BHV_MOVE_UP_TIMED = 0x3A, BHV_MOVE_DOWN_TIMED = 0x3B, BHV_MOVE_UP_ABSOLUTE = 0x3C,
     BHV_MOVE_DOWN_ABSOLUTE = 0x3D, BHV_MOVE_UP_UNTIL_COLLISION = 0x3F,
     BHV_MOVE_DOWN_UNTIL_COLLISION = 0x40, BHV_MOVE_TO_XY_POS_IMM = 0x4B, BHV_MOVE_TO_Z_POS_IMM = 0x4C,
@@ -100,8 +100,10 @@ enum : uint8_t {
     // The second batch's
     BHV_DESPAWN_ENTITY = 0x3E, BHV_HIDE = 0x44, BHV_SHOW_WHEN_COLLISION_CLEAR = 0x45,
     BHV_WAIT_SPRITE_NOT_HOSTILE = 0x47, BHV_SET_ENTITY_SPEED = 0x48, BHV_MAKE_HOSTILE = 0x51,
-    BHV_MAKE_NON_HOSTILE = 0x52, BHV_DISABLE_WALK_BACKWARDS = 0x53, BHV_ENABLE_WALK_BACKWARDS = 0x54,
+    BHV_ROTATE_PLAYER = 0x50, BHV_MAKE_NON_HOSTILE = 0x52, BHV_DISABLE_WALK_BACKWARDS = 0x53, BHV_ENABLE_WALK_BACKWARDS = 0x54,
     BHV_DECAY_FLASH = 0x5F, BHV_FLASH_SPIN_APPEAR = 0x60, BHV_FLASH_SPIN_DISAPPEAR = 0x61, BHV_PLAY_SOUND = 0x62,
+    // The carry's (button actions step 5-6)
+    BHV_ITEM = 0x2E, BHV_THROWN_ITEM = 0x2F, BHV_PUT_DOWN_ITEM = 0x32, BHV_SPECIAL_ANIMATION = 0x55,
     BHV_LAST = 0x67,  // last entry of _cmdTable (spritebehaviourjumptable.asm:121)
 };
 
@@ -151,7 +153,7 @@ struct BRam : Ram {
     uint8_t behavPhaseStagger = 0;  // g_BehavPhaseStagger $FF1838
     // Routines outside this model's scope, as hooks (default: recorded in log).
     std::function<void(BRam&, uint32_t a5)> runEnemyAI;     // j_RunEnemyAI (UpdateEntities)
-    std::function<void(BRam&, uint8_t d0)> playbackInput;   // PlaybackInput (EB_LockPlayerInput)
+    std::function<void(BRam&, uint8_t d0)> playbackInput;   // PlaybackInput (EB_PlaybackInput, EB_LockPlayerInput)
     // Unmodelled command: return true to continue the chain (bra ProcessNextCmd).
     std::function<bool(BRam&, uint32_t a5, uint8_t cmd)> unmodelled;
     // The release's (ValidateSpritePosition reads ROM $FF: EB_ResetToInitParams)
@@ -1035,6 +1037,55 @@ inline bool EB_DespawnEntity(BRam& m, uint32_t a5) {
     HideSprite(m, a5);
     return false;
 }
+// (CB10) $63 EB_ProjectileMove :2102-2128: a step; a wall, or a sprite of another SpriteType,
+// despawns it (movem; bsr EB_DespawnEntity; rts: the tick ends), its own kind is flown through;
+// BehavParam counts the ticks down, then ProcessNextCmdImmediately_2
+inline bool ProjectileSameType(BRam& m, uint32_t a5, const MoveResult& mv) {
+    return mv.d7 != 0 && m.b(a5 + off::SpriteType) == m.b(mv.a0 + off::SpriteType);  // _pmHit :2115-2119
+}
+inline bool ProjectileCount(BRam& m, uint32_t a5) {
+    const uint8_t p = uint8_t(m.b(a5 + off::BehavParam) - 1);                      // _pmCount :2106-2108
+    m.sb(a5 + off::BehavParam, p);
+    return p == 0 ? Next2(m, a5) : false;
+}
+inline bool EB_ProjectileMove(BRam& m, uint32_t a5) {
+    const MoveResult mv = MoveSpriteForward(m, a5);                                // :2103-2104
+    if (mv.carry && !ProjectileSameType(m, a5, mv)) return EB_DespawnEntity(m, a5);  // _pmDespawn :2121-2124
+    return ProjectileCount(m, a5);
+}
+// RotateFacingCW / RotateFacingCCW :2160-2174: the facing bits a quarter on, no animation
+inline void RotateFacingQuarter(BRam& m, uint32_t a5, bool cw) {
+    const uint8_t r = m.b(a5 + off::RotationAndSize);
+    m.sb(a5 + off::RotationAndSize, uint8_t((r & 0x3F) | (uint8_t(r + (cw ? 0x40 : 0xC0)) & 0xC0)));
+}
+// $65 EB_ProjectileDiagRight :2133-2157, $66 EB_ProjectileDiagLeft :2178-2205: a step, then a
+// second turned a quarter (CW for the right) and turned back. Blocked by its own kind: the second
+// step again (_pdrStep2, from the facing it has then: the game loops while it meets its own kind).
+// Blocked otherwise: _pdlDespawn's CW (the left's), _pdrDespawn's CCW, then _pmHit's despawn.
+inline bool EB_ProjectileDiag(BRam& m, uint32_t a5, bool right) {
+    MoveResult mv = MoveSpriteForward(m, a5);
+    for (int guard = 0;; ++guard) {
+        if (mv.carry && !ProjectileSameType(m, a5, mv)) {
+            if (!right) RotateFacingQuarter(m, a5, true);                          // _pdlDespawn :2196
+            RotateFacingQuarter(m, a5, false);                                     // _pdrDespawn :2155
+            return EB_DespawnEntity(m, a5);
+        }
+        if (guard > 0x1000) { m.anomaly = true; return false; }                     // (boxed in by its own kind: the game hangs)
+        RotateFacingQuarter(m, a5, right);                                         // _pdrStep2 :2137
+        mv = MoveSpriteForward(m, a5);
+        if (!mv.carry) break;
+    }
+    RotateFacingQuarter(m, a5, !right);                                            // :2140
+    return ProjectileCount(m, a5);
+}
+// $67 EB_ProjectileLevel :2211-2232: a step, then MoveSpriteDownToFloor; a landing, or a step
+// stopped but by its own kind, despawns it; it never moves on
+inline bool EB_ProjectileLevel(BRam& m, uint32_t a5) {
+    const MoveResult mv = MoveSpriteForward(m, a5);
+    if (mv.carry) return ProjectileSameType(m, a5, mv) ? false : EB_DespawnEntity(m, a5);
+    if (MoveSpriteDownToFloor(m, a5)) return EB_DespawnEntity(m, a5);
+    return false;
+}
 // $5F EB_DecayFlash :2262-2279, DecayFlashFrames :2282-2283: the count goes up first; at each tick
 // in the table IF_NO_DRAW flips, and the script moves on (LoadNextCmd 2, tick over) at the entry
 // two before the table's end ($4C: cmpi.b #$FF,1(a0) with a0 already past the match), so $54 is
@@ -1070,10 +1121,174 @@ inline bool FlashSpin(BRam& m, uint32_t a5, bool appear) {
 }
 // $62 EB_PlaySound :2329-2333: trap #0 with d0.w: its low byte the param, its high byte left from
 // ProcessNextCmd's lsl.w #2 of the command ($62 << 2 = $188: so $01)
+// --- The carry's commands (button actions step 5-6) ---
+// ThrowSpeedTable, SB:596-601 (the same in every release)
+inline constexpr uint8_t kThrowSpeedTable[58] = {
+    0x08, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x01, 0x01,
+    0x01, 0x01, 0x01, 0x08, 0x08, 0x08, 0x08, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04,
+    0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x01, 0x01, 0x01, 0x01, 0xFF};
+constexpr uint8_t SF_SHOP_LIFTED = 3, CF_SHOP_PUTDOWN = 7, SpriteB_Vase = 0x59, FLOOR_COUNTER = 0x0E;
+constexpr uint8_t SND_SpeakerPitch1 = 0x4B, SND_Thud = 0x6E;
+// A trap #0 sound of the game's code (a dc.w SND_*), logged as a script's are
+inline void CodeSound(BRam& m, uint8_t id) {
+    QueueSound(m, id);
+    m.log.push_back("Sound:" + std::to_string(id));
+}
+// SavedBehaviourLUTPtr, SavedBehavParam, SavedBehavCmd, SavedSpeed put back (SB:712-716, :769-773)
+inline void RestoreSaved(BRam& m, uint32_t a5, bool speed) {
+    wl(m, a5 + off::BehaviourLUTPtr, rl(m, a5 + off::SavedBehaviourLUTPtr));
+    m.sb(a5 + off::BehavParam, m.b(a5 + off::SavedBehavParam));
+    m.sb(a5 + off::BehavCmd, m.b(a5 + off::SavedBehavCmd));
+    if (speed) m.sb(a5 + off::Speed, m.b(a5 + off::SavedSpeed));
+}
+// $10 EB_ThrownObject, $2F EB_ThrownItem, SB:612-741
+inline bool EB_ThrownObject(BRam& m, uint32_t a5) {
+    const uint8_t d0 = m.b(a5 + off::BehavParam);                                   // :613
+    m.sb(a5 + off::BehavParam, uint8_t(d0 + 1));                                    // :614
+    const bool lift = d0 < 3 || (d0 >= 0x17 && d0 < 0x1A);                          // :615-620
+    if (lift && btstb(m.b(kPlayer + off::Action1), ACTB_JUMP)) {                    // :622-623
+        uint16_t d1 = uint16_t(m.w(kPlayer + off::HitBoxZEnd) + 1);                 // :624-625
+        m.sw(a5 + off::Z, d1);                                                      // :626
+        d1 = uint16_t(d1 + m.b(a5 + off::Height) - 1);                              // :627-631
+        m.sw(a5 + off::HitBoxZEnd, d1);                                             // :632
+    }
+    const int idx = int8_t(d0);                                                     // :635 ext.w
+    if (idx < 0 || idx >= 58) m.anomaly = true;
+    m.sb(a5 + off::Speed, idx >= 0 && idx < 58 ? kThrowSpeedTable[idx] : 0);        // :636-637
+    const MoveResult mv = MoveSpriteForward(m, a5);                                 // :638
+    if (mv.carry) {                                                                 // :639
+        CodeSound(m, SND_SpeakerPitch1);                                            // :640-641
+        if (mv.d7 != 0) {                                                           // :642-643
+            const uint32_t a0 = mv.a0;
+            const bool hostile = (m.b(a0 + off::InteractFlags) & 0x82) == 0x80;     // :644-647
+            const bool invincible = btstb(m.b(a0 + off::CombatFlags), CF_INVINCIBLE);
+            const bool permanent = m.w(a0 + off::ItemDropProbability) == 1 && m.b(a0 + off::GoldOrChestContents) == 0;
+            if (hostile && !invincible && !permanent) m.log.push_back("ThrownObjectHit");  // :655-676 (combat's)
+        }
+        if (m.b(a5 + off::SpriteGraphic) == SpriteB_Vase) {                         // :678-679
+            bclr(m, a5 + off::InteractFlags, IF_LIFTABLE);                          // :680
+            m.sw(a5 + off::BehavParam, BHV_SPECIAL_ANIMATION);                      // :681
+            m.sb(a5 + off::Speed, 0);                                               // :682
+            return false;
+        }
+        m.sb(a5 + off::RotationAndSize, uint8_t(m.b(a5 + off::RotationAndSize) ^ DIR_FLIP));  // :685-686
+    }
+    const uint8_t p = m.b(a5 + off::BehavParam);                                    // :688-694
+    const bool air = p >= 0x20 || (p < 0x17 && p >= 9);
+    bool restore = air && (m.b(a5 + off::AnimAction1) & 0x30) == 0;                 // :733-737
+    if (!restore) restore = p >= 0x39 || p == 0x17;                                 // :696-700
+    if (!restore) return false;
+    const uint8_t saved = m.b(a5 + off::SavedBehavCmd);                             // :702-710
+    if (saved == BHV_THROWN_OBJECT || saved == BHV_PUT_DOWN_OBJECT || saved == BHV_PUT_DOWN_ITEM) {
+        m.sw(a5 + off::BehavParam, 0);                                              // :719-720
+        m.sb(a5 + off::Speed, 0);                                                   // :725
+    } else if (saved == BHV_THROWN_ITEM) {
+        m.sw(a5 + off::BehavParam, BHV_ITEM);                                       // :723
+        m.sb(a5 + off::Speed, 0);
+    } else {
+        RestoreSaved(m, a5, true);                                                  // :711-717
+    }
+    return false;
+}
+// $16 EB_PutDownObject, $32 EB_PutDownItem, SB:747-781
+inline bool EB_PutDownObject(BRam& m, uint32_t a5) {
+    const uint8_t d0 = m.b(a5 + off::BehavParam);                                   // :748
+    m.sb(a5 + off::BehavParam, uint8_t(d0 + 1));                                    // :749
+    bool restore = false;
+    if (d0 != 0) {                                                                  // :750-751
+        if (d0 & 0x80) return false;                                                // :752
+        restore = (m.b(a5 + off::AnimAction1) & 0x30) == 0;                         // :753-755
+    }
+    if (!restore) restore = MoveSpriteForward(m, a5).carry;                         // :757-759
+    if (!restore) return false;
+    const uint8_t saved = m.b(a5 + off::SavedBehavCmd);                             // :761-768
+    if (saved == BHV_THROWN_OBJECT || saved == BHV_PUT_DOWN_OBJECT || saved == BHV_THROWN_ITEM) {
+        m.sw(a5 + off::BehavParam, 0);                                              // :779
+    } else if (saved == BHV_PUT_DOWN_ITEM) {
+        m.sw(a5 + off::BehavParam, BHV_ITEM);                                       // :776
+    } else {
+        RestoreSaved(m, a5, true);                                                  // :769-774
+    }
+    return false;
+}
+// $2E EB_Item, SB:1449-1499 (RunShopItemPickUp and RunShopItemPutDown logged: g_ShopItemId left
+// as the item, so never used up)
+inline bool EB_Item(BRam& m, uint32_t a5) {
+    if (btstb(m.b(a5 + off::StateFlags), SF_CARRIED)) {                             // :1450-1451
+        if ((m.b(kPlayer + off::AnimAction1) & 0xC0) != 0xC0) return false;         // :1452-1455
+        if (btstb(m.b(a5 + off::StateFlags), SF_SHOP_LIFTED)) return false;         // :1456-1457
+        bset(m, a5 + off::StateFlags, SF_SHOP_LIFTED);
+        m.log.push_back("RunShopItemPickUp:" + std::to_string(m.b(a5 + off::GoldOrChestContents)));  // :1458-1459
+        if (m.b(a5 + off::GoldOrChestContents) & 0x80) MoveSpriteOffscreen(m, a5);  // :1460-1462 (head, carry: the player's)
+        return false;
+    }
+    bclr(m, a5 + off::StateFlags, SF_SHOP_LIFTED);                                  // :1474
+    const bool counter = (m.b(a5 + off::GroundType) & 0x3F) == FLOOR_COUNTER &&     // :1475-1478
+                         !btstb(m.b(a5 + off::Action1), ACTB_FALL) &&               // :1479-1480
+                         uint16_t(uint8_t(m.b(a5 + off::GroundHeight) << 4)) == m.w(a5 + off::Z);  // :1481-1485
+    if (!counter) {
+        bclr(m, a5 + off::CombatFlags, CF_SHOP_PUTDOWN);                            // :1498
+        return false;
+    }
+    if (btstb(m.b(a5 + off::CombatFlags), CF_SHOP_PUTDOWN)) return false;           // :1486-1487
+    bset(m, a5 + off::CombatFlags, CF_SHOP_PUTDOWN);
+    m.log.push_back("RunShopItemPutDown:" + std::to_string(m.b(a5 + off::GoldOrChestContents)));  // :1488-1489
+    if (m.b(a5 + off::GoldOrChestContents) & 0x80) MoveSpriteOffscreen(m, a5);      // :1490-1492
+    return false;
+}
+// $55 EB_SpecialAnimation, SB:1972-2010
+inline bool EB_SpecialAnimation(BRam& m, uint32_t a5) {
+    const uint8_t d0 = m.b(a5 + off::BehavParam);                                   // :1973
+    m.sb(a5 + off::BehavParam, uint8_t(d0 + 1));                                    // :1974
+    const auto pose = [&](uint16_t frame) {
+        m.sw(a5 + off::AnimationIndex, 8);
+        m.sw(a5 + off::AnimationFrame, frame);
+        bset(m, a5 + boff::RenderFlags, RF_LAYOUT_DIRTY);
+    };
+    if (d0 == 0) {                                                                  // :1975-1982
+        CodeSound(m, SND_Thud);
+        pose(0);
+        return false;
+    }
+    if (d0 == 0x0A) { pose(4); return false; }                                     // :1985-1990
+    if (d0 < 0x14) return false;                                                    // :1993-1994
+    if (d0 == 0x14) {                                                               // :1996-2001
+        pose(8);
+        m.sw(a5 + off::HitBoxZEnd, uint16_t(m.w(a5 + off::HitBoxZEnd) - 0x0C));
+        m.sb(a5 + off::Height, uint8_t(m.b(a5 + off::Height) - 0x0C));
+        return false;
+    }
+    bchg(m, a5 + off::InteractFlags, IF_NO_DRAW);                                   // :2004
+    if (d0 >= 0x1E) HideSprite(m, a5);                                              // :2005-2007
+    return false;
+}
+
 inline bool EB_PlaySound(BRam& m, uint32_t a5) {
     QueueSound(m, uint16_t(0x0100 | Param(m, a5)));
     m.log.push_back("Sound:" + std::to_string(Param(m, a5)));
     return Next2(m, a5);
+}
+
+// SetPlayerIdlePose, gamelogic/playeranim.asm:49-74 (a0 the player): AnimationFrame cleared, then
+// by the facing NE index 0, SE 4 flipped, SW 4, NW 0 flipped
+inline void SetPlayerIdlePose(BRam& m) {
+    m.sw(kPlayer + off::AnimationFrame, 0);                                       // :50
+    const uint8_t d0 = m.b(kPlayer + off::RotationAndSize) & DIR_MASK;            // :51-52
+    const bool sw_or_se = d0 == DIR_SW || d0 == DIR_SE;                           // _idleSW, and :57
+    const bool flip = d0 == DIR_SE || d0 == DIR_NW;                               // :58, _idleNW
+    m.sw(kPlayer + off::AnimationIndex, sw_or_se ? 4 : 0);
+    if (flip) bset(m, kPlayer + off::TileSource, TS_HFLIP);
+    else bclr(m, kPlayer + off::TileSource, TS_HFLIP);
+}
+// $50 EB_RotatePlayer :1921-1932: BehavParam << 6 (a byte) as Player_RotationAndSize's facing,
+// AC_FRAME_DIRTY, SetPlayerIdlePose, LoadSprites (its dirty bits: LoadSpritesClearDirty), on by 2
+inline bool EB_RotatePlayer(BRam& m, uint32_t a5) {
+    const uint8_t d0 = uint8_t(Param(m, a5) << 6);                                 // :1922-1923
+    m.sb(kPlayer + off::RotationAndSize, uint8_t((m.b(kPlayer + off::RotationAndSize) & ~DIR_MASK) | d0));  // :1924-1926
+    bset(m, kPlayer + off::AnimCtrl, AC_FRAME_DIRTY);                              // :1927
+    SetPlayerIdlePose(m);                                                          // :1929
+    LoadSpritesClearDirty(m);                                                      // :1930
+    return Next2(m, a5);                                                           // :1932
 }
 
 // ---------------------------------------------------------------------------
@@ -1122,6 +1337,14 @@ inline bool Dispatch(BRam& m, uint32_t a5, uint8_t cmd) {
     case BHV_MOVE_UP_RELATIVE: return EB_MoveUpRelative(m, a5);
     case BHV_MOVE_DOWN_RELATIVE: return EB_MoveDownRelative(m, a5);
     case BHV_FLEE_PLAYER: return EB_FleePlayer(m, a5);
+    case BHV_PLAYBACK_INPUT:                                               // :1716-1719
+        if (m.playbackInput) m.playbackInput(m, Param(m, a5));
+        else m.log.push_back("PlaybackInput:" + std::to_string(Param(m, a5)));
+        return Next2(m, a5);
+    case BHV_RESET_PLAYBACK:                                               // :1722-1724
+        m.controllerPlayback = 0;                                          // clr.w g_ControllerPlayback
+        return Next1(m, a5);
+    case BHV_ROTATE_PLAYER: return EB_RotatePlayer(m, a5);
     case BHV_LOCK_PLAYER_INPUT:                                            // :1727-1731
         if (m.playbackInput) m.playbackInput(m, 0x09);
         else m.log.push_back("PlaybackInput:9");
@@ -1159,6 +1382,16 @@ inline bool Dispatch(BRam& m, uint32_t a5, uint8_t cmd) {
     case BHV_FLASH_SPIN_APPEAR: return FlashSpin(m, a5, true);
     case BHV_FLASH_SPIN_DISAPPEAR: return FlashSpin(m, a5, false);
     case BHV_PLAY_SOUND: return EB_PlaySound(m, a5);
+    // The carry's
+    case BHV_THROWN_OBJECT: case BHV_THROWN_ITEM: return EB_ThrownObject(m, a5);
+    case BHV_PUT_DOWN_OBJECT: case BHV_PUT_DOWN_ITEM: return EB_PutDownObject(m, a5);
+    case BHV_ITEM: return EB_Item(m, a5);
+    case BHV_SPECIAL_ANIMATION: return EB_SpecialAnimation(m, a5);
+    // (CB10) the projectiles' flights
+    case 0x63: return EB_ProjectileMove(m, a5);
+    case 0x65: return EB_ProjectileDiag(m, a5, true);
+    case 0x66: return EB_ProjectileDiag(m, a5, false);
+    case 0x67: return EB_ProjectileLevel(m, a5);
     default:
         if (cmd > BHV_LAST) m.anomaly = true;  // jmp past _cmdTable
         m.log.push_back("Unmodelled:" + std::to_string(cmd));

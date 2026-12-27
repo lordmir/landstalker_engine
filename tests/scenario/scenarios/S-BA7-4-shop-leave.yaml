@@ -1,0 +1,21 @@
+# Button actions step 7: out of the Massan shop (Room596, in the Shops list) through its south-east
+# door empty-handed: _doorEnter's CheckShopExit (facing SE or SW, g_CurrentRoom a shop) runs the
+# record's OnLeave before DoorWarp, by the shop's original room. The scenario ends on the frame the
+# room change starts: shop_event 2 (OnLeave) there; the farewell's text comes on the warp's first
+# steps, before the door's sound and fade (PlayerActionsTest's TestShopDoors checks them, and the
+# welcome's OnEnter after a fade in, which a scenario can't see). Engine alone.
+id: S-BA7-4-shop-leave
+name: Out of the Massan shop's door empty-handed
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 596
+player: {x: 472, y: 440, z: 0, facing: SE}
+frames: 60
+input:
+  - {frames: 60, buttons: [down, right]}
+watch: {action: true}
+expect:
+  - {field: frames, equals: 28}
+  - {field: shop_event, from: 0, to: 26, equals: 0}
+  - {field: shop_event, from: 27, equals: 2}
+  - {field: floor_event.room, from: 27, equals: 592}

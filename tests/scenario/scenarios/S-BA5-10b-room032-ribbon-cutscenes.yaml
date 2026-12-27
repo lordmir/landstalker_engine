@@ -1,0 +1,28 @@
+# Button actions step 5 with the cutscenes run: Room032's Behaviour324 as the archive has it (no
+# stand-ins, unlike S-BA5-10). The player in its cells: StartLoCutscene 111 (CSA_006F) on frame 2,
+# its dialogue the stub's box (two frames: the flush, then the box); then StartLoCutscene 112
+# (CSA_0070, which sets the ribbon's IF_LIFTABLE) on frame 84; the playback walks the player under
+# it and A (pressed every other frame) lifts it on frame 123; EB_Item's GainItem gives item $18 on
+# frame 139 (its strings each waiting for A), and the carry ends with the ribbon used up on frame
+# 256. The same in every release. Engine alone (the model doesn't run cutscenes).
+id: S-BA5-10b-room032-ribbon-cutscenes
+name: Room032's Blue Ribbon with its cutscenes
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 32
+player: {x: 552, y: 520, z: 16, facing: NW}
+frames: 300
+input:
+  - {frames: 300, buttons: [a], every: 2}
+watch: {action: true, items: [0x18], cutscene: true}
+expect:
+  - {field: cutscene, from: 0, to: 1, equals: -1}
+  - {field: cutscene, from: 2, to: 3, equals: 111}
+  - {field: cutscene, from: 4, to: 83, equals: -1}
+  - {field: cutscene, from: 84, to: 85, equals: 112}
+  - {field: cutscene, from: 86, to: 299, equals: -1}
+  - {field: carried, from: 0, to: 122, equals: -1}
+  - {field: carried, from: 123, to: 255, equals: 3}
+  - {field: carried, from: 256, to: 299, equals: -1}
+  - {field: item.24, from: 0, to: 138, equals: -1}
+  - {field: item.24, from: 139, to: 299, equals: 1}

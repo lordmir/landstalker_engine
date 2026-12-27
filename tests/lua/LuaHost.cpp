@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -541,7 +542,7 @@ namespace
                    "n=0 seen=false digest=5 speed=1.5");
         // engine's facts
         CHECK_TEXT(host.Logged(world, "log(engine.api, engine.release, engine.has('lua_state'), engine.has('health')) return true"),
-                   "3 US true false");
+                   std::to_string(script::API_LEVEL) + " US true false");
         // A handle is its room's: a room since left raises (the world's room serial moved on)
         CHECK(host.Call(world, "kept = entity(1) return kept.x == 11").kind == Kind::MET);
         world.state.story[8] = 8;
@@ -558,6 +559,68 @@ namespace
         const auto missing = host.Call(older, "return entity(0).speed > 0");
         CHECK(missing.kind == Kind::UNSUPPORTED && missing.missing == world::LUA_STATE);
         CHECK_HAS(missing.message, "entity.speed, which this engine doesn't keep yet (lua_state)");
+        // API 6: game.friday, a fresh table of her animation each read, read only
+        world.friday = world::World::FridayView{0x12, 0x41, 0x24, 0x115, 0xA6, "HOVER"};
+        CHECK_TEXT(host.Logged(world, "local f = game.friday local x = f.x f.x = 1 "
+                                      "log(f.state, f.current, f.next, f.framecount, x, f.y, game.friday.x) return true"),
+                   "HOVER 18 65 36 277 166 277");
+        CHECK_HAS(host.Call(world, "game.friday = {} return true").message, "game.friday can't be set");
+        world.friday.reset();
+        const auto no_friday = host.Call(world, "return game.friday.current == 0");
+        CHECK(no_friday.kind == Kind::UNSUPPORTED && no_friday.missing == world::GAME_STATE);
+        CHECK_HAS(host.Call(older, "return game.friday.current == 0").message, "game.friday, which this engine doesn't keep yet (lua_state)");
+        // API 7: player.queue_hit (strength, and the direction the hit moves, or nil: a contact),
+        // game.defence (read only), both needing the player's status kept
+        fake::FakeWorld hurt(3, world::GAME_STATE | world::MEMORY | world::LUA_STATE | world::PLAYER_STATUS);
+        hurt.state.story[static_cast<std::size_t>(world::Story::DEFENCE)] = 0x180;
+        CHECK(host.Call(hurt, "player.queue_hit(0x300) player.queue_hit(0x10, 'SW') player.queue_hit(0, nil) "
+                              "return game.defence == 0x180")
+                  .kind == Kind::MET);
+        CHECK(hurt.state.hits == (std::vector<std::pair<uint16_t, int>>{{0x300, -1}, {0x10, 2}, {0, -1}}));
+        CHECK_HAS(host.Call(hurt, "player.queue_hit(0x10000) return true").message, "a strength is 0-65535");
+        CHECK_HAS(host.Call(hurt, "player.queue_hit(1, 'N') return true").message, "a direction is \"NE\", \"SE\", \"SW\", \"NW\" or nil");
+        CHECK_HAS(host.Call(hurt, "game.defence = 1 return true").message, "game.defence can't be set");
+        CHECK(host.Call(hurt, "return entity(0).queue_hit == nil").kind != Kind::MET);
+        // A failed call's hit is taken back with its other writes
+        CHECK(host.Call(hurt, "player.queue_hit(5) error('no')").kind == Kind::FAULT);
+        CHECK_EQ(hurt.state.hits.size(), std::size_t{3});
+        const auto no_status = host.Call(world, "player.queue_hit(1) return true");
+        CHECK(no_status.kind == Kind::UNSUPPORTED && no_status.missing == world::PLAYER_STATUS);
+        CHECK_HAS(no_status.message, "player.queue_hit, which this engine doesn't keep yet (player_status)");
+        const auto no_defence = host.Call(world, "return game.defence > 0");
+        CHECK(no_defence.kind == Kind::UNSUPPORTED && no_defence.missing == world::PLAYER_STATUS);
+        // API 8: player.faint() (PlayerDeath), the player's alone, taken back with a failed call's
+        // writes, needing the player's status kept
+        CHECK(host.Call(hurt, "player.faint() return true").kind == Kind::MET);
+        CHECK_EQ(hurt.state.faints, 1);
+        CHECK(host.Call(hurt, "player.faint() error('no')").kind == Kind::FAULT);
+        CHECK_EQ(hurt.state.faints, 1);
+        CHECK(host.Call(hurt, "return entity(0).faint == nil").kind != Kind::MET);
+        const auto no_faint = host.Call(world, "player.faint() return true");
+        CHECK(no_faint.kind == Kind::UNSUPPORTED && no_faint.missing == world::PLAYER_STATUS);
+        CHECK_HAS(no_faint.message, "player.faint, which this engine doesn't keep yet (player_status)");
+        // API 9: game.inflict(name) (AddStatusEffect: false when a ring wards it off), taken back with
+        // a failed call's writes; game.paralysis_timer and game.poison_hits_left, read only; all
+        // needing the player's status kept
+        hurt.state.story[static_cast<std::size_t>(world::Story::PARALYSIS_TIMER)] = 0x4B0;
+        hurt.state.story[static_cast<std::size_t>(world::Story::POISON_HITS_LEFT)] = 8;
+        CHECK_TEXT(host.Logged(hurt, "log(game.inflict('confusion'), game.inflict('curse'), game.paralysis_timer, game.poison_hits_left) "
+                                     "return true"),
+                   "true true 1200 8");
+        CHECK(hurt.state.inflicts == (std::vector<int>{1, 3}));
+        CHECK_EQ(hurt.state.story[static_cast<std::size_t>(world::Story::STATUS)] & 0x0A, int64_t{0x0A});
+        hurt.state.warded = true;
+        CHECK_TEXT(host.Logged(hurt, "log(game.inflict('poison')) return true"), "false");
+        hurt.state.warded = false;
+        CHECK(host.Call(hurt, "game.inflict('paralysis') error('no')").kind == Kind::FAULT);
+        CHECK_EQ(hurt.state.inflicts.size(), std::size_t{2});
+        CHECK_HAS(host.Call(hurt, "game.inflict('sleep') return true").message, "invalid option 'sleep'");
+        CHECK_HAS(host.Call(hurt, "game.paralysis_timer = 1 return true").message, "game.paralysis_timer can't be set");
+        const auto no_inflict = host.Call(world, "game.inflict('poison') return true");
+        CHECK(no_inflict.kind == Kind::UNSUPPORTED && no_inflict.missing == world::PLAYER_STATUS);
+        CHECK_HAS(no_inflict.message, "game.inflict, which this engine doesn't keep yet (player_status)");
+        const auto no_timer = host.Call(world, "return game.paralysis_timer == 0");
+        CHECK(no_timer.kind == Kind::UNSUPPORTED && no_timer.missing == world::PLAYER_STATUS);
     }
 
     // Hooks: events.on/off, each function its own call, a failing one rolled back and unregistered
@@ -1576,15 +1639,25 @@ namespace
         // a budget of them took 10 s)
         {
             Host host(MakeLibrary({}, 100000000));
+            // The least of a few calls each: a step of the collector (charged by what it walks)
+            // lands in one call or another as the heap grows (API 10's ai table moved one into the
+            // short format's)
             const auto cost = [&](const std::string& call) {
-                const uint64_t base = host.Call(world, "local x = 1e308 return true").instructions;
-                const uint64_t with = host.Call(world, "local x = 1e308 " + call + " return true").instructions;
+                uint64_t base = UINT64_MAX, with = UINT64_MAX;
+                for (int i = 0; i < 4; ++i)
+                {
+                    base = std::min(base, host.Call(world, "local x = 1e308 return true").instructions);
+                    with = std::min(with, host.Call(world, "local x = 1e308 " + call + " return true").instructions);
+                }
                 return with - std::min(with, base);
             };
             CHECK(cost("string.format('%.99f', x)") >= (99 + 309 - script::FORMAT_FREE_DIGITS) * script::FORMAT_DIGIT_COST);
             CHECK(cost("string.format('%5.1f', -x)") >= (1 + 309 - script::FORMAT_FREE_DIGITS) * script::FORMAT_DIGIT_COST);
             CHECK(cost("string.format('%-+#099.99e %%', x)") >= (100 - script::FORMAT_FREE_DIGITS) * script::FORMAT_DIGIT_COST);
-            CHECK(cost("string.format('%d %.3f %g %s', 1, 2.5, x, 'a')") < 50);
+            {
+                const uint64_t small = cost("string.format('%d %.3f %g %s', 1, 2.5, x, 'a')");
+                CHECK_MSG(small < 50, "a short format costs " + std::to_string(small));
+            }
             CHECK_TEXT(host.Logged(world, "log(#string.format('%.99f', 1e308), string.format('%5.1f|%.3e', 2.3, 1234.6)) return true"),
                        "409   2.3|1.235e+03");
         }
@@ -1675,8 +1748,10 @@ namespace
         CHECK_HAS(moved.message, "entity.x is set only as the room's entities spawn");
         CHECK_HAS(host.Call(world, "entity(0):retype{type = 1, graphic = 1, height = 1, rotation_and_size = 0} return true").message,
                   "entity:retype is set only as the room's entities spawn");
-        CHECK_HAS(host.Call(world, "game.playback = 1 return true").message, "game.playback is set only as the room's entities spawn");
+        CHECK_HAS(host.Call(world, "game.playback = 1 return true").message, "game.playback, which this engine doesn't keep yet (playback, lua_state)");
         CHECK_HAS(host.Call(world, "return game.playback == 0").message, "game.playback, which this engine doesn't keep yet (playback)");
+        CHECK_HAS(host.Call(world, "game.play_input(0) return true").message, "game.play_input, which this engine doesn't keep yet (playback, lua_state)");
+        CHECK_HAS(host.Call(world, "return game.playback_owner").message, "game.playback_owner, which this engine doesn't keep yet (playback)");
         // limits.dispatch: the frame's calls spend it; a one-shot dispatch has a whole total of its
         // own, shared by its calls (the room_spawn hook's CallHook inside too); then counts to the frame's
         const auto loop = host.host->RoomAction("rooms/room_actions.yaml: entry 7 (room Room001)", "for i = 1, 6000 do end");
@@ -1836,6 +1911,141 @@ namespace
 
 const char* const GOLDEN = "Lua: e390f6fa 999980 80 | 6774276 instructions | budget stop 199";
 
+namespace
+{
+    // (API 12) Bodies run as coroutines (ScriptHost::StartBody): yield and resume across frames, each
+    // segment all or nothing, a fault ends the body, a segment's budget per kind, the blocking calls
+    // only from the body itself, cutscene.start's requests undone with a failed call
+    void Bodies()
+    {
+        using Request = ScriptHost::BodyCall::Request;
+        using BodyKind = ScriptHost::BodyKind;
+        fake::FakeWorld world;
+        auto library = MakeLibrary({Module("observe", "events.on('cutscene', function(id) for i = 1, 3000 do end log('hook', id) end) return {}")});
+        library->limits.cutscenes[7] = 3000;
+        library->limits.hooks["cutscene"] = 1000;
+        library->limits.cutscene_frames = 600;
+        library->limits.item_frames = 30;
+        Host host(library);
+        ScriptHost::BodyInfo info;
+        info.kind = BodyKind::CUTSCENE;
+        info.id = 9;
+        // Across frames: its locals kept, each blocking call asking for what it waits on
+        const auto fn = host.host->CutsceneBody("cutscenes/Cutscene009.yaml",
+                                                "local n = 0\nset_flag(1)\ncutscene.wait(5)\nn = n + 1\nset_flag(2)\n"
+                                                "local yes = cutscene.dialogue(0x12)\nlog(n, yes)\ncutscene.wait(3)\n");
+        int body = host.host->StartBody(fn, info);
+        CHECK(body != 0);
+        ScriptHost::BodyCall call;
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET);
+        CHECK(call.request.kind == Request::Kind::WAIT && call.request.value == 5);
+        CHECK(world.state.flags[1] && !world.state.flags[2]);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET);
+        CHECK(call.request.kind == Request::Kind::DIALOGUE && call.request.value == 0x12 && world.state.flags[2]);
+        CHECK(host.host->ResumeBody(body, world, call, true).kind == Kind::MET);
+        CHECK(call.request.kind == Request::Kind::WAIT && call.request.value == 3);
+        CHECK(!host.logs.empty() && host.logs.back() == "Lua: 1 true");
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET);
+        CHECK(call.request.kind == Request::Kind::END && !call.request.flag);
+        host.host->EndBody(body);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::FAULT);
+        // A segment's fault: its writes undone, the segments' before it kept; the body's chunk and line
+        info.id = 8;
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene008.yaml", "set_flag(3)\ncutscene.wait(1)\nset_flag(4)\nerror('broken')"), info);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && world.state.flags[3]);
+        const auto broken = host.host->ResumeBody(body, world, call);
+        CHECK(broken.kind == Kind::FAULT);
+        CHECK_HAS(broken.message, "Cutscene008.yaml (Lua) line 4: broken");
+        CHECK(world.state.flags[3] && !world.state.flags[4]);
+        CHECK(call.request.kind == Request::Kind::END && call.effects.empty());
+        host.host->EndBody(body);
+        // A segment's budget: limits.cutscenes.<id>, each segment its own (two of 2000 iterations
+        // pass under 3000, one of 4000 doesn't)
+        info.id = 7;
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene007.yaml",
+                                                            "for i = 1, 2000 do end\ncutscene.wait(1)\nfor i = 1, 2000 do end\ncutscene.wait(1)\n"
+                                                            "for i = 1, 4000 do end"),
+                                    info);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET);
+        const auto spent = host.host->ResumeBody(body, world, call);
+        CHECK(spent.kind == Kind::FAULT);
+        CHECK_HAS(spent.message, "limits.cutscenes.7");
+        host.host->EndBody(body);
+        // limits.hooks.cutscene budgets only the observe hook: a body of 3000 iterations (no limit of
+        // its own: limits.instructions) runs, the hook's 3000 don't
+        info.id = 10;
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene010.yaml", "for i = 1, 3000 do end log('body')"), info);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET);
+        CHECK(!host.logs.empty() && host.logs.back() == "Lua: body");
+        host.host->EndBody(body);
+        const int64_t hook_args[] = {10, 0};
+        const auto hook = host.host->CallHook("cutscene", world, hook_args);
+        CHECK(hook.called == 1 && hook.faults.size() == 1 && Contains(hook.faults[0].message, "limits.hooks.cutscene"));
+        // wait_until: a frame, then the test, until it holds
+        body = host.host->StartBody(
+            host.host->CutsceneBody("cutscenes/Cutscene011.yaml", "local k = 0\ncutscene.wait_until(function() k = k + 1 return k == 3 end)\nlog('k', k)"), info);
+        int frames = 0;
+        while (host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::WAIT)
+        {
+            frames += static_cast<int>(call.request.value);
+        }
+        CHECK_EQ(frames, 3);
+        CHECK(call.request.kind == Request::Kind::END && host.logs.back() == "Lua: k 3");
+        host.host->EndBody(body);
+        // The blocking calls: only from the body (not a coroutine of its own), not outside one
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene012.yaml", "coroutine.wrap(function() cutscene.wait(1) end)()"), info);
+        CHECK_HAS(host.host->ResumeBody(body, world, call).message, "not inside a coroutine of the script's own");
+        host.host->EndBody(body);
+        CHECK_HAS(host.Call(world, "cutscene.wait(1) return true").message, "wait is only for a body run as a coroutine");
+        CHECK_HAS(host.Call(world, "cutscene.say('x') return true").message, "cutscene.say is only for a Lua: cutscene");
+        // The other requests, and the non-blocking calls' effects in order
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene013.yaml",
+                                                            "cutscene.redraw() cutscene.friday{next = 3}\ncutscene.fade{out = 'white'}\n"
+                                                            "cutscene.say('Hi')\ncutscene.run(4)\n"
+                                                            "cutscene.load_room{room = 600, x = 10, y = 12}\ncutscene.abandon()"),
+                                    info);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET);
+        CHECK(call.request.kind == Request::Kind::FADE && call.request.text == "white" && !call.request.flag);
+        CHECK(call.effects.size() == 2 && call.effects[0].kind == ScriptHost::BodyCall::Effect::Kind::REDRAW &&
+              call.effects[1].a == -1 && call.effects[1].b == 3);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::SAY && call.request.text == "Hi");
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::RUN && call.request.value == 4);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::LOAD_ROOM &&
+              call.request.fields.size() == 3 && call.request.text == "fade_in");
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::END && call.request.flag);
+        host.host->EndBody(body);
+        CHECK_HAS(host.Call(world, "cutscene.fade{out = 'dark', ['in'] = 'dark'} return true").message, "is only for");
+        // cutscene.start: any call's, taken by the engine; a failed call's undone with it
+        CHECK(host.Call(world, "cutscene.start(5) return true").kind == Kind::MET);
+        CHECK(host.Call(world, "cutscene.start(6) error('no')").kind == Kind::FAULT);
+        const std::vector<int64_t> started = host.host->TakeStartedCutscenes();
+        CHECK(started.size() == 1 && started[0] == 5);
+        CHECK(host.host->TakeStartedCutscenes().empty());
+        CHECK_HAS(host.Call(world, "cutscene.start(512) return true").message, "cutscene.start takes 0 to 511");
+        host.host->SetRunningCutscene(274);
+        CHECK_TEXT(host.Logged(world, "log(cutscene.running) return true"), "274");
+        host.host->SetRunningCutscene(std::nullopt);
+        CHECK_TEXT(host.Logged(world, "log(cutscene.running) return true"), "nil");
+        // An item pass as a body: its item.* effects per segment, its wait; limits.item_frames is
+        // the engine's to count (BodyFrames)
+        ScriptHost::ItemCall item;
+        item.item = 52;
+        ScriptHost::BodyInfo item_info;
+        item_info.kind = BodyKind::ITEM;
+        item_info.id = 52;
+        item_info.item = &item;
+        body = host.host->StartBody(host.host->ItemPass("items/use/Item052.yaml Pre", "item.message(3) cutscene.wait(2) item.message(item.id)"), item_info);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::WAIT && call.request.value == 2);
+        CHECK(item.effects.size() == 1 && item.effects[0].value == 3);
+        item.effects.clear();
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::END);
+        CHECK(item.effects.size() == 1 && item.effects[0].value == 52);
+        host.host->EndBody(body);
+        CHECK(host.host->BodyFrames(BodyKind::ITEM) == script::Limit(30) && host.host->BodyFrames(BodyKind::CUTSCENE) == script::Limit(600));
+    }
+}
+
 int main()
 {
     Language();
@@ -1866,6 +2076,7 @@ int main()
     ReviewFour();
     RoomActions();
     Determinism();
+    Bodies();
     std::printf("lua_host_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed ? 1 : 0;
 }

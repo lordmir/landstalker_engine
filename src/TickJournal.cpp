@@ -90,6 +90,32 @@ void TickJournal::Story(GameState& state)
     entries.push_back(std::move(entry));
 }
 
+void TickJournal::Combat(GameState& state)
+{
+    if (Journaled(Entry::Kind::COMBAT, &state, 0))
+    {
+        return;
+    }
+    Entry entry;
+    entry.kind = Entry::Kind::COMBAT;
+    entry.state = &state;
+    entry.combat = state.transient.combat;
+    entries.push_back(std::move(entry));
+}
+
+void TickJournal::Friday(GameState& state)
+{
+    if (Journaled(Entry::Kind::FRIDAY, &state, 0))
+    {
+        return;
+    }
+    Entry entry;
+    entry.kind = Entry::Kind::FRIDAY;
+    entry.state = &state;
+    entry.friday = state.transient.friday;
+    entries.push_back(std::move(entry));
+}
+
 void TickJournal::Byte(uint8_t& target)
 {
     if (Journaled(Entry::Kind::BYTE, &target, 0))
@@ -113,6 +139,44 @@ void TickJournal::Bool(bool& target)
     entry.kind = Entry::Kind::BOOL;
     entry.flag_bool = &target;
     entry.was_set = target;
+    entries.push_back(std::move(entry));
+}
+
+void TickJournal::Playback(ControllerPlayback& playback)
+{
+    if (Journaled(Entry::Kind::PLAYBACK, &playback, 0))
+    {
+        return;
+    }
+    Entry entry;
+    entry.kind = Entry::Kind::PLAYBACK;
+    entry.playback = &playback;
+    entry.playback_was = playback.Snapshot();
+    entries.push_back(std::move(entry));
+}
+
+void TickJournal::U16(uint16_t& target)
+{
+    if (Journaled(Entry::Kind::U16, &target, 0))
+    {
+        return;
+    }
+    Entry entry;
+    entry.kind = Entry::Kind::U16;
+    entry.word = &target;
+    entry.word_was = target;
+    entries.push_back(std::move(entry));
+}
+
+void TickJournal::Undo(const void* key, std::function<void()> undo)
+{
+    if (Journaled(Entry::Kind::UNDO, key, 0))
+    {
+        return;
+    }
+    Entry entry;
+    entry.kind = Entry::Kind::UNDO;
+    entry.undo = std::move(undo);
     entries.push_back(std::move(entry));
 }
 
@@ -156,11 +220,26 @@ void TickJournal::RollBack(const Mark& mark, SpriteList& bodies, std::vector<uin
             state.transient.room_values = std::move(room);
             break;
         }
+        case Entry::Kind::COMBAT:
+            entry.state->transient.combat = entry.combat;
+            break;
+        case Entry::Kind::FRIDAY:
+            entry.state->transient.friday = entry.friday;
+            break;
         case Entry::Kind::BYTE:
             *entry.byte = static_cast<uint8_t>(entry.flag);
             break;
         case Entry::Kind::BOOL:
             *entry.flag_bool = entry.was_set;
+            break;
+        case Entry::Kind::PLAYBACK:
+            entry.playback->Restore(entry.playback_was);
+            break;
+        case Entry::Kind::U16:
+            *entry.word = entry.word_was;
+            break;
+        case Entry::Kind::UNDO:
+            entry.undo();
             break;
         }
         entries.pop_back();

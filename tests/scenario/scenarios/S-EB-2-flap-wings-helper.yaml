@@ -1,0 +1,29 @@
+# EB fix-up (review F-A): CSA_00B2's ZakFlapWings is the archive's helper (cutscenes/helpers.yaml's
+# zak_flap_wings, which goes to flap_common), not the engine's own code. S-CB12A-9's flight
+# (cutscene 178, Room035) with flap_common's wing beat edited (edits:) from SND_Slash1 ($77) to $78,
+# and the phase's test from each fourth to each second (and 0x03 to 0x01): the flight's flaps run
+# the edited helper, a frame a step (sound $78 on frames 15, 17, 19: each second flap, as
+# AnimationFrame1's step). Zak's and Lara's motion is the stock one. The engine's alone.
+id: S-EB-2-flap-wings-helper
+name: Cutscene 178's wing flaps run the archive's helper
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 35
+model: false
+edits:
+  - {file: cutscenes/helpers.yaml, replace: "sound: 0x77", with: "sound: 0x78"}
+  - {file: cutscenes/helpers.yaml, replace: "{local: d0, and: 0x03}", with: "{local: d0, and: 0x01}"}
+player: {x: 488, y: 520, z: 192, facing: NE}
+frames: 240
+input:
+  - {frames: 240, buttons: []}
+watch: {cutscene: true, faint: true}
+expect:
+  - {field: frames, equals: 240}
+  - {field: cutscene, from: 12, to: 232, equals: 178}
+  - {field: slot1.phase, from: 13, values: [0, 1, 2, 3, 4, 5]}
+  - {field: action_sound, from: 13, values: [-1, -1, 120, -1, 120, -1, 120]}
+  - {field: slot1.frame, from: 13, values: [0, 0, 1, 1, 2, 2, 3]}
+  - {field: slot1.animation, from: 14, to: 231, equals: 5}
+  - {field: slot1.z, from: 45, values: [224, 224]}
+  - {field: slot1.cx, from: 230, values: [891, 898, 898]}
+  - {field: cutscene.ended, from: 232, values: [-1, 178, -1]}

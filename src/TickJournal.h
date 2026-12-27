@@ -1,6 +1,7 @@
 #ifndef _TICK_JOURNAL_H_
 #define _TICK_JOURNAL_H_
 
+#include "ControllerPlayback.h"
 #include "GameRandom.h"
 #include "SpriteCollision.h"
 #include "state/GameState.h"
@@ -8,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -53,9 +55,22 @@ public:
     // The story's numbers, flags, inventory and equipment as they are, before a Lua write of them
     // (game.gold = ..., give_item: GameRules may touch several)
     void Story(GameState& state);
+    // The combat RAM of state as it is (GameState::Transient::Combat), before a write of any of it
+    void Combat(GameState& state);
+    // Friday's animation of state as it is (GameState::Transient::Friday), before a write of any of
+    // it (her state started: friday::Start)
+    void Friday(GameState& state);
     // A byte or a bool outside the bodies (an entity's spawn interact flags, its rotation pose)
     void Byte(uint8_t& target);
     void Bool(bool& target);
+    // The controller playback as it is (its word, offset and owner), before a command starts,
+    // locks or stops it (PlaybackInput, ResetPlayback, LockPlayerInput)
+    void Playback(ControllerPlayback& playback);
+    // A word outside the bodies (the player's own Player_Action, Player::State::action)
+    void U16(uint16_t& target);
+    // What can't be kept as a value (the player's facing and animation, RotatePlayer's): undo puts
+    // it back as it is now, once per key since the latest mark
+    void Undo(const void* key, std::function<void()> undo);
     // Every entry since mark undone, newest first, then the sound queue cut back and the random
     // numbers restored; the entries go
     void RollBack(const Mark& mark, SpriteList& bodies, std::vector<uint8_t>& sounds, GameRandom& random);
@@ -69,7 +84,7 @@ public:
 private:
     struct Entry
     {
-        enum class Kind : uint8_t { BODY, FLAG, VALUE, STORY, BYTE, BOOL } kind = Kind::BODY;
+        enum class Kind : uint8_t { BODY, FLAG, VALUE, STORY, BYTE, BOOL, COMBAT, PLAYBACK, U16, UNDO, FRIDAY } kind = Kind::BODY;
         std::size_t index = 0; // BODY: the bodies' index
         SpriteBody body;       // BODY
         FlagSet* flags = nullptr;
@@ -82,6 +97,13 @@ private:
         std::optional<GameState> story; // STORY: the state as it was, its values maps left empty
         uint8_t* byte = nullptr;          // BYTE
         bool* flag_bool = nullptr;        // BOOL
+        GameState::Transient::Combat combat; // COMBAT (with state)
+        GameState::Transient::Friday friday; // FRIDAY (with state)
+        ControllerPlayback* playback = nullptr; // PLAYBACK
+        ControllerPlayback::Saved playback_was;
+        uint16_t* word = nullptr;              // U16
+        uint16_t word_was = 0;
+        std::function<void()> undo;            // UNDO
     };
     std::vector<Entry> entries;
     // What has an entry since the latest mark or rollback: the kind, the object (the bodies, the

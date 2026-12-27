@@ -616,6 +616,10 @@ namespace script
                 {
                     return luaL_error(L, "level %d is a C function's: its locals are the engine's", level);
                 }
+                if (IsStockAiSource(L, ar.source))
+                {
+                    return luaL_error(L, "level %d is the stock enemy AI's: its locals are the original game's", level);
+                }
                 // The slot's name first (lua_getlocal pushes its value on thread: room for it)
                 if (thread != L && !lua_checkstack(thread, 1))
                 {
@@ -643,11 +647,17 @@ namespace script
         }
 
         // getupvalue, setupvalue, upvalueid: of a Lua function only (a C function's are the host's)
+        // (API 10) A stock enemy AI body's functions too: their upvalues (its values, ai.common, its
+        // own tables) are the original game's
         int LuaFunctionOnly(lua_State* L)
         {
             if (lua_iscfunction(L, 1))
             {
                 return luaL_argerror(L, 1, "a C function's upvalues are the engine's");
+            }
+            if (IsStockAiFunction(L, 1))
+            {
+                return luaL_argerror(L, 1, "the stock enemy AI's upvalues are the original game's");
             }
             return lua_tocfunction(L, lua_upvalueindex(1))(L);
         }
@@ -657,6 +667,10 @@ namespace script
             if (lua_iscfunction(L, 1) || lua_iscfunction(L, 3))
             {
                 return luaL_error(L, "a C function's upvalues are the engine's");
+            }
+            if (IsStockAiFunction(L, 1) || IsStockAiFunction(L, 3))
+            {
+                return luaL_error(L, "the stock enemy AI's upvalues are the original game's");
             }
             return lua_tocfunction(L, lua_upvalueindex(1))(L);
         }

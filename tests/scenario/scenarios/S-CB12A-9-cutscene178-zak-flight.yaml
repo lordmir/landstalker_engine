@@ -1,0 +1,48 @@
+# CB12A: cutscene 178 (CSA_00B2), runnable now (motion_program): Zak carries Lara off the Mercator
+# castle's west tower (Room035). Zak's script (Behaviour429, slot 1) swaps the tiles, plays back the
+# input, pauses 12 and starts it on frame 12: dialogue $09D (the placeholder box: frames 12-13), the
+# pair's hitboxes moved by $A00, then the program, a frame a step from frame 14: each [routine, count]
+# of ZakLaraCutsceneFlyCmds run count + 1 times, with ZakFlapWings (AnimationIndex $14: pose 5;
+# AnimPhase up one, each fourth AnimationFrame + 4 within $0C, RF_LAYOUT_DIRTY and SND_Slash1, $77),
+# LoadSprites and the VBlank: Zak alone up 1 a frame for 32 (Z 192 to 224), Zak alone NW for 16 (X
+# 520 to 504), both up for 8, both SW for 48 (Y 504 to 552), both S for 48, then up and SE faster
+# (FlyUpSE, its Spd2 and Spd3: more flaps a frame) to Zak's Z 438 and X 898 on frame 231, 218
+# frames in all; dialogue $09E on 232; it ends on 233, the script's SetFlag 261 and DespawnEntity
+# parking him, and Lara's (Behaviour436) her. The same in every release. The engine's alone (cutscenes).
+id: S-CB12A-9-cutscene178-zak-flight
+name: Cutscene 178 runs Zak's flight with Lara, a frame a step of its motion program
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 35
+model: false
+player: {x: 488, y: 520, z: 192, facing: NE}
+frames: 240
+input:
+  - {frames: 240, buttons: []}
+watch: {cutscene: true, faint: true}
+expect:
+  - {field: frames, equals: 240}
+  - {field: cutscene.started, from: 11, values: [-1, 178, -1]}
+  - {field: cutscene, from: 12, to: 232, equals: 178}
+  - {field: slot1.z, from: 12, values: [192, 192, 193, 194, 195, 196]}
+  - {field: slot1.z_end, from: 13, values: [231, 232, 233]}
+  - {field: slot1.z, from: 45, values: [224, 224]}
+  - {field: slot1.animation, from: 13, values: [3, 5]}
+  - {field: slot1.animation, from: 14, to: 231, equals: 5}
+  - {field: slot1.phase, from: 13, values: [0, 1, 2, 3, 4, 5]}
+  - {field: slot1.frame, from: 16, values: [0, 1, 1, 1, 1, 2]}
+  - {field: action_sound, from: 13, values: [-1, -1, -1, -1, 119, -1, -1, -1, 119]}
+  - {field: slot1.cx, from: 45, values: [520, 519, 518]}
+  - {field: slot1.cx, from: 61, values: [504, 504]}
+  - {field: slot2.cx, from: 61, equals: 504}
+  - {field: slot2.z, from: 61, values: [192, 193]}
+  - {field: slot2.cy, from: 69, values: [504, 505, 506]}
+  - {field: slot2.cy, from: 117, values: [552, 553]}
+  - {field: slot2.cx, from: 117, values: [504, 505]}
+  - {field: slot1.cx, from: 230, values: [891, 898, 898]}
+  - {field: slot1.z, from: 230, values: [434, 438, 438]}
+  - {field: slot2.z, from: 231, equals: 406}
+  - {field: slot1.phase, from: 230, values: [34, 42]}
+  - {field: cutscene.ended, from: 232, values: [-1, 178, -1]}
+  - {field: flags, from: 233, equals: "+261"}
+  - {field: slot1.x, from: 233, to: 239, equals: 127}
+  - {field: slot2.x, from: 234, to: 239, equals: 127}

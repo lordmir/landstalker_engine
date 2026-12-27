@@ -1,0 +1,44 @@
+# CB12B: King Nole's axe throw, on both sides (the engine's Lua body, the model's 68000 run of the
+# release's AI bank). Room111's Nole (slot 3, type 165, EnemyAI_Nole, code/gamelogic/ai/enemies/
+# nole.asm) is set going straight away with the cutscenes off: his script (884: StartHiCutscene 335,
+# ... RunSpecialAI) is cut to RunSpecialAI and a Pause 0. He stands on the player's line ($1F0)
+# 71 pixels to the north-east and, within $A0, chooses the throw (state $21, frame 2): ACT_ATTACK1
+# to 3 on his count's 0, 8 and $10, and on $18 the axe (frame 26: slot 5, SPR_NOLEAXEPROJECTILE,
+# BHVS 540, Z +$10, $5C), which cuts the player on frame 30 ($1E00 from slot 5, $61). He chases a
+# pixel and throws again (frames 36 and 72); the third axe cuts on frame 104. Every frame's slots,
+# hits and sounds must agree; the same in every release.
+id: S-CB12B-10-nole-fight
+name: Nole throws his axe at the player standing in its line, three times
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 111
+seed: 1
+cutscenes: false
+scripts:
+  884: [RunSpecialAI, {Pause: {Ticks: 0}}]
+player: {x: 488, y: 488, z: 64, facing: NE}
+max_health: 0x6300
+health: 0x6300
+frames: 140
+input:
+  - {frames: 140, buttons: []}
+expect:
+  - {field: frames, equals: 140}
+  - {field: slot3.ai_state, from: 1, values: [0x10, 0x21]}
+  - {field: slot3.action, from: 2, values: [0, 0x100]}
+  - {field: slot3.action, from: 9, values: [0x100, 0x200]}
+  - {field: slot3.action, from: 17, values: [0x200, 0x300]}
+  - {field: slot3.action, from: 26, values: [0x300, 0x400]}
+  - {field: slot3.ai_counter, from: 25, values: [23, 24]}
+  - {field: slots, from: 25, values: [4, 5]}
+  - {field: sounds, from: 26, equals: "$5C"}
+  - {field: slot5.script, from: 26, equals: 540}
+  - {field: slot5.cy, from: 26, values: [441, 449, 457, 465]}
+  - {field: slot5.z, from: 26, equals: 80}
+  - {field: hit_taken, from: 29, values: [none, 7680/5, none]}
+  - {field: sounds, from: 30, equals: "$61"}
+  - {field: slot3.ai_state, from: 34, to: 35, equals: 0x10}
+  - {field: slot3.ai_state, from: 36, equals: 0x21}
+  - {field: sounds, from: 60, equals: "$5C"}
+  - {field: sounds, from: 96, equals: "$5C"}
+  - {field: hit_taken, from: 103, values: [none, 7680/5, none]}
+  - {field: sounds, from: 129, equals: "$5C"}

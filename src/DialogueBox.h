@@ -8,52 +8,31 @@
 #include "Graphics.h"
 #include "Palette.h"
 #include "Texture.h"
+#include "dialogue/TextPrinter.h"
 
 #include <SDL3/SDL_scancode.h>
 
-#include <array>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
-// The in-game dialogue textbox: a port of the original text engine (code/text/stringprint.asm,
-// glyphrender.asm, textbox.asm and the textbox side of the script interpreter).
+// The in-game dialogue textbox: draws a dialogue::TextPrinter (the port of the original text
+// engine, code/text/stringprint.asm, glyphrender.asm, textbox.asm, the Yes/No prompt and the
+// textbox side of the script interpreter), which it owns.
 //
-// As in the original, text is drawn glyph by glyph into a pixel buffer of 36 8px columns by the
-// box's 16px lines in typewriter fashion, one character per frame, with proportional spacing
-// measured from the font, per-character wrapping, an animated scroll when the box is full, and the
-// control codes for speaker/item names, numbers, prompts and pauses. The box is laid out by its
-// tilemap: in-game the 3-line TextBoxTilemap, drawn whole; with a menu open the 2-line text area of
-// InventoryTextBoxTilemap, printed into the menu's own textbox (Layout).
+// The box is laid out by its tilemap: in-game the 3-line TextBoxTilemap, drawn whole; with a menu
+// open the 2-line text area of InventoryTextBoxTilemap, printed into the menu's own textbox (Layout).
 //
-// Text is GameText - characters rather than a ROM's character codes - and glyphs are looked up by
-// character in the merged main font (TextFont), so the box prints the engine's own text and any
-// release's strings alike. The printer itself follows the US release: the other releases' differences
-// (e.g. where the speaker's name goes) aren't ported yet.
-//
-// The original prints synchronously, waiting for vblank between steps. Here every step that waits
-// is queued as a frame operation and run from OnTick (60Hz), so the timing matches frame for frame.
-// Script-level actions (cf. ProcessScriptWord) are queued too and run in order once the box is idle.
+// The printer runs a frame at a time: from OnTick (60Hz) while the box ticks itself (the default),
+// else from whoever runs the game's frozen frames (the script and cutscene runners, through
+// GetPrinter: see SetSelfTicking). The requests below are the printer's, queued and run in order.
 class DialogueBox : public Drawable
 {
 public:
-    // The game's two textboxes (LoadTextboxTilemap, which picks by whether a menu is open)
-    enum class Layout
-    {
-        DIALOGUE, // TextBoxTilemap's 3 lines, with its frame
-        MENU,     // InventoryTextBoxTilemap's 2 lines: only the text and the continue prompt are
-                  // drawn, the frame being the menu's own textbox
-    };
-    // Where the text goes in the box (its tilemap's glyph-buffer tiles) and the continue prompt, in
-    // game pixels from the box's top left
-    struct TextArea
-    {
-        int x = 0, y = 0;
-        int columns = 0, lines = 0; // 8px columns, 16px lines
-        int arrow_x = 0, arrow_y = 0;
-    };
+    using Layout = dialogue::TextLayout;
+    using TextArea = dialogue::TextArea;
 
     DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<const AssetSource> assets,
         std::shared_ptr<const TextFont> font, std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette,
@@ -62,15 +41,27 @@ public:
 
     // Script actions, run in the order queued
     void SwitchSpeaker(uint16_t character);           // Action 6: new speaker, box cleared
+    // The speaker as PlayerTalk sets them: g_SpeakerCharId (the first item, which the speaker name
+    // code pops) and g_TalkSoundEffect (GetSpeakerSfx's, from the room's sprite), the box as it is
+    void SetSpeaker(uint16_t character, uint8_t sfx);
     void SetTextItem(unsigned int slot, uint16_t value); // Actions 0-3: names/items popped by the string
     void SetNumber(uint32_t value);                   // Action 4: value printed by the number code
     void DisplayText(uint16_t string_id);             // Print a main string, opening the box if needed
     void DisplayText(GameText text);                  // Print text written for the engine, likewise
-    void CloseTextbox();                              // Script word bit 14
+    void CloseTextbox();                              // Script word bit 14 (ClearTextbox)
+    // The box cleared, the cursor home, and shown if it wasn't (the engine's reopen: see
+    // TextPrinter::ReopenTextbox; the game's OpenTextbox is the printer's)
+    void OpenTextbox();
     void Sleep(unsigned int frames);
 
     // No script actions queued and nothing being printed
     bool IsIdle() const;
+
+    // The printer the box draws
+    dialogue::TextPrinter& GetPrinter() { return *printer; }
+    const dialogue::TextPrinter& GetPrinter() const { return *printer; }
+    // Whether OnTick runs the printer's frame (true, the default), or something else does
+    void SetSelfTicking(bool self) { self_ticking = self; }
 
     // The keys that work as the game's A, B and C buttons: going on past prompts and pauses. Z, X,
     // C, Return and Space unless set.
@@ -79,114 +70,48 @@ public:
     // on-screen buttons). Asked once a tick.
     void SetAdvanceInput(std::function<bool()> held) { advance_input = std::move(held); }
 
-    // Called with the speaker's sound effect id for each voice blip
-    void SetTalkBlipHandler(std::function<void(uint8_t)> handler) { talk_blip_handler = std::move(handler); }
+    // Called with the speaker's sound effect id for each voice blip (and the prompts' sounds)
+    void SetTalkBlipHandler(std::function<void(uint8_t)> handler) { printer->SetSoundHandler(std::move(handler)); }
 
     // The box's tilemap's size, drawn or not, in view units
     float GetWidthPixels() const;
     float GetHeightPixels() const;
-    const TextArea& GetTextArea() const { return area; }
+    const TextArea& GetTextArea() const { return printer->GetTextArea(); }
     Layout GetLayout() const { return layout; }
     void SetPosition(float x, float y) { this->x = x; this->y = y; }
+    // (M0) The game's textbox sprite mask while the in-game box is drawn (the rules'
+    // textbox_sprite_mask_y, TextBoxSprites' sprite 4: SetTextboxHInt arms masking sprites 4 and 6,
+    // which hide every later sprite on their lines, to the screen's bottom, textbox.asm:43-62): the
+    // first line no sprite shows on, in view units, the box at the view's bottom as the game's is at
+    // the screen's (screen_height, the game's: the line's distance from the bottom kept). None while
+    // no box is drawn, or in a menu's layout.
+    std::optional<float> GetSpriteMaskTop(int screen_height) const;
 
     void OnTick(unsigned int total_ticks) override;
     void Draw(SDL_Renderer* renderer) override;
 
 private:
-    // A character fetched from the string: a printable character, or a control handler code
-    struct Char
-    {
-        bool control = false;
-        char32_t value = 0;
-    };
-
-    // Work that has to happen on a particular frame
-    struct FrameOp
-    {
-        enum class Type { WAIT, PAUSE_OR_INPUT, WAIT_FOR_INPUT, CONTINUE_PROMPT,
-                          DRAW_GLYPH, SCROLL_STEP, CLEAR, SHOW, HIDE, TALK_BLIP };
-        Type type;
-        int count = 0;   // WAIT/PAUSE_OR_INPUT: frames left; prompts: wait phase; DRAW_GLYPH: rows
-        const TextFont::Glyph* glyph = nullptr;
-        int x = 0;
-        int y = 0;
-        uint8_t colour = 0;
-    };
-
-    // Script layer (scriptfuncs_interpreter.asm)
-    void LoadTextboxGraphics();
-    void ReloadTextbox();
-
-    // String printer (stringprint.asm)
-    void StartString(GameText text);
-    void PrintStep();
-    bool GetNextChar(Char& c);
-    void ProcessCharWithWrap(const Char& c);
-    void ProcessChar(const Char& c);
-    void HandleControl(uint16_t code);
-    void TalkTick(const TextFont::Glyph& glyph);
-    void DrawGlyph(const TextFont::Glyph& glyph);
-    void NewLine();
-    void InsertNewline();
-    uint16_t PopItem();
-    int GetLineHome() const { return talk_mode ? 0x11 : 0x01; }
-
-    // Frame operations
-    bool RunFrameOp(FrameOp& op, bool abc_held, bool& done);
-    void PushWait(int frames);
-    void RenderGlyph(const FrameOp& op);
-    void ScrollStep();
-    void ClearBuffer();
-    void UpdateContinueArrow();
     bool ReadABCButtons() const;
-
-    static int MeasureAdvance(const TextFont::Glyph& glyph);
     void UpdateBufferTexture(SDL_Renderer* renderer);
+    static std::unique_ptr<Texture> LoadArrow(std::shared_ptr<Graphics> graphics, const AssetSource& assets,
+                                              const char* name, const Palette& palette);
 
     std::shared_ptr<Graphics> graphics;
     std::shared_ptr<const AssetSource> assets;
-    std::shared_ptr<const TextFont> font;
     std::shared_ptr<Texture> ui_tiles;
     std::shared_ptr<Palette> palette;
-    std::unique_ptr<Texture> arrow;
+    std::unique_ptr<dialogue::TextPrinter> printer;
+    std::unique_ptr<Texture> arrow;       // DownArrowGfx: the continue prompt
+    std::unique_ptr<Texture> right_arrow; // RightArrowGfx: the Yes/No prompt's cursor
     Layout layout;
     TilemapData tilemap;
-    TextArea area;
     float x;
     float y;
     float scale;
+    bool self_ticking = true;
 
-    // Glyph buffer (g_ScreenBuffer), one palette index per pixel: 36 columns by the box's lines
-    std::vector<uint8_t> buffer;
-    int buffer_height = 0;
-    bool buffer_dirty = true;
     SDL_Texture* buffer_texture = nullptr;
 
-    // Textbox state
-    bool box_up = false;    // g_TextboxState bit 0
-    bool box_visible = false;
-    bool arrow_visible = false;
-    uint8_t arrow_blink = 0;
-
-    // Printer state
-    int cursor_x = 1;       // g_TextCursorX
-    int cursor_y = 1;       // g_TextCursorY
-    uint8_t text_colour;    // g_TextColour
-    bool talk_mode = false; // g_TextFlags bit 5 (line home $11)
-    uint8_t talk_blip_counter = 0;
-    uint8_t talk_sound_effect = 0;
-    std::array<uint16_t, 4> text_items{}; // g_CurrentTextItem, g_TextItemSlot1-3
-    unsigned int text_item_ptr = 0;
-    uint32_t numeric_value = 0;           // g_PrintNumericDwordValue
-    bool printing = false;
-    bool first_char = false;
-    GameText string;
-    std::size_t string_pos = 0;
-    std::deque<TextChar> inserted;        // g_InsertedString
-
-    std::deque<FrameOp> frame_ops;
-    std::deque<std::function<void()>> script;
-    std::function<void(uint8_t)> talk_blip_handler;
     std::vector<SDL_Scancode> advance_keys{SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE};
     std::function<bool()> advance_input;
 };

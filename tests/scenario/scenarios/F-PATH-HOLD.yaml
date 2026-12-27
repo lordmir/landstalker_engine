@@ -1,0 +1,32 @@
+# Friday on PATH_1 (FridayAnimation1: 16 moves of 6 steps from (448, 168)), frames 10 to 40 held as
+# main holds them while its text reads (RoomSession::Hold): her animation steps on them as on the
+# game's own frames (WaitUntilVBlank runs it whatever waits), landing on each point after its steps
+# (CalcFridayPathDeltas' DIVS each step), then on to FLAP at the path's end word.
+id: F-PATH-HOLD
+name: Friday's path through held frames
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+player: {x: 392, y: 392, z: 32, facing: NE}
+friday_events:
+  - {frame: 0, current: 0x51, next: 0x22}
+hold:
+  - {from: 10, to: 40}
+watch:
+  friday: true
+frames: 100
+input:
+  - {frames: 100, buttons: []}
+expect:
+  - {field: friday.current, from: 0, to: 95, equals: 0x52}
+  # The first move: 32 left and 8 down in 6 steps (-32/6 = -5, -27/5 = -5, -22/4 = -5, -17/3 = -5,
+  # -12/2 = -6, -6)
+  - {field: friday.x, from: 0, values: [443, 438, 433, 428, 422, 416]}
+  - {field: friday.y, from: 0, values: [169, 170, 171, 172, 174, 176]}
+  - {field: friday.x, from: 11, equals: 388}
+  - {field: friday.y, from: 11, equals: 205}
+  - {field: friday.stepped, from: 0, to: 96, equals: 1}
+  - {field: friday.x, from: 95, equals: 277}
+  - {field: friday.y, from: 95, equals: 166}
+  - {field: friday.current, from: 96, to: 99, equals: 0x22}
+  - {field: friday.framecount, from: 95, equals: 0x80}

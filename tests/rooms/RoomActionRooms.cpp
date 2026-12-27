@@ -316,7 +316,7 @@ namespace
                 }
                 return *r;
             };
-            RoomSession session(loader, assets->GetPhysicsRules(), assets->GetRoomMusic(), data, state, assets->GetRoomTransitions());
+            RoomSession session(loader, assets->GetPhysicsRules(), assets->GetInputPlaybackRules(), assets->GetRoomMusic(), data, state, assets->GetRoomTransitions());
             // g_BGM: the room before's track, entered with every flag clear (no silence)
             const std::optional<RoomGraphics>& before = tree_music ? tree_warp_room : other_room;
             if (before)

@@ -842,6 +842,7 @@ namespace
         rules.max_health = 0x3FF;
         rules.flags_set = {0x13B};
         rules.flag_bytes = {{0x3B, 0x03}};
+        rules.intro_end.cutscenes = {274, 275};
         rules.intro_end.consume_item = 29;
         rules.intro_end.location = {148, {0x20, 0x26, 8, 8, 0x90, Facing::SOUTH_WEST}};
         rules.intro_end.flags_cleared = {0x13B};

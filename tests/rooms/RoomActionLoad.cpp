@@ -18,6 +18,7 @@
 //   stopped before its end too; a game load doesn't.
 // Needs no ROM or archive: the rules and rooms are fixtures of the test. Exits 1 if a check fails.
 #include "../collision/Check.h"
+#include "../collision/PlaybackFixture.h"
 
 #include "RoomActionFiles.h"
 #include "RoomSession.h"
@@ -127,6 +128,7 @@ namespace
         mimic.enemy_stats = EntityType::EnemyStats{0xFF, MIMIC_ATTACK, 0, 0, 0, 0};
         (*types)[MIMIC_TYPE] = mimic;
         auto rules = std::make_shared<EntitySpawnRules>();
+        rules->enemy_stats = {0xFF, 7, 0x7F, 8}; // combat.yaml's enemy_stats: GetEnemyStats' decode
         rules->first_item_type = 0xC0;
         rules->item_sprite = 2;
         rules->item_limit_exempt_room = 0xFFFF;
@@ -185,7 +187,7 @@ namespace
         RoomSession session;
         Session(std::shared_ptr<const RoomAct::RoomActionList> actions, RoomGraphics room = MakeRoom(),
                 RoomSession::EnterMode mode = RoomSession::EnterMode::GAME)
-            : session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), RoomMusic{}, MakeEntityData(fixture, std::move(actions)),
+            : session([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeEntityData(fixture, std::move(actions)),
                       state)
         {
             session.Enter(MakeRoom(BEFORE), PLAYER, RoomSession::EnterMode::DEBUG_RELOAD);

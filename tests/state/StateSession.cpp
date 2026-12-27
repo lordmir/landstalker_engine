@@ -8,6 +8,7 @@
 // is hidden by the items and every flag is clear. Needs no ROM or archive: the rules and rooms here
 // are fixtures of the test, made up where the game's values don't matter.
 #include "../collision/Check.h"
+#include "../collision/PlaybackFixture.h"
 
 #include "RoomSession.h"
 #include "SoundIds.h"
@@ -151,7 +152,7 @@ namespace
 
     RoomSession MakeSession(std::shared_ptr<GameState> state)
     {
-        return RoomSession([](uint16_t index) { return MakeRoom(index, OVERWORLD); }, MakePhysics(), MUSIC, MakeEntityData(),
+        return RoomSession([](uint16_t index) { return MakeRoom(index, OVERWORLD); }, MakePhysics(), MakeInputPlayback(), MUSIC, MakeEntityData(),
                            std::move(state));
     }
 
@@ -446,7 +447,7 @@ namespace
         {
             RoomSession session([sold_flag, life_stocks, unsold_room](uint16_t index) {
                 return sold_flag ? MakeRoom(index, OVERWORLD) : unsold_room(index, OVERWORLD, life_stocks);
-            }, MakePhysics(), MUSIC, MakeEntityData(), std::move(state));
+            }, MakePhysics(), MakeInputPlayback(), MUSIC, MakeEntityData(), std::move(state));
             session.SetLoadFrames(17);
             return session;
         };

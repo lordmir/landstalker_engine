@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -81,6 +82,21 @@ public:
     // FlagsRoomReads); throws std::out_of_range for an id the program doesn't have.
     std::vector<uint16_t> GetScriptFlags(std::size_t id) const;
 
+    // A static walk of the records from offset `from` on, as a script that never waits would run
+    // them: each record's step decides (step), a goto goes to its target, any other record on to
+    // the next (falling at a script's end into the next script's bytes, as the game's do). It ends
+    // at the record a step said RELEASE or STOP at (RELEASES, STOPS), out of the program (STOPS, at
+    // the offset left to), or at the first record it comes to again (CYCLES: at is that record,
+    // where the cycle goes back to). For the controller playback's softlock guard (PlaybackGuard).
+    enum class WalkStep : uint8_t { GO, RELEASE, STOP };
+    enum class WalkEnd : uint8_t { RELEASES, STOPS, CYCLES };
+    struct WalkResult
+    {
+        WalkEnd end = WalkEnd::STOPS;
+        uint32_t at = 0;
+    };
+    WalkResult Walk(uint32_t from, const std::function<WalkStep(uint32_t at)>& step) const;
+
 private:
     std::vector<uint8_t> bytes;
     std::vector<uint32_t> starts;  // By script
@@ -127,6 +143,10 @@ struct BehaviourData
     Cond::ConditionSet conditions = {};
     // type's position in enemy_ai_types, or nullopt if it has no enemy AI
     std::optional<std::size_t> FindEnemyAi(uint16_t type) const;
+    // The pair of AI routines each enemy AI type runs, by name (enemy_ai.yaml's routines: the stock
+    // routines' labels, EnemyAI_<name>_A and _B, SpriteData::GetEnemyAiRoutines), one per
+    // enemy_ai_types entry (last, so that the tests' aggregates may leave it out)
+    std::vector<std::string> enemy_ai_routines = {};
 };
 
 #endif // _BEHAVIOUR_PROGRAM_H_

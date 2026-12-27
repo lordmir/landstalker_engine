@@ -1,6 +1,7 @@
 #include "RoomActionFiles.h"
 
 #include "ConditionFiles.h"
+#include "script/ScriptLibrary.h"
 
 #include <landstalker/rooms/RoomActions.h>
 
@@ -69,6 +70,35 @@ RoomAct::RoomActionList Read(const std::string& text, const std::vector<std::str
     }
     RoomAct::Index(out);
     return out;
+}
+
+void CheckLua(const RoomAct::RoomActionList& list, const script::ScriptLibrary* scripts)
+{
+    std::vector<script::RoomActionText> texts;
+    for (const RoomAct::Entry& entry : list.entries)
+    {
+        if (entry.lua)
+        {
+            texts.push_back({entry.where, entry.name.empty() ? entry.where : entry.name, *entry.lua});
+        }
+    }
+    // All in one scratch Lua state
+    const script::ScriptLibrary defaults;
+    const std::vector<script::Problem> problems =
+        texts.empty() ? std::vector<script::Problem>{} : script::CheckLuaRoomActions(scripts ? *scripts : defaults, texts);
+    std::string text;
+    for (std::size_t n = 0; n < problems.size(); ++n)
+    {
+        if (n == 0 || problems[n].where != problems[n - 1].where)
+        {
+            text += (text.empty() ? "" : "\n") + problems[n].where + " (Lua) can't run:";
+        }
+        text += "\n" + problems[n].Text();
+    }
+    if (!text.empty())
+    {
+        throw std::runtime_error(text);
+    }
 }
 
 } // namespace RoomActionFiles

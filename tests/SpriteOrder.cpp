@@ -3,6 +3,7 @@
 // (spriterender.asm), the boxes' (_overlapOrderFix) and then what stands on what (_riderOrderFix).
 // Needs no ROM or archive.
 #include "Check.h"
+#include "PlaybackFixture.h"
 #include "RoomSession.h"
 #include "SpriteOrder.h"
 
@@ -458,7 +459,7 @@ namespace
         crate.type = CRATE_TYPE;
         crate.position = EntityPosition{16, 16};
         room.entities.push_back(crate);
-        RoomSession session([&](uint16_t) { return room; }, MakePhysics(), RoomMusic{}, MakeEntityData());
+        RoomSession session([&](uint16_t) { return room; }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeEntityData());
         // As on an elevator arrival, the player's feet start inside the new sprite.
         // The room load puts them on top before the first tick finds their support.
         session.Enter(room, EntityPosition{16, 16, 8, 8, 0});
@@ -601,7 +602,7 @@ namespace
     void CheckLayoutDirtyListing(int c_x, uint16_t c_script, bool parks, int turns_wanted, const char* name)
     {
         const RoomGraphics room = MakeTurnRoom(c_x, c_script);
-        RoomSession session([&](uint16_t) { return room; }, MakePhysics(), RoomMusic{}, MakeTurnData());
+        RoomSession session([&](uint16_t) { return room; }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeTurnData());
         session.Enter(room, TURN_PLAYER);
         // (MoveSpriteOffscreen: the box's x high byte $7F)
         const auto c_start = static_cast<uint16_t>(c_x * 16 + 1);
@@ -660,7 +661,7 @@ namespace
         for (const bool sf_hidden : {true, false})
         {
             const RoomGraphics room = MakeTurnRoom(40, sf_hidden ? HIDDEN_TURN : INVISIBLE_TURN);
-            RoomSession session([&](uint16_t) { return room; }, MakePhysics(), RoomMusic{}, MakeTurnData());
+            RoomSession session([&](uint16_t) { return room; }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeTurnData());
             session.Enter(room, TURN_PLAYER);
             const auto& c = session.GetEntities().GetEntities()[2];
             uint8_t facing = session.GetBodies()[3].facing;

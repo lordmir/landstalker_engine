@@ -1,0 +1,34 @@
+# CB5: confusion (g_PlayerStatus bit 1). HandleDirectionalInput ORs (status & 2) << 3 into the pad's
+# directions (playermovement.asm:101-106, unless g_ControllerPlayback runs), picking the confused
+# half of HandleDirectionalControl's bra.w table: down+left goes up+right's way, up+right down+left's,
+# up down's, left right's, down+right up+left's (the archive's combat.yaml status.confusion, read
+# from the table's targets: [0, 2, 1, 0, 8, 10, 9, 0, 4, 6, 5, 0, 0, 0, 0, 0]). The same walk as the
+# reversed pad, frame for frame. The icon: ConfusionAnim's frames (4-7), the counter stepped twice by
+# the room load. Both sides (the model's own dispatch, by the code's indices).
+id: S-CB5-4-confusion
+name: Confusion turns the pad around
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+player: {x: 392, y: 448, z: 32, facing: SW}
+status: 2
+watch:
+  status: true
+frames: 50
+input:
+  - {frames: 10, buttons: [down, left]}
+  - {frames: 10, buttons: [up, right]}
+  - {frames: 10, buttons: [up]}
+  - {frames: 10, buttons: [left]}
+  - {frames: 10, buttons: [down, right]}
+expect:
+  - {field: player.cy, from: 0, values: [446, 444, 442]}
+  - {field: player.facing, from: 0, to: 9, equals: 0}
+  - {field: player.cy, from: 9, values: [428, 430, 432]}
+  - {field: player.facing, from: 10, to: 29, equals: 128}
+  - {field: player.cy, from: 29, values: [468, 466, 464]}
+  - {field: player.facing, from: 30, to: 39, equals: 0}
+  - {field: player.facing, from: 41, to: 49, equals: 64}
+  - {field: player.cx, from: 49, equals: 410}
+  - {field: status.icon_shown, from: 0, values: [4, 4, 4, 4, 4, 4, 5]}
+  - {field: status, from: 0, to: 49, equals: 2}

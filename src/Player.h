@@ -1,12 +1,16 @@
 #ifndef _PLAYER_H_
 #define _PLAYER_H_
 
+#include "ControllerPlayback.h"
 #include "EntityPlacement.h"
+#include "InputPlaybackRules.h"
 #include "PhysicsRules.h"
 #include "PlayerAnimation.h"
+#include "PlayerControl.h"
 #include "RoomExits.h"
 #include "SpriteCollision.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -39,6 +43,9 @@ struct FloorEvent
         CLIMB,    // Up a ladder (types $0B and $0C) past the room's top, into the room above: fades
         // Riding a sprite past the room's top (type $0F, and a pit or ladder not stood on): as CLIMB
         ELEVATOR,
+        // The debug menu's map warp or flags' reload (MapMenuEnter, FlagMenuEnter): LoadRoom_0's
+        // mode 0, as a door's, but the player's sub-positions kept on the arrival cell; no sound
+        DEBUG_WARP,
     };
     Kind kind = Kind::DOOR;
     // The door's graphic, if the doorway has one: foreground blocks to clear (cells of
@@ -79,7 +86,7 @@ struct FloorEvent
 // and Animate (see RoomSession). When BeginTick starts a room change, the game does it all (the
 // fades, and loading the room, see Arrive) before the rest of the frame, which then runs in the new
 // room: so the rest waits until then.
-class Player
+class Player : public PlayerControl
 {
 public:
     // What the game keeps about the player's movement, as it keeps it, for tests
@@ -105,11 +112,6 @@ public:
         // straight back. The floor that starts a room change sets it to the cell they're in.
         uint16_t ground = 0;
         uint16_t previous_ground = 0;
-        // Buttons held for the player, whatever the joypad says, and for how many more frames,
-        // counting this one (g_ControllerPlayback): how a doorway walks them through. 0 and 0 is none.
-        uint8_t playback_buttons = 0;
-        uint8_t playback_timer = 0;
-        bool locked = false;     // The last frame's buttons were the held ones, not the joypad's
         // A door turned them round in the room's other axis (STATUS_FLIP_DIR): until they next
         // walk by themselves, a single direction on the joypad turns them along the other axis
         bool flip = false;
@@ -118,8 +120,9 @@ public:
         bool collided = false;
     };
 
-    // Their size, height, gravity and collision are physics' (copied)
-    explicit Player(const PhysicsRules& physics);
+    // Their size, height, gravity and collision are physics' (copied); the buttons played for them
+    // (the doors' walks, a lock...) playback's table, and its uses the doors' (copied: GetPlayback)
+    Player(const PhysicsRules& physics, const InputPlaybackRules& playback);
 
     // Stand the player in a room (see FindPlayerStart), as if they'd arrived there: so not on a
     // stairway's cell, nor sent on by a warp pad they're on, and not being walked through a door
@@ -151,8 +154,8 @@ public:
     // FollowSupportZ, FollowSupportXY, Animate
     void EndTick(const Joypad& pad);
     // The frame's controls (GameLoop :25-:30, gameloop.asm): what they did is cleared (but
-    // climbing), the joypad read (or the buttons held for them), and they fall or jump. This frame's
-    // hit is cleared first. ReadControls, then JumpOrFall.
+    // climbing), the joypad read (or the buttons held for them), and they fall or jump.
+    // ReadControls, then JumpOrFall.
     void RunControls(const Joypad& pad);
     // Its first part, to ProcessControlScript (:25-:26): the buttons the frame reads, the joypad's
     // or the ones held for them (where the game looks for Start: CheckForMenuOpen, :27)
@@ -160,6 +163,10 @@ public:
     // The frame reads no buttons after all (the menu was open: CheckForMenuOpen clears
     // g_Controller1State as it closes)
     void ClearControls();
+    // Whether the last ReadControls read the pad (ProcessControlScript's UpdateControllerInputs: no
+    // buttons played, or a sequence's end reached on that frame, and the input not locked by
+    // g_PlayerAnimation), which adds the reads' entropy into g_RNG (ControllerEntropy: the caller's)
+    bool ReadPad() const { return pad_read; }
     // Its second part: they fall or jump for those buttons (ProcessJumpAndFall, :30)
     void JumpOrFall();
     // Their walk for those buttons (HandleDirectionalInput, :32): whether they overlap a sprite, then
@@ -193,11 +200,116 @@ public:
     bool IsHighPriority() const;
     // Which of their sprite's frames to show
     const SpritePose& GetPose() const;
+    // The sword's attack poses (the archive's, ActionRules::SwordPose)
+    void SetAttackPose(const PlayerAnimation::AttackPose& pose) { animation.SetAttackPose(pose); }
+    // The damage pose (combat.yaml's, PlayerAnimation::SetDamagePose)
+    void SetDamagePose(std::size_t away, std::size_t towards) { animation.SetDamagePose(away, towards); }
+    // g_CarryPhase as the walk's animation reads it (PlayerAnimation::SetCarryPhase): set by the
+    // caller before Animate
+    void SetCarryPhase(uint8_t phase, uint8_t walk_end) { animation.SetCarryPhase(phase, walk_end); }
     const State& GetState() const;
-    // g_ControllerPlayback as the game's word: the buttons held for the player high, the frames
-    // left low; and written as a room's load writes it (a room action's playback write)
-    uint16_t GetPlaybackWord() const { return static_cast<uint16_t>(state.playback_buttons << 8 | state.playback_timer); }
-    void SetPlaybackWord(uint16_t word) { PlayBack(static_cast<uint8_t>(word >> 8), static_cast<uint8_t>(word)); }
+    // The buttons played for them, whatever the joypad says (g_ControllerPlayback,
+    // g_InputPlaybackAddr): a door's walk through, a lock, a script's walk. Enter stops it (a new game
+    // or a load: InitLoadGameState), Arrive keeps it (every other room change); only ReadControls
+    // plays it, so a frame that doesn't run (text, a fade, the menu) leaves it as it is.
+    ControllerPlayback& GetPlayback() { return playback; }
+    const ControllerPlayback& GetPlayback() const { return playback; }
+    // g_ControllerPlayback as the game's word: the buttons played high, the timer low; and written
+    // as a room's load writes it (a room action's write: the offset kept)
+    uint16_t GetPlaybackWord() const { return playback.Word(); }
+    void SetPlaybackWord(uint16_t word, ControllerPlayback::Owner::Kind by = ControllerPlayback::Owner::Kind::ROOM)
+    {
+        playback.SetWord(word, {by});
+    }
+    // What they do cleared, climbing too (EB_LockPlayerInput's clr.w Player_Action), their body's
+    // copy with it
+    void ClearAction();
+    // PlayerControl's, for the behaviour commands: Player_Action (State::action), and
+    // EB_RotatePlayer's facing and idle pose (their body's, GetSprites()[0], is the caller's)
+    uint16_t& Action() override { return state.action; }
+    // Player_HitBoxZEnd, the top of their box (State::head), their body's with it: the carry's
+    // writes (CheckPickUpEntity's add.w Height, the put-down's sub.w, the throw's sub.b, EB_Item's
+    // subi.w)
+    void SetHead(uint16_t head);
+    // HandleJump starts no jump while something is being picked up (0 < g_CarryPhase < held: bcs
+    // _jumpDone, before the latch's test): set by the caller before JumpOrFall
+    void SetJumpBlocked(bool blocked) { jump_blocked = blocked; }
+    // What combat keeps that the player's code reads, set by the caller at each frame's start: the
+    // hurt timer runs (g_PlayerHurtTimer non-zero: the walk's clip tests only what isn't hostile,
+    // _xxHurtPush, and the damage floors queue nothing), and the boots worn (g_EquippedBoots, 0
+    // none: what blocks a damage floor)
+    void SetCombatGates(bool hurt_timer_running, uint16_t boots)
+    {
+        hurt = hurt_timer_running;
+        boots_worn = boots;
+    }
+    // Player_InteractFlags' IF_HURT, IF_NO_ROTATE and IF_NO_DRAW into their body (GetSprites()[0]),
+    // as combat keeps them (GameState::Transient::Combat): set by the caller at each frame's start
+    // and after ProcessPlayerDamage. IF_NO_ROTATE also freezes the pose (UpdatePlayerSpriteFrame's
+    // btst: only PrevAction is written).
+    void SetCombatFlags(bool hurt_flag, bool no_rotate, bool no_draw);
+    // ProcessPlayerDamage's writes: the facing a directed hit turns them to (RotationAndSize's top
+    // bits only: the pose is the animation's), and ACTBH_DAMAGE into Player_Action
+    void SetFacing(Facing facing);
+    void AddAction(uint16_t bits);
+    // PlayerDeath's clr.b g_PlayerStatus: its movement bits too (STATUS_COLLIDED, STATUS_FLIP_DIR:
+    // State::collided and flip)
+    void ClearMovementStatus() override
+    {
+        state.collided = false;
+        state.flip = false;
+    }
+    std::function<void()> SaveMovementStatus() override
+    {
+        return [this, collided = state.collided, flip = state.flip]() {
+            state.collided = collided;
+            state.flip = flip;
+        };
+    }
+    // (CB9) A drain's clr.b AnimPhase(a5) on the player (PlayerAnimation's count)
+    void SetAnimPhase(uint8_t phase) override { animation.SetPhase(phase); }
+    std::function<void()> SaveAnimPhase() override
+    {
+        return [this, phase = animation.GetPhase()]() { animation.SetPhase(phase); };
+    }
+    // _liveInput's lock (gameloop.asm:94-95, 104-106): while g_PlayerAnimation isn't 0 (the collapse,
+    // combat/Faint.h) and no buttons are played, the frame reads none (clr.b g_Controller1State).
+    // Set by the caller at each frame's start, as SetCombatFlags.
+    void SetInputLocked(bool locked) { input_locked = locked; }
+    // The status effects' hold on the pad (combat/Status.h), set by the caller at each frame's start
+    // as SetInputLocked: paralysed, the live pad's buttons but START are dropped (_liveInput's
+    // andi.b #CTRLBF_START, gameloop.asm:97-99); confused (a table: status.confusion), the walk's
+    // directions are those the table gives (HandleDirectionalControl's confused half), unless
+    // buttons are played (HandleDirectionalInput's tst.w g_ControllerPlayback). Neither: none.
+    void SetStatusInput(bool paralysed, const std::array<uint8_t, 16>* confusion)
+    {
+        status_paralysed = paralysed;
+        status_confusion = confusion ? std::optional<std::array<uint8_t, 16>>(*confusion) : std::nullopt;
+    }
+    // LoadPlayerSpecialAnimation's writes: AnimationIndex / 4 and AnimationFrame / 4 (the flip
+    // kept), and the revive's SetPlayerIdlePose (by the facing)
+    void SetSpecialPose(std::size_t animation_index, std::size_t animation_frame) { animation.SetPose(animation_index, animation_frame); }
+    void SetIdlePose() { animation.SetIdlePose(position.facing); }
+    // A cutscene's writes (dialogueactions.asm): the idle pose of a facing (SetSpriteRotationAnimFlags
+    // on the player, its facing left as it is), the cell, sub-positions and z as the struct's bytes
+    // say (their body worked out again: CalcSpriteHitbox), and the ground word from the heightmap
+    // under them (Player_GroundHeight from Player_HeightmapOffset)
+    void SetIdlePose(Facing facing) { animation.SetIdlePose(facing); }
+    void SetPosition(const EntityPosition& place);
+    void RefreshGround();
+    void Rotate(uint8_t facing) override;
+    std::function<void()> SaveRotation() override;
+    // The pad as the frame's ProcessControlScript left it (g_Controller1State: the joypad's, or the
+    // buttons played; the bits of controls.inc's CTRLBF_*)
+    uint8_t GetControls() const;
+    // A joypad's buttons as those bits
+    static uint8_t PadBits(const Joypad& pad);
+    // The same, to change (ProcessActionButton's clr.b and andi.b #CTRLBF_AC on g_Controller1State,
+    // between the jump at :30 and the walk at :32)
+    Joypad& FramePad() { return frame_pad; }
+    // Buttons are being played for them (g_ControllerPlayback non-zero), as the action button's
+    // masks test it (_eatAC, SwordSwing)
+    bool IsPlaybackActive() const { return playback.Active(); }
 
     // The sprites the player moves among, as the game's sprite table has them (see SpriteCollision):
     // element 0 is the player's body, which they keep in step with where they are and which they
@@ -207,8 +319,11 @@ public:
     void AddRoomSprite(const SpriteBody& sprite, std::optional<uint8_t> overlap_parking_sprite = std::nullopt);
     SpriteList& GetSprites();
     const SpriteList& GetSprites() const;
-    // This frame's contact hit on them (g_PlayerPendingHit, Player_AttackStrength): queued by their
-    // steps into hostile sprites, and by the room's sprites' steps
+    // Their pending contact hit (g_PlayerPendingHit, Player_AttackStrength): queued by their steps
+    // into hostile sprites, and by the room's sprites' steps. It stays, from frame to frame and room
+    // to room, until what takes it clears it (in the game: ProcessPlayerDamage, PlayerDeath, a
+    // cutscene and a game's load; RoomSession keeps it as the game state's, see GameState::
+    // Transient::Combat): nothing here does.
     PendingHit& GetPendingHit();
     const PendingHit& GetPendingHit() const;
     const CollisionRules& GetRules() const;
@@ -217,8 +332,6 @@ public:
     static constexpr int WALK_SPEED = 2;
 
 private:
-    // Hold buttons for the player for timer frames, counting this one (PlaybackInput)
-    void PlayBack(uint8_t buttons, uint8_t timer);
     // The joypad, or the buttons held for the player (ProcessControlScript)
     Joypad ReadButtons(const Joypad& pad);
     // Through a doorway (_doorEnter)
@@ -286,6 +399,18 @@ private:
     SpriteList sprites;
     PendingHit hit;
     Joypad frame_pad; // The buttons RunControls read, for RunMovement
+    bool jump_blocked = false; // SetJumpBlocked
+    bool hurt = false;         // SetCombatGates
+    bool input_locked = false; // SetInputLocked
+    bool pad_read = false;     // ReadPad
+    bool status_paralysed = false;                          // SetStatusInput
+    std::optional<std::array<uint8_t, 16>> status_confusion; //   (none: not confused)
+    uint16_t boots_worn = 0;
+    ControllerPlayback playback;
+    InputPlaybackRules::Ways door_walks; // The sequences the doors play (uses.doors)
+    uint8_t door_warp_timer = 0;         // The timer byte FLOOR_DOOR warps at (uses.door_warp_timer)
+    // The damage floors' (PhysicsRules::spikes_damage, swamp_damage and lava_damage)
+    std::array<PhysicsRules::FloorDamage, 3> damage_floors{};
     // FollowSupportXY's step (ACTBH_RIDING), and whether what carries them is on a raft track (its
     // GroundHeight's bit 12)
     bool riding = false;

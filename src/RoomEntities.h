@@ -1,11 +1,13 @@
 #ifndef _ROOM_ENTITIES_H_
 #define _ROOM_ENTITIES_H_
 
+#include "ActionRules.h"
 #include "BehaviourProgram.h"
 #include "EntityBehaviours.h"
 #include "EntityPlacement.h"
 #include "EntityTypes.h"
 #include "RoomGraphics.h"
+#include "ShopRecord.h"
 #include "SpawnRecord.h"
 #include "SpriteCollision.h"
 #include "SpriteGraphics.h"
@@ -18,6 +20,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -76,6 +79,14 @@ public:
         std::vector<EntityBehaviours::ExtraBinding> extra_bindings;
         // The room actions (AssetSource::GetRoomActions): null, none run (RoomSession)
         std::shared_ptr<const RoomAct::RoomActionList> room_actions;
+        // The action button's code values (AssetSource::GetActionRules): the chests' refill room
+        // read here, the rest by PlayerActions; null, no action button (and no refill). And each
+        // room's characters (AssetSource::GetRoomCharacters), which talking reads.
+        std::shared_ptr<const ActionRules> actions;
+        std::function<std::optional<std::vector<uint16_t>>(uint16_t room)> room_characters;
+        // Each room's ShopScript record (AssetSource::GetShopRecord), which the shop events read by
+        // the original room; no function, none
+        std::function<std::optional<ShopRecord>(uint16_t room)> room_shop;
     };
 
     struct Entity
@@ -123,7 +134,8 @@ public:
         bool no_rotate = false;
         // Its idle pose is in the second bank (CombatFlags bit 6, CF_ALT_ANIM_BANK): set for the
         // sprites given an ambush pose (_initAmbush, loadroomsprites.asm), which are the spawn rules'
-        // poses that don't flip with facing
+        // poses that don't flip with facing; then the body's each frame (Sync: CB9's ambushers set
+        // and clear it)
         bool alt_bank = false;
         // What it did this frame (QueuedAction: walking, falling, jumping, or nothing), and in the
         // last (PrevAction)
@@ -145,6 +157,9 @@ public:
         // Walking backwards (CombatFlags' CF_WALK_BACKWARDS): its walk cycle counts down, and its
         // walk and jump poses show its facing turned round
         bool walk_backwards = false;
+        // (CB12A) UpdateSpriteFrame poses it (AnimCtrl's low 7 bits not 0: SpriteBody::anim_ctrl, the
+        // body's each frame); else its pose stays as written and its mark is cleared (_clrForce)
+        bool animates = true;
     };
 
     // A palette of an entity's own, for SpritePaletteRef::Own(key): GetPalettes()[key]. undarkened
@@ -184,10 +199,13 @@ public:
     std::vector<SpawnRecord>& GetRecords() { return records; }
     const std::vector<SpawnRecord>& GetRecords() const { return records; }
     // A game frame (UpdateFrames, UpdateSpriteFrame): each entity's pose for what it did this frame
-    // (Sync), and the idle and walk cycles step on; then LoadSprites' clearing of the pose marks,
-    // which reads the bodies (the player's, then the entities': see frame_dirty). Whether any
-    // entity's pose changed.
-    bool OnTick(const SpriteList& bodies);
+    // (Sync), and the idle and walk cycles step on (AnimPhase, written back to its body, and a hurt
+    // one's flicker, IF_NO_DRAW); then LoadSprites' clearing of the pose marks, which reads the
+    // bodies (the player's, then the entities': see frame_dirty). Whether any entity's pose changed.
+    // previous: each body's PrevAction as it was before the frame's UpdateSpriteFrame took QueuedAction
+    // into it (enemy AI may have written it: a stance's forced frame), by the bodies' index, for the
+    // pick-up pose (QueuedAction's low byte $FF), which clears the body's PrevAction
+    bool OnTick(SpriteList& bodies, const std::vector<uint16_t>* previous = nullptr);
 
     // An entity's body from its record as the room's load left it, for the collision routines
     // (SpriteCollision): its box, flags, gravity, facing, speed and what touching it costs, at its
@@ -222,7 +240,82 @@ public:
     // towards it unless it keeps to one orientation, mirrored by its facing unless its sprite keeps
     // to one orientation, frame 0; or its ambush pose, its flip as it was). Not the ghost's spawn
     // pose, which only spawning sets. After the frame's Sync.
-    void SetRotationPose(std::size_t index);
+    // facing: the one to pose it for instead of its own (a cutscene's d1), which it keeps
+    void SetRotationPose(std::size_t index, std::optional<Facing> facing = std::nullopt);
+    // Pose it as the action button's code does (AnimationIndex, AnimationFrame, TS_HFLIP, then
+    // AC_FRAME_DIRTY: a chest's lid, a talker turned to the player): shown as it is until its own
+    // animation moves it on. With a facing (RotationAndSize's top bits), the entity's too: the
+    // body's turned, and the frame stops before the Sync that would copy it
+    void SetPose(std::size_t index, const SpritePose& pose, std::optional<uint8_t> facing = std::nullopt);
+    // (CB12A) SetSpriteRotationAnimFlags (loadroomsprites.asm:283-326) as enemy AI calls it, with d1
+    // facing way and IF_NO_ROTATE no_rotate as the AI has them then, from the pose from: the pose
+    // (SetRotationPose's), and whether it is the sprite's ambush pose (_initAmbush, which also sets
+    // AIState and CombatFlags: the caller's). Nothing changes here.
+    std::pair<SpritePose, bool> RotationPoseFor(std::size_t index, Facing way, bool no_rotate, const SpritePose& from) const;
+    // (CB12A) Enemy AI wrote the entity's pose (AnimationIndex, AnimationFrame, TS_HFLIP: Mir's cast,
+    // its hover's facing pose), after the frame's Sync: as the AI left it, its mark as it is (the
+    // frame's update, after, may still reset it)
+    void SetAiPose(std::size_t index, const SpritePose& pose);
+    // (CB7) ProcessDeadEnemies' _dropCommon turned the entity into a drop (an item box or a money
+    // bag: body's graphic, size and height): drawn with its new SpriteGraphic's sheet
+    // (RF_LAYOUT_DIRTY reloads its tiles), in palette line 2 (TileSource's TS_PAL_HI: the
+    // player's), AnimationIndex and AnimationFrame 0, AnimFlags its new sheet's
+    // (LookupSpriteAnimFlags), IF_NO_ROTATE, its pose marked (AC_FRAME_DIRTY)
+    void BecomeLoot(std::size_t index, const SpriteBody& body);
+    // (CB10) InitSpawnedSprite's lookups for a type (EntityBehaviours::SpawnHooks::look):
+    // LookupSpriteGfxIndex's graphic (its entity type's sprite), GetSpriteDims' size and height
+    // (the sprite's sheet's; 0 without one); none for a type entities.yaml hasn't
+    std::optional<EntityBehaviours::SpawnLook> LookUpSpawn(uint16_t type) const;
+    // A sprite enemy AI spawned in slot index (EntityBehaviours::AiSpawnProjectile), as its body
+    // stands: appended past the room's entities (index GetEntities().size()) or over a despawned
+    // one. Drawn with its SpriteGraphic's sheet, in the palette its type has in line (its
+    // TileSource's: spawn.projectile_tiles), posed for its facing (SetSpriteRotationAnimFlags),
+    // its record the type and line (a default one otherwise).
+    void Spawned(std::size_t index, uint16_t type, int line, const SpriteBody& body, const RoomGraphics& room);
+    // (CB13) A cutscene's retype of entity index (CSA_0031's and CSA_0032's _fahlApplySprite): its type
+    // now type (SpriteType: the Dialogue word's low byte, its high bits kept), drawn with its body's
+    // SpriteGraphic's sheet (LoadSprites with RF_LAYOUT_DIRTY), its size and height the body's
+    // (GetSpriteDims), AnimFlags its sheet's (LookupSpriteAnimFlags), posed for its facing
+    // (SetSpriteRotationAnimFlags: the ambushes' poses too), in the palette its new type has in its
+    // line (GetSpritePalette); its record's type, graphic, size and height the same
+    void Retyped(std::size_t index, uint8_t type, const SpriteBody& body, const RoomGraphics& room);
+    // A slot as it stands (its entity and record), for a spawn's undo; none past the end
+    struct Slot
+    {
+        Entity entity;
+        SpawnRecord record;
+    };
+    std::optional<Slot> GetSlot(std::size_t index) const;
+    // The undo of Spawned: the slot put back as it was, or (none) the appended one gone
+    void Unspawn(std::size_t index, const std::optional<Slot>& was);
+    // (EB fix-up) CheckRespawnGhost's restore of entity index (EntityBehaviours::SpawnHooks::
+    // respawned): a slot a spawn took (Spawned over it) is the one the room placed again, its entity
+    // and record as they were before the first spawn over it (the game's Init* fields: its graphic,
+    // type and palette line); nothing for a slot no spawn took
+    void Respawned(std::size_t index);
+    // LoadProjectilePalette's colours (CRAM line 3's 8-9 and line 1's 13-14), which every entity
+    // drawn in either line shows from now on until the room's next load; none: the room's own
+    void SetProjectilePalette(const std::optional<std::array<uint16_t, 2>>& colours);
+    // (CB11) A cutscene's writes to line 1's colours 13-14 (CSA_00E3's: base and active), over
+    // LoadProjectilePalette's, until the room's next load; none: as they were
+    void SetLine1Colours(const std::optional<std::array<uint16_t, 2>>& colours);
+    // (CB12B) LoadPal3Low's colours (ProjectilePalette2: line 3's 2-5, base and active), which every
+    // entity drawn in line 3 shows from now on until the room's next load; none: as they were
+    void SetLine3Low(const std::optional<std::array<uint16_t, 4>>& colours);
+    const std::optional<std::array<uint16_t, 4>>& GetLine3Low() const { return line3_low; }
+    // (CB12B) Entity index's palette line (its record's: TileSource bits 13-14), and an enemy AI's
+    // write of it (TileSource: Nole's and Zak's axes), its colours its type's in that line
+    // (GetSpritePalette's)
+    int GetLine(std::size_t index) const;
+    void SetLine(std::size_t index, int line, const RoomGraphics& room);
+    // The colours the player's burn overlay is drawn in (its tiles' line, 1): line 1 as the room's
+    // entities on it load it (the first one's), with LoadProjectilePalette's colours in 13-14;
+    // the player's line if no palette of the entities' own is there
+    SpritePaletteRef GetBurnPalette() const { return burn_palette.value_or(SpritePaletteRef::Player()); }
+    // The chests the last Spawn found opened in the refill room (ActionRules::Chest::refill_room:
+    // LookupSpriteGfxIndex's bclr, loadroomsprites.asm:261-264), their indices: the caller clears
+    // their opened flags, as the game does there (the state is Spawn's to read only)
+    const std::vector<uint8_t>& RefilledChests() const { return refilled_chests; }
 
     // Whether the last Reset met a Life Stock in a room with no sold flag, with the maximum health
     // below the spawn rules' limit (GameRules::ItemHides::life_stock_without_flag): the item stays
@@ -246,6 +339,10 @@ private:
     // or its spawn rules' pose (the ambushes', and the ghost's InitSpritePositions sets after it)
     SpritePose GetRotationPose(const SpriteSheet& sheet, uint8_t sprite, Facing facing, bool no_rotate) const;
     SpritePaletteRef GetPalette(const RoomEntity& placed, const EntityType& type, const RoomGraphics& room);
+    // A palette of the entities' own: the key of an equal one, or of this one added
+    SpritePaletteRef OwnPalette(const Palette& palette);
+    // The projectile's colours (glow) on entity index's palette, if it is in line 1 or 3
+    void ApplyProjectilePalette(std::size_t index);
     // A room action's retype (SpawnRecord::layout_dirty): the sheet, palette, size and height
     // from the record
     void Retype(std::size_t index, const RoomGraphics& room);
@@ -254,8 +351,19 @@ private:
 
     Data data;
     std::vector<Entity> entities;
+    std::vector<uint8_t> refilled_chests;
     std::vector<SpawnRecord> records;
     std::vector<Palette> palettes;
+    // (CB10) LoadProjectilePalette's colours since the room's load, and each entity's palette
+    // without them (by index; none: as it is)
+    std::optional<std::array<uint16_t, 2>> projectile_palette;
+    std::vector<std::optional<SpritePaletteRef>> unglowed;
+    // (EB fix-up) Each slot as it was before the first spawn over it since the room loaded (by
+    // index; none: no spawn took it), which Respawned puts back
+    std::vector<std::optional<Slot>> displaced;
+    std::optional<SpritePaletteRef> burn_palette;
+    std::optional<std::array<uint16_t, 2>> line1_colours; // (CB11) SetLine1Colours'
+    std::optional<std::array<uint16_t, 4>> line3_low;     // (CB12B) SetLine3Low's
     bool life_stock_without_flag = false;
     int life_stock_alarms = 0;
     std::set<std::string> logged;

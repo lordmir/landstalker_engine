@@ -1,0 +1,65 @@
+# CB3 through the Lua API 7: the player_hit hook sees a death, and an entity's hit. S-BC6b's knight
+# (Room072's slot 3, made hostile by its cutscene at frame 62, strength $0400; from frame 63 it runs
+# Knight1's AI, CB8B, and steps towards the player) is walked into at frame 75: the hit kills the
+# new game's player ($3FF less $04A0). The hook runs after :42 that
+# frame with the damage, the strength, the code ($80: QueueContactDamage), the entity it came from
+# (its k, 2: the room's entity counted from 0, the trace's 1-based slot 3) and died 1; game.health,
+# read in it, is already 0. It doesn't run again: the death leaves g_PlayerAnimation 1 (2 after :45's
+# collapse the same frame, then one a frame), and ProcessPlayerDamage returns at once from then on. game.defence reads Player_Defence ($100: no
+# armour). The engine's alone: the model runs no Lua hooks.
+id: S-CB3-7-lua-death
+name: Lua observes the hit that kills the player, and who dealt it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 72
+model: false
+player: {x: 390, y: 400, z: 16, facing: NE}
+cutscenes: false  # the first knight's StartLoCutscene 168 stops it (its expectations predate cutscenes)
+frames: 90
+input:
+  - {frames: 66, buttons: []}
+  - {frames: 24, buttons: [up]}
+scripts:
+  411: [{StartLoCutscene: {Cutscene: 168}}]
+lua:
+  lua.yaml: |
+    api: 7
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [death]
+    variables:
+      taken: {type: u8, lifetime: session, initial: 0}
+      damage: {type: u16, lifetime: session, initial: 0}
+      strength: {type: u16, lifetime: session, initial: 0}
+      code: {type: u8, lifetime: session, initial: 0}
+      attacker: {type: i16, lifetime: session, initial: -2}
+      died: {type: u8, lifetime: session, initial: 9}
+      health: {type: u16, lifetime: session, initial: 0xFFFF}
+      defence: {type: u16, lifetime: session, initial: 0}
+  death.lua: |
+    events.on('frame', function()
+      vars.defence = game.defence
+    end)
+    events.on('player_hit', function(damage, strength, code, attacker, died)
+      vars.taken = vars.taken + 1
+      vars.damage = damage
+      vars.strength = strength
+      vars.code = code
+      vars.attacker = attacker
+      vars.died = died
+      vars.health = game.health
+    end)
+    return {}
+watch:
+  vars: [taken, damage, strength, code, attacker, died, health, defence]
+expect:
+  - {field: hit_taken, from: 75, equals: 1024/3}
+  - {field: health, from: 74, values: [0x3FF, 0, 0]}
+  - {field: special_animation, from: 75, values: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}
+  - {field: var.taken, from: 0, to: 74, equals: 0}
+  - {field: var.taken, from: 75, to: 89, equals: 1}
+  - {field: var.damage, from: 75, equals: 0x4A0}
+  - {field: var.strength, from: 75, equals: 0x400}
+  - {field: var.code, from: 75, equals: 0x80}
+  - {field: var.attacker, from: 75, equals: 2}
+  - {field: var.died, from: 75, equals: 1}
+  - {field: var.health, from: 75, equals: 0}
+  - {field: var.defence, from: 0, to: 89, equals: 0x100}

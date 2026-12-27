@@ -1,0 +1,23 @@
+# Button actions step 4: a swing under the controller playback. Room001, PlaybackInput 49 (Behaviour
+# 669's: up and left 20 frames, nothing 16, A once, then up and left 16...): A played on frame 36
+# swings ($51); while buttons are played (g_ControllerPlayback non-zero) neither the swing's nor
+# _swingTail's mask runs, so the played up and left ($05) walk on through the swing (frames 37-51)
+# on the ground. Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-BA4-5-swing-playback
+name: A swing the playback presses doesn't mask the played walk
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen  # Room001's orcs (Orc1: API 10's enemy AI) would come for the player and hit them
+player: {x: 424, y: 456, z: 32, facing: NE, playback: {sequence: 49}}
+frames: 53
+input:
+  - {frames: 53, buttons: []}
+watch: {sword: true}
+expect:
+  - {field: sounds, from: 35, values: ["", "$51", ""]}
+  - {field: swing_frame, from: 35, values: [0, 1, 2, 3]}
+  - {field: controls, from: 36, values: [0x40, 5, 5]}
+  - {field: controls, from: 37, to: 51, equals: 5}
+  - {field: player.cx, from: 36, values: [384, 382, 380, 378]}
+  - {field: player.cx, from: 51, values: [354, 352]}
+  - {field: player.action, mask: 0x0700, from: 50, values: [0x400, 0x400]}

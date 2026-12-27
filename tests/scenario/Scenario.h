@@ -12,7 +12,11 @@
 //                                     # release (EUR, DE and FR are US's)
 //   archive: LONG                     # optional: the archive's name, if not the release's
 //   room: 22
-//   player: {x: 552, y: 616, z: 16, facing: SW}   # centre in sixteenths, z
+//   player: {x: 552, y: 616, z: 16, facing: SW}   # centre in sixteenths, z; and optionally
+//                                     # playback: off, lock or {sequence: N}: the controller playback
+//                                     # once the room has loaded, on both sides (stopped, W $00FE, or
+//                                     # PlaybackInput(N): the engine's ControllerPlayback, the model's
+//                                     # controllerPlayback / lsgm::PlaybackInput)
 //   entities:                         # optional: by 1-based slot, fields to change; or inject one
 //     - {slot: 1, z: 96, behaviour: 1}
 //     - {inject: {type: 22, x: 456, y: 536, z: 31, facing: NE, speed: 0, flags: {no_gravity: true}}}
@@ -23,6 +27,9 @@
 //     - {frames: 3, buttons: []}      # run lasts to the end
 //     - {frames: 1, buttons: [b]}
 //     - {frames: 12, buttons: [down, right]}
+//     - {frames: 40, buttons: [a], every: 2}  # optional every: pressed on the first frame of each
+//                                     # every, let go on the others (a textbox's presses); the
+//                                     # run after it, or the end, starts let go
 //   behaviours: run                   # optional: the entities' behaviour scripts run (gameloop.asm:37
 //                                     # UpdateEntities, the default), or frozen: :37 is skipped, the
 //                                     # rest of the frame as it is (RoomSession::SetBehavioursFrozen)
@@ -59,12 +66,47 @@
 //   flags: [0x139, 0x127]             # optional: the game's flags set in the new game before the
 //                                     # room loads (its tile swaps and the scripts read them); the
 //                                     # model takes g_Flags as the engine's state has it then
+//   chests: [0x20, 0x21]              # optional: chests opened in the new game (g_ChestOpenFlags'
+//                                     # indices), or all: every one; the model takes them as the
+//                                     # engine's state has them once the room has loaded (the
+//                                     # refill room's closed again), its snapshot's chests spawned
+//                                     # opened and with their ChestIndex (snapshot.py, as _chkChest)
+//                                     # (the action button opens no more on the model's side)
 //   items: {0x1D: 1}                  # optional: items carried in the new game (id: count; 0: carried
 //                                     # once and used up) before the room loads; the model takes
 //                                     # g_Inventory as the engine's state has it then
 //   health: 0x100                     # optional: the player's health in the new game (else its
 //                                     # own), both sides (a goddess statue heals only below the
 //                                     # maximum)
+//   status: 0x01                      # optional: g_PlayerStatus in the new game (both sides: the
+//                                     # model's paralysis roll reads it)
+//   max_health: 0x1000                # optional: the maximum health in the new game (likewise)
+//   equip: {sword: 2, ring: 0x10}     # optional, both sides: the equipment in the new game
+//                                     # (g_EquippedSword, g_EquippedRing; else none: the model's
+//                                     # action button reads them, M0)
+//   equip: {boots: 6, armour: 0x0B}   # optional, both sides: g_EquippedBoots (the damage floors'
+//                                     # blocks) and g_EquippedArmour (the engine's defence for it,
+//                                     # GameRules::PlayerDefence, is the model's Player_Defence)
+//   sword_charge: 0x3200              # optional, both sides: g_SwordChargeMeter in the new game
+//   golden_statue_timer: 3            # optional, both sides: g_GoldenStatueTimer in the new game
+//   gold: 100                         # optional, both sides: g_Gold in the new game
+//   locks: [attack]                   # optional, both sides: g_LockPlayerActions' bits set in the
+//                                     # new game (pickup, attack)
+//   item_use: {frame: 2, item: 0}     # optional, engine alone (model: false): Start pressed on that
+//                                     # frame opens the menu; once it shows, the item is used as the
+//                                     # menu does after its use string (items/ItemUseRunner.h's
+//                                     # ItemUseMenu: the extra text, then UseItem), each text answered
+//                                     # on the frame it shows, then the menu closes (post-use armed or
+//                                     # not). skip: true answers the extra text with B held (the
+//                                     # B-skip). The trace watches item_being_used then.
+//   friday_events:                    # optional, engine alone (model: false): Friday's animation
+//     - {frame: 0, current: 0x01, next: 0x11}   # started before a frame's tick, as the game's code
+//                                     # writes g_FridayAnimation1 (current) and 2 (next): either or
+//                                     # both (friday/Friday.h); the trace watches her then (below)
+//   hold:                             # optional, engine alone: frames the session holds, as main does
+//     - {from: 10, to: 19}            # while its demo text reads (RoomSession::Hold: the frame
+//                                     # counted, nothing run but Friday's animation; the trace's
+//                                     # per-tick fields stay the last tick's)
 //   flag_events:                      # optional: flags set or cleared before a frame's tick, on both
 //     - {frame: 10, set: [8], clear: []}   # sides, standing in for what sets them in the game (a
 //                                     # cutscene, WaitForCondition's AI): not in that frame's flags
@@ -76,6 +118,13 @@
 //     lua.yaml: |                     # and modules), on both sides (docs/lua_api.md)
 //       api: 1
 //       ...
+//   files:                            # (EB fix-up) optional, engine alone (model: false): archive
+//     entities/enemy_ai/GhostGen.lua: |   # files replaced whole (the model's snapshot isn't), for
+//       -- ai_api: 13                 # what the engine runs from the data (a mod's body, a helper)
+//       ...
+//   edits:                            # (EB fix-up) optional, engine alone: an archive file's text
+//     - {file: cutscenes/helpers.yaml, replace: "sound: 0x77", with: "sound: 0x78"}   # with each
+//                                     # occurrence replaced (one at least, else an error)
 //   lua_conditions:                   # optional: Lua conditions by id, which the harness's
 //     200:                            # WaitForCondition binding runs (tests/lua/LuaConditionBinding.h)
 //       name: ViewProbe               # on both sides, until the condition files reach the engine (the
@@ -83,7 +132,95 @@
 //         return false                # engine doesn't run
 //   watch:                            # optional: trace fields compared frame by frame, for expect:
 //     flags: [0x3F0]                  # flag.<id> (0/1, the id as written here)
+//     items: [0]                      # item.<id>: its count (-1 never carried), the engine's alone
 //     vars: [n]                       # var.<name> (a lua.yaml variable)
+//     sword: true                     # (M0) the sword's state after the frame, on both sides (the
+//                                     # model runs the release's own :31, :33, :34 and EB_Loot,
+//                                     # ModelCombat.h): swing_frame (g_SwordSwingFrame), sword_mask
+//                                     # (g_SwordButtonMask), sword_charge (g_SwordChargeMeter),
+//                                     # charged_sword (g_ChargedSword) and gold (g_Gold)
+//     action: true                    # the action button's state, the engine's alone (model: false):
+//                                     # player.animation, player.frame, player.hflip (the pose),
+//                                     # swing_frame (g_SwordSwingFrame), sword_mask (g_SwordButtonMask),
+//                                     # sword_charge, charged_sword, golden_statue_timer, and the
+//                                     # texts the action printed this frame: texts (how many),
+//                                     # text.speaker, text.slot (-1 for none), text.sign (1 for a
+//                                     # wall sign's) and text.string (its string id, -1 none),
+//                                     # text.shop (1 a shop's placeholder), text.item, text.number
+//                                     # (-1 none); shop_item (g_ShopItemId), gold, shop_event (the
+//                                     # door's shop event: 1 OnEnter, 2 OnLeave, 3 OnSteal, 0 none); the
+//                                     # carry: carry_phase (g_CarryPhase), carried (the carried
+//                                     # sprite's index, -1 none), throw_behaviour (g_ThrowBehaviour);
+//                                     # action_sound (the first music command the action's frames
+//                                     # played this frame, -1 none: the jingle, RestoreBGM's track);
+//                                     # palette.1 (the room palette's colour 1 shown: NoMoneyDarken)
+//                                     # and action.darkness (the inn's fades: 0 none to 7 black)
+//     friday: true                    # Friday's animation after the frame, the engine's alone
+//                                     # (model: false): friday.current, friday.next,
+//                                     # friday.framecount, friday.x, friday.y, friday.steps; and what
+//                                     # the frame's step did: friday.stepped (0/1), friday.tiles (the
+//                                     # loads), friday.frame (the first load's frame, -1 none),
+//                                     # friday.sound (the first sound, -1 none), friday.cram (the
+//                                     # colours written), friday.colour (the first, -1 none); and
+//                                     # blanked (the screen, 0/1)
+//     faint: true                     # The collapse's end and after (CB4), the engine's alone
+//                                     # (model: false): faint.collapse (the frame's
+//                                     # LoadPlayerSpecialAnimation: 0 not running, 1 the count, 2 a
+//                                     # pose, 3/4 the duel's, 5 the rescue, 6 the stall, 7 the revive,
+//                                     # 8 game over; -1 not called), faint.revived (the health healed,
+//                                     # -1 none), faint.busy (the frame not over), game_over, darkness
+//                                     # (0-7), room, player.animation/frame/hflip, action_sound
+//     cutscene: true                  # The cutscenes (C7-8), the engine's alone (model: false):
+//                                     # cutscene (the one running after the frame, its index; -1
+//                                     # none), cutscene.started (the one started this frame, -1),
+//                                     # cutscene.ended (the one that ended this frame, -1),
+//                                     # cutscene.abandoned (0/1: it ended abandoned), darkness (-7
+//                                     # white to 7 black), blanked (the screen, 0/1), room,
+//                                     # original_room (g_OriginalRoom)
+//     pose: true                      # The player's pose after the frame, on both sides:
+//                                     # player.animation, player.frame (AnimationIndex and
+//                                     # AnimationFrame / 4: the engine's shown pose, the model's RAM)
+//                                     # and player.hflip (TileSource's TS_HFLIP). The model doesn't run
+//                                     # :43's UpdatePlayerSprite: only for a player whose pose only the
+//                                     # collapse (:45) writes (standing still, or frozen)
+//     status: true                    # The status effects after the frame (CB5), on both sides:
+//                                     # status.poison_steps, status.poison_hits_left,
+//                                     # status.paralysis_timer, status.boots_steps (g_StepCounter),
+//                                     # status.icon_counter (g_StatusAnimCounter), status.icon (VRAM
+//                                     # $A280's frame: 0 none, else 1 + its index, Poison 0-3,
+//                                     # Confusion 4-7, Paralysis 8-11, Curse 12-13), status.icon_shown
+//                                     # (the icon drawn this frame: that index, -1 none) and
+//                                     # status.palette0 (the room line's colour 0 shown: the poison's
+//                                     # flash, put back by the next frame's start)
+//     quake: true                     # (CB11) the Gaia quake and the effect tiles after the frame, the
+//                                     # engine's alone (model: false): quake (1 while GaiaEffect's set
+//                                     # piece runs), quake.pieces (its debris entries with a tile),
+//                                     # quake.first (the entry the first takes, -1 none), quake.shake
+//                                     # (the planes' scroll offset), quake.waves, vdp_entries (the
+//                                     # sprite table entries from 16 the frame's LoadSprites filled),
+//                                     # effect.f180 and effect.9880 (the tiles VRAM's $F180 and $9880
+//                                     # hold: 0 none, 1 Magic, 2 Ice, 3 Thunder, 4 Gaia, 5 coins),
+//                                     # equipped_sword, overlay.<N> (sprite N's hit overlay frame:
+//                                     # 0 the player, else the 1-based slot; -1 none), palette2.13
+//                                     # (a cutscene's colour over the player's line's 13, -1 none)
+//     boss: true                      # (CB12B) the bosses' set pieces after the frame, the engine's
+//                                     # alone (model: false): shake (1 while ScreenShake's 128
+//                                     # frozen frames run), shake.offset (the planes' scroll offset),
+//                                     # cram.0 and cram.15 (line 0's colours 0 and 15 shown: Gola's
+//                                     # writes), pal3.2 (line 3's colour 2 from LoadPal3Low, -1 none)
+//     ai: true                        # (EB fix-up) each entity's enemy AI side after the frame, the
+//                                     # engine's alone (model: false): ai.<N>.sprite (the sprite its
+//                                     # sheet is drawn from), ai.<N>.type (its body's SpriteType),
+//                                     # ai.<N>.line (its palette line, the room's lists'),
+//                                     # ai.<N>.anim_ctrl (AnimCtrl's low bits), ai.<N>.frame_dirty
+//                                     # (AC_FRAME_DIRTY the AI set), ai.<N>.repeat_word,
+//                                     # ai.<N>.tile_source (-1 none: a room's sprite) and
+//                                     # ai.<N>.drawable; N the 1-based slot; ai.bodies and
+//                                     # ai.entities (the sprite list's slots after the player and
+//                                     # the AI's entities: the behaviours' own lists' lengths)
+//   status_counts: {poison_hits_left: 8, paralysis_timer: 1200}   # optional: those counts as the
+//                                     # room has loaded (poison_steps, poison_hits_left,
+//                                     # paralysis_timer, boots_steps; the load clears poison_steps)
 //     draw: [0, 7, 8]                 # draw.<N>: where sprite N (0 the player, else the 1-based slot)
 //                                     # is drawn among these, 0 in front of the others; -1 not drawn
 //                                     # (RoomSession::GetSprites). The engine's alone (model: false):
@@ -91,6 +228,18 @@
 //   view: {width: 640, height: 360}   # optional: the view the sprites are listed for (default the
 //                                     # game's screen, 320x224: RoomSession::SetViewSize)
 //   model: true                       # false: the engine alone
+//   cutscenes: true                   # false: the engine runs no cutscene actions (StartLoCutscene
+//                                     # and StartHiCutscene stop their scripts, as the model does:
+//                                     # it doesn't run them), for a model scenario about something
+//                                     # else that reaches one; true (the default) as main runs them
+//   dialogue: true                    # false: the talks, signs and shops show the placeholder texts
+//                                     # (no script runs); true (the default) as main runs them, the
+//                                     # scripts printing in a headless TextPrinter (the pad's A, B,
+//                                     # C, Left and Right go on with the text and the prompts)
+//   cutscene_answer: no               # yes: the cutscene dialogue placeholder answers Yes (main's Y
+//                                     # key); no by default
+//   through_doors: false              # (CB13) true, engine alone (model: false): a room change
+//                                     # doesn't end the trace; the frames go on in the room it loads
 //   model_snapshot: A-S2              # optional: the model runs that scenario's snapshot...
 //   model_slots: {20: 5}              # ...the engine's sprite 20 standing for the model's slot 5
 //                                     # (sprites not named are the model's own slots; those the
@@ -107,11 +256,15 @@
 // end of the list), rng, player.<cx|cy|z|head|facing|
 // action|fall_rate|jump_rate|speed|collided|underneath|floor|ground>, slot<N>.<z|z_end|fall_rate|action|underneath|
 // facing|animation|frame|hflip|cx|cy|speed|no_rotate|phase|jump_rate|state_flags|interact|x|y|script|
-// offset|cmd|param|stop> (N the list index: 1 the room's first entity), pending_hit (none or
+// offset|cmd|param|stop|health|combat> (N the list index: 1 the room's first entity), pending_hit (none or
 // strength/slot), pending_hit.strength, pending_hit.slot, pending_hit.code, floor_event (none or its
 // kind), floor_event.riding, floor_event.fall_sound, floor_event.room, floor_event.original (none
 // if the change wrote none), sounds (space-separated), flags ("+313 -41"),
-// tile_swaps (space-separated), heightmap_hash, map_hash, and the watched flag.<id>, var.<name> and draw.<N>. Numbers compare as
+// tile_swaps (space-separated), heightmap_hash, map_hash, hurt_timer, special_animation, status, player_flags, hit_effect (CB10), hit_taken (none or strength/slot),
+// hit_taken.code, hit_taken.damage, controls (the pad
+// after :26), playback.word, playback.offset, and the watched flag.<id>,
+// var.<name>, draw.<N> and item.<id> (and item_being_used, with item_use:; friday.* and blanked, with
+// watch: friday). Numbers compare as
 // numbers (0x0200 equals 512).
 // A field from an engine hook the engine hasn't (Trace.h) reads trace::HOOK_MISSING; stop's "" reads
 // "none".
@@ -154,6 +307,12 @@ namespace scenario
         std::vector<int> set, clear;
     };
 
+    struct FridayEvent
+    {
+        int frame = 0;
+        std::optional<int> current, next;
+    };
+
     struct Expect
     {
         std::optional<std::string> release;
@@ -176,6 +335,16 @@ namespace scenario
         uint16_t room = 0;
         int cx = 0, cy = 0, z = 0;
         std::string facing = "NE";
+        // player.playback: none (as the room's load leaves it), off, lock, or sequence player_sequence
+        enum class Playback
+        {
+            NONE,
+            OFF,
+            LOCK,
+            SEQUENCE,
+        };
+        Playback player_playback = Playback::NONE;
+        int player_sequence = 0;
         std::vector<EntityChange> entities;
         std::vector<CellChange> cells;
         int frames = 0;
@@ -192,20 +361,57 @@ namespace scenario
         bool pit_arrival = false;  // arrival: pit (else none)
         std::vector<int> flags;
         std::map<int, int> items;          // item id: count
+        std::vector<int> chests;           // chests opened in the new game (-1: all)
         std::optional<int> health;
         std::vector<FlagEvent> flag_events;
         std::map<int, YAML::Node> scripts;
         std::map<std::string, std::string> lua;   // lua/<path>: its text
+        std::map<std::string, std::string> files; // (EB fix-up) archive path: its text, the engine's alone
+        struct Edit
+        {
+            std::string file, replace, with;
+        };
+        std::vector<Edit> edits;                  // (EB fix-up) the engine's alone
         struct LuaCondition
         {
             std::string name, text;
         };
         std::map<int, LuaCondition> lua_conditions;
         std::vector<std::string> watch_flags;     // as written ("0x3F0")
+        std::vector<int> watch_items;
+        std::optional<int> status, max_health;
+        std::optional<int> equip_sword, equip_ring, sword_charge, golden_statue_timer, gold;
+        std::optional<int> equip_boots, equip_armour;
+        bool lock_pickup = false, lock_attack = false;
+        bool watch_action = false;
+        bool watch_sword = false;
+        struct ItemUse
+        {
+            int frame = 0;
+            int item = 0;
+            bool skip = false;
+        };
+        std::optional<ItemUse> item_use;
         std::vector<std::string> watch_vars;
         std::vector<int> watch_draw;              // 0 the player, else 1-based slots
+        std::vector<FridayEvent> friday_events;
+        bool watch_friday = false;
+        bool watch_faint = false;                 // the collapse's end, the revive, game over (CB4)
+        bool watch_cutscene = false;              // the cutscene running, started, ended (C7-8)
+        bool watch_pose = false;                  // the player's pose, on both sides (CB4)
+        bool watch_status = false;                // the status effects' counts, icon and flash, on both sides (CB5)
+        bool watch_quake = false;                 // the quake's set piece, the overlays, the sprite table (CB11)
+        bool watch_boss = false;                  // the bosses' set pieces (CB12B)
+        bool watch_ai = false;                    // the entities' enemy AI side (EB fix-up)
+        // status_counts: the status effects' counts as the room has loaded (after InitPlayerForRoom's clears)
+        std::optional<int> poison_steps, poison_hits_left, paralysis_timer, boots_steps;
+        std::vector<std::pair<int, int>> hold;    // from, to (frames held)
         int view_width = 320, view_height = 224;  // RoomSession::GAME_SCREEN_*
         bool model = true;
+        bool cutscenes = true;           // false: RoomSession::SetCutscenes not called
+        bool cutscene_answer_yes = false; // RoomSession::SetCutsceneAnswerYes
+        bool through_doors = false;      // (CB13) a room change doesn't end the trace
+        bool dialogue = true;            // false: RoomSession::SetDialogue not called
         std::optional<std::string> model_snapshot;
         std::map<int, int> model_slots;
         std::vector<Expect> expect;
@@ -315,6 +521,26 @@ namespace scenario
         s.z = player["z"].as<int>();
         s.facing = player["facing"].as<std::string>("NE");
         FacingByte(s.facing);
+        if (const YAML::Node playback = player["playback"])
+        {
+            if (playback.IsScalar() && (playback.as<std::string>() == "off" || playback.as<std::string>() == "lock"))
+            {
+                s.player_playback = playback.as<std::string>() == "off" ? Scenario::Playback::OFF : Scenario::Playback::LOCK;
+            }
+            else if (playback.IsMap() && playback.size() == 1 && playback["sequence"])
+            {
+                s.player_playback = Scenario::Playback::SEQUENCE;
+                s.player_sequence = playback["sequence"].as<int>();
+                if (s.player_sequence < 0)
+                {
+                    throw std::runtime_error(path + ": player.playback's sequence is an index from 0");
+                }
+            }
+            else
+            {
+                throw std::runtime_error(path + ": player.playback is off, lock or {sequence: N}");
+            }
+        }
         for (const auto& node : root["entities"])
         {
             if (node["inject"])
@@ -340,7 +566,23 @@ namespace scenario
         for (const auto& run : root["input"])
         {
             last = ReadButtons(run["buttons"]);
-            s.pads.insert(s.pads.end(), static_cast<std::size_t>(run["frames"].as<int>()), last);
+            const int every = run["every"].as<int>(0);
+            if (every < 0)
+            {
+                throw std::runtime_error(path + ": an input run's every is a frame count from 1");
+            }
+            if (every == 0)
+            {
+                s.pads.insert(s.pads.end(), static_cast<std::size_t>(run["frames"].as<int>()), last);
+                continue;
+            }
+            // Pressed on the run's first frame of every `every`, let go on the others (a textbox's
+            // presses: it wants each let go first)
+            for (int k = 0; k < run["frames"].as<int>(); ++k)
+            {
+                s.pads.push_back(k % every == 0 ? last : 0);
+            }
+            last = 0;
         }
         s.pads.resize(static_cast<std::size_t>(s.frames), last);
         const std::string behaviours = root["behaviours"].as<std::string>("run");
@@ -400,6 +642,74 @@ namespace scenario
         {
             s.items[item.first.as<int>()] = item.second.as<int>();
         }
+        if (const YAML::Node chests = root["chests"]; chests && chests.IsScalar())
+        {
+            if (chests.as<std::string>() != "all")
+            {
+                throw std::runtime_error(path + ": chests is a list of indices, or all");
+            }
+            s.chests.push_back(-1);
+        }
+        else
+        {
+            for (const auto& chest : chests)
+            {
+                s.chests.push_back(chest.as<int>());
+            }
+        }
+        if (root["status"])
+        {
+            s.status = root["status"].as<int>();
+        }
+        if (root["max_health"])
+        {
+            s.max_health = root["max_health"].as<int>();
+        }
+        if (const YAML::Node equip = root["equip"])
+        {
+            if (equip["sword"])
+            {
+                s.equip_sword = equip["sword"].as<int>();
+            }
+            if (equip["ring"])
+            {
+                s.equip_ring = equip["ring"].as<int>();
+            }
+            if (equip["boots"])
+            {
+                s.equip_boots = equip["boots"].as<int>();
+            }
+            if (equip["armour"])
+            {
+                s.equip_armour = equip["armour"].as<int>();
+            }
+        }
+        if (root["sword_charge"])
+        {
+            s.sword_charge = root["sword_charge"].as<int>();
+        }
+        if (root["golden_statue_timer"])
+        {
+            s.golden_statue_timer = root["golden_statue_timer"].as<int>();
+        }
+        if (root["gold"])
+        {
+            s.gold = root["gold"].as<int>();
+        }
+        for (const auto& lock : root["locks"])
+        {
+            const std::string name = lock.as<std::string>();
+            if (name != "pickup" && name != "attack")
+            {
+                throw std::runtime_error(path + ": a lock is pickup or attack");
+            }
+            (name == "pickup" ? s.lock_pickup : s.lock_attack) = true;
+        }
+        if (root["item_use"])
+        {
+            s.item_use = Scenario::ItemUse{root["item_use"]["frame"].as<int>(), root["item_use"]["item"].as<int>(),
+                                           root["item_use"]["skip"].as<bool>(false)};
+        }
         if (root["health"])
         {
             s.health = root["health"].as<int>();
@@ -435,6 +745,18 @@ namespace scenario
         {
             s.lua[entry.first.as<std::string>()] = entry.second.as<std::string>();
         }
+        for (const auto& entry : root["files"])
+        {
+            s.files[entry.first.as<std::string>()] = entry.second.as<std::string>();
+        }
+        for (const auto& entry : root["edits"])
+        {
+            if (!entry["file"] || !entry["replace"] || !entry["with"] || entry["replace"].as<std::string>().empty())
+            {
+                throw std::runtime_error(path + ": an edit needs file, replace (not empty) and with");
+            }
+            s.edits.push_back({entry["file"].as<std::string>(), entry["replace"].as<std::string>(), entry["with"].as<std::string>()});
+        }
         for (const auto& entry : root["lua_conditions"])
         {
             const int id = entry.first.as<int>();
@@ -450,6 +772,10 @@ namespace scenario
         {
             s.watch_flags.push_back(flag.as<std::string>());
         }
+        for (const auto& item : watch["items"])
+        {
+            s.watch_items.push_back(item.as<int>());
+        }
         for (const auto& var : watch["vars"])
         {
             s.watch_vars.push_back(var.as<std::string>());
@@ -458,15 +784,115 @@ namespace scenario
         {
             s.watch_draw.push_back(sprite.as<int>());
         }
+        s.watch_action = watch["action"].as<bool>(false);
+        s.watch_sword = watch["sword"].as<bool>(false);
+        s.watch_friday = watch["friday"].as<bool>(false);
+        s.watch_faint = watch["faint"].as<bool>(false);
+        s.watch_cutscene = watch["cutscene"].as<bool>(false);
+        s.watch_pose = watch["pose"].as<bool>(false);
+        s.watch_status = watch["status"].as<bool>(false);
+        s.watch_quake = watch["quake"].as<bool>(false);
+        s.watch_boss = watch["boss"].as<bool>(false);
+        s.watch_ai = watch["ai"].as<bool>(false);
+        if (const YAML::Node counts = root["status_counts"])
+        {
+            for (const auto& entry : counts)
+            {
+                const std::string key = entry.first.as<std::string>();
+                std::optional<int>* field = key == "poison_steps"       ? &s.poison_steps
+                                            : key == "poison_hits_left" ? &s.poison_hits_left
+                                            : key == "paralysis_timer"  ? &s.paralysis_timer
+                                            : key == "boots_steps"      ? &s.boots_steps
+                                                                        : nullptr;
+                if (!field)
+                {
+                    throw std::runtime_error(path + ": status_counts has an unknown key " + key);
+                }
+                *field = entry.second.as<int>();
+            }
+        }
+        for (const auto& node : root["friday_events"])
+        {
+            FridayEvent event;
+            event.frame = node["frame"].as<int>();
+            if (node["current"])
+            {
+                event.current = node["current"].as<int>();
+            }
+            if (node["next"])
+            {
+                event.next = node["next"].as<int>();
+            }
+            if ((!event.current && !event.next) || event.current.value_or(0) < 0 || event.current.value_or(0) > 0xFF ||
+                event.next.value_or(0) < 0 || event.next.value_or(0) > 0xFF)
+            {
+                throw std::runtime_error(path + ": a friday_events entry sets current or next, a byte");
+            }
+            s.friday_events.push_back(event);
+        }
+        for (const auto& node : root["hold"])
+        {
+            s.hold.emplace_back(node["from"].as<int>(), node["to"].as<int>());
+        }
         if (root["view"])
         {
             s.view_width = root["view"]["width"].as<int>();
             s.view_height = root["view"]["height"].as<int>();
         }
         s.model = root["model"].as<bool>(true);
+        s.cutscenes = root["cutscenes"].as<bool>(true);
+        s.dialogue = root["dialogue"].as<bool>(true);
+        if (root["cutscene_answer"])
+        {
+            const std::string answer = root["cutscene_answer"].as<std::string>();
+            if (answer != "yes" && answer != "no")
+            {
+                throw std::runtime_error(path + ": cutscene_answer is yes or no");
+            }
+            s.cutscene_answer_yes = answer == "yes";
+        }
+        s.through_doors = root["through_doors"].as<bool>(false);
+        if (s.model && s.through_doors)
+        {
+            throw std::runtime_error(path + ": through_doors needs model: false (the model's trace ends at the room change)");
+        }
+        if (s.model && s.watch_cutscene)
+        {
+            throw std::runtime_error(path + ": watch: cutscene needs model: false (the model doesn't run cutscenes)");
+        }
+        if (s.model && s.watch_ai)
+        {
+            throw std::runtime_error(path + ": watch: ai needs model: false (the engine's own draw data and AI words)");
+        }
+        if (s.model && (!s.files.empty() || !s.edits.empty()))
+        {
+            throw std::runtime_error(path + ": files and edits need model: false (the model's snapshot is the archive's)");
+        }
+        if (s.model && s.watch_boss)
+        {
+            throw std::runtime_error(path + ": watch: boss needs model: false (the model doesn't run ScreenShake)");
+        }
+        if (s.model && s.watch_quake)
+        {
+            throw std::runtime_error(path + ": watch: quake needs model: false (the model doesn't run GaiaEffect)");
+        }
+        if (s.model && s.watch_faint)
+        {
+            throw std::runtime_error(path + ": watch: faint needs model: false (the model doesn't run the collapse's end)");
+        }
+        if (s.model && (s.watch_friday || !s.friday_events.empty() || !s.hold.empty()))
+        {
+            throw std::runtime_error(path + ": watch: friday, friday_events and hold need model: false (the model has no Friday "
+                                            "and runs every frame)");
+        }
         if (s.model && !s.watch_draw.empty())
         {
             throw std::runtime_error(path + ": watch: draw needs model: false (the model doesn't sort sprites)");
+        }
+        if (s.model && s.watch_action)
+        {
+            throw std::runtime_error(path + ": watch: action needs model: false (its texts, shops and carry are the engine's "
+                                            "alone; watch: sword is both sides')");
         }
         if (root["model_snapshot"])
         {
@@ -570,6 +996,10 @@ namespace scenario
             out[at + "cmd"] = bhv(&trace::Behaviour::cmd);
             out[at + "param"] = bhv(&trace::Behaviour::param);
             out[at + "stop"] = t.bhv ? (t.bhv->stop.empty() ? "none" : t.bhv->stop) : trace::HOOK_MISSING;
+            out[at + "health"] = num(t.health);
+            out[at + "combat"] = num(t.combat);
+            out[at + "ai_state"] = num(t.ai_state);
+            out[at + "ai_counter"] = num(t.ai_counter);
         }
         out["pending_hit"] = f.pending_hit ? num(f.pending_hit->strength) + "/" + num(f.pending_hit->slot) : "none";
         if (f.pending_hit)
@@ -598,6 +1028,20 @@ namespace scenario
         out["tile_swaps"] = trace::Join(f.tile_swaps);
         out["heightmap_hash"] = std::to_string(f.heightmap_hash);
         out["map_hash"] = std::to_string(f.map_hash);
+        out["hurt_timer"] = num(f.hurt_timer);
+        out["controls"] = f.controls ? num(*f.controls) : trace::HOOK_MISSING;
+        out["playback.word"] = f.playback ? num(f.playback->first) : trace::HOOK_MISSING;
+        out["playback.offset"] = f.playback ? num(f.playback->second) : trace::HOOK_MISSING;
+        out["special_animation"] = num(f.special_animation);
+        out["status"] = num(f.status);
+        out["player_flags"] = num(f.player_flags);
+        out["hit_effect"] = num(f.hit_effect);
+        out["hit_taken"] = f.hit_taken ? num(f.hit_taken->strength) + "/" + num(f.hit_taken->slot) : "none";
+        if (f.hit_taken)
+        {
+            out["hit_taken.code"] = f.hit_taken->code ? num(*f.hit_taken->code) : trace::HOOK_MISSING;
+            out["hit_taken.damage"] = num(f.hit_damage);
+        }
         for (const auto& [name, value] : f.watched)
         {
             out[name] = std::to_string(value);

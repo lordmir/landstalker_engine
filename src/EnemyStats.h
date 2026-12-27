@@ -7,30 +7,38 @@
 #include <cstddef>
 #include <cstdint>
 
-// GetEnemyStats (loadroomsprites.asm:468-512), for the fields of the body the engine keeps: an
-// enemy's stats as a hostile entity spawns with them (InitialiseSprites) and as a behaviour script's
-// MakeHostile loads them. CF_INVINCIBLE if its health is $FF (:478-481); AttackStrength its attack,
-// 0-127, in the high byte (:490-494); and whether it is permanent, which only its item drop chance
-// (ItemDropProbabilityLookup: 1 in that many) and its gold decide (_cnHostile, collision.asm:144-149).
-// (Its health, defence and drop aren't kept: nothing fights yet.) A type with no stats changes nothing
-// (_esDone).
+// GetEnemyStats (loadroomsprites.asm:468-512): an enemy's stats as a hostile entity spawns with
+// them (InitialiseSprites) and as a behaviour script's MakeHostile loads them, decoded as
+// rules.enemy_stats says (combat.yaml). CurrentHealth its health in the high byte, CurrentSubHealth
+// cleared (:477-484: the byte's place is the code's structure, not a value), and CF_INVINCIBLE if
+// that is the invincible health ($FF, :478-481); Defence its defence shifted (7, :485-488);
+// GoldOrChestContents its gold (:489); AttackStrength its attack, masked ($7F) and shifted (8: into
+// the high byte, :490-494); ItemDropProbability the spawn rules' chance for its drop probability
+// (ItemDropProbabilityLookup, :495-503: 1 in that many, 0 never) and ItemDrop its item (:504-505);
+// and whether it is permanent, which only that chance and its gold decide (_cnHostile,
+// collision.asm:144-149, which reads them as it tests). MaxHealth isn't touched: InitialiseSprites
+// copies it from CurrentHealth afterwards (_saveInitState, :537), MakeHostile never does. A type
+// with no stats changes nothing (_esDone).
 inline void ApplyEnemyStats(SpriteBody& body, const EntityType& type, const EntitySpawnRules& rules)
 {
     if (!type.enemy_stats)
     {
         return;
     }
-    constexpr uint8_t INVINCIBLE_HEALTH = 0xFF;
-    constexpr int ATTACK_MASK = 0x7F;
-    constexpr int ATTACK_SHIFT = 8;
     const EntityType::EnemyStats& stats = *type.enemy_stats;
-    if (stats.health == INVINCIBLE_HEALTH)
+    const EntitySpawnRules::EnemyStatsDecode& decode = rules.enemy_stats;
+    body.health = static_cast<uint16_t>(stats.health << 8);
+    if (stats.health == decode.invincible_health)
     {
         body.combat_flags |= SpriteBody::CF_INVINCIBLE;
     }
-    body.attack_strength = static_cast<uint16_t>((stats.attack & ATTACK_MASK) << ATTACK_SHIFT);
+    body.defence = static_cast<uint16_t>(stats.defence << decode.defence_shift);
+    body.gold = stats.gold_drop;
+    body.attack_strength = static_cast<uint16_t>((stats.attack & decode.attack_mask) << decode.attack_shift);
     const auto chance = static_cast<std::size_t>(stats.item_drop_probability);
-    body.permanent = chance < rules.item_drop_chances.size() && rules.item_drop_chances[chance] == 1 && stats.gold_drop == 0;
+    body.drop_chance = chance < rules.item_drop_chances.size() ? rules.item_drop_chances[chance] : 0;
+    body.item_drop = static_cast<uint8_t>(stats.item_drop);
+    body.permanent = body.drop_chance == 1 && body.gold == 0;
 }
 
 // $51 EB_MakeHostile and $52 EB_MakeNonHostile (spritebehaviours.asm:1935-1946): IF_HOSTILE set or

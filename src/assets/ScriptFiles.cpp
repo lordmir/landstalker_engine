@@ -218,6 +218,10 @@ namespace ScriptFiles
                 else
                 {
                     member = key.limit;
+                    if (!member)
+                    {
+                        continue; // (a ceiling's alone: frames)
+                    }
                 }
                 if (dot == std::string::npos)
                 {
@@ -288,6 +292,10 @@ namespace ScriptFiles
              << "  storage: {bytes: 0x" << std::hex << std::uppercase << script::ScriptLibrary::Limits{}.storage_bytes.value_or(0)
              << std::dec << ", files: " << script::ScriptLibrary::Limits{}.storage_files.value_or(0)
              << "}  # the mod's storage area (needs id)\n"
+             << "  cutscene_frames: " << script::ScriptLibrary::Limits{}.cutscene_frames.value_or(0)
+             << "  # frames a Lua: cutscene may wait in all (cutscene.wait, wait_until)\n"
+             << "  item_frames: " << script::ScriptLibrary::Limits{}.item_frames.value_or(0)
+             << "      # the same, an item's Lua pass\n"
              << "modules: []               # lua/<a>/<b>.lua as a.b, loaded in this order (require loads one sooner)\n"
              << "variables: {}             # name: {type: bool|u8|u16|u32|i8|i16|i32|f64, lifetime: saved|session|room, "
                 "initial: n}\n";
@@ -336,9 +344,17 @@ namespace ScriptFiles
         }
         if (const YAML::Node limits = root["limits"])
         {
-            CheckKeys(limits, {"instructions", "dispatch", "load", "memory", "log", "storage", "conditions", "hooks"}, "limits");
+            CheckKeys(limits,
+                      {"instructions", "dispatch", "load", "memory", "log", "storage", "conditions", "hooks", "items", "ai", "cutscenes",
+                       "cutscene_frames", "item_frames"},
+                      "limits");
             ScriptLibrary::Limits& out = library.limits;
             ReadLimitValues(limits, out, "limits");
+            if (const YAML::Node ai = limits["ai"])
+            {
+                // (API 10) a mod's enemy AI routine's call
+                out.ai = RequireLimit(ai, "limits: ai");
+            }
             if (const YAML::Node conditions = limits["conditions"])
             {
                 if (!conditions.IsMap())
@@ -371,6 +387,46 @@ namespace ScriptFiles
                     if (!out.hooks.emplace(name, RequireLimit(item.second, "limits: hooks: " + name)).second)
                     {
                         Fail("limits: hooks has " + name + " twice", LineOf(item.first));
+                    }
+                }
+            }
+            // (API 12) The bodies run as coroutines: a segment's instructions per Lua cutscene, and
+            // the frames each kind may wait
+            if (const YAML::Node cutscenes = limits["cutscenes"])
+            {
+                if (!cutscenes.IsMap())
+                {
+                    Fail("limits: cutscenes must be a map of cutscene id: instructions", LineOf(cutscenes));
+                }
+                for (const auto& item : cutscenes)
+                {
+                    const auto id = static_cast<uint16_t>(RequireInt(item.first, "limits: cutscenes: a cutscene id", 0, 511));
+                    if (!out.cutscenes.emplace(id, RequireLimit(item.second, "limits: cutscenes: " + item.first.Scalar())).second)
+                    {
+                        Fail("limits: cutscenes has " + item.first.Scalar() + " twice", LineOf(item.first));
+                    }
+                }
+            }
+            for (const auto& [key, member] : {std::pair{"cutscene_frames", &script::ScriptLibrary::Limits::cutscene_frames},
+                                              std::pair{"item_frames", &script::ScriptLibrary::Limits::item_frames}})
+            {
+                if (const YAML::Node frames = limits[key])
+                {
+                    out.*member = RequireLimit(frames, std::string("limits: ") + key);
+                }
+            }
+            if (const YAML::Node items = limits["items"])
+            {
+                if (!items.IsMap())
+                {
+                    Fail("limits: items must be a map of item id: instructions", LineOf(items));
+                }
+                for (const auto& item : items)
+                {
+                    const auto id = static_cast<uint8_t>(RequireInt(item.first, "limits: items: an item id", 0, 63));
+                    if (!out.items.emplace(id, RequireLimit(item.second, "limits: items: " + item.first.Scalar())).second)
+                    {
+                        Fail("limits: items has " + item.first.Scalar() + " twice", LineOf(item.first));
                     }
                 }
             }

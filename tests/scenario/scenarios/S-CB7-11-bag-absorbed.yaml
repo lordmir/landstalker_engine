@@ -1,0 +1,32 @@
+# CB7: a bag taken by an enemy (EB_Loot's candidates are the player and the hostiles): S-CB7-1's
+# bag, and a hostile Soldier (type 50, outside EnemyTable: its script runs) injected SE of it,
+# walking NW (script 14 here: Pause 30, MoveTimed 40). On frame 46 its centre is within $10 of the
+# bag's: SND $6A, the gold goes to the Soldier (add.b, capped at $FF), not the player's purse, and
+# the bag goes off screen. (The Soldier stops at x 407 on frame 46 on the terrain, the same with
+# no bag.) Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-CB7-11-bag-absorbed
+name: An enemy walking onto a bag takes it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 26, x: 392, y: 368, z: 32, facing: SW, speed: 0, behaviour: 0, flags: {hostile: true}}}
+  - {inject: {type: 50, x: 424, y: 368, z: 32, facing: NW, speed: 1, behaviour: 14, flags: {hostile: true}}}
+scripts:
+  14: [{Pause: {Ticks: 30}}, {MoveTimed: {Ticks: 40}}, {Pause: {Ticks: 0}}]
+player: {x: 392, y: 392, z: 32, facing: NE}
+max_health: 0x6000
+frames: 60
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 58, buttons: []}
+watch: {sword: true}
+expect:
+  - {field: frames, equals: 60}
+  - {field: sounds, from: 5, equals: "$66"}
+  - {field: slot8.x, from: 5, to: 45, equals: 24}
+  - {field: slot9.cx, from: 44, values: [409, 408, 407]}
+  - {field: sounds, from: 46, values: ["$6A", ""]}
+  - {field: slot8.x, from: 46, to: 59, equals: 127}
+  - {field: slot8.health, from: 45, to: 59, equals: 40}
+  - {field: gold, from: 0, to: 59, equals: 0}

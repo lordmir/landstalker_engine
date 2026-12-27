@@ -12,6 +12,7 @@ flags: [0x14B, 0x0A4]
 player: {x: 328, y: 344, z: 16, facing: NE}
 watch:
   flags: [0x14B]
+cutscenes: false  # Room631's slot 6 starts Cutscene238 on frame 0, which the model doesn't run
 frames: 4
 input:
   - {frames: 4, buttons: []}

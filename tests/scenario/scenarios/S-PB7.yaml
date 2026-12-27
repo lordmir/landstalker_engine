@@ -1,0 +1,26 @@
+# S-PM12's NE doorway (room 592's cell (35, 38) made FLOOR_DOOR_NE, $0001), the player standing in
+# it at SubY 6 under the input lock (player.playback: lock, g_ControllerPlayback $00FE), the joypad
+# holding up-right. ProcessControlScript plays the lock's no buttons and holds (gameloop.asm:72-74).
+# HandleFloorDoorNE takes the player at SubY under 7 (floortypes.asm:64-66); with the whole word
+# $00FE it skips PlaybackInput (:67-74, uses.doors.ne) and goes straight to _doorEnter: the door's
+# warp (no DoorTable entry: DoorWarp, SND_Door) on frame 0, the lock kept, the offset untouched.
+id: S-PB7
+name: A NE doorway under the input lock takes the player without starting its walk
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+behaviours: frozen
+player: {x: 568, y: 614, z: 0, facing: NE, playback: lock}
+frames: 10
+input:
+  - {frames: 10, buttons: [up, right]}
+cells:
+  - {x: 35, y: 38, word: 0x0001}
+expect:
+  - {field: floor_event, from: 0, equals: DOOR}
+  - {field: sounds, from: 0, equals: $55}
+  - {field: controls, from: 0, equals: 0}
+  - {field: playback.word, from: 0, equals: 0x00FE}
+  - {field: playback.offset, from: 0, equals: 0}
+  - {field: player.cx, from: 0, equals: 568}
+  - {field: player.cy, from: 0, equals: 614}
+  - {field: frames, equals: 1}

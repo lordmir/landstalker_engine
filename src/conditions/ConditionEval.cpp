@@ -55,17 +55,23 @@ namespace cond
 
     namespace
     {
-        // The comparisons' masks: what a comparison of the action word looks at
-        bool MasksAttackBits(const Cond::Comparison& comparison)
+        // The comparisons' masks: the features a comparison of the action word needs for the bits
+        // it looks at (ATTACK_BITS_MASK's, DAMAGE_BIT_MASK's)
+        uint32_t MaskedActionFeatures(const Cond::Comparison& comparison)
         {
             using Op = Cond::Comparison::Op;
             if (comparison.op != Op::ANY_BITS && comparison.op != Op::NO_BITS && comparison.op != Op::MASK_EQ)
             {
-                return false;
+                return 0;
             }
             const Cond::Operand& mask = comparison.operands.at(0);
             // A mask read as the test runs can be anything
-            return mask.kind == Cond::Operand::Kind::REFERENCE || (mask.number & ATTACK_AND_DAMAGE_BITS) != 0;
+            if (mask.kind == Cond::Operand::Kind::REFERENCE)
+            {
+                return world::ATTACK_BITS | world::DAMAGE_BIT;
+            }
+            return ((mask.number & ATTACK_BITS_MASK) != 0 ? world::ATTACK_BITS : 0u) |
+                   ((mask.number & DAMAGE_BIT_MASK) != 0 ? world::DAMAGE_BIT : 0u);
         }
 
         uint32_t FieldFeatures(Cond::Field field)
@@ -111,9 +117,10 @@ namespace cond
             for (const Cond::FieldTest& f : test.fields)
             {
                 features |= FieldFeatures(f.field) | ComparisonFeatures(f.comparison);
-                if (f.field == Cond::Field::ACTION && MasksAttackBits(f.comparison))
+                // (The previous action is a copy of the action word, its bits alike)
+                if (f.field == Cond::Field::ACTION || f.field == Cond::Field::PREVIOUS_ACTION)
                 {
-                    features |= world::ATTACK_BITS;
+                    features |= MaskedActionFeatures(f.comparison);
                 }
             }
             switch (test.kind)
@@ -594,10 +601,15 @@ namespace cond
             bool FieldTerm(const Cond::FieldTest& f, int body)
             {
                 const Value have = Read(body, f.field);
-                // The attack and damage bits only combat sets (see ATTACK_AND_DAMAGE_BITS)
-                if (f.field == Cond::Field::ACTION && MasksAttackBits(f.comparison) && !(reads.Available() & world::ATTACK_BITS))
+                // The attack bits and the damage bit, the sword's and combat's (see ATTACK_BITS_MASK),
+                // in the action word or its copy, the previous action
+                if (f.field == Cond::Field::ACTION || f.field == Cond::Field::PREVIOUS_ACTION)
                 {
-                    throw world::Unsupported{world::ATTACK_BITS};
+                    const uint32_t missing = MaskedActionFeatures(f.comparison) & ~reads.Available();
+                    if (missing != 0)
+                    {
+                        throw world::Unsupported{missing};
+                    }
                 }
                 return Term([&] { return FieldName(body, f.field); }, f.field, have, f.comparison);
             }

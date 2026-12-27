@@ -181,6 +181,7 @@ struct Ram {
     uint8_t playerStatus = 0;        // g_PlayerStatus $FF1146
     uint8_t playerHurtTimer = 0;     // g_PlayerHurtTimer $FF1142
     uint8_t playerPendingHit = 0;    // g_PlayerPendingHit $FF1143
+    uint8_t playerAnimation = 0;     // g_PlayerAnimation $FF1145 (PlayerDeath, LoadPlayerSpecialAnimation: damage_model.h)
     uint16_t playerSpeed = 0;        // g_PlayerSpeed $FF1182
     uint8_t roomMinHeight = 0;       // g_RoomMinHeight
     uint8_t roomMaxHeight = 0;       // g_RoomMaxHeight
@@ -235,6 +236,11 @@ struct Ram {
     // The VBlanks the frame waited for on its way (FlushDMACopyQueue), besides its own at its end:
     // the caller moves g_RNG on by them (the VBlank interrupt's) and clears them
     int vblanks = 0;
+    // d6 as the code last left it, ProjectAllSprites' (LoadSprites): the controller reads add its
+    // high byte into g_RNG (ReadControllerInput); what they added, which the caller adds to g_RNG
+    // (BRam's) and clears
+    uint16_t d6 = 0;
+    uint16_t rngAdded = 0;
     uint16_t scratch1800 = 0;        // g_Scratch1800
     uint32_t scratch1804 = 0;        // g_Scratch1804 (0 = none, else model address + 1)
     uint8_t vblankCounterLow = 1;    // g_VBlankCounterLow (ladder sound cadence)
@@ -1633,8 +1639,9 @@ inline void PlaybackInput(Ram& r, uint8_t d0) {
     r.inputPlaybackAddr = uint16_t(a0);                             // :21
 }
 
-// ProcessControlScript, gameloop.asm:69-104: g_Controller1State from the playback, or the pad
-// (g_PlayerAnimation's lock and paralysis, :94-99, are not modelled: neither is set here)
+// ProcessControlScript, gameloop.asm:69-104: g_Controller1State from the playback, or the pad,
+// none while g_PlayerAnimation isn't 0 (_animLock, :94-95, :104-106), START alone while paralysed
+// (:97-99)
 inline void ProcessControlScript(Ram& r, uint8_t pad) {
     uint16_t d0 = r.controllerPlayback;                             // :70
     if (d0 != 0) {                                                  // :71 beq _liveInput
@@ -1654,7 +1661,25 @@ inline void ProcessControlScript(Ram& r, uint8_t pad) {
         }
         r.controllerPlayback = 0;                                   // :91 _scriptEnd
     }
+    if (r.playerAnimation != 0) {                                   // :94-95 _liveInput
+        r.controller1 = 0;                                          // :104-106 _animLock
+        return;
+    }
     r.controller1 = pad;                                            // :96 UpdateControllerInputs
+    {
+        // ReadControllerInput (systemutil.asm:64-91), under UpdateControllerInputs' movem.l of d5-d7
+        // (d6 put back after): each pad's raw byte (active low) into d6's low byte, add.w d6 to
+        // g_RNG; pad 1's not.b (g_Controller1State), neg.b, add.w; pad 2's the same as pad 1's first
+        uint16_t d6 = r.d6;
+        d6 = uint16_t((d6 & 0xFF00) | uint8_t(~pad));               // :76-87 pad 1's read
+        r.rngAdded = uint16_t(r.rngAdded + d6);                     // :88 add.w d6,(g_RNG).l
+        d6 = uint16_t((d6 & 0xFF00) | uint8_t(~uint8_t(d6)));       // :89 not.b d6
+        d6 = uint16_t((d6 & 0xFF00) | uint8_t(-uint8_t(d6)));       // :68 neg.b d6
+        r.rngAdded = uint16_t(r.rngAdded + d6);                     // :69 add.w d6,(g_RNG).l
+        d6 = uint16_t((d6 & 0xFF00) | uint8_t(~r.controller2));     // :76-87 pad 2's read
+        r.rngAdded = uint16_t(r.rngAdded + d6);                     // :88
+    }
+    if (r.playerStatus & (1 << 2)) r.controller1 &= 0x80;           // :97-99 STATUS_PARALYSIS: CTRLBF_START
 }
 
 // DoorSizes (doors.asm:157-164): each size's column height (d6) and its columns beyond the first (d7)
@@ -1778,7 +1803,7 @@ inline FloorTransitionResult ProcessFloorType(Ram& r) {
             if (prev == FLOOR_DOOR || prev == FLOOR_DOOR_NE) return {};  // :179-182
             return detail::DoorEnter(r);                            // :183
         }
-        if (uint8_t(r.controllerPlayback) != 0x02) return {};       // :188-189 CTRLBF_DOWN
+        if (uint8_t(r.controllerPlayback) != 0x02) return {};       // :188-189 the timer byte 2 (CTRLBF_DOWN's value, no button)
         return detail::WarpIfNewFloor(r);                           // :190
     case FLOOR_WARP_NW:                                             // _warpExitNW :195-198
         if (subX >= 0x08) return {};
@@ -1983,7 +2008,20 @@ inline ActionResult CheckOpenChest(Ram& r, const Config&, const std::function<ui
 // _frameLoadSprite (:338-344), which clears both, on each one listed but those SF_HIDDEN. So every
 // sprite visited ends with RF_LAYOUT_DIRTY clear, and AC_FRAME_DIRTY clear but for one SF_HIDDEN
 // with RF_LAYOUT_DIRTY set. Only the bits are modelled (not the projection or the list).
+// ProjectAllSprites' d6 (spriterender.asm:93-118): clr.w for the player, then SPRITE_SIZE as slot 1
+// is projected and SPRITE_SIZE more for each slot projected (up to the terminator, 15 at most)
+inline uint16_t ProjectAllSpritesD6(const Ram& r) {
+    uint16_t d6 = SPRITE_SIZE;                                       // :105 move.w #SPRITE_SIZE,d6
+    uint32_t a = kSprite1;
+    for (int d7 = 0xE; d7 >= 0; --d7, a += SPRITE_SIZE) {            // :106-115
+        if (r.b(a) & 0x80) break;
+        d6 = uint16_t(d6 + SPRITE_SIZE);                             // :113
+    }
+    return d6;
+}
+
 inline void LoadSpritesClearDirty(Ram& r) {
+    r.d6 = ProjectAllSpritesD6(r);
     const auto load = [&r](uint32_t a) {
         const uint8_t render = r.b(a + off::RenderFlags);
         if (!((render & 0x80) && (r.b(a + off::StateFlags) & (1 << SF_HIDDEN))))

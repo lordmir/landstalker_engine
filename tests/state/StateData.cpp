@@ -56,8 +56,10 @@ namespace
         v.new_game.location = {139, {0x3E, 0x18, 8, 8, 0x90, Facing::NORTH_EAST}};
         v.new_game.health = 0x3FF;
         v.new_game.max_health = 0x3FF;
+        v.new_game.controls_locked = true;
         v.new_game.flags_set = {0x13B};
         v.new_game.flag_bytes = {{0x3B, 0x03}};
+        v.new_game.intro_end.cutscenes = {274, 275}; // CSA_0112, CSA_0113: the intro's end is read from their steps
         v.new_game.intro_end.consume_item = 29;
         v.new_game.intro_end.location = {148, {0x20, 0x26, 8, 8, 0x90, Facing::SOUTH_WEST}};
         v.new_game.intro_end.flags_cleared = {0x13B};
@@ -132,7 +134,7 @@ namespace
             }
         }
         RoomSession session([assets, target](uint16_t index) { return index == target.info.index ? target : assets->GetRoom(index); },
-                            assets->GetPhysicsRules(), assets->GetRoomMusic(), data, std::move(state));
+                            assets->GetPhysicsRules(), assets->GetInputPlaybackRules(), assets->GetRoomMusic(), data, std::move(state));
         session.Enter(doorway, EntityPosition{16, 16, 8, 8, 0, Facing::NORTH_EAST});
         Joypad pad;
         pad.right = true;

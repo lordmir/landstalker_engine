@@ -61,6 +61,9 @@ struct RoomInfo
     // leaves the hostiles of a room loaded (g_CurrentRoom) in the list as they are, and hides those
     // of any other once the tree warps are open (not run yet).
     bool has_warp_tree = false;
+    // The room is one of the shops CheckShopEnter and CheckShopExit look the room loaded
+    // (g_CurrentRoom) up in: the room YAML's is_shop (the room's own, variant or not)
+    bool is_shop = false;
 };
 
 // What the rooms play (sound/room_music.yaml, liblandstalker's RoomData::GetRoomMusicYaml), which the
@@ -185,9 +188,18 @@ struct RoomEntity
     bool reserved = false;     // Byte 3 bit 5
     bool tile_copy = false;    // It shares copy_source's sprite tiles
     int copy_source = 0;       // 0-15
-    // A chest's contents, if the YAML gives them: liblandstalker writes them for entities of type
-    // 18 from the room's chest list (the game finds them by the original room, LookupChestContents)
+    // A chest's chest_contents, if the YAML gives it: liblandstalker writes it for entities of type
+    // 18 from the room's own chests list, a copy of that list's entry (which is what the game reads
+    // and an editor changes: its import refuses a chest_contents that isn't the list's)
     std::optional<uint8_t> chest_contents;
+    // A chest as the game sets it up as the room loads (LookupChestContents, chestlookup.asm): its
+    // index into the chests table and its opened flags (ChestIndex, g_ChestOpenFlags), found by the
+    // room this one stands in for (GetOriginalRoomNum) and the chests before it in the room; and
+    // the contents at that index (GoldOrChestContents). AssetSource::GetRoom's, from the chests
+    // table the rooms' lists make (GetChestTable), for each entity drawn with the chest's sprite;
+    // nullopt for the rest (and chest_found for an index past the table's end).
+    std::optional<uint8_t> chest_index;
+    std::optional<uint8_t> chest_found;
 };
 
 // The room's entries in the game's tables that hide or change its entities as the story goes on

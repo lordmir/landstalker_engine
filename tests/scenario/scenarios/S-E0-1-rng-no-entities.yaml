@@ -1,0 +1,20 @@
+# E0: the controller read's entropy (ReadControllerInput, systemutil.asm:64-91, from
+# UpdateControllerInputs at ProcessControlScript's live read, gameloop.asm:96), in a room with no
+# entities (Room034, as S-RT22 starts: a level above its pit, falling in at frame 9). Each frame adds
+# $300 H + raw1 + ((raw1 + 1) & $FF) + raw2 to g_RNG, H being d6's high byte as ProjectAllSprites
+# left it (spriterender.asm:93-118: $80 for slot 1, $80 more for each slot projected before the
+# table's end; here none: $0080, H 0) and raw2 the second pad's $FF; then the VBlank's 1. Idle
+# (raw1 $FF): $1FE + 1 a frame; B held (raw1 $EF): $EF + $F0 + $FF + 1 = $2DF. Nothing else draws.
+id: S-E0-1-rng-no-entities
+name: The pad's reads step g_RNG in a room with no entities (H 0)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 34
+player: {x: 648, y: 440, z: 16, facing: NE}
+frames: 9
+input:
+  - {frames: 3, buttons: []}
+  - {frames: 3, buttons: [b]}
+  - {frames: 3, buttons: []}
+expect:
+  - {field: slots, equals: 0}
+  - {field: rng, from: 0, values: [511, 1022, 1533, 2268, 3003, 3738, 4249, 4760, 5271]}

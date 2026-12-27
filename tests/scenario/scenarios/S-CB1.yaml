@@ -1,0 +1,27 @@
+# MakeHostile and ResetToInitParams on the health (design CB1): Room768's first falling spiked ball
+# (S-BZ4's slot 1) placed calm, on a script of its own (in place of b185: MakeHostile, Pause 4,
+# ResetToInitParams, Pause 0). A spiked ball's type has enemy stats (health $FF: invincible) and no
+# enemy AI, so it runs its script though hostile. It spawned calm: no stats (GetEnemyStats runs only
+# for hostile sprites, :455-459), MaxHealth 0 (_saveInitState, :537). MakeHostile (spritebehaviours.asm:
+# 1935-1940) loads its stats, CurrentHealth $FF00 and CF_INVINCIBLE, but not MaxHealth;
+# ResetToInitParams (:1871-1900) puts back CurrentHealth from MaxHealth (0) and InitCombatFlags (0),
+# InteractFlags hostile (MakeHostile set InitInteractFlags' bit 7 too). Frame 0 runs MakeHostile and
+# starts the pause; frame 4 runs ResetToInitParams.
+id: S-CB1
+name: A ball made hostile, then reset
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 768
+scripts:
+  185: [MakeHostile, {Pause: {Ticks: 4}}, ResetToInitParams, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 1, flags: {hostile: false}}
+player: {x: 312, y: 296, z: 32, facing: NE}
+frames: 12
+input:
+  - {frames: 12, buttons: []}
+expect:
+  - {field: slot1.health, from: 0, to: 3, equals: 0xFF00}
+  - {field: slot1.combat, from: 0, to: 3, equals: 1}
+  - {field: slot1.health, from: 4, to: 11, equals: 0}
+  - {field: slot1.combat, from: 4, to: 11, equals: 0}
+  - {field: slot1.interact, from: 0, to: 11, equals: 0x81}

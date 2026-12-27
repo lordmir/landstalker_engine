@@ -19,6 +19,7 @@ releases: [US, EUR, DE, FR, JP, BETA]
 room: 407
 arrival: pit
 player: {x: 744, y: 904, z: 0, facing: NE}
+cutscenes: false  # Room407's raft starts Cutscene315 (CSA_013B) on frame 0, which the model doesn't run
 frames: 35
 input:
   - {frames: 35, buttons: []}

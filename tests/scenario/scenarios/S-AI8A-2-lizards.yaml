@@ -1,0 +1,51 @@
+# CB8A, the enemy AI's Lizard family: Room161's lizards (slots 1, 2 and 4 type 27, the routine
+# Lizard2; slot 3 type 28, Lizard3: code/gamelogic/ai/enemies/lizard2.asm, lizard3.asm) run the
+# game's code on both sides: the engine's Lua bodies (entities/enemy_ai/Lizard2.lua, Lizard3.lua
+# with their values) and the model's 68000 run of the release's own AI bank. The player (health
+# raised) stands south of the Lizard3, walks away and back, and stands. Slot 3 pounces on frame 10
+# ($21, script 14: the slash, $100 then $200, to AnimPhase $1E, the chase on frame 40); on frame 220
+# it rushes ($20, script $15), and only in the walk's last ticks (BehavParam, the count the walk
+# counts down, below 8: Lizard3's rush_slash.below, `behaviour_param` in Lua) queues the strike $200;
+# on frame 250 it lunges ($22, script $11: the slash's strike from the start, AnimPhase counting to
+# $19), and the lunge hits on frame 268 (1792, the health $4000 to 14347). Slot 2 swings its second
+# blade standing ($23: the windup $300 to $0E, the strike $400 from $0F) on frame 49 and advancing
+# ($24) on frame 80; slot 1 wakes on frame 135. Every frame's slots, hits and sounds must agree.
+id: S-AI8A-2-lizards
+name: Room161's lizards pounce, rush, lunge and slash
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 161
+player: {x: 408, y: 488, z: 32, facing: NW}
+health: 0x4000
+max_health: 0x4000
+frames: 300
+input:
+  - {frames: 60, buttons: []}
+  - {frames: 40, buttons: [up]}
+  - {frames: 40, buttons: [down]}
+  - {frames: 160, buttons: []}
+expect:
+  - {field: slot3.ai_state, from: 0, values: [0x10]}
+  - {field: slot3.ai_state, from: 9, values: [0x10, 0x21]}
+  - {field: slot3.script, from: 10, values: [14]}
+  - {field: slot3.action, from: 11, mask: 0xFF00, values: [0x100]}
+  - {field: slot3.ai_state, from: 39, values: [0x21, 0x10]}
+  - {field: slot3.ai_state, from: 219, values: [0x10, 0x20]}
+  - {field: slot3.script, from: 220, values: [21]}
+  - {field: slot3.param, from: 239, values: [8, 7, 6]}
+  - {field: slot3.action, from: 239, mask: 0xFF00, values: [0, 0, 0x200]}
+  - {field: slot3.ai_state, from: 246, values: [0x20, 0x10]}
+  - {field: slot3.ai_state, from: 249, values: [0x10, 0x22]}
+  - {field: slot3.script, from: 250, values: [17]}
+  - {field: hit_taken, from: 267, values: [none, 1792/3, none]}
+  - {field: health, from: 267, values: [16384, 14347]}
+  - {field: sounds, from: 268, values: ["$61"]}
+  - {field: slot3.ai_state, from: 272, values: [0x22, 0x10]}
+  - {field: slot3.phase, from: 272, values: [24, 25]}
+  - {field: slot2.ai_state, from: 48, values: [0x10, 0x23]}
+  - {field: slot2.script, from: 49, values: [0]}
+  - {field: slot2.action, from: 63, values: [0x300, 0x400]}
+  - {field: slot2.phase, from: 63, values: [14, 15]}
+  - {field: slot2.ai_state, from: 78, values: [0x23, 0x10, 0x24]}
+  - {field: slot2.script, from: 80, values: [17]}
+  - {field: slot1.ai_state, from: 134, values: [0, 0x10]}
+  - {field: slot4.ai_state, from: 0, to: 262, equals: 0}

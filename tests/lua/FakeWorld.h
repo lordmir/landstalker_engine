@@ -23,7 +23,7 @@ namespace fake
         std::vector<bool> hidden;
         std::vector<bool> flags;
         std::vector<int> items; // -1 never carried
-        std::array<int64_t, 9> story{};
+        std::array<int64_t, 14> story{};
         std::map<std::string, int64_t, std::less<>> values[3];
         std::vector<uint8_t> sounds;
         uint16_t rng = 0;
@@ -31,6 +31,13 @@ namespace fake
         std::vector<bool> chests = std::vector<bool>(0x100);
         std::vector<bool> rooms = std::vector<bool>(0x400);
         std::array<std::optional<uint16_t>, 4> equipped{};
+        // API 7 (PLAYER_STATUS): the hits queued, strength and direction (-1 a contact)
+        std::vector<std::pair<uint16_t, int>> hits;
+        // API 8: the faints (player.faint)
+        int faints = 0;
+        // API 9: the ailments inflicted (game.inflict), and whether a ring wards them off
+        std::vector<int> inflicts;
+        bool warded = false;
         bool operator==(const State&) const = default;
     };
 
@@ -142,7 +149,36 @@ namespace fake
             return true;
         }
         std::optional<uint16_t> Equipped(int slot) const override { return state.equipped.at(static_cast<std::size_t>(slot)); }
+        void QueueHit(uint16_t strength, std::optional<uint8_t> direction) override
+        {
+            Need(world::PLAYER_STATUS);
+            state.hits.emplace_back(strength, direction ? int{*direction} : -1);
+        }
+        void Faint() override
+        {
+            Need(world::PLAYER_STATUS);
+            ++state.faints;
+        }
+        bool Inflict(uint8_t bit) override
+        {
+            Need(world::PLAYER_STATUS);
+            if (state.warded)
+            {
+                return false;
+            }
+            state.inflicts.push_back(bit);
+            state.story[static_cast<std::size_t>(world::Story::STATUS)] |= int64_t{1} << bit;
+            return true;
+        }
         std::string TypeName(int type) const override { return type == 22 ? "Crate" : std::string(); }
+        FridayView ReadFriday() const override
+        {
+            if (!friday)
+            {
+                return World::ReadFriday();
+            }
+            return *friday;
+        }
         std::size_t Mark() override
         {
             marks.push_back(state);
@@ -156,6 +192,7 @@ namespace fake
         }
 
         State state;
+        std::optional<FridayView> friday; // API 6: none, the base's refusal
         uint32_t available;
         uint32_t throw_on_flag = 0xFFFFFFFF;
         mutable int reads = 0;

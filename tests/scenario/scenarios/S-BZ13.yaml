@@ -1,9 +1,13 @@
 # A hostile sprite crushing the player: Room005's ball (slot 1, hostile, Speed 4) raised to z 80 over
-# the player (c(568,680), z 32, head 63), on `MoveDownRelative 20`. It sinks 4 a tick (ACT_FALL, the
-# count 19..16) to 64 (frame 3); frame 4's step to 60 meets the player: CheckZMoveCollision
-# (spritebehaviours.asm:1582-1605) sets the pending hit $80 with the ball's AttackStrength (256) and
-# blocks it; the step is undone and isn't counted (MoveDownRelative, :1555-1567), so it pushes again
-# every tick, the hit pending each frame. The hit isn't applied yet (hit step 2): the player stands.
+# the player (c(568,680), z 32, head 63, facing SW), on `MoveDownRelative 20`. It sinks 4 a tick
+# (ACT_FALL, the count 19..16) to 64 (frame 3); frame 4's step to 60 meets the player:
+# CheckZMoveCollision (spritebehaviours.asm:1582-1605) sets the pending hit $80 with the ball's
+# AttackStrength (256) and blocks it; the step is undone and isn't counted (MoveDownRelative,
+# :1555-1567). ProcessPlayerDamage (combat.asm:785-842) takes the hit at :42 the same frame ($011E,
+# the spread's draw $1E): the hurt timer, and the recoil (DamageRecoilCmd[SW] = 6: NE, 2 a frame) from
+# frame 5. The ball pushes again every tick, blocked and queuing the hit, which _UpdateHurtTimer
+# drops while the timer runs (none pending after a frame), until the player is out from under it
+# (frame 12): then it sinks on, 4 a tick, onto the floor beside them.
 id: S-BZ13
 name: A hostile ball crushing the player
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -20,12 +24,19 @@ expect:
   - {field: slot1.z, from: 0, values: [76, 72, 68, 64]}
   - {field: slot1.param, from: 0, values: [19, 18, 17, 16]}
   - {field: slot1.action, from: 0, to: 3, equals: 0x10}
-  - {field: pending_hit, from: 0, to: 3, equals: none}
-  - {field: slot1.z, from: 4, to: 19, equals: 64}
-  - {field: slot1.param, from: 4, to: 19, equals: 16}
+  - {field: slot1.z, from: 4, to: 11, equals: 64}
+  - {field: slot1.param, from: 4, to: 11, equals: 16}
   - {field: slot1.cmd, from: 4, to: 19, equals: 0x31}
-  - {field: slot1.action, from: 4, to: 19, equals: 0}
-  - {field: pending_hit.code, from: 4, to: 19, equals: 0x80}
-  - {field: pending_hit.slot, from: 4, to: 19, equals: 1}
-  - {field: pending_hit.strength, from: 4, to: 19, equals: 256}
+  - {field: slot1.action, from: 4, to: 11, equals: 0}
+  - {field: slot1.z, from: 12, values: [60, 56, 52, 48, 44, 40, 36, 32]}
+  - {field: slot1.param, from: 12, values: [15, 14, 13, 12, 11, 10, 9, 8]}
+  - {field: pending_hit, from: 0, to: 19, equals: none}
+  - {field: hit_taken, from: 0, to: 3, equals: none}
+  - {field: hit_taken, from: 4, equals: 256/1}
+  - {field: hit_taken.code, from: 4, equals: 0x80}
+  - {field: hit_taken, from: 5, to: 19, equals: none}
+  - {field: health, from: 3, values: [0x3FF, 0x2E1]}
+  - {field: hurt_timer, from: 3, values: [0, 1, 2]}
+  - {field: playback.word, from: 4, values: [0x0911, 0x0910]}
+  - {field: player.cy, from: 4, values: [680, 678, 676, 674, 672, 670, 668, 666, 664]}
   - {field: player.z, from: 0, to: 19, equals: 32}

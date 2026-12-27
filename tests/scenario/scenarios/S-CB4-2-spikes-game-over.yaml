@@ -1,0 +1,71 @@
+# CB4: game over. S-CB4-1's death on Room021's spikes (frame 0, the collapse from 2 the same frame),
+# with no EkeEke (its count 0). The call that reaches $96 (frame 148) is the end's
+# (playerspecialanim.asm:64-66): OnFaint clears IF_NO_ROTATE (:72-73); not room $1AA (:74-77); flag
+# $1C8 clear (:79-81); GetItemQtyAndMaxQty's count 0 (:82-86): _death (:113-118), back to _mainLoop
+# and GameOver (main.asm): SND $FFFD (trap #0's low byte, $FD, the sound driver's fade), then
+# FadeToBlack, 7 steps of a darker palette and Sleep(1), 2 VBlanks each (frames 148-161), then
+# Sleep(180): 181 VBlanks of black (frames 162-342). Then GameOver clears the RAM (g_RNG 0 among it)
+# and RestartFromSave: there is no save system yet, so the engine starts a new game (main.cpp, logged);
+# the session says so (IsGameOver) from frame 342 and runs nothing after, the frame counting on.
+# The poses (faint.collapse 2) at the counts 2, $0F, $14 and $19: frames 0, 13, 18, 23. The frame
+# hook doesn't run while the game is stopped (149 calls). Lua's hooks (API 8) observe: player_death (cause 0: a hit at :42) the death's frame, faint_end
+# (4: game over) frame 148, game_over frame 342. The engine's alone: the model doesn't run the end.
+id: S-CB4-2-spikes-game-over
+name: Room 21's spikes kill the player with no EkeEke, and the game is over
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+model: false
+player: {x: 536, y: 432, z: 16, facing: NE}
+health: 0x80
+items: {0: 0}
+lua:
+  lua.yaml: |
+    api: 8
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [over]
+    variables:
+      death: {type: i8, lifetime: session, initial: -1}
+      ended: {type: i8, lifetime: session, initial: -1}
+      over: {type: u16, lifetime: session, initial: 0}
+      frames: {type: u16, lifetime: session, initial: 0}
+  over.lua: |
+    events.on('frame', function() vars.frames = vars.frames + 1 end)
+    events.on('player_death', function(cause) vars.death = cause end)
+    events.on('faint_end', function(branch) vars.ended = branch end)
+    events.on('game_over', function() vars.over = vars.frames end)
+    return {}
+watch:
+  faint: true
+  items: [0]
+  vars: [death, ended, over]
+frames: 350
+input:
+  - {frames: 350, buttons: []}
+expect:
+  - {field: health, from: 0, to: 349, equals: 0}
+  - {field: special_animation, from: 0, values: [2, 3]}
+  - {field: special_animation, from: 147, values: [0x95, 0x96]}
+  - {field: special_animation, from: 148, to: 349, equals: 0x96}
+  - {field: var.death, from: 0, to: 349, equals: 0}
+  - {field: faint.collapse, from: 0, values: [2, 1]}
+  - {field: faint.collapse, from: 12, values: [1, 2, 1]}
+  - {field: faint.collapse, from: 17, values: [1, 2, 1]}
+  - {field: faint.collapse, from: 22, values: [1, 2, 1]}
+  - {field: faint.collapse, from: 24, to: 146, equals: 1}
+  - {field: faint.collapse, from: 147, values: [1, 8, -1]}
+  - {field: faint.collapse, from: 149, to: 349, equals: -1}
+  - {field: var.ended, from: 0, to: 147, equals: -1}
+  - {field: var.ended, from: 148, to: 349, equals: 4}
+  - {field: player_flags, from: 0, to: 147, equals: 1}
+  - {field: player_flags, from: 148, to: 349, equals: 0}
+  - {field: item.0, from: 0, to: 349, equals: 0}
+  - {field: action_sound, from: 147, values: [-1, 0xFD, -1]}
+  - {field: darkness, from: 147, values: [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 7]}
+  - {field: darkness, from: 161, to: 349, equals: 7}
+  - {field: faint.busy, from: 0, to: 147, equals: 0}
+  - {field: faint.busy, from: 148, to: 349, equals: 1}
+  - {field: game_over, from: 0, to: 341, equals: 0}
+  - {field: game_over, from: 342, to: 349, equals: 1}
+  - {field: var.over, from: 0, to: 341, equals: 0}
+  - {field: var.over, from: 342, to: 349, equals: 149}
+  - {field: hit_taken, from: 1, to: 349, equals: none}

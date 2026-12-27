@@ -3,6 +3,8 @@
 # waits there, frame after frame; flag 166 stays clear, so slot 4 (555: WaitForFlagClear 166,
 # ShowWhenCollisionClear, SetFlag 8, WaitForFlagSet 166) shows and sets flag 8 in frame 0's tick,
 # then waits for 166. Without the condition run, slot 3 stops at WaitForCondition (unsupported).
+# Flag 8 set, slot 1 (556: MakeInvisible, WaitForFlagSet 8, LockPlayerInput, ...) takes the
+# controller playback's lock on frame 1 (W $00FE, offset 37), then stops at StartLoCutscene 232.
 id: S-WC3
 name: Room 651's armlet gate, no armlet
 releases: [US, EUR, DE, FR, JP, BETA]

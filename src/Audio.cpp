@@ -282,6 +282,18 @@ void Audio::PlayRoomMusic(uint8_t track)
     Queue(track);
 }
 
+void Audio::PlayCommand(uint8_t command)
+{
+    if (IsEffect(command))
+    {
+        PlayEffect(command);
+    }
+    else
+    {
+        PlayRoomMusic(command);
+    }
+}
+
 void Audio::PlayEffect(uint8_t id)
 {
     if (IsEffect(id))

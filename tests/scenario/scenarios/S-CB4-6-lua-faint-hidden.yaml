@@ -1,0 +1,57 @@
+# CB4: a death with IF_NO_DRAW set (design quirk 9). A hit death can't happen mid-flicker (it needs
+# the hurt timer 0), but a script's can: Room001, a frame hook queues a hit of $10 on its 1st call
+# (frame 0: the timer from 1), and faints the player on its 18th (frame 17), before :42, while the
+# flicker has them hidden (IF_NO_DRAW set by frame 16's :42, the timer $11). PlayerDeath
+# (combat.asm:846-855) clears the timer but not IF_HURT or IF_NO_DRAW, and ProcessPlayerDamage
+# returns at once while g_PlayerAnimation is set (:786-787): the player stays hidden through the
+# collapse. The revive (one EkeEke: $A00 onto $FF0, capped at the maximum: 16 healed) sets the timer
+# to $10 (playerspecialanim.asm:108); _UpdateHurtTimer's flicker (:857-886) toggles IF_NO_DRAW from
+# $11 to $40, 48 times, so it ends where it started: hidden, IF_HURT cleared at $40, and nothing
+# clears IF_NO_DRAW after. The engine's alone: the model runs no Lua.
+id: S-CB4-6-lua-faint-hidden
+name: Lua faints the player while the flicker hides them, and they stay hidden after the revive
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+behaviours: frozen
+health: 0x1000
+max_health: 0x1000
+items: {0: 1}
+lua:
+  lua.yaml: |
+    api: 8
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [hidden]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+  hidden.lua: |
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 1 then player.queue_hit(0x10) end
+      if vars.calls == 18 then player.faint() end
+    end)
+    return {}
+player: {x: 392, y: 392, z: 32, facing: SE}
+watch:
+  faint: true
+  vars: [calls]
+frames: 420
+input:
+  - {frames: 420, buttons: []}
+expect:
+  - {field: hurt_timer, from: 0, values: [1, 2, 3]}
+  - {field: hurt_timer, from: 15, values: [0x10, 0x11, 0]}
+  - {field: player_flags, from: 15, values: [2, 0x42, 0x43]}
+  - {field: special_animation, from: 16, values: [0, 2, 3]}
+  - {field: health, from: 0, to: 309, equals: 0xFF0}
+  - {field: hurt_timer, from: 17, to: 309, equals: 0}
+  - {field: player_flags, from: 17, to: 164, equals: 0x43}
+  - {field: player_flags, from: 165, to: 310, equals: 0x42}
+  - {field: faint.collapse, from: 165, equals: 7}
+  - {field: faint.revived, from: 310, equals: 16}
+  - {field: health, from: 310, to: 419, equals: 0x1000}
+  - {field: hurt_timer, from: 310, values: [0x10, 0x11, 0x12]}
+  - {field: player_flags, from: 310, values: [0x42, 2, 0x42, 2]}
+  - {field: hurt_timer, from: 356, values: [0x3E, 0x3F, 0, 0]}
+  - {field: player_flags, from: 356, values: [0x42, 2, 0x40]}
+  - {field: player_flags, from: 358, to: 419, equals: 0x40}

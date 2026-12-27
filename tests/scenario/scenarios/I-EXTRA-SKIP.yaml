@@ -1,0 +1,19 @@
+# Item 36 (the Spell Book), whose menu shows an extra text (ItemMenuSelect's MenuText: string $1B) before UseItem.
+# B held as it's answered (ReadMenuExitButtons, the B-skip): the menu closes as if backed out: no UseItem (g_ItemBeingUsed untouched), nothing consumed, no post-use.
+id: I-EXTRA-SKIP
+name: "The Spell Book's extra text skipped with B: nothing used"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+items: {36: 1}
+watch:
+  items: [36]
+player: {x: 392, y: 392, z: 32, facing: NE}
+item_use: {frame: 2, item: 36, skip: true}
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: item.36, from: 0, to: 22, equals: 1}
+  - {field: item.36, from: 23, to: 29, equals: 1}
+  - {field: item_being_used, from: 23, to: 29, equals: 0}

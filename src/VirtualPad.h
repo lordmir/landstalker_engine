@@ -27,7 +27,9 @@ namespace VirtualPad
     enum class Command : int
     {
         PREVIOUS_ROOM = 0,
-        NEXT_ROOM = 1
+        NEXT_ROOM = 1,
+        STOP_PLAYBACK = 2, // F2's: the controller playback stopped (the way out of a lock)
+        DEBUG_MENU = 3,    // F1's: the game's debug menu asked for (RoomSession::RequestDebugMenu)
     };
 
     // Hold exactly these buttons from now on

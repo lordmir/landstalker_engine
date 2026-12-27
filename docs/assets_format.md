@@ -26,6 +26,7 @@ strings/
     intro.txt
     end_credits.txt
     talk_sfx.yaml
+    item_articles.yaml
 graphics/
     palettes/<Name>.yaml
     tilesets/<Name>.png + <Name>.yaml
@@ -34,14 +35,21 @@ graphics/
     blocksets/<Name>.csv
     sprites/sprites.yaml
     sprites/<Name>/sheet.png + sheet.yaml
+    effects/sword/<Name>.png + <Name>.yaml
+    effects/status/<Name>.png + <Name>.yaml
 entities/
     entities.yaml
     inventory.bin
     equip_inventory.bin
     spawn_rules.yaml
     physics.yaml
+    input_playback.yaml
     equipment.yaml
     enemy_ai.yaml
+    enemy_ai/<Routine>.yaml
+    enemy_ai/<Routine>.lua
+    combat.yaml
+    friday.yaml
     behaviour_rules.yaml
     behaviours/behaviours.yaml
     behaviours/Behaviour<NNN>.yaml
@@ -55,10 +63,19 @@ rooms/
     view_masks.yaml
     <RoomName>.yaml
     maps/<MapName>/foreground.csv, background.csv, heightmap.csv
-script/
+items/
+    item_use.yaml
+    use/Item<NNN>.yaml
+cutscenes/
+    Cutscene<NNN>.yaml
+    helpers.yaml
+dialogue/
     script.yaml
-    tables/<Name>.yaml
-    flags.yaml
+    characters.yaml
+    cutscene_dialogue.yaml
+    shops.yaml
+    progress.yaml
+    rules.yaml
 sound/
     pcm/pcmbank0.bin, pcmbank1.bin
     pcm/samples.yaml
@@ -70,6 +87,7 @@ sound/
 state/
     state.yaml
     new_game.yaml
+    debug_menu.yaml
     flag_names.yaml
 lua/
     lua.yaml
@@ -119,6 +137,7 @@ String files use the Landstalker Editor's string import/export format (`StringEd
 | `item_names.txt`, `menu.txt`, `system.txt` | Item names, menu strings, system messages. `system.txt` holds the region-lockout screen's text, and is empty for the Japanese release and the US beta, which have no lockout screen |
 | `intro.txt`, `end_credits.txt` | Intro and end credits text, with positions |
 | `talk_sfx.yaml` | Talk sound for each special character (`StringData::ExportSpecialCharTalkSfxYaml`) |
+| `item_articles.yaml` | FR and DE only: each item's article form (`Articles:`, by item id: 0 vowel, 2 feminine, 4 masculine, 6 plural, 8 none; `GetItemArticle`'s nibble table), read by the dialogue's `ByArticle`, the five-action `DisplayPriceMessage` and `rules.yaml`'s `FoundString` ([dialogue/](#dialogue)); with it, required, `FoundStringOffsets` and `UseStringOffsets` (`ItemFoundStringOffsets` and `ItemUseStringOffsets`, the words `GetItemFoundString` and `GetItemUseString` add to their string index, at the article's byte offset: five each, `[0x11, ...]` and `[0x0C, ...]` in both releases), e.g. `FoundStringOffsets: [0x11, 0x11, 0x11, 0x11, 0x11]`; each article must be even and inside both tables |
 
 ## graphics/
 
@@ -148,6 +167,8 @@ preview_palette: StatusBarPal    # Informational: the palette written into the P
 ```
 
 A tile made of several 8x8 tiles (e.g. the 16x16 `DownArrowGfx`) is drawn whole in the PNG, as it appears in the game. `block_layout` records how to split it back into 8x8 tiles.
+
+`effects/sword/` and `effects/status/` hold the combat effects' tiles in the same format, one bitmap each (liblandstalker's `GraphicsData::GetSwordEffects` and `GetStatusEffects`). The charged swords' (`MagicSwordGfx`, `IceSwordGfx`, `ThunderSwordGfx`) are 2 frames of 32x48 (`Block 4x6`); `GaiaSwordGfx` and `CoinFallGfx`, 3 of 32x32 (`Block 4x4`): either is the $600 bytes `LoadMagicSwordGfx` loads at VRAM $F180 for the hit overlay. The ailments' icon frames (`PoisonAnimFrame1`-`4`, `ConfusionAnimFrame1`-`4`, `ParalysisAnimFrame1`-`4`, `CurseAnimFrame1`-`2`) are one 32x32 tile each (`Block 4x4`, $200 bytes at VRAM $A280).
 
 The loader rejects images whose width or height isn't a whole number of tiles.
 
@@ -220,6 +241,7 @@ Every `frame_delay` frames the next frame is drawn over those tiles, back to the
   - `sheet.yaml` holds the sprite's metadata (`GetSpriteMetadataYaml`: `sprite_id`, `frame_count`, `animations`, `hitbox`, `animation_flags`...) and a `spritesheet:` block (`image`, `columns`, `rows`, `cell_width`, `cell_height`, `origin: [x, y]`). `animations` maps each animation's name to its frames (cell numbers, counting from 0), in the game's animation order.
   - `hitbox: {base, height}` is the size of whatever is drawn with the sprite, as the game keeps it for each sprite (`SpriteDimensionsLookup`, looked up by sprite, not by entity type; a sprite missing from it gets 8 and 16): `base` is its hitbox half-size in eighths, so `base * 8` is the game's size (`RotationAndSize & 0x3E`: in sixteenths of a cell along x and y, 8 for one cell), and `height * 16` its height (16 to a level). Both must be whole numbers of the game's units (0-255). The engine uses the size to centre wide sprites, to judge their priority against the map's tiles and to order them; the player's is 8.
   - `animation_flags` (`SpriteAnimFlags`, looked up by `LookupSpriteAnimFlags`), all seven keys required: `idle_frame_count` (1 or 2), `dedicated_idle_frames`, `dedicated_jump_frames`, `walk_frame_count` (2 or 4), `no_rotate` (never mirrored), `dedicated_damage_frames` and `full_animations`. The engine packs them as the game does, a bit each in that order from bit 0 (bit 0 set for one idle frame, bit 3 for two walk frames): with no behaviour running, a sprite whose `idle_frame_count` is 2 steps between two frames (`_idleCycle`), and the spawn rules' `animation_flags_offset` compares the packed value.
+  - `frame_pieces: [n, ...]` (read only: liblandstalker writes it from the frames, `SpriteFrame::GetSubSpriteCount`, and an import ignores it) gives each frame's hardware sprite pieces, one count per frame (0-255; the game's `BuildSpritePieces` takes at most 8). The engine counts the sprite table entries the last frame's `LoadSprites` made with them (each listed, shown sprite's pieces; two for a hit overlay; one for the player's status icon): the Gaia quake's debris takes the free entries after them (`RunQuakeEffect`), so the count decides how many random numbers it draws. Edited frames need the archive re-extracted (or the ROM rebuilt) for new counts.
   - What draws with a sprite (entity types, their palettes) is in [`entities/`](#entities): several entity types can share a sprite.
 
 ### Player palettes
@@ -235,6 +257,8 @@ The entity types' palettes (`SpritePaletteLo` and `SpritePaletteHi`, which `enti
 
 - `palettes/LowSpritePal<NNN>.yaml`: a low palette, 6 colours for slots 2-7 of the palette line it is loaded into.
 - `palettes/HiSpritePal<NNN>.yaml`: a high palette, 7 colours for slots 8-14.
+- `palettes/ProjectilePalette1_<n>.yaml` (CB10, `n` from 0): LoadProjectilePalette's entries (`ProjectilePalette1`, 3 in every release), two colours each, `slots: [8, 9]`: entry `n + 1`'s pair, which a caster's `ai.load_projectile_palette(n + 1)` loads into line 3's colours 8-9 (the small fireball's) and line 1's 13-14 (the player's burn). The engine reads them with the combat values (`AssetSource::GetProjectilePalettes`: consecutive files from `_0`); an entry the archive hasn't is logged once and loads nothing.
+- `palettes/ProjectilePalette2.yaml` (CB12B): LoadPal3Low's four colours (`ProjectilePalette2`, Gola's flames), `slots: [2, 3, 4, 5]`, which Gola's `ai.load_pal3_low()` loads into line 3's colours 2-5 (CRAM and the room's palette). For example `slots: [2, 3, 4, 5]` and `colours: ["#FCD800", "#D89000", "#D84800", "#D80000"]`. The engine reads it with the combat values (`AssetSource::GetProjectilePalette2`); in an archive without it the call is unsupported (Gola's AI call fails and she stands, logged once).
 
 `slots` may be left out; if given it must list exactly those slots (`InitSpritePalettes`, `spritepaletteload.asm`, writes them there). As in every palette file the engine reads with fixed slots (room, player and status bar palettes too), `colours` and `slots` are the only keys allowed.
 
@@ -397,6 +421,12 @@ floors:
                             # Floor type $2E (HandleGoddessStatue): stepped onto from another floor below full health,
                             # the visual effect (DoVisualEffect's id, 0-65535; the engine takes 0-10), then health
                             # added (0-65535, up to the maximum), then the sound (0-65535; the engine plays 0-255)
+  damage:                   # The damage floors (HandleFloorSpikes, HandleFloorSwamp, HandleLava): standing on a cell
+                            # of the floor type (0-63, FloorTypeDispatch's entry: read-only) with no hurt timer running
+                            # queues a hit of strength (0-65535), unless the boots worn are item blocked_by (0-255)
+    spikes: {floor: 0x10, strength: 0x100, blocked_by: 6}
+    swamp: {floor: 0x19, strength: 0x100}   # nothing blocks it; the spikes' code runs on into it: one strength for both
+    lava: {floor: 0x29, strength: 0x500, blocked_by: 5}
 arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 1, elevator_lift: 7}
                             # How high the player arrives in the room a room change loads (SetPlayerArrivalZ, mapload.asm),
                             # each in a byte (0-255): down a pit, pit_drop under the room's top, falling at pit_fall_rate
@@ -418,6 +448,42 @@ The staircase's code also moves what follows from the player's position by as mu
 | US, European, French, German | `true` | `test_non_hostile` |
 
 liblandstalker reads the code's shape for `flat_top_sprite` and `collision`, which a game's data can't change: it refuses to write other values back into a ROM or the disassembly. From the disassembly it takes the build options from `build.yaml`'s build whose `Source` is the entry point, or else from the entry point's `;; BUILDOPTS = ... /e NAME=value;...` header. It can't read the rules from a game whose code there isn't the original's, or from a disassembly that gives neither: `extract_assets` then stops with an error saying which, and the engine reading such a ROM has no physics rules (`AssetSource::GetPhysicsError` says why) and shows its rooms without the player or their entities: the entity data still loads, but the entities spawn and move with the player.
+
+### input_playback.yaml
+
+The input playback (`InputPlayback`, `playbackinput.asm`): scripted pad input that replaces the player's whole pad while it runs (`ProcessControlScript`, `gameloop.asm`), and what the game's code plays from it: liblandstalker's `SpriteData::GetInputPlaybackYaml`, from the table's bytes and from the code of each release and of the disassembly. The engine reads it when the archive opens, on its own, as it does `physics.yaml`; `AssetSource::GetInputPlaybackError` says why it can't, naming the file and the line; without it there's no player, as without `physics.yaml`. The player's controller playback (`src/ControllerPlayback.h`) plays it: the doors walk the player with the sequences `uses.doors` names, and `FLOOR_DOOR` waits for `uses.door_warp_timer`, with the game's tests of the lock, and the behaviours' `PlaybackInput`, `ResetPlayback` and `LockPlayerInput` play, clear and lock it (as can Lua, docs/lua_api.md); the rest of the uses (ice, recoil, death, the stuns) come with what plays them. A lock a behaviour took that nothing can release any more (its script stopped, it goes round a loop that never releases it, or it was left behind in another room with no entity there that can) is released by the engine's softlock guard (`src/PlaybackGuard.h`), logged each time; the game would hang there.
+
+```yaml
+sequences:
+  # 0 DoorSE: uses.doors.se; PlaybackInput in B743
+  - name: DoorSE
+    steps: [{buttons: [down, right], frames: 18}]
+  # 4 RecoilNW: uses.recoil.nw
+  - name: RecoilNW
+    steps: [{buttons: [down, right], frames: 17}, {buttons: [up, left], frames: 2}]
+  # 9 Lock: uses.lock, uses.rescue_lock; LockPlayerInput in 126 commands of 124 behaviours
+  - name: Lock
+    steps: [{buttons: [], hold: true}]
+  # 16: PlaybackInput in B272
+  - steps:
+      - {buttons: [up, right], frames: 33}
+      - {buttons: [], frames: 33}
+      ...
+uses: # read only: the sequences (and the timer byte) the game's code plays and tests, read from it
+  doors: {ne: 2, se: 0, sw: 3, nw: 1} # HandleFloorDoorNE/SE/SW/NW: the walk through a door
+  door_warp_timer: 2 # HandleFloorDoor: a FLOOR_DOOR sends the player on when a playback's timer byte is this
+  ice: {ne: 54, se: 55, sw: 56, nw: 57} # HandleIceNE/SE/SW/NW: the slide, only while no playback runs
+  recoil: {ne: 7, se: 5, sw: 6, nw: 4} # DamageRecoilCmd: by the player's facing after the hit
+  death: 8 # PlayerDeath
+  enemy_stun: {gola: 8, stone_warrior: 8} # EnemyAI_Gola, EnemyAI_StoneWarrior: their quake's stun
+  lock: 9 # EB_LockPlayerInput (behaviour command LockPlayerInput)
+  rescue_lock: 9 # _massanRescue: the intro's wake-up in Massan
+```
+
+- **`sequences`:** in the order the game numbers them (a behaviour script's `PlaybackInput` byte, sign-extended: 128 and over play sequence 0). Each has an optional `name` (liblandstalker's `input_script` labels: the code's uses have one, the rest none) and at least one step. A step holds `buttons` (any of `up`, `down`, `left`, `right`, `a`, `b`, `c`, each once; none is `[]`) for `frames` frames, 1-253 (the step's timer byte), or until something stops the playback with `hold: true` (the timer byte `$FE`), which must be the sequence's last step. `ProcessControlScript` counts the timer down after it gives the pad its buttons, so a step lasts `frames` frames, the last step `frames` - 1, and the frame after the sequence ends reads the real pad again. A hold keeps the buttons until a `ResetPlayback` (a behaviour command, a cutscene action, the room actions' clear of the lock), the next playback, or a door, recoil or death starting its own.
+- **`uses`:** read only: the sequence indices (each below the number of sequences) the game's code plays and tests, read from its operands: the four door walks (`HandleFloorDoorNE`, ..., whose NE, SE and SW forms first test the playback for the lock, `$00FE`, and wait for it to end; NW doesn't), `door_warp_timer` (the timer byte a `FLOOR_DOOR` waits for, `HandleFloorDoor`'s `cmpi.b #$02,(g_ControllerPlayback+1).l`, not a sequence), the ice slides, the recoils (`DamageRecoilCmd`, by the facing after the hit), the collapse on death, the two enemies' quake stuns, the lock `LockPlayerInput` plays, and the intro's rescue (`_massanRescue`). The comment over each sequence lists these, the behaviour scripts that play it and, for the lock, how many `LockPlayerInput` commands there are (the rooms' cutscenes, which play sequences too, aren't listed yet).
+
+Neither START nor `$80` can be a step's buttons (`$80` ends a sequence: `PlaybackInput` seeks the k-th sequence byte by byte, so a timer of 128 would end one too, and liblandstalker refuses it when it writes the table back into the ROM or the disassembly; the engine reads it). `frames` 254 and 255 aren't steps the game plays (`$FE` is the hold, `$FF` the table's end pad). The file's numbers are decimal (a leading 0 too: no octal) or hex after `0x`, with no sign. liblandstalker reads `uses` from the code, the table's address and its callers' shapes (each call reaching `PlaybackInput`, `j_PlaybackInput`'s included) and refuses to write back a file whose `uses` differ from the code's, or whose sequences would leave a use past the table. A game whose code there isn't the original's has no `uses`: `extract_assets` stops, saying which routine it doesn't know. Refused, naming the file and the line: an unknown, missing or repeated key, an empty sequence, a step with neither `frames` nor `hold` or both, `hold` other than `true`, a step after a hold, `start` or an unknown or repeated button, `frames` outside 1-253, and a `uses` index past the table.
 
 ### behaviours/
 
@@ -563,11 +629,404 @@ A body test is a field map, or `all` / `any` / `not` of body tests. A slot `k` i
 
 The engine reads the folder with the scripts, strictly (liblandstalker's `Conditions::AllFromYaml`): an unknown, repeated or missing key, a wrong type, an empty list, a value out of its field's range, `lo > hi`, a reference to an undeclared value or to a field its subject lacks, a write to a field that can't be written, a file the index lists that isn't there or whose `Index` isn't its own, a repeated `Name`, a script's `WaitForCondition` on an id without a file, and a flag or item past `state/state.yaml`'s are all refused, naming the file and the key. So is a Lua condition whose text doesn't compile (`script::CheckLuaCondition`), or any Lua condition when the archive's Lua didn't load. Anything refused leaves the archive without behaviours, as for the scripts.
 
-The engine (`src/conditions/`, `src/BehaviourConditions.cpp`) compiles the files once, as the archive opens, and runs a condition each frame for each entity waiting on it, in the room's order, as `UpdateEntities` does: so an entity sees the flags, sounds and entity writes of those before it in the same frame. Met, the script goes on in the same frame; not met, the entity's frame ends. Its terms are read in the file's order (tests only read, so this changes no answer), and its actions' writes are undone with the rest of the frame's if the frame is undone (a loop the game would never leave). Memory values are kept in the game state's values that aren't saved, under `condition.<id>.<name>`: a `session` value until the game restarts, a `room` value until the next room loads; one not yet written reads as its `initial`. A slot past the room's entities reads as a cleared sprite slot (nothing hostile, parked or under it; logged once), and a write or hide to one changes nothing. What the engine doesn't keep yet, an entity's health (`health`, `invincible`), `chest_opened`, the player's `previous_action`, `hurt_timer` and `special_animation`, the controller playback, and a mask comparison on the player's `action` that reads the attack bits (`$2700`), stops the waiting entity's script when the condition's answer hangs on it, the condition's writes undone, logged once with the condition's id, name and what it needs. A term that reads it is passed over in an `all` or an `any` (a list, a field map, a quantifier over entities or bodies): another term that decides (a false in an `all`, a true in an `any`) gives the answer, so a condition whose answer doesn't hang on it runs (`NoLiveEnemies` with no hostile entity left, or with every hostile one parked, is met). A case whose `when` hangs on it, or an `if`'s test, stops. Debug key 5 shows, for each entity waiting on a condition, the condition's terms as the room stands.
+The engine (`src/conditions/`, `src/BehaviourConditions.cpp`) compiles the files once, as the archive opens, and runs a condition each frame for each entity waiting on it, in the room's order, as `UpdateEntities` does: so an entity sees the flags, sounds and entity writes of those before it in the same frame. Met, the script goes on in the same frame; not met, the entity's frame ends. Its terms are read in the file's order (tests only read, so this changes no answer), and its actions' writes are undone with the rest of the frame's if the frame is undone (a loop the game would never leave). Memory values are kept in the game state's values that aren't saved, under `condition.<id>.<name>`: a `session` value until the game restarts, a `room` value until the next room loads; one not yet written reads as its `initial`. A slot past the room's entities reads as a cleared sprite slot (nothing hostile, parked or under it; logged once), and a write or hide to one changes nothing. What the engine doesn't keep yet, an entity's health (`health`, `invincible`), and, where the player's damage doesn't run (a session without a game state and the combat files), the player's `hurt_timer` and `special_animation` and a mask comparison on the player's `action` or `previous_action` that reads the damage bit (`$2000`), stops the waiting entity's script when the condition's answer hangs on it, the condition's writes undone, logged once with the condition's id, name and what it needs. A term that reads it is passed over in an `all` or an `any` (a list, a field map, a quantifier over entities or bodies): another term that decides (a false in an `all`, a true in an `any`) gives the answer, so a condition whose answer doesn't hang on it runs (`NoLiveEnemies` with no hostile entity left, or with every hostile one parked, is met). A case whose `when` hangs on it, or an `if`'s test, stops. Debug key 5 shows, for each entity waiting on a condition, the condition's terms as the room stands.
 
 liblandstalker reads a release's conditions from its code by shape: `ProcessTriggerAction`, its exits `_met` and `_notMet` and `EB_WaitForCondition` must be the game's code, and each live table entry's handler must match, byte for byte apart from its values, exactly one of 90 templates (one per code shape of the game's 140 handlers, `ConditionTemplates.inc`, generated by `tools/gen_condition_templates.py`), every branch landing on the template's label or exit and every call on the routine the release has. The values then fill the template's condition. A handler that matches none stops the export, naming the id, its address and the first instruction that differs. A disassembly's handlers are matched the same way, by their text. Every release, and the disassembly, gives the same 140 files.
 
 Writing them back into a ROM takes new values only, into the code they were read from (each changes only its own handler's bytes, and reads back as written); it refuses, saying why and what to do instead, a new or removed id, a Lua condition, another structure, a reference or other memory, a value the code can't hold (a slot past 14, a cell past 255, a range the code tests as a mask that doesn't fit it) and different values for two ids sharing a handler. Names aren't code: a new `Name` becomes the condition's `trigger_action` label (refused if another label holds it), and a change of names alone writes no code. Writing changed conditions into a disassembly isn't done yet: it is refused, saying so, before any file is written.
+
+### combat.yaml
+
+The combat values the game keeps in its code: the operands of the combat routines (`combat.asm`, `playerspecialanim.asm`, `GetEnemyStats`, `AddStatusEffect`, `FindFreeSpriteSlot`, `EB_Loot`, `GameOver`) and the charged swords' boosts (`damage.inc`'s `MAGIC_SWORD_BOOST` ... `GAIA_SWORD_BOOST`): liblandstalker's `SpriteData::GetCombatRulesYaml`, read by code shape from each release and from the disassembly (the six releases hold the same values). A map per section, every section and key required once and no other allowed; a value is a number or a list of a fixed length, each within what its operand holds (a byte, a word, a flag 0-$3FF or 0-$1FFF, a shift's count 1-8). Values marked `# read-only` are the code's structure (the decode's placement, and the masks and bit numbers: `hurt_flicker_mask`, `hit_effect_bits`, `blink_mask`, `poison_step_mask`, the status icon's `icon_period_mask`, `icon_frame_mask` and `curse_icon_frame_mask`, and `status.confusion`): liblandstalker refuses to write others. `status.poison_paralysis_ward_item` is the item that wards off both poison and paralysis (`AddStatusEffect`'s Mars Stone), `ailment_ward_item` the one for the others (the Moon Stone).
+
+```yaml
+enemy_stats:                # GetEnemyStats: how an EnemyStats entry decodes
+  invincible_health: 0xff   #   the health byte that makes an enemy invincible
+  defence_shift: 0x7        #   Defence = defence byte << shift
+  attack_mask: 0x7f  # read-only
+  attack_shift: 0x8  # read-only
+player_damage:             # ProcessPlayerDamage, CalculateEnemyDamageOutput, _UpdateHurtTimer, PlayerTakeDamage
+  spread: 0x60              #   the damage's spread: base + (base >> 8) * Random(spread)
+  paralysis_clear_chance: [0x3, 0x2, 0x1]   # ParalysisClearChance: Random(chance) 0 clears it, by the roll's count
+  hurt_timer_start: 0x1     #   g_PlayerHurtTimer after a hit
+  hurt_no_rotate: 0x2       #   the timer's stages: IF_NO_ROTATE (the pose frozen) set at this,
+  hurt_recover: 0x10        #     cleared (and RenderFlags' hit effect bits) at this,
+  hurt_end: 0x40            #     the timer and IF_HURT cleared at this
+  hurt_flicker_mask: 0x7  # read-only   (IF_NO_DRAW flips each frame past hurt_recover while RenderFlags & this is 0)
+  hit_sound: 0x61           #   trap #0's word after a hit
+  pose_away: 0x44           # PlayerTakeDamage: AnimationIndex facing away from the camera (NE; NW mirrored)
+  pose_towards: 0x48        #   and facing it (SW; SE mirrored): multiples of 4 (the engine's pose is it / 4)
+death: {sound: 0x65}        # PlayerDeath's sound
+game_over: {sound: 0xfffd, wait: 0xb4}
+player_attack: {max_health_shift: 0x2, minimum: 0x100, spread: 0x60}   # CalculatePlayerDamageOutput
+sweep:                      # HandleAttack: the boxes, the z reach, the clink, the knockbacks, the hit sound
+  box_side_a: [0x18, 0x10, 0x0, 0x0]   # the boxes {fwd, side1, side2, near}: HandleAttack picks one by the
+  box_wide: [0x20, 0x10, 0x10, 0xfff8] #   action, but _CheckFullCharge loads the wide one for every swing:
+  box_side_b: [0x18, 0x0, 0x10, 0x0]   #   only box_wide is used (the others are read and kept as data)
+  z_reach: 0x1f             #   a sprite is reached while the player's Z + z_reach >= its Z (and Z < its ZEnd)
+  clink_flag: 0x143         #   an invincible one: this flag set and this sound, each frame it's reached
+  clink_sound: 0x52
+  knockback: [0xd, 0xa, 0xc, 0xb]   # the knockback script (BehaviourLUTIndex) by the player's facing NW, NE, SW, SE
+  ghost_graphic: 0x11       #   but for these graphics, these scripts
+  ghost_behaviour: 0x268
+  gola_graphic: 0x4
+  gola_behaviour: 0x364
+  hit_sound: 0x67           #   a hit that doesn't kill
+charged:                    # The charged swords: the release frame, the boosts (by g_ChargedSword - 1), the projectile,
+  boost: [0x1c0, 0x180, 0x200, 0x140]   # the quake, the hit effects
+  # ...
+  projectile_hitstun: 0x13e # (CB11) EB_ProjectileHitEnemies ($5A): the struck enemy's hitstun script
+  projectile_hit_sound: 0x67   #   and its sound
+enemy_death:                # ProcessDeadEnemies, MarkEnemyDead, _HandleEnemyDeath, SetSacredTreeCutFlag
+  duel_flag_byte: 0x5       #   the g_Flags byte whose bit 7 makes a death scripted (Fahl's duel): its sound,
+  scripted_flag: 0x8        #     hostile cleared, this flag set
+  tree_flag: 0x18           #   a "permanent" enemy (ItemDropProbability 1, gold 0: the Sacred Trees) is cut
+  tree_graphic: 0x26        #     with this flag (its room's sacred_trees flag, counted by this graphic),
+  respawn_health: 0x100     #     else stands again with this health
+  sound: 0x66               #   the death's sound
+  revive_type: 0x25         #   MarkEnemyDead: this SpriteType (Mummy 3) revives when Random(range) >= below,
+  revive_range: 0x64        #     _MummyRevive's QueuedAction steps at these counts
+  revive_below: 0x32
+  revive_stages: [0x8, 0x10, 0x20, 0x28, 0x30, 0x38]
+loot:                       # _dropCommon and EB_Loot: the item box and money bag, their drop, reach, sounds, timers
+  item_box_graphic: 0x25    #   SpriteGraphic and Dialogue of a box, and of a bag
+  item_box_dialogue: 0x60
+  moneybag_graphic: 0x5a
+  moneybag_dialogue: 0xa
+  behaviour: 0x2d           #   the BehavParam word (BehavCmd $2D: EB_Loot)
+  tall_height: 0x10         #   a dropper this tall or more drops from its top - drop_z, else from Z
+  drop_z: 0xf
+  drop_size: 0x8            #   the drop's RotationAndSize and Height
+  drop_height: 0x10
+  reach: 0x10               #   EB_Loot's box: the loot's centre +- reach
+  item_sound: 0x69          #   the item's and the gold's sounds, an enemy's gold cap
+  gold_sound: 0x6a
+  gold_cap: 0xff
+  blink: 0xf0               #   the timer (CurrentHealth, a frame): blinks from blink (IF_NO_DRAW when
+  blink_mask: 0x3  # read-only   (t & mask) == 0), on odd counts from fast_blink, gone at expire
+  fast_blink: 0x168
+  expire: 0x1a4
+faint:                      # LoadPlayerSpecialAnimation, OnFaint, EkeEkeRecover, _massanRescue
+  animation: 0x44           #   AnimationIndex facing NE or NW (+4 facing SE or SW): a multiple of 4
+  stages: [0x2, 0xf, 0x14, 0x19]   # the counts (after the addq) the four poses show at,
+  frames: [0x4, 0x8, 0xc, 0x10]    #   and their AnimationFrame words (multiples of 4)
+  end: 0x96                 #   the count the collapse ends at
+  duel_flag: 0x2f           # Fahl's duel: its flag, the dialogue script actions at the last pose (CSA_0032)
+  duel_collapse_action: 0x32   #   and at the end (CSA_0033), and the count the last pose sets
+  duel_resume: 0x8c
+  duel_end_action: 0x33
+  rescue_test_room: 0x1aa   # the Massan rescue: in this room while this flag is clear
+  rescue_done_flag: 0x4
+  stall_flag: 0x1c8         # FLAG_FALLING_NO_EKEEKE: the count held at end - 1 while set
+  revive_item: 0x0          # the item the revive uses (the EkeEke), Sleep's count, the hurt timer after,
+  revive_wait: 0x3c         #   and Friday's states: start, then, the spell, the one waited for (perch)
+  revive_hurt_timer: 0x10   #   and the one written then (fly down)
+  revive_friday: [0x1, 0x11, 0x41, 0x21, 0x31]
+  rescue_room: 0x251        # the rescue's room (g_CurrentRoom and g_OriginalRoom), the cell (Player_X,
+  rescue_x: 0x10            #   Player_Y: the subcell kept), the facing (RotationAndSize's DIR bits),
+  rescue_y: 0xf             #   and Friday's states
+  rescue_facing: 0x80
+  rescue_friday: [0x21, 0x11]
+spawn:
+  slots: 0xf                # FindFreeSpriteSlot: how many sprite slots a spawn may take (its dbf count + 1; 1-15,
+                            #   the sprite table holds no more)
+  projectile_types: [0x87, 0xa6, 0xa8]   # (CB10) SpawnSmallProjectile's _projectileGraphics: the types of kinds 1-3
+  projectile_z: 0x10        #   added to the caster's Z
+  projectile_tiles: 0x64c0  #   the new sprite's TileSource
+  projectile_behaviour: 0x21c   # its behaviour script (540: DisableGravity, ProjectileMove)
+  projectile_speed: 0x4     #   its Speed
+teleport:                   # (CB10) TeleportBesidePlayer (enemyteleport.asm)
+  spread: 0x7               #   random(spread) + near cells from the player
+  near: 0x3
+  side_odds: 0x2            #   random(side_odds) not 0: the other side
+  axis_odds: 0x2            #   random(axis_odds) not 0: along X, else Y
+  fail_z: 0x100             #   a refused place's Z and HitBoxZEnd (hidden above the room)
+  fail_z_end: 0x120
+contact:                    # (CB10) ApplyContactDamage (spritebehaviours.asm)
+  burn_types: [0x87, 0xa1, 0xac]   # the SpriteTypes whose touch also sets the player's RenderFlags bit
+  burn_bit: 0x0             #   burn_bit (0-7: RF_HIT_MAGIC, the burn overlay)
+  pass_type: 0xac           #   a type that passes through another of its type
+  z_pass_type: 0xac         # (CB12B) CheckZMoveCollision: a hostile one of this type moving up or down
+                            #   passes another of it (Gola's fireballs)
+sword_effect:               # (CB10) LoadMagicSwordEffect (inventorymenu.asm)
+  magic_item: 0x1           #   the items whose effect tiles are MagicSwordGfx and ThunderSwordGfx (any
+  thunder_item: 0x3         #   other: IceSwordGfx)
+  gfx_items: [0x1, 0x3, 0x4, 0x2]   # (CB11) LoadMagicSwordGfx: the swords whose tiles are MagicSwordGfx,
+                            #   ThunderSwordGfx, GaiaSwordGfx, IceSwordGfx (any other but 0: CoinFallGfx)
+  overlay_player_tiles: 0x24c4   # BuildVdpSpriteEntry's _chkHitOverlay: the overlay's tile words, the
+  overlay_enemy_tiles: 0x478c    #   player's ($9880) and an enemy's ($F180), the odd VBlank's step,
+  overlay_flicker_step: 0x18     #   its 4x4 piece at ScreenX - left, ScreenY - up and its 4x2 piece
+  overlay_left: 0x10        #   at ScreenY - low_up
+  overlay_up: 0x28
+  overlay_low_up: 0x8
+screen_shake:               # (CB12B) ScreenShake (screenshake.asm): the bosses' quake
+  passes: 0x8               #   its passes (moveq #passes - 1,d7: 1-128)
+  amplitude: 0x9            #   the first pass's nudge, in pixels (the planes' scroll)
+  steps: 0x8                #   each pass's nudges, each two VBlanks: +amplitude, then back to 0
+  decay: 0x1                #   the amplitude's drop after each pass (1-8)
+quake:                      # (CB11) GaiaEffect, RunQuakeEffect, InitQuakeDebris, UpdateQuakeDebris
+  sword: 0x4                #   the sword equipped while it runs (its tiles and colours), the rumble
+  rumble_sound: 0x59
+  debris_entries: 0x3f  # read-only   the sprite table entries from 16 it searches for a free one (Y 0)
+  debris_max: 0x29          #   the pieces at most (the dbf count's cap + 1)
+  rock_tile: 0xc78c         #   the pieces' tile words: from rock_tile by rock_step, rock_count of them,
+  rock_step: 0x10           #     then back by rock_back
+  rock_count: 0x3
+  rock_back: 0x30
+  y_range: 0xe0             #   a piece's start: Y Random(y_range) - y_above, X Random(x_range) + x_left
+  y_above: 0x60
+  x_range: 0x140
+  x_left: 0x80
+  wave_start: 0x1           #   the last piece's Y (the wave marker)
+  shake: 0x4                #   QuakeScreenShake's d4 (the planes' scroll, + then - each frame)
+  fall_tiles: [0xc78c, 0xc79c]   # UpdateQuakeDebris: the falls of these tiles' pieces, then any other's
+  fall: [0x7, 0x5, 0x3]
+  bottom: 0x138             #   a piece this low is recycled (Y recycle_y, X Random(..) + ..) until
+  waves: 0x2                #     the marker has fallen waves times, then gone
+  recycle_y: 0x88
+  recycle_x_range: 0x140
+  recycle_x_left: 0x80
+  wave_end: 0xf8            #   the marker's Y that ends a wave, and its Y again
+  wave_restart: 0x1
+status:                    # AddStatusEffect, UpdatePlayerStatusEffects, the status icon, the confusion
+  sound: 0x7a               #   AddStatusEffect's trap #0 word (SND_Poison)
+  poison_hits: 0x8          #   g_PoisonHitsLeft as poison starts
+  paralysis_time: 0x4b0     #   g_ParalysisTimer as paralysis starts (ticks)
+  poison_paralysis_ward_item: 0xd   # the Mars Stone
+  ailment_ward_item: 0xe    #   the Moon Stone
+  poison_step_mask: 0x7f  # read-only   (a hit when the step count before the step & this is 0)
+  poison_damage: 0x100      #   RemoveHealth's
+  poison_flash_colour: 0xeee   # g_Pal0Active's 16 colours as a hit lands
+  healing_boots_item: 0x7   #   g_EquippedBoots that heal, and by how much each 256 walking steps
+  healing_boots_health: 0x100
+  icon_left: 0x10           # BuildVdpSpriteEntry's _chkStatusIcon: the icon's piece at ScreenX - left,
+  icon_up: 0x40             #   ScreenY - up (subi.w)
+  icon_period_mask: 0x7  # read-only   (LoadStatusGfx: a frame loaded when the count before & this is 0)
+  icon_frame_mask: 0x18  # read-only   (the frame: (count after & mask) >> 3; 4 frames)
+  curse_icon_frame_mask: 0x8  # read-only   (the curse's 2)
+  confusion: [0x0, 0x2, 0x1, 0x0, 0x8, 0xa, 0x9, 0x0, 0x4, 0x6, 0x5, 0x0, 0x0, 0x0, 0x0, 0x0]  # read-only
+controller_read:           # ProjectAllSprites' d6, which each frame's controller read adds into g_RNG
+  d6_start: 0x80  # read-only   (move.w #SPRITE_SIZE,d6: as slot 1 is projected)
+  d6_step: 0x80  # read-only   (addi.w: each slot projected after it)
+  slots: 0xf  # read-only   (moveq #14,d7 + 1: the slots it looks at, up to the table's end)
+```
+
+`status.confusion` is HandleDirectionalControl's confused half (its 16 `bra.w` entries after the 16 normal ones, which HandleDirectionalInput picks with `(g_PlayerStatus & 2) << 3`), as the directions each entry's handler walks: entry N's value is the pad's direction bits (UP 1, DOWN 2, LEFT 4, RIGHT 8) of the first normal entry that branches to the same handler, 0 for `_noMove`. liblandstalker reads it from the branches' targets in the ROM, or from their labels in the disassembly (the last entry's `bra.w *+4` lands on `_noMove`'s `rts`), and refuses a confused entry whose target no normal entry has; a list of another length, or a value past 15, is refused as any value. The engine's walk, confused, takes the table's directions for the pad's (combat::ConfuseDirections), not while buttons are played.
+
+`controller_read` is the register the controller reads leave in the random numbers. ReadControllerInput (`systemutil.asm`, from UpdateControllerInputs at ProcessControlScript's live read, `gameloop.asm`:96) adds d6 to `g_RNG` three times, the pad's raw bytes (active low) in its low byte: pad 1's, its `not.b` then `neg.b`, pad 2's. UpdateControllerInputs saves and restores d6, so its high byte is what the code before left: ProjectAllSprites (LoadSprites at :46 of the frame before), `d6_start + d6_step` for each slot from 1 projected before the table's end (an X byte with bit 7 set), at most `slots`. So each frame that reads the pad adds `$300 H + raw1 + ((raw1 + 1) & $FF) + raw2`, H = `(d6_start + d6_step * min(n, slots)) >> 8` for the n entities of the room (`(n + 1) >> 1` in the game's), raw2 `$FF` (the engine holds no second pad). A frame that plays the playback's buttons reads nothing (the frame a sequence ends reads the pad, with the last frame's H), nor does one under `_liveInput`'s lock (`g_PlayerAnimation` set: the collapse); a paralysed player's read adds as any (START alone is kept of it). The engine adds it in `RoomSession` after the player's read (`ControllerEntropy`, made from this section). A room of more than `slots` entities (the engine places them all) has the loop's bound's H: the game's code looks at no more. Not modelled, the engine taking H from the room's count on these frames too (documented in `src/ControllerEntropy.h`): the frame after a room change, whose d6 the fade-in leaves (FadeInFromDarkness' `dbf`: `$FFFF`, H `$FF`, for a door, a pit, an elevator, a ladder or a warp pad; a tree or Nole warp's visual effect's unknown); the frames after a floor handler or a menu that sets d6; and the menus', dialogue's and special animations' own reads.
+
+The engine reads it when it opens the archive, with the entities (`AssetSource::GetCombatRules`): an archive without it, or with a value missing, given twice or past its operand, has no entities, `AssetSource::GetEntitiesError` naming the file. The engine decodes the enemies' stats by `enemy_stats` (`EntitySpawnRules::enemy_stats`); the player's damage at :42 (`combat::ProcessPlayerDamage`, CB3) runs by `player_damage` and `death`, with `input_playback.yaml`'s `uses.recoil` (DamageRecoilCmd, by the facing after the hit) and `uses.death`, and `physics.yaml`'s `floors.damage` (the damage floors' hits at :24); the collapse after a death (`combat::LoadPlayerSpecialAnimation`, GameLoop's :45, CB4) and what ends it run by `faint` and `game_over`, with `input_playback.yaml`'s `uses.rescue_lock`, `entities/friday.yaml` (the revive's and the rescue's Friday) and `items/item_use.yaml`'s `ekeeke_heal` helper (the revive's heal, EkeEkeHealthRecover); the rest is for combat to come. What the engine can't run is refused as the session starts (`combat::MakePlayerDamageRules`: a pose word not a multiple of 4, a sound past a byte, `hurt_timer_start` 0, a sequence the playback table hasn't), and then nothing hurts the player (logged); so is a `faint` it can't run (`combat::MakeFaintRules`: a pose word not a multiple of 4, `rescue_facing` with bits below the DIR bits, a `game_over.sound` whose high byte isn't 0 or `$FF`, a `rescue_lock` past the table), and then a death leaves the player collapsed at PlayerDeath's count, logged.
+
+What the end runs, in the game's order: Fahl's duel (CB13: its dialogue script actions, cutscenes 50 and 51, from the collapse: CSA_0032 at the last pose, which returns at once with health 0, the count then set on to `duel_resume`; CSA_0033 at the end, its `self` the stale a5, the sprite list's end (no entity: its `talkable` write lands nowhere), the frame going on at :46 once its dialogue is over; an abandon from there, which the game's stack can't take, is logged once as the game's crash; a cutscene the archive's engine refuses is logged once, the count going on as the code leaves it); the rescue (FadeOutToDarkness, the room `rescue_room` loaded with the player at its cell, hidden, facing `rescue_facing`, Friday perched, the lock `uses.rescue_lock`, FadeInFromDarkness; then CSA_001D, which the room's entity script starts, releases the lock as in the game); the stall (each frame, the pose kept); the revive (one EkeEke used, Friday's flight, `revive_wait` + 1 frames, the spell, a frame at a time until she perches, the idle pose, the heal, the hurt timer `revive_hurt_timer`: its flicker from there); or game over (`game_over.sound`'s low byte as a sound command, FadeToBlack's 7 steps of 2 frames, `wait` + 1 frames of black; then, there being no save system yet, the engine starts a new game, logged). The game stops for the revive, the rescue and game over: no frame hook, no entity, no input runs meanwhile. faint_oracle_test runs each release's own code against the engine's. liblandstalker writes changed values back into the ROM's code, or into the disassembly's lines that hold them (the rest of each file byte for byte; `damage.inc` too); `pose_away` and `pose_towards` both of PlayerTakeDamage's sites each.
+
+The status effects (CB5) run by `status`, with `death` for a poison death: AddStatusEffect (`combat::AddStatusEffect`, from Lua's `game.inflict`, the item use modules' `inflict`, the debug key P); GameLoop's :48 UpdatePlayerStatusEffects (`combat::UpdatePlayerStatusEffects`, RoomSession after :47's tiles and before :49's lava): a walking tick (Player_Action's low nibble set, g_PlayerSpeed's low byte not 1) counts the poison's steps unless NOHEAL is set, a hit each `poison_step_mask` + 1 steps (RemoveHealth; at no health PlayerDeath, nothing after it that tick: `player_death` cause 3), else the flash (the room's palette line all `poison_flash_colour`, its DMA landing after :49's lava writes, so the whole line; GameLoop's :58 RestorePalette0, after the frame's Sleep, puts it back while g_Pal0Active's colour 0 isn't 0 and waits for a VBlank of its own, FlushDMACopyQueue's: a frame with no game code, in which `g_RNG`, the frame count, Friday and the music move on, so every flash costs the game a frame; the engine runs it as a tick of its own, `RoomSession`'s PALETTE0 step, and status_oracle_test runs each release's GameLoop tail and RestorePalette0) and a hit fewer, the poison cleared at 0; the paralysis' timer every tick, cleared at 0; the Healing Boots' count on walking ticks without NOHEAL, AddHealth (capped at the maximum) as it wraps. Paralysed, the pad holds START alone (ProcessControlScript's `_liveInput`, `combat::LiveInput`), from the tick it's set up to the tick the timer runs out. The status icon: BuildVdpSpriteEntry's `_chkStatusIcon` steps `g_StatusAnimCounter` (LoadStatusGfx) each time the player's entry is built with an ailment the icon shows (status & $0F): each frame's :46 the player is listed for (not IF_NO_DRAW, or RF_LAYOUT_DIRTY), twice as a room loads (InitRoomSpriteGfx, then LoadSprites; InitPlayerForRoom clears the count and the poison's steps first) and as the menu closes, once as the revive ends; a frame is loaded into VRAM $A280 on the period (curse first, then paralysis, confusion, poison), and the piece drawn in front of the player's, at `icon_left` / `icon_up` from their anchor, while they're drawn (the tiles at $A280 stay as they were between loads: the engine draws the last frame loaded, none before one is). The game's other LoadSprites calls (from dialogue actions, player actions and behaviour commands) aren't stepped yet: the icon's frames can run a little behind the game's there. Player_AnimCtrl 1 (a cutscene's transformation) skips :48; the engine doesn't keep it, so never. The session runs none of it without the status rules (`combat::MakeStatusRules`, which refuses a `sound` past a byte and a frame mask with bits below 3: logged once when an ailment is set) or the damage rules. status_oracle_test runs each release's own AddStatusEffect, UpdatePlayerStatusEffects, LoadStatusGfx, `_liveInput` and the dispatch against the engine's. The Death Statue runs (CB5b): its roll under 8 inflicts the roll & 3 (the curse included, which the church's books cure: `RemoveStatus` by the special record's mask, then `CurePaletteEffect`).
+
+Enemy damage (CB7) runs by `player_attack`, `sweep`, `charged`, `enemy_death` and `loot`, with `player_actions.yaml`'s `thrown.hit_knockback` and `hit_sound` and its `loot` (`found`, or the German release's `found_article`): `combat::MakeEnemyDamageRules`, which refuses a sound past a byte (then no enemy takes damage, logged once). GameLoop's :33 HandleAttack, after :33's ClearSpriteActions, and :34 ProcessDeadEnemies run in `RoomSession` (`combat::HandleAttack`, `combat::ProcessDeadEnemies`); EB_ThrownObject's `_toHitEnemy` runs where the carried object is blocked by a hostile (`combat::ThrownObjectHit`), and BehavCmd $2D (EB_Loot) is the behaviour command `Loot` (`combat::EbLoot`). They keep the game's registers where the game's results depend on them: HandleAttack's box (d1-d4) and d6, which a hit or a kill leaves raised by `z_reach` (only a miss puts it back), so a second enemy behind the first is reached a frame later; d1 and d2, which LoadSpriteBehaviour leaves as the script's offset and length; and ProcessDeadEnemies' d7, which Random, the item box scan and SetSacredTreeCutFlag leave changed, so a death can end the loop early or run it past the table's live slots. A hit (health > damage) starts the hitstun (IF_HURT, AIState 0, a charged sword's hit effect bit in RenderFlags) and the knockback script (`sweep.knockback` by the player's facing, or the object's for a thrown one: `hit_knockback` + its facing); a kill marks the enemy dead (CF_DIED; Mummy 3's revive roll) and :34 runs its death: Fahl's duel (`duel_flag_byte`), a Sacred Tree (`tree_flag`: the room's `sacred_trees` flag by the count of `tree_graphic` sprites before it, then hidden; without it the tree stands again), else `sound`, the drop roll (`spawn_rules.yaml`'s `item_drop_chances`: none when 0) and the loot: the body becomes an item box (when no other is in the table and `GetRemainingItemAllowedCount` allows the item) or a money bag (none without gold), re-posed as the game's `_dropCommon` leaves it (`RoomEntities::BecomeLoot`), its health the timer. EB_Loot gives the gold or the item to the first of the player and the hostiles in reach: the player's gold (AddGold), the player's item (GetItem, then the Found text, as the chests' `GainItem`: `PlayerActions`' text sequence), an enemy's gold (capped at `gold_cap`), an enemy's item taken away. The rules are the same in every release but for the German release's article. Mummy 3's revive runs its B routine only for a routine without a Lua body. Until an enemy's routine is ported (CB8-CB12), an EnemyTable type stands, and hurt runs its knockback script, whose RunSpecialAI (`$2B`) clears IF_HURT (the interim, design Q7); a hostile type outside EnemyTable (Lord Arthur, Golem Statue 2) isn't given it: its `$2B` dispatches itself again (the game's stack overflows; the engine stops its script, a fault) and, its IF_HURT never cleared, it is immune from then on. With enemy damage the conditions' HEALTH and INVINCIBLE fields answer (an entity's CurrentHealth high byte, and whether it is `enemy_stats.invincible_health`): NoLiveEnemies (2), 98, 67, 68, 107, 110, 125, 127, 135 and 137. enemy_damage_oracle_test runs each release's own HandleAttack, ProcessDeadEnemies, `_toHitEnemy` and EB_Loot against the engine's on generated tables.
+
+The casters' spawns and teleports (CB10) run by `spawn`, `teleport`, `contact` and `sword_effect`, with the `ProjectilePalette1_<n>` palettes ([Sprite palettes](#sprite-palettes)): `combat::MakeSpawnRules`; an archive whose values can't be read has no spawns or teleports (logged; a caster's call then fails and it stands). SpawnSmallProjectile (`e:spawn_projectile`) takes the first of `spawn.slots` slots after the player that is free (FindFreeSpriteSlot: past the room's list's end, or a despawned sprite: X:Y `$7F7F` with SF_HIDDEN); with none, nothing is spawned (the caster's cast ends). The engine places a room's entities without the game's 15-entity cap, but a spawn looks at no more slots than the game's: a room already holding `slots` sprites refuses it. The new sprite gets the kind's type from `projectile_types`, InitSpawnedSprite's graphic, dimensions and box (the type's, from `entities.yaml` and the sprites), and is the room's from then on; one past the list's end runs that frame in UpdateEntities, after its caster. TeleportBesidePlayer (`e:teleport_beside_player`) runs by `teleport`, its place validated as ValidateSpritePosition does. ApplyContactDamage's touch by one of `burn_types` sets the player's RenderFlags bit `burn_bit`: while the hurt timer runs and the bit is set, the player is drawn as the burn (the `$9880` tiles a caster's `ai.load_sword_effect` loaded: MagicSwordGfx, ThunderSwordGfx or IceSwordGfx by `sword_effect`, two frames alternating each frame, in the burn's colours, `ProjectilePalette1_<n>`'s pair in line 1's 13-14) instead of their sprite; the hurt timer's stage `$10` clears the bits (`RenderFlags & 7`), and from then the hurt flicker shows. A `pass_type` sprite touching another of its type passes through it. The fireball's flight is its script's (`$21C`: DisableGravity, then `$63` ProjectileMove): the behaviour commands `$63` ProjectileMove (n ticks ahead along the facing; blocked by a wall or a sprite of another type it is despawned, X `$7F`), `$65`/`$66` the diagonal flights (each tick a second step with the facing turned a quarter right or left, then turned back; `$66`'s despawn, as the game's, falls into `$65`'s, which turns it back once more) and `$67` the level flight (MoveSpriteDownToFloor each tick, despawned on landing) run as the game's (`spritebehaviours.asm` 2102-2232). ai_routine_oracle_test runs each release's own Spectre, Reaper, Ninja2/3 and SmallFireball routines (their calls of SpawnSmallProjectile, TeleportBesidePlayer, LoadProjectilePalette and LoadMagicSwordEffect included) against the engine's; scenarios S-CB10-1 to -3 run a Reaper's and a Spectre's whole cast against the 68000 model.
+
+The charged swords' releases and the hit overlays (CB11) run by `charged`, `sword_effect` and `quake`: `combat::MakeEnemyDamageRules`, `combat::MakeSpawnRules`, `combat::MakeQuakeRules` (which refuses a rumble past a byte: then a quake marks and strikes but runs no GaiaEffect, logged once). HandleAttack's `bclr #0,(g_GaiaAttackQueued).l` (the Statue of Gaia's `queue_gaia_attack`) runs `_GaiaStatueQuake` (`statue_sword` as g_ChargedSword); a swing's frame `release_frame` with ACT_ATTACK3 and the `projectile_sword` charged runs `_SpawnChargeProjectile` (when HostileEnemiesPresent: the first free slot, as SpawnSmallProjectile's, two cells ahead at Z + `projectile_z` with the player's SubX:SubY, `projectile_d2`'s type, `projectile_tiles`, `projectile_behaviour` 316 and `projectile_speed`; its first step that frame), with the `quake_sword` charged `_ScreenQuakeAttack`. The projectile's `$5A` (EB_ProjectileHitEnemies) hides it at a wall or a sprite; a hostile, not hurt, not invincible sprite it meets takes the damage with g_ChargedSword as it is then (a new swing's: unboosted after an uncharged one), the hitstun, `projectile_hitstun` and `projectile_hit_sound`, or dies. The quake marks every hostile, not hurt, not permanent sprite; one in the game's window (the last frame's ProjectSpriteToScreen: ScreenX:ScreenY not 0, `RoomSession::IsInGameWindow` from the player's anchor, whatever the view's size) and not invincible takes the damage, the hitstun and `quake_knockback` (no sound), or dies; with one marked, or in `quake_room` (the lava cave), GaiaEffect runs as a set piece of the game's VBlank waits (`RoomSession`'s QUAKE step: nothing else runs, the frame's rest after it): `sword` equipped (LoadMagicSwordGfx: a wait, its tiles, a wait), the colours, `rumble_sound`, RunQuakeEffect's debris in the sprite table's free entries (after those the last LoadSprites filled: each listed, shown sprite's frame's pieces, `frame_pieces`; two for a hit overlay; one for the status icon) and a frame each of the shake and UpdateQuakeDebris' fall until every piece is gone; then the sword back (its waits) and the colours. The hit overlays: an enemy with IF_HURT and a hit effect bit (RenderFlags & 7) is drawn as two pieces of the `$F180` tiles (LoadMagicSwordGfx's by `gfx_items` as the sword is equipped or the quake runs, a cutscene's `sword_effect_tiles`, a caster's `ai.load_sword_effect`), alternating each VBlank, in line 2 (the player's colours); the player's burn as CB10's (`$9880`). enemy_damage_oracle_test runs each release's own `_ScreenQuakeAttack` (in HandleAttack, the Statue of Gaia's queue and the off-window sprites included; GaiaEffect's call checked) and RunQuakeEffect (every count of taken entries; each frame's table, scroll and g_RNG) against the engine's; scenarios S-CB11-1 to -9 run the projectile, the quakes (a sprite outside the window, room 179 in the game's view and a wide one, the Statue of Gaia in the lava cave and elsewhere) and cutscenes 227 and 339.
+
+The bosses' set pieces (CB12B) run by `screen_shake` and `spawn`, with `ProjectilePalette2` ([Sprite palettes](#sprite-palettes)): `combat::MakeSpawnRules`. ScreenShake (`ai.screen_shake`) is `passes` x `steps` x 2 VBlanks (128 in every release), each pass's nudges `amplitude` less `decay` a pass, alternating with 0; the game runs them inside the enemy's AI, waiting on each VBlank, so the engine shows them as frozen frames after the AI's tick (`RoomSession`'s `Pause::SHAKE`: the pad unread, nobody moving, the frame counter, `g_RNG`'s VBlank steps and the music going on; the steps' `g_RNG` taken in the tick), then runs the rest of that frame. The planes' offset is the view's (`RoomSession::GetPlaneShake`). An AI's tile swap (`ai.tile_swap`) is shown with the shake's first frame (its flushes run the DMA queue), the rest of the frame's with the frame. The stun the Warriors and Gola give a player on the floor (`e:play_input(8)`) is the controller playback's sequence 8 (`input_playback.yaml`). Gola's flame breath writes CRAM line 0's colours 0 and 15 (`ai.write_cram`: CRAM alone, the room's palette in RAM keeping its own) and LoadPal3Low (`ai.load_pal3_low`). ai_routine_oracle_test runs each release's own Ifrit, Gola, Nole and StoneWarrior routines (their ScreenShake, PlaybackInput, DoTileSwap, CRAM writes and sprite spawns intercepted) against the engine's; scenarios S-CB12B-1 to -13 run the fights (those the model can follow, to ScreenShake, against the 68000 model).
+
+One read the engine doesn't follow: ProcessPlayerDamage's paralysis roll reads `paralysis_clear_chance` at `g_ParalysisCheckCount`, a byte that grows by 2 with each hit taken while paralysed and is reset only as a paralysis starts (`_initParalysis`), with no bound. Past the table's three words (a fourth hit in one paralysis; or the count past $7F, a negative offset) the game reads its own code's words as the chance (from the routine's next instruction on, one of them a `bsr` displacement that differs between releases: there the paralysis clears with odd odds, and always on the 14th roll, whose word is `hurt_timer_start`'s operand, 1). Those are code bytes, which the disassembly's text doesn't hold as values (the asm archive couldn't have them as the ROM's does), so the engine draws the roll's number (the seed moves on as the game's), clears nothing, and logs it once (`RoomSession`). player_damage_oracle_test counts where the game's own run would have cleared it. The stock game never gets there: the table's third chance is 1, and `Random(1)` is always 0, so the third roll of a paralysis always clears it; and a paralysis that starts through `AddStatusEffect`'s d0 2 resets the count. Only a paralysis set otherwise (`AddStatusEffect` with d0 10, 18, ...: its `bset` is modulo 8, but only d0 2 starts the paralysis' counts) or a table whose last chance is above 1 reaches past it.
+
+### friday.yaml
+
+Friday's overlay animation (`fridayanimation.asm`, `UpdateFridayAnimation`, which `WaitUntilVBlank` runs at the start of every frame's wait): the values its code keeps, and the 15 flight paths (`FridayAnimation1` ... `15`, `fridayanimationdata.asm`). liblandstalker's `SpriteData::GetFridayRulesYaml`, read by code shape from each release and from the disassembly (the six releases hold the same values). A map per section, every section and key required once and no other allowed, each value within what its operand holds; `# read-only` values are the code's structure, which liblandstalker refuses to change. The US release's:
+
+```yaml
+sprite:                    # the sprite table's slot she takes ($FF0588): its size and tile words,
+  size: 0xa08              #   and the wing frames' load (LoadSpriteTilesQueued: the graphic, its
+  tile: 0xc7f0             #   VRAM, the tiles a frame)
+  graphic: 0x63
+  vram: 0x7f0
+  frame_tiles: 0x4
+fly_up: {y: 0xc8, x: 0x118, speed: 0x2}   # the start, and the rise a frame (1-8: subq)
+sway:                      # CalcFridaySway / ApplyFridaySway: the count's step a frame (1-8), the
+  step: 0x4                #   X she sways about, the count ending the flight (a byte), and the
+  centre: 0x118            #   sway by (count >> 2) (folded at 8): table the 8 bytes the code's
+  end: 0x40                #   FridaySwayTable holds, past_end the 56 code bytes after it that
+  table: [-3, -7, -10, -12, -13, -14, -15, -16]   # counts past 7 read (a byte each, signed)
+  past_end: [12, 0, 0, 17, ...]  # read-only
+hover: {speed: 0x1, x: 0x118}     # the bob a frame (1-8), and the X she hovers about
+shake: {step: 0x1}                # the jolt a frame (1-8)
+perch: {y: 0xa6, x: 0x115}        # where she perches
+fly_down: {speed: 0x2}            # the fall a frame (1-8)
+spell:                     # the spell: its frames' tiles, the frame at each count (a byte), the
+  tiles: 0x8               #   sound with the third (trap #0's word), the count that perches her,
+  second_at: 0xa           #   and the flash's colour and the two CRAM entries it writes (the VDP's
+  second_frame: 0x4        #   control longs)
+  third_at: 0x1e
+  third_frame: 0x8
+  sound: 0x76
+  end: 0x3c
+  flash_colour: 0xeee
+  flash_cram: [0xc0000000, 0xc01e0000]
+path: {flap_step: 0x4}     # the count's step a frame on a path (1-8: the wing frame is its bits 2-3)
+paths:                     # FridayAnimation1 ... 15: the start's Y and X, then each move's steps
+  - start: {y: 168, x: 448}   #   (0-32767: the frames to it, less one) and its X and Y, in decimal
+    moves:
+      - {steps: 5, x: 416, y: 176}
+      # ...
+  # ... (15 paths)
+```
+
+The states are fridayanim.inc's (`g_FridayAnimation1`, `$FF114B`): 0 off, 1 fly up, $11 hover, $21 perch, $22 flap in place, $23-$24 frozen, $25 shake, $31 fly down, $41 the spell, $51 + 2(N - 1) path N; anything past the last path is off. The game's code sets her state and the next one (`g_FridayAnimation2`); the engine runs the animation at each frame's end, as the game does in its frame's wait, also while the screen is held for text, but not while it is blanked (after a fade out's last frame, and as the menu's close reloads the room: `g_VDPReg10_HIntLine` `$8A18`) nor while the menu's window shows (`$921C`).
+
+The engine reads it when it opens the archive (`AssetSource::GetFridayRules`): an archive without it, or with a value missing, unknown, given twice or past its operand, or without its 15 paths, has no Friday (`GetFridayError` names the file); the rest still runs. liblandstalker writes changed values back into the ROM's code, or into the disassembly's lines that hold them (`fridayanimation.asm`, the rest of the file byte for byte), and the paths into the ROM's path tables (laid out anew) or `fridayanimationdata.asm` and its `.bin` files.
+
+### player_actions.yaml
+
+The values the player's action button code keeps (`ProcessActionButton`, `_interactScanInit`, `CheckPickUpEntity`, `CheckTalk` (its wall signs too), `CheckOpenChest`, `SwordSwing`, `_swingAdvance` and `_swordWallCheck` in `playeractions.asm`; `OpenChest`, `openchest.asm`; the chests' refill in `LookupSpriteGfxIndex`, `loadroomsprites.asm`; `ClearTextboxTiles`, `textbox.asm`; `IncrementSwordCharge`, `playerstats.asm`; `PlayerAttack`, `playeranim.asm`; the carry, `_carryUpdate` and its put-down and throw in `playeractions.asm`, `HandleJump`'s carry test in `playerjump.asm`, `UpdateCarriedSpritePos`, `ThrowSpeedTable`, `EB_ThrownObject`, `EB_PutDownObject`, `EB_Item` and `EB_SpecialAnimation` in `spritebehaviours.asm`; `GainItem`, `shops/shopactions.asm`): liblandstalker's `SpriteData::GetPlayerActionRulesYaml`, read by code shape from each release and from the disassembly. A map per section, every section and key required once and no other allowed, a value a number, `true`/`false` or a list of a fixed length, each within what its operand holds; `# read-only` values are the code's structure, which liblandstalker refuses to change. The US release's:
+
+```yaml
+probe:                     # _interactScanInit and the scan loops
+  steps: [0xffff, 0x1, 0x1, 0xffff]   # _InteractOffsets' step by facing (NE, SE, SW, NW), a word
+  inset: 0x3               # the lateral overlap's inset (addq/subq: 1-8)
+  reach: 0x2  # read-only  # positions the pick-up and chest probes compare
+  talk_reach: 0x4  # read-only
+talk:
+  counter_floor: 0xe       # FLOOR_COUNTER: the floor type the talk probe crosses, a cell at a time
+  pose_ne_nw: 0x0  # read-only   # the talker's AnimationIndex for its new facing (_setNpcTalkPose)
+  pose_se_sw: 0x4
+chest:
+  graphic: 0x24            # SpriteB_Chest: what the probe takes for a chest
+  opened: 0xff             # the contents OpenChest leaves
+  empty: 0x3f
+  life_stock: 0x3e         # a chest's Life Stock: no full test, its own gains (no sold flag)
+  max_health_gain: 0x100
+  health_gain: 0x100
+  gold_first: 0x3a         # contents from here on are gold: gold_amounts by contents - gold_first
+  gold_amounts: [0x5, 0x14, 0x32, 0xc8]
+  full_count: 0x9          # an item held exactly this many times doesn't fit
+  jingle: 0x5              # SND_MusicChestOpen (trap #0's word)
+  never_marked_room: 0x188 # OpenChest marks nothing opened in this room (ROOM_LABRYNTH_CHURCH)
+  refill_room: 0x291       # this room's opened chests close again as it loads (ROOM_CRYPT_6_LARSON_E)
+chest_strings: {found: 0x11, full: 0x12, empty: 0x14, gold: 0x15}
+  # The German release instead: found_article: 0x0 (read-only), full_article: 0x1 (GetItemFoundString's
+  # index, the string chosen by the item's article)
+chest_lid:                 # the lid's AnimationFrame / 4 and Sleep, Height and HitBoxZEnd's moves
+  open: [0x1, 0x2]
+  opened: 0x3
+  empty: [0x4, 0x3]
+  close: [0x1, 0x0]
+  step_wait: 0x4           # Sleep(4): 5 frames a step
+  open_height: 0x18
+  open_raise: 0x8
+  empty_height: 0x18
+  empty_raise: 0x8
+  close_height: 0x10
+  close_lower: 0x8
+text:
+  waits_for_block_copies: true  # read-only: ClearTextboxTiles' wait (false in the Japanese release and the beta)
+signs:                     # CheckTalk's wall signs: two banks of floor types (Player_GroundType & $3F)
+  first: [0x11, 0x1e]      # each bank's first type (cmpi.b / bcs) and last (cmpi.b / bls)
+  split: [0x15, 0x22]      # below it read facing NE (andi.b #$C0 / bne), from it on facing `facing`
+  last: [0x18, 0x25]
+  base: [0x1, 0x22]        # the slot: (type - base) & slot_mask (subq.b / subi.b), the second bank's + offset
+  slot_mask: 0x3
+  offset: 0x4              # addq.b: 1-8
+  facing: 0xc0
+sword:                     # SwordSwing, _swingAdvance, _swordWallCheck, ProcessActionButton's cost
+  start: 0x1               # g_SwordSwingFrame at the press
+  attack2: 0x5             # from these frames ACT_ATTACK2, 3, 4 (the wall check from attack2 on)
+  attack3: 0xa
+  attack4: 0xf
+  end: 0x14                # the swing over
+  wall_reach: 0x10         # the wall check's box grown forward and to one side (six sites, one value)
+  swing_sound: 0x51        # SND_SwordSwing (trap #0's word)
+  clink_sound: 0x52        # SND_SwordHit
+  cost: 0x6400             # DecreaseSwordCharge at the press, unless the Golden Statue's timer runs
+  prime_at: 0x3200         # g_ChargedSword: from this meter on, the sword if one of primes, else prime_default
+  primes: [0x1, 0x4, 0x3]  # ITM_MAGICSWORD, ITM_GAIASWORD, ITM_THUNDERSWORD
+  prime_default: 0x2       # ITM_ICESWORD
+sword_charge:              # IncrementSwordCharge's rate a frame (the full value is state.yaml's sword_charge_full)
+  statue_rate: 0xa00       # while g_GoldenStatueTimer runs (counted down)
+  rings: [0x10, 0xf]       # ITM_VENUSSTONE, ITM_SATURNSTONE
+  ring_rates: [0x60, 0x40]
+  base_rate: 0x20
+sword_pose:                # PlayerAttack: AnimationIndex / 4 and AnimationFrame / 4
+  away: 0xe                # facing NE (NW mirrored)
+  towards: 0xf             # facing SW (SE mirrored)
+  frames: [0x1, 0x2, 0x3]  # ACT_ATTACK2, 3, 4's frames (ACT_ATTACK1's is 0: clr.w)
+carry:                     # CheckPickUpEntity's grab and _carryUpdate: g_CarryPhase, counted up a frame
+  start: 0x1               # the phase at the press
+  grab: 0x2                # SF_GRABBED; the crouch pose ($40)
+  lift: 0x8                # the object lift_height above the player's feet, gravity off; pose $80
+  lift_height: 0x18
+  carried: 0x10            # SF_CARRIED (on the head: UpdateCarriedSpritePos); pose $C0
+  hold: 0x18               # A/C from here: put down (on the ground) or arm a throw (in the air)
+  held: 0x17               # the phase stays here while held (HandleJump starts no jump below it)
+  release: 0x1e            # the throw lets go: the word armed, the head down, throw_sound
+  end: 0x26                # the put-down or throw over
+  grab_sound: 0x5d
+  drop_sound: 0x63         # the put-down's, unless silent_flag is set
+  throw_sound: 0x56
+  silent_flag: 0x13b
+  put_down_step: 0x10      # the put-down: this far forward, put_down_raise up, then validated
+  put_down_raise: 0x1
+  delay: 0xff              # the put-down's word param on a moving platform (EB_PutDownObject waits)
+  checks_headroom: true  # read-only   # FIX_COLL_2: the throw raises the object throw_raise and validates
+  throw_raise: 0x20        # (both absent from, and false in, the Japanese release and the beta)
+  keeps_facing_graphic: 0x61   # UpdateCarriedSpritePos turns every carried sprite with the player but this graphic
+carry_commands:            # the behaviour words the carry writes and EB_ThrownObject/EB_PutDownObject restore
+  thrown: 0x10  # read-only
+  put_down: 0x16  # read-only
+  item: 0x2e  # read-only
+  thrown_item: 0x2f  # read-only
+  put_down_item: 0x32  # read-only
+  special_animation: 0x55  # read-only
+thrown:                    # EB_ThrownObject, by its param (counted up a frame)
+  speeds: [0x8, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x1, 0x1, 0x1, 0x1, 0x1, 0x8, 0x8, 0x8, 0x8, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x1, 0x1, 0x1, 0x1]
+  aimed: 0x17              # an aimed throw ($17xx: a direction held) starts its param here
+  ride: 0x3                # it moves with the jumping player while param < ride, or aimed <= param < aimed_ride_end
+  aimed_ride_end: 0x1a
+  drop_settle: 0x9         # not in the air the frame before: settles from drop_settle (dropped) or aimed_settle
+  drop_end: 0x17           # settled anyway at drop_end (dropped) or from aimed_end
+  aimed_settle: 0x20
+  aimed_end: 0x39
+  block_sound: 0x4b        # blocked: this sound; break_graphic breaks (special_animation), any other bounces
+  break_graphic: 0x59      # SpriteB_Vase
+  hit_knockback: 0xa       # a struck enemy: BehaviourLUTIndex = the object's facing (0-3) + hit_knockback
+  hit_sound: 0x67          #   and this sound if it lives (StartEnemyHitstun); killed, MarkEnemyDead
+item:                      # EB_Item
+  pose: 0xc0               # the player's previous action & pose == pose: the item is held
+  consumed_head: 0x10      # an item used up: the head down this much, the sprite hidden
+  counter_floor: 0xe       # an item put down on this floor runs the shop's put-down
+special_animation:         # EB_SpecialAnimation (the vase breaking), by its param
+  sound: 0x6e
+  animation: 0x2
+  frame_1_at: 0xa
+  frame_1: 0x1
+  frame_2_at: 0x14
+  frame_2: 0x2
+  shrink: 0xc              # Height and HitBoxZEnd down at frame_2_at; then IF_NO_DRAW flickers
+  hide_at: 0x1e
+gain_item:                 # GainItem (an item lifted outside a shop)
+  full: 0x12               # the item at the full count: this string, the item stays carried
+  intro: [0x17, 0x18]      # with intro_flag set: these strings and Sleep intro_sleep, the item not given
+  found: 0x11              # otherwise: jingle, the item given, found then got, RestoreBGM
+  got: 0x13
+  intro_flag: 0x13b
+  intro_sleep: 0x77
+  jingle: 0x5
+loot:                      # EB_Loot (a dropped item or money bag)
+  found: 0x13              # the player picks up an item: this string (the item its g_CurrentTextItem)
+shop:                      # the shops (shopentry.asm, floortypes.asm, shoppricing.asm)
+  door_events: true  # read-only   # _doorEnter runs CheckShopExit before DoorWarp and CheckShopEnter after it
+  steal_pose: 0xc0         # CheckShopExit: Player_Action+1 & steal_pose == steal_pose (carrying) is the steal
+  stairs_farewell_room: 0x295   # HandleFloorStairs: in this room (g_CurrentRoom) the stairs run RunShopFarewell
+  lifestock: 0x3e          # GetItemShopSellPrice: this item (the whole id) takes lifestock_price_modifier
+  price_shift: 0x4  # read-only    # the price: price * modifier >> price_shift
+  item_mask: 0x3f  # read-only     # GetItemProperties: the item id & item_mask
+```
+
+The signs, the sword, the charge and the poses are the same in every release. The carry's values are too, but for `checks_headroom` (`false`, with no `throw_raise`, in the Japanese release and the beta: no FIX_COLL_2). The French and German releases' `gain_item` holds article indices instead of strings, as `chest_strings` does: `full_article: 0x1`, `intro_article: [0x6, 0x7]`, `found_article: 0x0` (read-only), `got_article: 0x2`. So does the German release's `loot`: `found_article: 0x2` (`GetItemFoundString`'s index) instead of `found` (one or the other is required). The engine plays `GainItem` as the game does, the game stopped inside the entities' update and resumed with the entity after the item's; an item lifted in a room whose original room has a shop record ([`dialogue/shops.yaml`](#dialogue)) runs the shop's pick-up instead, and one lying on a counter floor (`item.counter_floor`) the shop's put-down. `shop` is the same in every release.
+
+The shops' events, as the engine runs them (`PlayerActions::RunShopDialogue`, the game's `RunShopDialogue`, `shops/shopactions.asm`): the shopkeeper is the room's first talkable sprite (`IF_TALKABLE`) whose `dialogue` is slot 0, a parked one ($7F7F) passed over and a hidden one not (`GetSpriteDialogue`); the speaker is the original room's (`g_OriginalRoom`) character 0, with that sprite's voice (`GetSpeakerCharacter`); the record is the original room's (`FindShopOrError`: [`dialogue/shops.yaml`](#dialogue)'s first for it). Without any of the three nothing happens (logged). The item events (pick-up, put-down, steal) price `g_ShopItemId` (`GetItemShopSellPrice`: the item's `price`, a signed word, times the room's modifier, `lifestock_price_modifier` for `lifestock`, `>> price_shift`) and take the first special item record for it (its action for the event: `actions`' first for the pick-up, second for the put-down, third for the steal), else the record's own word. The door events: through a door (floor types `0x01`, `0x04`, `0x06`, `0x09`, `0x0D`) out of a room whose `is_shop` is set, facing SE or SW, `on_leave` (`on_steal` when carrying) before the door's sound and fade; into a room whose `is_shop` is set, facing NE or NW, `on_enter` once it has faded in; onto stairs (floor type `0x05`) in `stairs_farewell_room`, `on_leave` whatever the facing. An action that jumps to a function holding only `Return` (the game's `CS_NULL`) does nothing; every other action runs the record's script from `dialogue/shops.yaml` (its shop or special item function, `GainItem` the game's built-in), in the textbox, the game stopped until it closes: prices, gold, the bought item, the inn's stay and the church's cures as the game does them. Only if the archive's scripts can't run it (logged, with why) does the shopkeeper say a placeholder text in its place (the event, the item and its price, the room, the modifier and the action; for a `Shop_` put-down whether the gold is enough), which takes no gold and gives, consumes or removes nothing; the engine plays no game from an archive whose `dialogue/` doesn't read, so that is a bug's path. `Behaviour602`'s `CSA_00F0`/`CSA_00F1` (Room661) need the `shop_event` set piece, which the engine doesn't run yet: refused, logged.
+
+The engine reads it when it opens the archive (`AssetSource::GetActionRules`): an archive without it, or with a value missing, unknown, given twice or past its operand, has no action button (`GetActionRulesError` names the file); the rest still runs. liblandstalker writes changed values back into the ROM's code, or into the disassembly's lines that hold them (the rest of each file byte for byte).
 
 ### enemy_ai.yaml
 
@@ -578,9 +1037,153 @@ types:
   - 4  # Orc 1
   - 5  # Orc King
   # ...
+routines: [Orc1, Orc2, Orc3, ...]
 ```
 
-An entity that starts hostile and whose type (0-255) is the `N`th listed runs the `N`th pair of the game's AI routines in place of its script; one whose type isn't listed runs its script. Every release has the same 70 types, among them 0 (`SPR_NIGEL`, paired with Miro's routines). `types` is required, and no other key is allowed; a type may be listed once (the game's search would never reach a second). The engine reads any number of types; liblandstalker checks the code around the table is the game's (the type is `Dialogue & $3FF`, the table ends in `$FFFF`, and `EnemyAIHandlers`, right after it, has a pair of `bra.w` for each type), and writes back as many types as the table holds.
+An entity that starts hostile and whose type (0-255) is the `N`th listed runs the `N`th pair of the game's AI routines in place of its script; one whose type isn't listed runs its script. Every release has the same 70 types, among them 0 (`SPR_NIGEL`, paired with Miro's routines). `types` and `routines` are required, and no other key is allowed; a type may be listed once (the game's search would never reach a second). `routines` names the pair of AI routines each type runs, one per type in the same order: the name of one of the game's stock routines, the `<Name>` of its labels `EnemyAI_<Name>_A` and `_B` (the bank's 61, liblandstalker's `SpriteData::GetStockEnemyAiRoutines`; types may share one). liblandstalker reads them from `EnemyAIHandlers`' `bra.w` pairs, and only from a bank whose code is the stock routines (an FNV-1a hash of it, its tables and the input playback's operands left out and the routines ported to Lua taken with their stock values, so neither a values edit nor porting another routine changes it; from the disassembly, the labels); it writes them back as the pairs' displacements or labels. The engine reads any number of types; liblandstalker checks the code around the table is the game's (the type is `Dialogue & $3FF`, the table ends in `$FFFF`, and `EnemyAIHandlers`, right after it, has a pair of `bra.w` for each type), and writes back as many types as the table holds.
+
+### enemy_ai/
+
+The AI routines the engine runs (API 10: [lua_api.md, Enemy AI](lua_api.md#enemy-ai-api-10)), each as a pair of files: `<Routine>.yaml`, its values, and `<Routine>.lua`, its body. `ai_common` is the routines' shared code (`enemyaicommon.asm`'s `StartEnemyChase` and `RunChaseBehaviour`). So far: `ai_common`, `Orc1`, `Giant1`-`Giant3`, `Knight1`-`Knight3`, `Golem1` and `Golem2` (Golem 3 runs Golem2's), `Orc2` and `Orc3`, `Lizard1`-`Lizard3`, `Skeleton1`-`Skeleton3`, `Unicorn1`-`Unicorn3`, `Ninja1`, `Bubble1`-`Bubble3` (Bubble4-6 run Bubble3's) and the unused `Harpy1`-`Harpy3`; (API 13) the ambushers and drainers `Mushroom1`-`Mushroom3`, `Worm1`-`Worm3`, `Mimic1`-`Mimic3`, `Ghost1`-`Ghost3`, `GhostGen` and `Mummy1`-`Mummy3` (Ghost2 and Ghost3 share `Ghost.lua`, Mummy1 and Mummy2 `Mummy.lua`), with CB10's casters and projectiles, `Spectre1`-`Spectre3` (`Spectre.lua`), `Reaper1`-`Reaper3` (`Reaper.lua`), `Ninja2`, `Ninja3` and `SmallFireball` (whose values file is empty: the fireball's code is its behaviour script's). (API 14, CB12A) The duel bosses: `Miro` (Nigel-Miro runs it too), `Mir`, `Duke`, `Zak` and `Spinner` (Spinner 1 and 2). liblandstalker writes both from its templates of the bank's code (`tools/enemy_ai_templates.yaml`, generated from the disassembly's listing): the values read from each release's code by its shape (or from the disassembly's lines), the body its canonical text, the same in every release.
+
+```yaml
+# Orc1's values (code/gamelogic/ai/enemies/orc1.asm), which entities/enemy_ai/Orc1.lua reads as P
+detect: {ahead: 0x60, behind: 0x20, side: 0x30}
+pounce:
+  outer: {ahead: 0x50, behind: 0x50, side: 0x50}
+  inner: {ahead: 0x38, behind: 0x38, side: 0x38}
+  odds: 1000
+  max_roll: 12
+  behaviour: 14
+# ... standoff, retreat, swing
+club:
+  windup_action: 0x100
+  step: 1
+  windup_end: 0xf
+  hit_box: {reach: 0x19, behind: 0x9, side: 0x9}
+  strike_action: 0x200
+  swing_end: 0x1e
+```
+
+```lua
+-- ai_api: 10
+-- ai_common: the chase idioms the enemy AI bank's routines share ...
+local P = ...
+local M = {}
+function M.start_chase(e)
+    e:load_behaviour(P.start_chase.behaviour)
+    e.ai_state = 0x10
+    e.hurt = false
+end
+-- ...
+return M
+```
+
+```yaml
+# Ninja1's values (code/gamelogic/ai/enemies/ninja1.asm): the stance it takes facing the player (a
+# pick-up pose: its action's low byte $FF, its PrevAction the frame), the leap, the slash
+stance:
+  box: {ahead: 0x40, behind: 0xffc8, side: 0x20}  # a word: $FFC8, behind it by -$38
+  odds: 1000
+  max_roll: 37
+  behaviour: 0
+hold:
+  box: {ahead: 0x40, behind: 0xffc8, side: 0x20}
+  step: 1
+  give_up: 0x80
+  flip_at: 0x1    # at the count's low nibble 1 (each 16 counts) the frame flips (the count's $10)
+  action: 0xff
+  pose: 0x10
+# ... detect, retreat, leap, melee, slash
+```
+
+```yaml
+# Mushroom3's values (code/gamelogic/ai/enemies/mushroom3.asm): it rises from the floor (the rise
+# lifts Z and HitBoxZEnd), takes its second animation bank buried, and its spore rolls a status
+# (AddStatusEffect: poison, paralysis, confusion, curse, by one roll of 100)
+detect: {ahead: 0x50, behind: 0x10, side: 0x20}
+chase: {behaviour: 6}
+# ... morph, reveal, wait, spore, melee, shrinking
+rising: {at: 0x20, lift: 0x20, lift_less: 1, back: 1, frame1: 0xc0, frame2_at: 0x28, frame2: 0x80, end_at: 0x30, end_pose: 0x40}
+spore_attack: {step: 1, action: 0x300, end_at: 0x20, odds: 100, poison_below: 30, paralysis_below: 50, confusion_below: 65, curse_below: 70}
+```
+
+```yaml
+# Ghost2's values (code/gamelogic/ai/enemies/ghost2.asm): a drain holds the player (RemoveHealth
+# each wait, PlayerDeath at 0), and a ghost that strikes vanishes (MoveSpriteOffscreen: parked)
+materialise: {behaviour: 0}
+chase: {behaviour: 6}
+# ... grab, materialising
+draining:
+  hold_box: {ahead: 0x19, behind: 0x9, side: 0x9}
+  step: 1
+  amount: 0x100
+  wait: 0x3c
+vanishing:
+  hit_box: {reach: 0x29, behind: 0x29, side: 0x19}
+  action: 0x500
+  step: 1
+  gone_at: 0xf
+  fade_at: 0x2
+```
+
+```yaml
+# GhostGen's values (code/gamelogic/ai/enemies/ghostgen.asm): its stand, and the respawn's
+# graphics (CheckRespawnGhost, ghostgen.asm:31-75, which the engine runs for a parked enemy: one
+# that spawned with graphic ghost_graphic respawns while an entity of generator_graphic, not
+# parked, is in the room)
+stand: {behaviour: 0}
+respawn: {ghost_graphic: 24, generator_graphic: 17}
+```
+
+```yaml
+# Reaper1's values (code/gamelogic/ai/enemies/reaper1.asm), which entities/enemy_ai/Reaper1.lua reads as P
+detect: {ahead: 0x100, behind: 0x100, side: 0x100}
+hide: {step: 1, wait: 0x3c, z: 0x100, z_end: 0x120}
+wait: {z: 0x100, z_end: 0x120}
+cast_in_place:
+  box: {ahead: 0x60, behind: 0xffb8, side: 0x10}
+  behaviour: 0
+behind: {odds: 1000, max_roll: 200, behaviour: 0}
+front: {odds: 1000, max_roll: 200, behaviour: 0}
+spot: {se: 0x68, ne: 0x68, sw: 0x68, nw: 0x68, z_end: 0x1f}
+fail: {z: 0x100, z_end: 0x120}
+cast: {z_end: 0x1f, step: 1, effect_at: 0x1, windup_action: 0x100, effect_sword: 1, palette_at: 0x2, palette: 0x1, throw_at: 0x2d, throw_action: 0x200, projectile: 0x1, strength: 0x300, recover_action: 0x200, end: 0x46}
+```
+
+```yaml
+# (CB12A) Zak's values (code/gamelogic/ai/enemies/zak.asm), which entities/enemy_ai/Zak.lua reads as P:
+# the chase's boxes, odds and behaviours; the flight up (fly: its addq step, its end, Z and HitBoxZEnd's
+# rises), the dive (dive.at the counter it turns at; the commit height, low or high by random(odds),
+# kept in RepeatPtr's high word, repeat_word), the slashes (their windup action, step, strike frame,
+# TryHitPlayer box, strike action and end), and the boomerang (SpawnSmallProjectile's kind and strength,
+# then its TileSource, Speed and behaviour)
+detect: {ahead: 0x60, behind: 0x40, side: 0x30}
+boomerang:
+  box: {ahead: 0x80, behind: 0xffc0, side: 0x10}
+  odds: 1000
+  max_roll: 16
+  behaviour: 0
+fly: {step: 1, rise_end: 0x1f, rise: 4, rise_top: 0x4}
+dive: {at: 0x20, odds: 2, low: 0x40, high: 0x58, step_back: 1, commit_action: 0x300}
+throw: {windup_action: 0x200, step: 1, at: 0xf, action: 0x300, projectile: 0x3, strength: 0x1400, tiles: 0x44c0, speed: 0x4, behaviour: 874, recover_action: 0x300, end: 0x3c}
+# ... fly_up, leap_slash, advance_slash, melee, stand_slash, slash
+```
+
+A routine's `step` read from an `addq` (Zak's `fly.step`, Mir's `cast.step`) is 1-8, the quick operand's range. Mir's `cast.palette` and `cast.projectile`, Zak's `throw.projectile` are 1-3, as the casters' (below).
+
+(CB10) A value that indexes one of the game's tables has the table's range, not its operand's: a cast's `palette` (LoadProjectilePalette's `moveq`, 1-3: the three `ProjectilePalette1_<n>` entries) and `projectile` (SpawnSmallProjectile's d0, 1-3: `combat.yaml`'s `spawn.projectile_types`) in Spectre1-3 and Reaper1-3. liblandstalker's templates give such a range (`min:`/`max:` in `tools/enemy_ai_templates.yaml`, the stock value checked to be within it), and a value past it is refused as any value is.
+
+A routine whose code the bank repeats with other values (Unicorn1-3, Harpy1-3, Golem1-2, Ghost2-3, Mummy1-2) has one body in liblandstalker (`tools/enemy_ai/Unicorn.lua`, `Harpy.lua`, `Golem.lua`), written as each routine's own `<Routine>.lua` under its name; each routine's values are its own code's (Unicorn3's `stare.pose` is `0x200`, Unicorn1's and 2's `0x300`).
+
+- **The values** are read strictly (liblandstalker's `EnemyAi::FromYaml`): each key the routine's schema has is required, once (a repeated key is refused), no other is allowed, and each is an integer in its range (the operand's: a byte, a word, a `moveq`'s or an `addq`'s), decimal or `0x` hex. They are everything in the routine's code that is a value: its boxes, odds, rolls, the behaviours it loads, its counts and the actions it queues. The state codes (`AIState`'s `$10`, `$20`-`$24`), the bits, the masks and the code's comparisons are its structure, not values. A changed value is written back into the ROM's code (only the operands' bytes) or the disassembly's lines; a ROM whose bank's code isn't the routine's template (a hack) is refused, naming the routine, its address and the first line that differs.
+- **The body** is the routine in Lua, the kit's calls in place of the code's (`e:player_in_range`, `e:try_hit_player`, `e:load_behaviour`, `e:on_tick`, `ai.random`). liblandstalker keeps the canonical text (`EnemyAi::CanonicalBody`); the archive's copy is a mirror of it. A body that isn't the canonical text (an edit, even a comment) runs as a mod's Lua under its routine's name, logged once, and writing the archive back to a ROM or the disassembly refuses it: liblandstalker's `SpriteData::ApplyEnemyAiFiles`, which writes a routine's pair back, checks the body (`EnemyAi::CheckBody`, line endings aside) and refuses an edited one, naming the routine and its first line that differs. Its values file still applies. A body starts `-- ai_api: N`, the Lua API level of the kit it is written for; a body whose header names a level past the engine's is refused as the archive opens.
+- **A box reaching in front.** A box's `behind` is a word the code adds to the centre: past `0x7fff` it wraps, so the box starts in front of the entity, a band ahead (Giant1's threat: `box: {ahead: 0x50, behind: 0xffb8, side: 0x20}`, the player from `0x48` to `0x50` ahead and `0x20` to either side).
+- **Names that would be Lua's keywords** take their thing's name: a lunge's last AnimPhase is `lunge_slash.lunge_end` (Lizard3), a thrust's `lunge_thrust.thrust_end` (the Skeletons), a block's `block_hold.hold_end`.
+- **Code no run reaches** keeps its operands as code, not values: Skeleton1's bone throw (the code after its lunge's last branch, `$1A956C`-`$1A95D7`, which no branch reaches) is part of its template, its graphic, offsets and speed checked as the code's bytes like the structure (a patched one refuses the ROM, as a patched comparison does).
+- **The rushes' count.** Lizard3's and Skeleton3's rushes strike only in their walk's last ticks: `rush_slash.below: 8` (`cmpi.b #8,BehavParam(a5)`: the walk's count left, `behaviour_param` in Lua) and `rush_thrust.below: 0x18`.
+
+- **Reading.** The engine reads both files of each routine liblandstalker has as it opens the archive, with the scripts (`lua/`). Each pair is required: an archive without one, or with values that can't be read, runs no enemy AI (the scripts' error says why, naming the file); its other Lua still runs, and its enemies stand.
 
 ## rooms/
 
@@ -613,8 +1216,10 @@ An entity that starts hostile and whose type (0-255) is the `N`th listed runs th
       flags: {hostile: true, no_rotate: false, no_pickup: true, has_dialogue: false, no_friction: false,
               invisible: false, not_solid: false, no_gravity: false, reserved: false, tile_copy: false}
       copy_source: 0                 # 0-15: with tile_copy, the entity whose sprite tiles it shares
-      chest_contents: 50             # Chests only (type 18): what's in it, from the room's chest list
+      chest_contents: 50             # Chests only (type 18): a copy of the room's chests list's entry
     ```
+
+    - `chest_contents` is a copy of the room's `chests` list's entry for the chest (in entity order), for reading the room's file alone: the engine doesn't use it, and liblandstalker's import refuses one that isn't the list's entry when both are given (with no `chests` list, the entities' `chest_contents` are the list). The engine derives each chest's index and contents from the rooms' `chests` lists, as the game sets a chest up while the room loads (`LookupChestContents`, `chestlookup.asm`): its index into the chests table (and its bit of the chests opened, `g_ChestOpenFlags`) is `RoomChestOffsets`' byte for the room this one stands in for (`GetOriginalRoomNum`: its original, see `room_transitions`), plus the count of chests set up before it in the room, as a byte; what it holds is `ChestContents`' byte at that index (nothing past the table's end; the engine logs it). A chest is an entity whose type's sprite is `spawn_rules.yaml`'s chest sprite. So a variant room's chests are its original's (the US `Room712`'s chest gives `Room711`'s Thunder Sword, index 194, though its own list says 63), and an edit of a room's list is what its variants' chests hold. The engine spawns a chest with those; one whose bit is set spawns opened (`spawn_rules.yaml`'s `chest` frame, size and height, contents `chest.opened`), but in `player_actions.yaml`'s `chest.refill_room`, where the bit is cleared instead.
 
     - `position`: `x` and `y` in cells, in half-cell steps from 0.5 to 64, in the game's map space (the heightmap's cell + 12, as warps give them); `z` in levels, in half-level steps from 0 to 15.5. The game holds `x` as a cell and a sixteenth within it (`SubX`) with `x * 16 = cell * 16 + SubX`: so 28.5 is cell 28 at its centre (`SubX` 8) and 26 is the corner of cell 26 (`SubX` 0); likewise `y`, and `z * 16` is its height (`_chkHalfX`, `_readZ`). Wide sprites are then moved by `spawn_rules.yaml`'s `wide_sprite_centring`.
     - `flags` each say what is true of the entity (liblandstalker's `RoomToYaml.h`): `hostile` (an enemy), `no_rotate` (keeps one orientation; so, in the game, does an entity that can be picked up and has speed 0), `no_pickup` (can't be lifted), `has_dialogue` (can be talked to), `no_friction` (not carried along by a platform), `invisible` (hidden: not drawn), `not_solid`, `no_gravity`, `reserved` (byte 3 bit 5) and `tile_copy`.
@@ -623,8 +1228,12 @@ An entity that starts hostile and whose type (0-255) is the `N`th listed runs th
     - `one_time_events`, each `{on_flag, on_flag_set, off_flag, off_flag_set, entity}` (`OneTimeEventFlags`, `CheckOneTimeEventFlags`): the entity is hidden when both conditions hold, a condition holding when its flag (0-1023) is set, or, if its `*_flag_set` is false, clear.
     - `multiple_entity_hides` `{flag, min_entity}`, `locked_doors` `{flag, door_entity}` and `permanent_switches` `{flag, switch_entity}` (flags 0-2047): with the flag set the game removes the entity (the cleared room's entities from `min_entity`, or the unlocked door) and with it every later one, or shows the switch pressed. The US, European, German and French releases move each of those entities offscreen (`FIX_SPRITE_HIDE`, `roomspriteflags.asm`); the Japanese release and the beta move only the named one, whose cleared slot then ends the room's entity list for the routines that stop at its end. The game looks only at the room's first entry of each of the first two. `sacred_trees`, each `{flag}`: with the flag set, the room's nth sacred tree has been cut down.
     - The engine reads all of these, and refuses a room whose tables don't read. As a room loads it applies `entity_visibility` and `one_time_events` (each entity they name hidden), then `multiple_entity_hides` (the room's first entry, its flag set: its entity and every later one gone, as the end of the room's entity list), in the game's order (`CheckFlags`); not yet `locked_doors`, `permanent_switches` or `sacred_trees`. The two builds of `multiple_entity_hides` end the list at the same entity, and differ only once a later table brings the entity named back (a sacred tree's hide), so the engine needs no release data for it until it applies `sacred_trees`.
+  - `no_chests_flag` (`true` or `false`) and `chests` (a list of item ids, 0-255; `[]` for none), both required: the room's entries of the game's chests table, which liblandstalker writes as `Chests::GetData` lays them out and the engine reads the same way as the archive opens: `ChestContents` is every room's list in room order, and `RoomChestOffsets` each room's start in it as a byte, but 0 for a room with `no_chests_flag` (which must have no chests). The lists are the only source of what a chest holds (see `chest_contents` above). The engine refuses rooms whose lists don't read.
+  - `characters`, a list of character ids (the game's `RoomDialogueTable` runs, a dialogue slot each, which `GetDialogueForRoom` finds by room): who an entity of this room talks as (its `dialogue` slot), looked up by the original room (`g_OriginalRoom`) as the player talks. Missing or empty: the room has no entry, and a talk there says nothing (`AssetSource::GetRoomCharacters`).
   - `room_visit_flag` and `lifestock_flag`, both required: the room's bit of the rooms visited (`SetRoomVisited`, `RoomVisitedFlagLookup`), and the flag that says the Life Stock sold in it has been bought (`LifestockSoldFlags`), or `-1` for none. With the [game state](#state) read, the engine refuses a room whose `room_visit_flag` is at or past `state.yaml`'s `rooms_visited`, or whose `lifestock_flag` or entity tables' flags are at or past its `flags` (no release has one).
   - `has_warp_tree`, required, `true` or `false`: the room is one of the game's `BigTreeLocations` (ten rooms in every release), which `DoCustomRoomActions`' tree-warp branch compares the room loaded (`g_CurrentRoom`) with: while the tree-warp music plays, a room in the list keeps its hostiles, and any other has them hidden once the tree warps are open (`customroomactions1.asm` and `2`: `rooms/room_actions.yaml`'s `tree_warp_clearing`). The engine refuses a room without it, or whose value isn't `true` or `false`.
+  - `is_shop`, required, `true` or `false`: the room is one of the game's `Shops` list (`CheckShopExit`, `CheckShopEnter`: compared with `g_CurrentRoom`, so each variant has its own; 31 rooms in every release), whose doors run the shop's farewell or steal on the way out and its welcome on the way in (see [`player_actions.yaml`](#player_actionsyaml)'s `shop`). The engine refuses a room without it.
+  - A room has no `shop` key: its `ShopScript` record (`shops/shoptable.asm`; 28 rooms in every release, `Room041` the first), which `FindShopForRoom` and `FindShopOrError` find by the original room (`g_OriginalRoom`), and the `ShopSpecialItemsScript` records that apply in it are [`dialogue/shops.yaml`](#dialogue)'s alone (`Room:` the original room). The engine refuses a room file with a `shop` key, and so does liblandstalker's import, rather than keep a second copy of the records.
   - `flags.room_transitions`, required (a list, maybe empty): the game's `RoomTransitionLookup`, the story's variants of rooms, each entry `{flag, on_flag_set, destination, order}`, every key required and no other allowed. The game's table is one list of `{room, variant, flag}` entries in an order that matters; each entry is written in both rooms' lists: in the room's, with `on_flag_set: true` and the variant as `destination`, and in the variant's, with `on_flag_set: false` and the room as `destination` (once, `on_flag_set: true`, if they are the same room: such an entry written with `on_flag_set: false` is refused). `flag` is the story flag (byte * 8 + bit, 0-2047; the game's test reads only the bit's low three bits, so liblandstalker refuses a ROM entry whose bit is past 7), `destination` a room in `rooms.yaml`, and `order` the entry's place in the game's table (0-65535; the archive's numbers are 0 to 95), which within a list must go up. The engine rebuilds the table when the archive opens, from every room file, in `order`: it refuses an archive where an entry is written in only one of its two rooms, where the two disagree (flag or rooms), or whose `order`s aren't the places 0 to the count of entries less one, each once (so two entries can't share one, and a gap is refused: an entry taken out means renumbering those after it, as an export would), naming the file and the entry, and, with the [game state](#state) read, one whose `flag` is at or past `state.yaml`'s `flags`.
     - What the game does with the table (`CheckForRoomTransition`, `roomwarps.asm:286-308`): a room change by a doorway, stairs or warp pad with an entry in the room's warps, a pit, a ladder or a platform takes the room it names and goes through the whole table once, in order: each entry whose room is the room so far and whose flag is set replaces it with its variant, which the later entries then compare with. So a chain (`Room059` to `Room060` to `Room061` to `Room062`) needs its entries in that order, a cycle (`Room660` and `Room661`) works, and an entry for a room already replaced no longer applies. The room named is kept as the "original" (`g_OriginalRoom`). A doorway with no entry for the cell, the start of the game, a loaded save and the menu's close load their room as it is.
     - A room's original (`GetOriginalRoomNum`, `:316-338`) is the room of the table's last entry whose variant it is, whatever the flags, one step back; a room no entry names is its own. As the game does, the engine adds the original's `warps` after the room's own, and takes `fall_destination` and `climb_destination` from the original's YAML alone: the game looks them up for the original, so a variant room's own values are never used, though a name there that isn't a room is still an error (in the released games several variants say `none` where their original has one, e.g. `Room186`, `Room193`, `Room208` and `Room220`). An entry that no room change can apply (the released games' `Room695` to `Room696`, after `Room695` to `Room697` on the same flag) still makes its variant's original.
@@ -767,13 +1376,199 @@ Room143:
 - **Refused:** the engine reads it with the rooms and requires it. It refuses, naming the file and the line, a missing file, a room `rooms.yaml` lacks or one named twice, an empty list, an unknown, missing or repeated key, a value out of range (`x`, `y` 0-511, and a rectangle ending by 511) or more than 256 rectangles in a room; the archive then loads without rooms, saying why. As a room loads, a rectangle not wholly inside its map (as its swaps grew it) or holding a cell, in a layer it masks, that one of the room's swaps writes is refused, naming the file and the room: that room doesn't load.
 - **The game's list:** made, for each room with tile swaps, from what the game can show of it: the cells the player can reach (from the room's warps and entities, through passable cells and those a swap's heightmap copy makes passable), at every sub-position and height, a jump's rise included; round each, the game's 320 pixels across and the lines it shows its map on (24-184 of its screen, 184 in part), 4 more below for the Gaia Sword's quake, a pixel more each way for the scroll's rounding, and in a tree-warp room as far again each side as the warp's waves draw. The blocks of the swaps' sources, and of the rest of their stashes, that the game shows no pixel of are masked, merged into rectangles; a block the game shows any pixel of isn't (a block with an animated tile counts as drawing all of its square). So a room drawn at 320×224 is unchanged on the lines the game shows its map on, and a stash the game shows part of keeps those blocks. Room143 (the intro's giant bird) masks its foreground alone: its background there is the sea, kept whole. The engine's tests hold the list to that (`view_masks_check`: no masked pixel may be one the game can show) on each release's archive, and count, for information, the pixels left drawn of the swaps' sources and of the other blocks beside the masks.
 
-## script/
+## items/
+
+The game's item use as data: `UseItem` (`itemdispatch.asm`), the handlers its `PreUseItemTable` names (`itemuse1.asm`, `itemuse2.asm`), `RunItemPostUse` and its `PostUseItemTable` (`itempostuse.asm`), and the menu's extra texts (`ItemMenuSelect`). liblandstalker writes them (`ItemUse::AllToYaml`, `ScriptData::GetItemUseYaml`), reading each release's code and the disassembly's by shape; every release, and the disassembly, gives the same 23 files (the US gives Item032 a `clear` of flag `0x130` the JP and BETA haven't).
+
+### item_use.yaml
+
+The module file: what the handlers share.
+
+```yaml
+NothingHappened: 0x16                # ReturnFailure's string
+MenuText:                            # ItemMenuSelect's extra text, printed after the use string
+  - Item: 0x30
+    ExploredPercent: {String: 0x19, Flags: 643, Start: 3, Scale: 100, Divisor: 642, Cap: 100}
+  - {Item: 0x18, String: 0x1A}
+  - {Item: 0x24, String: 0x1B}
+Helpers:                             # code more than one handler runs (call: {helper: name})
+  ekeeke_heal:
+    File: itemuse1
+    After: Item000
+    Do:
+      - health: {add: {max_health: {shift: 1}, at_least: 0x0A00}}
+Tests:                               # the game's tests the handlers call, and their operands
+  lantern: {File: itemuse1, After: Item026}
+  life_stock_nearby: {File: itemuse2, After: Item053, Item: 62, Slots: 15, Sound: 0x69}
+Unreachable:                         # code no table entry reaches, kept for the write-back
+  - {File: itemuse2, After: Item028, Size: 20}
+```
+
+`ExploredPercent` is SetNumber's value for string `0x19`: `(rooms visited + Start) * Scale / Divisor`, at most `Cap`, the rooms counted over the first `Flags` of `RoomVisited`. `File` and `After` place the code in the disassembly's text for the write-back.
+
+### use/Item\<NNN\>.yaml
+
+One file per item with a handler, `Index` its id (0-63: the inventory's), `Pre` the `PreUseItemTable` handler (run by `UseItem` as the menu's use string has been answered) and optionally `Post` (`PostUseItemTable`'s, run by `RunItemPostUse` after the menu has closed and the room faded in, if `Pre` ended with `succeed: post`).
+
+```yaml
+Index: 49
+Pre:
+  Do:
+    - require: [{flags: {clear: [0x006]}}, {room: Room433}, {player: {x: {max: 0x0F}, y: [0x19, 0x1B]}}]
+    - succeed: post
+Post:
+  Do:
+    - sound: 0x59  # <59> Rumble
+    - tile_swap: 0
+    - wait: 31
+    - tile_swap: 1
+    - set_flag: 0x006  # SWAMP_SHRINE_OPENED
+```
+
+A pass has one body: `Do: [steps]`, `Lua: |` (a mod's, below) or `Raw:` (below), and optionally `Data: {name: [bytes]}`, tables its `table` values index. Steps, run in order:
+- `succeed` (`ReturnSuccess`), `succeed: post` (`ReturnSuccessAndEnablePostUse`: bit 7 of `g_ItemBeingUsed` armed), `fail` (`ReturnFailure`: `NothingHappened` printed); a pass that runs off its end succeeds.
+- `require: test` (if it doesn't hold: `fail`), `if: test, then: [...], else: [...]`, `let: {name: value}`, `call: {helper: name}`.
+- `wait: n` (frames: `Sleep(n - 1)`), `sound: n`, `set_flag: id`, `clear_flag: id`, `consume` (`ConsumeItem`, 2 frames), `message: string` (into the menu's text box, waiting for its prompt), `set_item: {item: value, count: n}` (`SetItemQuantity`, clamped to the item's maximum), `health: {add: value}` (`AddHealth`), `inflict: ailment | {local: name, mask: m}`, `set: {...}` (`status: {poison: false}`, `golden_statue_timer: n`, `room`, `player: {cell, position, no_draw, health, ground_height}`), `tile_swap: n` (`DoTileSwap((n + 1) * 8)`), `drain_health_for_gold: {step, gold, floor, sound, wait}` (the Pawn Ticket's loop), `light_room`, `queue_gaia_attack`, `unlock_door`, `fade: {out: dark}`, `load_room: {display: fade_in, bell: bool}`, `restart_bgm`, `dialogue: id`.
+
+Tests: a list (all), `any: [...]`, `not: test`, `flags: {set: [...], clear: [...]}`, `player: {x, y, floor, status, ground_type: comparison}`, `room: Name` (`g_CurrentRoom`, a `rooms.yaml` name), `{local: name, <comparison>}`, `any_hostile_enemies`, `locked_door: unlockable`, `lantern: unlit`, `life_stock_nearby` (`CheckForLifestock`: the first `Slots` entities, a placed item `Item` or a chest holding it; it plays `Sound` when found). A comparison is `n`, `[min, max]`, `{min}`, `{max}`, `{one_of: [...]}`, `{any_bits: m}` or `{mask: m, equals: n}`. Values: `n`, `{random: n}` (0 to n - 1), `{player: position}`, `{local: name}`, `{table: name, index: {local: name, plus: k}}`, `{max_health: {shift: k}, at_least: m}`.
+
+**How the engine runs them.** Choosing an item in the menu prints its use string; then its extra text (`MenuText`) if it has one, answered with B or Start held skipping the use (no `UseItem`, no post-use: the game's `ReadMenuExitButtons`); then `UseItem` sets `g_ItemBeingUsed` and runs `Pre` a frame at a time in the menu, its texts in the menu's text box (`items/ItemUseRunner`). An item with no file prints `NothingHappened`. The menu then closes (the fade in, then `LoadMagicSwordGfx`'s frame: 2 with a sword); with `succeed: post`, `Post` runs next, as the room's frames, the player's controls back the frame it ends. A handler that needs what the engine doesn't do yet (door unlocking, the lantern's palette, cutscene dialogue and room loads) isn't run at all: the menu shows `Item N (Name) can't be used yet: needs ...`, nothing is consumed, and the log says so once a session (today: items 26, 32, 50, 54). The Statue of Gaia (item 19) runs (CB11): `any_hostile_enemies` is AnyHostileEnemies over the room's sprites, and `queue_gaia_attack` sets g_GaiaAttackQueued's bit 0, which the next HandleAttack (the rest of the menu's frame) takes for the quake (`combat.yaml`'s `quake`). The Death Statue (item 44) runs (CB5b): its curse is the church's to cure (`dialogue/shops.yaml`'s status-cure records, `CurePalette`). The Golden Statue (item 20) runs: its `golden_statue_timer` is the one the sword charge counts down (`player_actions.yaml`'s `sword`).
+
+**`Raw:`.** A pass whose code liblandstalker can't read as data is kept as `Raw: {reason: why, bytes: "..."}` (a ROM's) or `Raw: {reason: why, asm: | ...}` (a disassembly's), for the write-back. The engine refuses to play an archive with a raw pass (`GameItemUse`), naming the file.
+
+**Lua.** A `Lua: |` pass is a mod's (engine only: write-back refuses it): the body of a function of the `item` table, run in one call as the pass starts, with the API of [lua_api.md, Item use](lua_api.md#item-use).
+
+```yaml
+Index: 52
+Pre:
+  Lua: |
+    if game.health >= game.max_health then return item.fail() end
+    game.add_health(0x200)
+    item.consume()
+    item.succeed()
+```
+
+**Reading and writing.** The engine reads the module file and every file of `items/use/` strictly with the rooms and the state: an unknown, repeated or missing key, a file in a subfolder, an id past the inventory's 64, two bodies or none, a room `rooms.yaml` lacks, a flag past `state/state.yaml`'s and any step or test not of this vocabulary are refused, naming the file and the key. An archive whose item use can't be read can't be played (`GameItemUse`; `GetItemUseError` says why). liblandstalker reads a ROM's handlers by shape (`ItemUseTemplates.inc`, generated by `tools/gen_item_use_templates.py` from the disassembly and `tools/item_use_templates.yaml`), each a whole handler body matching one template byte for byte apart from its values, its calls on the release's routines. Writing back into a ROM takes new values only, into the code they were read from; writing into a disassembly splices the values into the text, the `FIX_WHISTLE_CHECK` build option's lines in Item032 included, and refuses a change of structure (a step added, removed or of another kind), before any file is written; files are written only when changed. The US Item032's `clear` of flag `0x130` is that option's code as the US ROM was built.
+
+## cutscenes/
+
+The game's cutscene actions as data: the `CSA_xxxx` handlers `ProcessDialogueScriptAction` dispatches (`dialogueactionjumptable.asm`'s 347 slots, `dialogueactions.asm`), started by the entity scripts (`StartLoCutscene` 0-255, `StartHiCutscene` 256 up) and the dialogue scripts, and the module's shared subroutines (`dialogueactionshelpers.asm` and those in `dialogueactions.asm`). liblandstalker writes them (`Cutscenes::ToYaml`, `ScriptData::GetCutsceneData`), reading each release's code and the disassembly's with statement templates; every release reads with no `Raw`, and the six differ only in `Cutscene135` (the Armlet's hidden entities: `[9, 11]`, JP and BETA `[9]`) and `Cutscene340` (the ending: `coin_gold` `{amount: 13, add: true}` US and EUR, `{amount: 13, add: false}` FR and DE, `none` JP and BETA; `pose_target` `caller_a0` with `FIX_GOLA_BUG`, else `rom_address`).
+
+### Cutscene\<NNN\>.yaml
+
+One file per handler, `NNN` its index in decimal (`Cutscene000` to `Cutscene346`, no gap), with one body: `Do: [steps]`, `Lua: |` (a mod's: engine only) or `Raw:` (code liblandstalker couldn't read: `{reason, bytes}` a ROM's, `{reason, asm}` a disassembly's). A `Lua:` body (API 12) runs as a coroutine on the archive's Lua host wherever the steps' would ([lua_api.md, Lua cutscenes](lua_api.md#lua-cutscenes-api-12)): its waits are the steps' frozen frames, a part of it that fails undoes its writes and stops the caller on its record (`Stop::FAULT`); liblandstalker never writes one to a ROM or the disassembly, and the intro's end (`intro_end`) can't be one.
+
+```yaml
+# cutscenes/Cutscene275.yaml (CSA_0113)
+Index: 275
+Do:
+  - set: {room: Room148}
+  - set: {player: {cell: [0x20, 0x26]}}
+  - set: {player: {sub: [0x08, 0x08]}}
+  - set: {player: {facing: SW}}
+  - clear_flag: 0x13B  # INTRO_IN_PROGRESS
+  - set: {player: {z: 0x0090}}
+  - fade: {out: dark}
+  - load_room: {display: start_game}
+  - abandon
+```
+
+Steps, run in order (the vocabulary `Cutscenes::StepNames` lists):
+- Text: `dialogue: id` (`LoadCutsceneDialogue`), `dialogue: {id, hold: n}` (`ShowCutsceneDialogueAndWait`: shown, held n frames), `dialogue: {local: d0}`, `textbox: clear | open | display`.
+- Flow: `if: test, then: [...], else: [...]`, `wait: n` (frames: `Sleep(n - 1)`), `wait_until: test` (a frame at a time), `repeat: {count: n, do: [...]}` or `{until: test, do: [...]}`, `let: {d0: value}` (a register's value: `{from: place}`, `{local: d1, and|or|xor|add|sub|shl|shr|times: v}`, `{local: d1, extend: w | l}`, `{local: d1, negate: true}`, `{random: n}`; `saved_d0` ... `saved_d7` are the copies a `movem` keeps for a restore into another register), `call: Cutscene346 | {helper: name}`, `goto: Cutscene346 | {helper: name} | {cutscene, at: label}` (the body ends), `label: name`, `return`, `abandon` (the caller's registers popped: the dialogue script ends here, as after a room load).
+- State: `set_flag`, `clear_flag`, `take_item: item` (`CheckAndConsumeItem`), `gold`, `health`, `set: {...}` and `add: {...}` on `room`, `original_room`, `music`, `number`, `status`, `locks`, `playback: {word}`, `player`, `self` (the talking entity, a5), `entity: {slot: n}`, `flag_number: {low, bits, value}` (a flag byte as a number) and `ram: {name}`; `hud: mark | refresh | health | ekeeke | {fill, words}`.
+- Entities: `hide: [slots] | self`, `handover`, `skip_records`, `set_behaviour`, `for_each_entity: {from, count, do}` (`each`), `rotate`, `refresh: idle_pose | pose_target | {idle_frame: self | player | slot}` (`ForceIdleFrame` on the entity the code last pointed a0 at; `pose_target` only where the code leaves a0 unknown, after the ending's `EndingSequence` in `Cutscene340`: with a0 pointed at an entity, `ori.b #(1<<AC_FRAME_DIRTY),AnimCtrl(a0)` reads as that entity's `set: {player: {frame_dirty: true}}`, as in `Cutscene047`, `067`, `194` and `198`), `swap_appearance`, `open_door: {cell}`, `tile_swap: n` (`DoTileSwap((n + 1) * 8)`), `friday: {current, next} | hide`, `playback: {start}`.
+- Sound and screen: `sound: n`, `restart_bgm`, `restore_bgm`, `fade: {out: dark | white | black} | {in: ...}`, `darken: {steps} | prepare`, `visual_effect`, `palette: player | equipment | restore`, `redraw` (`| full | dma`), `load_room: {display: plain | fade_in | start_game, bell, reload_graphics, lookup_warp}` (must be followed by `abandon`, the ending or the credits).
+- Set pieces (a whole routine as one typed step with its values): `retype_enemy` (Fahl's duels, CB13: CSA_0031 `{slot: 0, speed, hostile: true, by_wins: 0x1D0, sound, run_ai: true, enemies: [0x04, ...]}`, the entity slot given Speed, IF_HOSTILE in InteractFlags and InitInteractFlags, IF_TALKABLE cleared, and the type `enemies` (FahlEnemyList, 50 in every release) has at the flag byte `by_wins` / 8 (a flag number: the wins byte, g_Flags + $3A), its enemy stats, then `_fahlApplySprite`: GetSpriteDims on the d0 GetEnemyStats leaves (twice the stats' drop chance index, or the type without stats: that sprite's size ORed into RotationAndSize, its Height; no hitbox), the sprite's AnimFlags, the pose for its facing, its palette in its line, `sound`, RF_LAYOUT_DIRTY and LoadSprites; then RunEnemyAI_B on the caller with `run_ai`; a count past `enemies` is logged and nothing done, the game reading on into CSA_0032's code. CSA_0032's first step `{slot: 0, to: 0x01, hostile: false}`: BehavParam cleared, IF_HOSTILE cleared in both, the type `to`, its graphic, `_fahlApplySprite` on it, with CSA_0031's `sound`. The rest of CSA_0032 is the generic steps: `if: {player: {health: 0}}, then: [return]`, the wins byte counted (`add: {flag_number: {low: 0x1D0, bits: 8, value: 1}}`), at 5, 10, 20, 30 and 40 `let: {d0: dialogue}` and `goto: {cutscene: Cutscene050, at: ask}` (the question only with health `0x00FF`; Yes returns), at 50 its dialogue and `goto ... at: end`: the flags, the health from `temp_health`, the HUD, the player's and the two slots' resets, `abandon`; a goto's local reaches its label: liblandstalker's check takes the locals every goto to a label of the same cutscene has), `motion_program` (Zak's flight, CSA_00B2: `{pair: self | index, hitbox_offset, program: [[routine, count]...]}`, the pair's boxes moved by `hitbox_offset`, then each routine 0-10 of CSA_00B2's table run count + 1 frames with ZakFlapWings, up to a count with bit 7 set; the engine runs it from CB12A, a frame a step. The routines are the step's own code: liblandstalker reads CSA_00B2 as this step only where the table and its routines are the game's shape (else raw, refused by name). ZakFlapWings is the helper `zak_flap_wings` (cutscenes/helpers.yaml, which goes to `flap_common`): the engine runs it inside the step, self the pair's first, so an edit of it changes the flight's flaps; a set without it, or with it raw, refuses the cutscene; a step of it that waits faults it), `sword_effect_tiles`, `heightmap` (CSA_014E, Nole's corridor: `{or: v, columns: [[x, y], [x, y], [x, y]], rows: 17}`, `v` ORed into the heightmap words of three columns of 17 cells from each `[x, y]` down, the cells in the game's map space (g_HeightMap's cell + 12, as `Player_X`/`Player_Y`: liblandstalker's `heightmap_cell` hole, an address of g_HeightMap read as its cell, 74 words a row); the engine runs it from CB12B: `heightmap: {or: 0x4000, columns: [[29, 34], [29, 35], [29, 36]], rows: 17}` marks map column 29's rows 34-52), `intro_text`, `island_map`, `lithograph`, `shop_event`, `ending: {coin_gold, pose_target}`, `credits`, `end_game`.
+
+Tests: `flags: {set | clear: id}`, `yes_no: bool`, `friday: {current}`, `player`, `self`, `entity`, `{local: d0, <comparison>}`, `not`, `any`, `all`; comparisons as the conditions' (`n`, `{min}`, `{max}`, `{ne}`, `{one_of}`, `{any_bits}`, `{no_bits}`, `{mask, eq}`), and `{above: v}` / `{below: v}` (strictly, against a value read: `{from: ...}`, which can't be moved by one as a number is).
+
+Field keys are the entity struct's (`entity.inc`) in snake case (`anim` is `AnimationIndex`, `frame` `AnimationFrame`, `health` `CurrentHealth`, `rotation` `RotationAndSize`, `behaviour_word` the BehavParam/BehavCmd word, `cell` / `sub` the X/Y and SubX/SubY words as `[x, y]`), the player's own RAM (`hurt_timer`, `pending_hit`, `special_animation`), and bits by the disassembly's names: `IF_` (`talkable`, `hostile`...), `init_` + `IF_` (InitInteractFlags), `RF_`, `CF_`, `AC_`; the action words' bytes are `ACTBH_` for their high byte (`damage`: QueuedAction's, `previous_damage`: PrevAction's) and `ACTB_` for their low byte (`jump`: Action1's), as a bit operation on memory reaches one byte.
+
+**How the engine runs them** (`src/cutscenes/CutsceneRunner`, started by the entities' `StartLoCutscene` and `StartHiCutscene` in `RoomSession`: `src/RoomCutscenes.cpp`). A handler runs synchronously in the game, inside UpdateEntities; the runner runs it a frozen frame at a time: each frame it waits (`wait: n` n frames, a dialogue 1 + the box's frames, `hold: h` h more, an event's frames, `wait_until` a frame before each test) is a `Step` the caller ends with the VBlank side; the steps between two waits run in one `Step`, the last ones in the `Step` that ends it. Sizes come from the operands: a hexadecimal immediate of 2, 4 or 8 digits is a byte, word or long access (a `let` of one replaces only those low bits, as `move.b`/`move.w`/`clr` do: `let: {d0: 0x0000}` is `clr.w d0`); a decimal is `moveq`'s sign-extended long in a `let`, else the field's own size; `{local}` and `{from}` stores take the field's size (`cell`/`sub`/`anim`/`frame`/`z`/`health`/hitbox words, the rest bytes); comparisons are unsigned at the immediate's size or the field's. d0 starts as the dispatch leaves it (the id times 4 in its low word). `abandon` doesn't end the body: the steps after it run, and the caller's record is kept. The cutscene dialogue is the placeholder (the box shows the dialogue's id and cutscene; every Yes/No question is answered No, `g_YesNoPromptResult` 0, a debug switch answers Yes; the dialogue's own script isn't run). A cutscene that needs a step the engine doesn't run (through its calls and gotos) is refused before any of it runs (a `Lua:` body is checked as it asks, and refused without the archive's Lua host). `cutscene_oracle_test` runs every handler of each release against the runner (frames, the routines it calls, the abandon and RAM).
+
+In play, an entity's `StartLoCutscene` / `StartHiCutscene` holds the frame where its script stands (the game's handler runs inside UpdateEntities, :37): the entities before it have run, the rest of the frame waits. From that frame on each of the cutscene's frames is a frozen frame (`RoomSession`'s `Pause::CUTSCENE`): the pad isn't read, nobody moves, the sprite list stays the one the last full frame made until a `redraw` lists the sprites again (LoadSprites), while the frame counter, `g_RNG`'s VBlank step, the music, Friday's animation (and her sprite) and the cutscene's fades go on. On the frame after its last the caller's record is done and its next commands run that tick (`_runScript`'s ProcessNextCmdImmediately_2), then the entities after it. The world the steps act on is the session's: the flags, items, gold and health of the game state; sounds and the music (`restore_bgm` waits for the driver, as WaitUntilZ80Ready); entity and player fields by their `entity.inc` names (the hitbox and centre words as written, the X byte's bit 7 parking the sprite, BehavParam and the command byte the script's; a write the engine doesn't keep, such as the player's `SpriteGraphic`, `SpriteType` or `AnimFlags` for a transformation, refuses the cutscene); `hide`, tile swaps, doors, the visual effects, the fades (to and from darkness 7 x 3 frames, white 7 x 5, black 7 x 2, `darken` n x 21), the controller playback (`playback: {start}`, `set: {playback: {word}}`), the hand-over of a script (`handover`, `skip_records`, `set_behaviour`: a target stopped by the engine runs its new record); Friday (`friday:` writes her state, `wait_until: {friday}` polls it). `load_room` loads `g_CurrentRoom` (`set: {room}`, or its transition) as WarpToRoomNoFade does: LookupWarpDestination at the player's cell (unless `lookup_warp: false`), which on a warp writes `g_OriginalRoom`, the story's variant and the player's arrival; the engine's load frames (the door loads'); then the fade in. The cutscene is abandoned after it (the room the caller stood in is gone): the frame goes on at :38 in the new room. A cutscene a hostile entity's enemy AI starts (inside its AI tick) is refused, as are `load_room: {display: start_game}`, `hud: {fill}` and `refresh: pose_target` (the ending's, `Cutscene340`). When the archive opens, a cutscene or helper that names a field, a `set`/`add` target or value, a `ram:` name, a test, a dialogue key or a fade colour the runner doesn't know, or a dialogue at or past `dialogue/cutscene_dialogue.yaml`'s table, makes the engine play no game from it, naming the file and the step (`cutscene::CheckVocabulary`); liblandstalker's `Check` doesn't look at these. A refused cutscene stops its caller on the record, logged once, nothing of it run, as for a command the engine doesn't run. The guard on the controller playback's lock (`PlaybackGuard`) walks a cutscene as the engine runs it: one it can't run stops the walk; one that stops the playback, or starts a sequence that ends live, releases the lock; any other goes on past its record.
+
+### helpers.yaml
+
+The module's shared subroutines, by name, each placed in the module (`File`: `DA` or `DAH`; `After`: the handler or helper it follows) for the write-back: a body that runs into the next routine ends with a `goto` it.
+
+```yaml
+Helpers:
+  friday_wait:  # FridayWait
+    File: DAH
+    After: friday_cast_spell
+    Do:
+      - wait_until: {friday: {current: [PERCH, FLAP]}}
+```
+
+**Reading and writing.** The engine reads every cutscene file and `helpers.yaml` strictly (`CutsceneFiles`): a missing file (a gap), an unknown key, a step or test not of the vocabulary, a local read before its `let`, a `call` or `goto` of a cutscene, helper or label there isn't, a room loaded and not abandoned, a room `rooms.yaml` lacks, a flag past `state/state.yaml`'s, an item past the inventory's and `Raw` code are refused, naming the file; the rest of the archive reads (`GetCutscenesError` says why). liblandstalker reads a ROM's module from the dispatch's table to the module's end, decoding every routine, and a disassembly's three files with the same templates (`CutsceneTemplates.inc`, generated by `tools/gen_cutscene_templates.py` from the disassembly and `tools/cutscene_templates.yaml`): statement templates, longest first, then the structure (if/else, loops, calls) and the entity, flag and RAM writes. Writing back into a ROM takes new values only, into the code they were read from; into a disassembly, the values are spliced into the text (`$`hex with the value's digits); a change of structure (a step added, removed or of another kind, a new helper, Lua, a changed `Raw`) is refused before anything is written.
+
+## dialogue/
+
+The game's dialogue scripts as data: one script system for talking to characters, signs, shops, the cutscene actions' dialogue and the item post-use messages (`code/script/<lang>/`, `assets_packed/script/script.bin`, the interpreter in `code/scripthandling/`). liblandstalker writes them (`Dialogue::AllToYaml`, `ScriptData::GetDialogueYaml`), reading each release's ROM and disassembly by code shape (`DialogueCode.h`); every release reads with no `Raw`, and a disassembly reads as its ROM.
 
 | File | Contents |
 |---|---|
-| `script.yaml` | The main script (`Script::ToYaml`) |
-| `tables/<Name>.yaml` | Script tables: actions, shops, items (`ScriptTable`) |
-| `flags.yaml` | Progress flags (`ProgressFlags::ToYaml`) |
+| `script.yaml` | The `Script` word blob, one entry per word (`Words:`) |
+| `characters.yaml` | `CharacterScriptTable` (`Table:`, entry n = character n of the rooms' `characters` lists; 324) and the character functions (`Functions:`) |
+| `cutscene_dialogue.yaml` | `CutsceneScriptTable` (`Table:`, by cutscene-dialogue id: the cutscenes' `dialogue: id`; 340) and its functions |
+| `shops.yaml` | `ShopScript` (`Shops:`, 28 records), the shop functions (`ShopFunctions:`), `ShopSpecialItemsScript` (`SpecialItems:`, 19) and their functions (`SpecialItemFunctions:`) |
+| `progress.yaml` | `GetFlagProgress`'s flag lists |
+| `rules.yaml` | The interpreter's values, read from the release's code |
+
+**Actions.** A table entry, a record's column and a statement's operand run one of: `{ScriptID: 0x10E}` (a word index into the blob: the run from there to the word with `End`), `{Jump: <function>}`, or the builtins `{Jump: ClearTextbox}` / `{Jump: GainItem}` (engine routines matched by their code). In the code each is a word relative to its site (the table's start, the special record's start, the inline block's, the `trap #1` word's own, a local table's), which liblandstalker converts both ways.
+
+**`script.yaml`.** One flow map per word, in blob order (the index is the word's identity: `ScriptID`s name it, and runs may be entered mid-way): `String: n` (the absolute `strings/main.txt` id: the word's 13 bits plus `rules.yaml`'s `StringsBegin`), `LoadItem: n` / `LoadGlobalChar: n` with `Slot: 0-3` (the text-item slot, 0-based: 0 is `g_CurrentTextItem`), `LoadNumber: n` (0-1022), `SetFlag: f` (below 1000), `GiveItem: ~` (1000), `GiveMoney: ~` (1001), `Special: n` (1002 up: `rules.yaml`'s `SpecialActions`), `SetSpeaker: c`, `SetGlobalSpeaker: c`, `Cutscene: n` (queues cutscene n, `cutscenes/Cutscene<NNN>.yaml`, to run after the talk); `Clear: true` clears the box after the word, `End: true` ends the run. The argument `$3FF` (an indirect value) is refused: no release uses it.
+
+```yaml
+# dialogue/script.yaml (US)
+Words:
+  - {String: 77, Clear: true, End: true}  # 0x0000, "? ERROR 7{5E}"
+  - {String: 78, Clear: true, End: true}  # 0x0001, "{5B}May I help you?{5E}"
+  ...
+  - {Cutscene: 121, Clear: true, End: true}  # 0x00C4
+  ...
+  - {SetFlag: 0x1C6}  # 0x00FF
+  ...
+  - {LoadItem: 40, Slot: 0}  # 0x0115, Red{6A}Jewel
+  - {GiveItem: ~}  # 0x0116
+```
+
+**Functions.** Flat, in code order, one list per code module: a function is the code from one label to the next. One whose last statement doesn't end it (`Return`, `Branch`, `ProgressDependent`, `DisplayPriceMessage`, `Shop`, `EndGame`) names the next function of its list in `FallsInto`; nothing else may follow. Names are generated, the same from a ROM and a disassembly: the function an entry runs is named after it (`Character<NNN>` decimal, `Dialogue<HHH>` hex, `Shop<room>_<Enter|Leave|PickUp|PutDown|Steal>`, `ShopItem<NN>_<PickUp|PutDown|Steal|ColumnXX>`), the other blocks `<owner>_<k>` in code order (the first owner in the order characters, cutscene dialogue, shops, special items). A function's `Raw:` (`{Reason, Bytes}` from a ROM, `{Reason, Asm: |}` from a disassembly) holds code no statement reads; the engine refuses an archive with one.
+
+```yaml
+# dialogue/cutscene_dialogue.yaml (US), the roulette
+  - Function: Dialogue122
+    Statements:
+      - Action: {ScriptID: 0x9F7}  # "{5B}Welcome!{57}Let's play Roulette!{62}"
+      - Let: {amount: 50}
+    FallsInto: Dialogue122_1
+  - Function: Dialogue122_1
+    Statements:
+      - Ask: {IfNo: Dialogue122_4}
+      - RemoveGold: {Amount: {local: amount}, IfShort: Dialogue122_2}
+      - Action: {ScriptID: 0x9FC}  # "{5B}Good luck!{5E}"
+      - Branch: Dialogue122_3
+```
+
+Statements (each one idiom of the code):
+- Text: `Action: action` (`trap #1`), `Question: {Prompt, OnYes, OnNo}` (`HandleYesNoPrompt`), `SetFlag: {Flag, OnClear, OnSet}` (`SetFlagBitOnTalking`: OnClear the first time, setting the flag), `CheckFlag: {Flag, OnClear, OnSet}`, `ProgressDependent: [{Quest, Progress, Action}]` (the last record whose threshold is at most the quest's progress byte), `RandomAction: [actions]`, `ClearTextbox`, `CustomItemAction: offset` (`trap #2`: the special record's column).
+- Flow: `If: {Test, Goto}`, `Branch: function`, `Return`, `Ask` / `Ask: {IfNo | IfYes: function}` (`GetYesNoAnswer`), `Answer: yes | no | {local: x}` (the Yes/No latch), `Let: {name: value | yes | no}` (a local: d0, alive across `FallsInto` and `Branch` until something else loads d0), `Call: {Function, IfFalse}` (`bsr`; `beq`: the result is the last `If` test or `Answer` the callee ran).
+- Tests: `{flags: {set | clear: [flag]}}`, `{item: {id, carried: bool}}`, `{item: {id, room_for: bool}}`, `{player: {status: {any_bits | no_bits: mask}}}`, `{flag_word: {word, min | below: n}}`; a value is a number, `{local: x}`, `{text_item: k}` (the text-item slot k) or `{record: offset}` (the special record's byte).
+- State: `Do: [{set_flag: f}]`, `QueueCutscene: n`, `RemoveGold: {Amount: n | {local} | number | price | all, IfShort | IfPaid: function}`, `TakeItem: i` (one less if any; the item is the d0 the test before it loaded), `SetNumber: n`, `RemoveStatus: mask | {record: offset}`, `Save: [registers]` / `Restore: [registers]` (the code's pushes and pops: no effect, kept for the write-back; every path that returns restores what it saved).
+- Shops: `DisplayPriceMessage: action` (FR, DE: five, by article), `Shop: {OnSalePrompt, OnSaleConfirm, OnNoMoney, OnSaleDecline}`, `Church: {NormalPriest, SkeletonPriest}`, `Price`, `ShopItemText: k`, `ByArticle: [5 actions]`, `NoMoney: on | off`, `ConsumeShopItem`.
+- Sound and set pieces: `PlaySound: n`, `Sleep: n`, `RestoreBGM`, `RestartBGM`, `Fade: {out | in: black}`, `CurePalette`, `IslandMap: n`, `SpellbookEffect`, `SaveGame`, `EndGame`.
+
+**`shops.yaml`.** A shop record has `Room` (a `rooms.yaml` name: `g_OriginalRoom`), `ItemMarkup` and `LifestockMarkup` (the bytes: sixteenths, the price is `price * markup >> 4`) and five actions (`OnEnter`, `OnLeave`, `OnPickUp`, `OnPutDown`, `OnSteal`); the game takes the first record for the room. A special record has `Item`, `Room` (omitted: any room), `OnPickUp`, `OnPutDown`, `OnSteal` and `Record:` (the columns past them by byte offset: an action, or `{Data: 0x0100}` a word the handler reads as bytes); the first record for the item and the room wins; its length is its last column's end, and the columns have no gap.
+
+**`progress.yaml`.** `Quests: [{Quest: n, Flags: [{Flag, Progress}]}]`: per quest (its `g_GameFlagProgress` byte), the flags in code order; the first set flag gives the byte (none: 0). Recomputed at every `ProgressDependent`.
+
+**`rules.yaml`.** `StringsBegin` (`DisplayTextFromScriptWord`'s `addi.w`: 0x4D, FR and DE 0x4E), `SpecialActions` (`ActionPointerList` from 1000: `{ReceiveItem: {Sound, String | FoundString}}`, `{ReceiveGold: {Sound, String}}`, `{PlayMusic: n}`), `YesNo` (`YesNoPrompt`: `Strings`, `TextX`, `CursorX`, `CursorY`, `CursorSize`, `CursorTile`, `BlinkStep`, `ConfirmSound`), `SpeakerName` (`HandleSpeakerName`'s form: `Newline`, `TalkMode`, `ResetItems`), `SkeletonPriestSprite`, `ErrorScripts` (`{Room, Slot, Speaker, Progress, Shop}`: the debug-mode error scripts), `TextboxWaitsForBlockCopies` (`ClearTextboxTiles`' wait: US, EUR, FR, DE; the engine never has copies pending, below), `TextboxSpriteMaskY` (read-only: `TextBoxSprites`' sprite 4 Y, `glyphrender.asm`, 0x121 in every release, the VDP's: the screen line + 0x80; `SetTextboxHInt` puts masking sprites 4 and 6 at X 0 while the box is up, which hides every later sprite, the player, the room's and Friday, on their lines, line 161 to the screen's bottom: the engine draws no sprite from that line down while the in-game box is drawn, `DialogueBox::GetSpriteMaskTop`, `RoomView::SetSpriteMaskTop`; e.g. `TextboxSpriteMaskY: 0x121`) and `NoMoney` (`{StopSound, RestoreSound}`: `NoMoneyEffect`'s sound before the palette darkens, $FE, and `RestoreFromNoMoneyEffect`'s after it brightens, $05, before RestartBGM; e.g. `NoMoney: {StopSound: 0xFE, RestoreSound: 0x05}`).
+
+The engine doesn't make `ClearTextboxTiles` wait for pending block copies (`TextPrinter::SetBlockCopiesPending` is never set): the game's queue (`g_PendingBlockCopies`: the camera's strips, `loadblockstrips.asm`, 12 a strip as the player's flattened position crosses a block edge, `playermovement.asm`; a door's `QueueClearMapBlock`, `spriterender.asm:1067-1089`; a tile swap's blocks, its count saved and restored by `DoTileSwap`) is emptied by the HBlank interrupt at the raster split's line (`interrupts.asm:10-29`: 184 in play, never while the box's line 160 is set). Whether copies queued in a frame are still pending when `ClearTextboxTiles` runs in that frame depends on whether the 68000 has yet reached the split's line, how long that frame's code has run to the cycle, as for the tile swaps' `FIX_TS_GLITCH` (above); the engine has no block queue (it draws the whole map) and no cycle timing, so it can't tell, and it doesn't guess: the box opens, clears and closes in the frames the game takes with nothing pending.
+
+**Reading and writing.** The engine reads the six files and `strings/item_articles.yaml` strictly with the rooms and the state (`DialogueFiles`): a missing file, an unknown, repeated or missing key, a `FallsInto` that isn't the next function, a `Jump`, `Branch`, `Goto` or `Call` naming no function, a `ScriptID` past the blob or whose run doesn't end in it, a string outside `StringsBegin`'s range, a local read on a path with no `Let` for it, an unbalanced `Save`, a `Call`ed function returning without a result, a `CustomItemAction` column or record byte the record lacks, a room `rooms.yaml` lacks, a flag past `state/state.yaml`'s, an item past the inventory's and `Raw` code are refused, naming the file; the rest of the archive reads (`GetDialogueError` says why). liblandstalker reads a ROM from its code: the tables by the code that reads them, the blob from `FindShopOrError`'s inline `ScriptID 0` to `ProcessScriptWord`, the functions walked from every table word, inline jump and branch, the routines they call found by their own bytes (`DialogueHelpers.inc`, generated by `tools/gen_dialogue_helpers.py`); a disassembly with the same idioms over its files' text. Writing back into a ROM takes new values only (ids, flags, items, thresholds, amounts, sounds, the rules' values) into the code they were read from, refusing a change of structure and a value the code can't hold (`ErrorScripts.Shop` too: it is how a ROM's blob is found); into a disassembly, values are spliced into their operands (labels, symbols and comments kept) and a module, table or list whose structure changed is written whole from the statements' idioms, its labels kept; either way an unchanged archive writes nothing. The archive form written into a disassembly assembles to the original ROM in all six releases.
 
 ## sound/
 
@@ -865,24 +1660,61 @@ debug_mode_enable: 0xFFFF  # DebugModeEnable, the ROM header's word: the debug p
 
 ### new_game.yaml
 
-liblandstalker's `RoomData::GetNewGameRulesYaml`: what a new game starts with (`LoadGame` and `ClearGameData`, `mapload.asm`), and what the intro's end changes (`CSA_0112` and `CSA_0113`, `dialogueactions.asm`). Everything else saved starts at 0: an empty save slot is erased (`EraseSaveslot`) and loaded (`LoadSavedGame`) as any other, and `LoadGame` takes `Player_X` 0 for a new game.
+liblandstalker's `RoomData::GetNewGameRulesYaml`: what a new game starts with (`LoadGame` and `ClearGameData`, `mapload.asm`), and the cutscenes the intro's end is read from (`CSA_0112` and `CSA_0113`). Everything else saved starts at 0: an empty save slot is erased (`EraseSaveslot`) and loaded (`LoadSavedGame`) as any other, and `LoadGame` takes `Player_X` 0 for a new game.
 
 ```yaml
 location: {room: Room139, x: 0x3E, y: 0x18, sub_x: 0x08, sub_y: 0x08, z: 0x90, floor: 0x90, facing: NE}  # ClearGameData: where the new game starts (the intro); the sub-position InitLoadGameState's, the facing the blank save slot's
 health: 0x3FF              # ClearGameData: the health ($100 a heart)
 max_health: 0x3FF
+controls_locked: true      # ClearGameData: the controller playback starts locked (move.w #$00FE,(g_ControllerPlayback).l), until the intro's cutscenes release it
 flags_set: [0x13B]         # LoadGame sets these flags (INTRO_IN_PROGRESS)
 flag_bytes: {0x3B: 0x03}   # LoadGame sets these flag bytes
-intro_end:
-  consume_item: 29         # CSA_0112 consumes this item
-  location: {room: Room148, x: 0x20, y: 0x26, sub_x: 0x08, sub_y: 0x08, z: 0x90, facing: SW}  # CSA_0113: where the game proper starts
-  flags_cleared: [0x13B]   # CSA_0113 clears these flags (INTRO_IN_PROGRESS)
+intro_end: {cutscenes: [Cutscene274, Cutscene275]}  # the intro's end: what these cutscenes take, set and clear (cutscenes/)
 ```
 
 - **`location`:** the room, the cell (`x`, `y`: `Player_X` and `Player_Y`, in the map space warps use, 0-255), the height `z` (16 a level) and `floor` (`Player_FloorHeight`, 0-255) that `ClearGameData` sets; the sub-position (`sub_x`, `sub_y`, 0-15) that `InitLoadGameState` sets before every slot loads (`move.b #$08,(Player_SubX).l` and `SubY`: a save keeps only `Player_X` and `Player_Y`); and the `facing`, which no code sets: the erased slot's 0, `NE`, always (liblandstalker refuses another). The engine places the player's floor height from the room, so it reads `floor` but doesn't keep it.
 - **`health`, `max_health`:** 0-65535, 256 a heart. The defence `ClearGameData` also sets isn't part of the state: the game works it out again from the armour at every room load.
+- **`controls_locked`:** `true` or `false`: whether `ClearGameData` starts the controller playback locked (`move.w #$00FE,(g_ControllerPlayback).l`: [`input_playback.yaml`](#input_playbackyaml)'s hold with no buttons, as `LockPlayerInput` plays it) or not (`#$0000`: no playback); liblandstalker refuses any other operand, and writes the one given back. Every release starts locked: the intro's cutscenes release it. The engine starts a game at the intro's end, so it reads the key but doesn't use it.
 - **`flags_set`, `flag_bytes`:** the flags `LoadGame` sets, then the flag bytes (`0` to `flags / 8 - 1`) it sets to a value (0-255). The code has one of each, so liblandstalker refuses any other number (the engine reads any number). A flag byte is an address's offset, so it may be past `0xFF`.
-- **`intro_end`:** `consume_item`, the item `CSA_0112` consumes (`CheckAndConsumeItem`: left carried with none; 0 to `inventory_items - 1`); `location`, where `CSA_0113` puts the player: room, cell, sub-position (`sub_x`, `sub_y`, 0-15, 8 a cell's centre), height and `facing` (`NE`, `SE`, `SW` or `NW`, the game's `DIR_` order), with no floor height; `flags_cleared`, the flags it clears. The engine doesn't play the intro, so it starts a game at the intro's end.
+- **`intro_end`:** `cutscenes`, the cutscenes the intro ends with, in order ([`cutscenes/`](#cutscenes)): the engine reads what the intro's end changes from their steps as the archive opens: the item a `take_item` takes (left carried with none), the room a `set: {room}` sets, the player's `cell`, `sub`, `facing` and `z` its `set: {player}` steps set (0 where none does; no floor height) and the flags a `clear_flag` clears; the other steps (dialogue, Friday, fades, the room's load) aren't applied. A branch, a `set_flag`, or no `take_item`, room or cell is refused, as is a cutscene that can't be read: the new game can't be read then (`GetGameStateError` says why). An edit of `Cutscene275`'s room moves the start. liblandstalker writes `[Cutscene274, Cutscene275]`, the cutscenes the game's code runs, and refuses any other list. The engine doesn't play the intro, so it starts a game at the intro's end.
+
+### debug_menu.yaml
+
+The game's debug menu (`misc/debugmenu.asm`, which `PlayerTalk` opens in the game's debug mode): read-only, the code's operands and tables, which liblandstalker reads from a ROM by the shape of the menu's code (`DebugMenuOpen`, `JmpToDebugActionTableEntry`, `_pollInput`, the four menus' routines) and from a disassembly's labels, and writes for the engine only. `title`, the top menu's string; `buttons`, the action of each pad bit, Up first (`none`, `previous`, `next`, `exit` or `enter`: `_buttonActions`; the highest new bit wins); `menus`, the top menu's entries in order, each a `kind` (`map`, `flag`, `sound` or `music`), its `name` and `title` strings, and: a map menu's `option_names` (the first option's string) and `options` (`MapList`: room, cell `x` and `y`); a flag menu's `option_names`, `clear_bytes` (the flag bytes cleared first), `options` (`FlagMenuOpts`: the last flag set, `0xffff` none) and `to_set` (`FlagsToSet`: set from the first up to and including the option's); a sound or music menu's `number` (the numeric string), `fade_out` (the command sent as it opens: `SND_FadeOut`) and `options` (the ids, bytes). The US release's maps shortened:
+
+```yaml
+title: 0x1d
+buttons: [none, none, previous, next, exit, enter, enter, enter]  # by the pad's bit: Up, Down, Left, Right, B, C, A, Start
+menus:
+  - kind: map
+    name: 0x21
+    title: 0x21
+    option_names: 0x22
+    options:
+      - {room: 592, x: 33, y: 48}
+      - {room: 180, x: 38, y: 29}
+  - kind: flag
+    name: 0x3c
+    title: 0x3c
+    option_names: 0x3d
+    clear_bytes: 0x20
+    options: [0xffff, 0x14, 0x22, 0x23, 0x1d, 0x93, 0xa0, 0xb3, 0xa6, 0xbf, 0x105, 0x131, 0x140, 0x150, 0x155, 0x156]
+    to_set: [0x7, 0x10, 0x11, 0x0, 0x14, 0x6, 0x15, 0x16, 0x22, 0x17, 0x20, 0x21, 0x23, 0x2c, ...]
+  - kind: sound
+    name: 0x1f
+    title: 0x1f
+    number: 0x20
+    fade_out: 0xfd
+    options: [0x41, 0x42, 0x43, ...]
+  - kind: music
+    name: 0x1e
+    title: 0x1e
+    number: 0x20
+    fade_out: 0xfd
+    options: [0x1, 0x2, 0x3, ...]
+```
+
+Every release has 26 maps, 47 sounds and 40 tracks; 16 flag options, 17 in the German and French releases (a `0x21` option fourth). Every key is required and no other allowed. It is read when the archive opens, on its own: without it, or with one that doesn't read, the engine has no debug menu and logs why (F1 says so). The engine opens it with F1 (or the touch pad's **Debug**) where a talk could start (not climbing, carrying, mid-swing, in the air, with the action latch set, the controller playback running or the player's actions locked; refusals are logged), as the game's menu runs: Left and Right move the cursor round, A, C or Start enter, B leaves, and leaving any menu closes them all; a map warps (the original room the map's, the room its story variant, the player on the map's cell, keeping the sub-position; no door sound, no shop welcome), a flag option clears the first `clear_bytes` and sets its flags, then the room loads again; a sound or a track plays (the menu stays). The ROM header's `debug_mode_enable` isn't consulted.
 
 ### flag_names.yaml
 
@@ -941,8 +1773,12 @@ The first exporter and loader cover only what the engine uses so far:
 | Character voices | `strings/talk_sfx.yaml` (the special characters'; `entities/entities.yaml`'s `talk_sfx` has the others', which the engine doesn't use yet) |
 | Entities | `entities/entities.yaml`, `entities/spawn_rules.yaml`, `graphics/palettes/LowSpritePal<NNN>.yaml`, `HiSpritePal<NNN>.yaml`, each room's `entities` and the entity tables in its `flags`, and each sprite's `hitbox` and `animation_flags` |
 | Collision and gravity rules | `entities/physics.yaml` (read when the archive opens) |
+| Scripted pad input | `entities/input_playback.yaml` (read when the archive opens; the doors' walks, the behaviours' `PlaybackInput`, `ResetPlayback` and `LockPlayerInput`, the room actions' `playback` and Lua play it) |
 | Entity behaviour scripts | `entities/behaviours/`, `entities/spawn_rules.yaml`'s `behaviours`, `entities/enemy_ai.yaml` (read when the archive opens) |
+| Combat values | `entities/combat.yaml` (read with the entities: the enemies' stats decode by it), `entities/physics.yaml`'s `floors.damage`, `entities/enemy_ai.yaml`'s `routines`, `graphics/effects/` (written; not used yet) |
+| Friday's animation (logic; not drawn yet) | `entities/friday.yaml` (read when the archive opens) |
 | Lua scripts (engine only) | `lua/lua.yaml` and the modules it lists (read when the archive opens) |
+| Shops and the debug menu | Each room's `is_shop`, `dialogue/shops.yaml`, `entities/player_actions.yaml`'s `shop` and `item`, `state/debug_menu.yaml` (read when the archive opens) |
 | Game state | `state/state.yaml` (its `debug_mode_enable` the ROM header's word), `state/new_game.yaml`, `state/flag_names.yaml` (read when the archive opens), `sound/room_music.yaml`'s `silent_while_flag` and `swaps`, `entities/spawn_rules.yaml`'s `life_stock_item`, `life_stock_max_health`, `item_limit_exempt_room` and `life_stock_alarm`, and each room's `room_visit_flag` and `lifestock_flag` |
 
 The rest of the layout is filled in as the engine starts using it.

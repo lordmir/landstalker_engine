@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -84,6 +85,9 @@ public:
     void SetPlayerPalette(const std::array<uint16_t, 16>& genesis);
 
     // A sprite to show
+    // (CB11) The planes' vertical scroll on top of the camera's (the quake's shake: g_VSRAMData's
+    // offset, the planes moving up by it), the sprites unmoved
+    void SetPlaneShake(int pixels) { plane_shake = pixels; }
     struct SpriteDraw
     {
         int sheet = 0;         // Its key (see SetSpriteSheet)
@@ -102,6 +106,12 @@ public:
     // can't be made, isn't drawn (and is logged, once).
     void ShowSprites(std::vector<SpriteDraw> front_first);
     void HideSprites();
+    // The game's textbox sprite mask (SetTextboxHInt, SetVDPForTextbox: masking sprites 4 and 6 at X
+    // 0 while a textbox is up, textbox.asm:43-62, hide every later sprite on the box's scanlines,
+    // the player's, the room's and Friday's): while set, no sprite is drawn at or below this line
+    // (in the renderer's units, as the textbox's own position), across the whole view; none: drawn
+    // to the bottom
+    void SetSpriteMaskTop(std::optional<float> top) { sprite_mask_top = top; }
 
     // Move the camera so this point of the room is in the middle of the view. As in the game, the
     // camera isn't kept over the room: what's beyond its edges shows as the backdrop.
@@ -117,7 +127,8 @@ public:
 
     // Show the room and the sprites as a visual effect (RoomSession::GetTransition) and a fade have
     // them now. The fade darkens them as the game does (DarkenPalette, palette.asm): each of a
-    // colour's three components down by darkness (of 7), 0 being as they are and 7 black. The effect
+    // colour's three components down by darkness (of 7), 0 being as they are and 7 black; below 0,
+    // up by -darkness (a cutscene's white fades, BrightenColour: -7 white). The effect
     // changes the colours its way (VisualEffect::Colour: the Nole warp darkens the room's palette
     // line alone, and puts KazaltWarpPalette's colours in its colours 13 and 14), and draws its
     // sweep, waves or stars. Rooms, sprites and palettes set later are coloured likewise. Cheap with
@@ -132,6 +143,7 @@ public:
     // are coloured again (and those sprites as they're next shown).
     void SetRoomPalette(const std::array<uint16_t, 16>& genesis);
     static constexpr int BLACK = 7;
+    static constexpr int WHITE = 7; // darkness -7
 
     // For testing: whether to make 8-bit textures (as it does unless the renderer is the software
     // one, or turns out not to manage them) or 32-bit ones. To be called before SetRoom.
@@ -140,6 +152,7 @@ public:
     void Draw(SDL_Renderer* renderer) override;
 
 private:
+    int plane_shake = 0;
     // The effect showing (see SetColourState), and the Nole warp's colours
     VisualEffect effect;
     std::vector<std::array<uint16_t, 2>> kazalt_pairs;
@@ -249,6 +262,7 @@ private:
 
     std::shared_ptr<Graphics> graphics;
     float scale;
+    std::optional<float> sprite_mask_top; // See SetSpriteMaskTop
     PaletteColours room_palette;   // Shared by the sprites in SpritePaletteRef::Room()
     PaletteColours player_palette;
     std::map<int, PaletteColours> sprite_palettes;

@@ -682,9 +682,9 @@ namespace
     // frictionless (:2367-2368), at what it stands on's speed & $0F (:2371-2373), put in self's Speed
     // for the step and put back after (:2374-2381), the way that walked (MoveSpriteInCarrierDir: its
     // walk bits, NE, SW, NW, then SE first, :2383-2396). (UpdateCarriedSpritePos, :2364, which comes
-    // first, moves only a sprite the player carries or grabs: nothing does yet.)
+    // first, is MoveSpritesWithPlatforms' call before this, for a sprite the player carries or grabs.)
     void MoveSpriteWithPlatform(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit,
-                                int passes_player_command)
+                                int passes_player_command, bool player_hurt)
     {
         SpriteBody& body = list[static_cast<std::size_t>(self)];
         if (body.underneath < 0 || (body.interact & SpriteBody::IF_FRICTIONLESS))
@@ -722,6 +722,7 @@ namespace
         // ApplyContactDamage reads the rider's own command, whatever moves it (:232-238)
         SpriteStepOptions options;
         options.passes_player = passes_player_command >= 0 && (body.behaviour_param & 0xFF) == passes_player_command;
+        options.player_hurt = player_hurt;
         const uint8_t saved = body.speed;
         body.speed = speed;
         MoveSprite(list, self, direction, heightmap, hit, options);
@@ -745,7 +746,41 @@ void MoveSpritesWithPlatformsZ(SpriteList& list)
     }
 }
 
-void MoveSpritesWithPlatforms(SpriteList& list, const HeightmapCells& heightmap, PendingHit& hit, int passes_player_command)
+void UpdateCarriedSpritePos(SpriteList& list, int self, int keeps_facing_graphic)
+{
+    SpriteBody& body = list.at(static_cast<std::size_t>(self));
+    const SpriteBody& player = list.at(0);
+    if (body.state_flags & SpriteBody::SF_CARRIED)
+    {
+        // HitBoxZEnd the head, Z = head - Height + 1 (words)
+        body.box.z_end = player.box.z_end;
+        body.box.z = static_cast<uint16_t>(player.box.z_end - body.height + 1);
+        if (body.graphic != keeps_facing_graphic)
+        {
+            body.facing = static_cast<uint8_t>(player.facing & SpriteBody::FACING_MASK);
+        }
+        // X, Y, SubX, SubY; the centre; the box along x and y; GroundHeight; HeightmapOffset (the
+        // cell's: the engine's cell) and SpriteUnderneath cleared: on the player
+        body.cell_x = player.cell_x;
+        body.cell_y = player.cell_y;
+        body.centre_x = player.centre_x;
+        body.centre_y = player.centre_y;
+        body.box.x_start = player.box.x_start;
+        body.box.x_end = player.box.x_end;
+        body.box.y_start = player.box.y_start;
+        body.box.y_end = player.box.y_end;
+        body.ground = player.ground;
+        body.underneath = 0;
+        return;
+    }
+    if (body.state_flags & SpriteBody::SF_GRABBED)
+    {
+        body.underneath = player.underneath;
+    }
+}
+
+void MoveSpritesWithPlatforms(SpriteList& list, const HeightmapCells& heightmap, PendingHit& hit, int passes_player_command,
+                              int keeps_facing_graphic, bool player_hurt)
 {
     for (int i = 1; i < Count(list); ++i)
     {
@@ -756,7 +791,9 @@ void MoveSpritesWithPlatforms(SpriteList& list, const HeightmapCells& heightmap,
         }
         // ACTBH_RIDING round the sprite's moves (:2346, :2353): its step walks it nowhere
         list[static_cast<std::size_t>(i)].action |= ACT_RIDING;
-        MoveSpriteWithPlatform(list, i, heightmap, hit, passes_player_command);
+        // MoveSpriteWithPlatform's first call (:2367)
+        UpdateCarriedSpritePos(list, i, keeps_facing_graphic);
+        MoveSpriteWithPlatform(list, i, heightmap, hit, passes_player_command, player_hurt);
         MoveSpriteWithPlatformZ(list, i);
         list[static_cast<std::size_t>(i)].action &= static_cast<uint16_t>(~ACT_RIDING);
     }
@@ -829,6 +866,19 @@ bool ApplyContactDamage(const SpriteList& list, int mover, int other, PendingHit
             hit.strength = body.attack_strength;
             hit.attacker = mover;
             hit.pending = true;
+            // A fireball's (SpriteType SPR_SMLFIREBALL, SPR_IFRITFIREBALL or SPR_GOLAFIREBALL):
+            // bset #RF_HIT_MAGIC,(Player_RenderFlags) (:209-215)
+            if (options.burn_types &&
+                std::find(options.burn_types->begin(), options.burn_types->end(), body.sprite_type) != options.burn_types->end())
+            {
+                hit.render_bits = static_cast<uint8_t>(hit.render_bits | (1u << (options.burn_bit & 7)));
+            }
+        }
+        else if (other != 0 && options.pass_type >= 0 && body.sprite_type == options.pass_type &&
+                 list.at(static_cast<std::size_t>(other)).sprite_type == options.pass_type)
+        {
+            // _cdOther: a Gola fireball passes another (:223-227)
+            return true;
         }
         return false; // _cdSolid (:219-222)
     }
@@ -945,7 +995,7 @@ bool DespawnSpriteInPit(SpriteList& list, int self)
     return true;
 }
 
-bool CheckZMoveCollision(const SpriteList& list, int self, PendingHit& hit)
+bool CheckZMoveCollision(const SpriteList& list, int self, PendingHit& hit, int pass_type)
 {
     const SpriteBody& body = list.at(static_cast<std::size_t>(self));
     const int other = CollisionDetect(list, self, body.box); // :1583-1586
@@ -962,10 +1012,16 @@ bool CheckZMoveCollision(const SpriteList& list, int self, PendingHit& hit)
         hit.attacker = self;
         hit.pending = true;
     }
+    // (CB12B) _zcFireball (:1599-1602): a hostile one of pass_type meeting another of it passes
+    else if ((body.interact & SpriteBody::IF_HOSTILE) && pass_type >= 0 && body.sprite_type == pass_type &&
+             list.at(static_cast<std::size_t>(other)).sprite_type == pass_type)
+    {
+        return false;
+    }
     return true; // _zcBlocked (:1594-1596)
 }
 
-bool MoveSpriteDownToFloor(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit)
+bool MoveSpriteDownToFloor(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit, int pass_type)
 {
     // The highest floor under the box, not above z (:1689-1691)
     const uint16_t floor = GetHighestFloorUnder(list, self, heightmap, list.at(static_cast<std::size_t>(self)).box.z).floor;
@@ -976,7 +1032,7 @@ bool MoveSpriteDownToFloor(SpriteList& list, int self, const HeightmapCells& hei
     body.box.z = static_cast<uint16_t>(z - step);                  // :1695
     // Below 0 (bcs, :1696), a sprite in the way (:1697-1700) or below the floor (cmp.w Z,d4; bhi,
     // :1708-1710): the step undone (_mdfLanded, UndoLowerSpriteZ: :1702-1705)
-    const bool landed = z < step || CheckZMoveCollision(list, self, hit) || floor > list[static_cast<std::size_t>(self)].box.z;
+    const bool landed = z < step || CheckZMoveCollision(list, self, hit, pass_type) || floor > list[static_cast<std::size_t>(self)].box.z;
     SpriteBody& moved = list[static_cast<std::size_t>(self)];
     if (landed)
     {

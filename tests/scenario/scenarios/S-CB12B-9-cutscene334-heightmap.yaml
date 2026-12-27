@@ -1,0 +1,32 @@
+# CB12B: cutscene 334 (CSA_014E, Nole's rising before his fight), runnable now (the heightmap step).
+# An injected Mummy 1 starts it (StartHiCutscene, script 14 replaced) on frame 2, before the room's
+# tile swap 2 has blocked the corridor: its or.w run ORs $4000 into g_HeightMap's column X $1D (map
+# space, as a sprite's HeightmapOffset: Y * $94 + X * 2), rows $22 to $34 (three starts, 17 rows
+# each): the heightmap hash goes from the room's own (4141909138) to the one the archive's heightmap
+# gives with those 19 cells ORed (4082743314, worked out from rooms/maps/Map641/heightmap.csv
+# apart). Then its dialogue (0x140, the placeholder) and the caller's poses (animation 3, frames 5
+# and 4, then 1); it ends on frame 16. The same in every release. The engine's alone (cutscenes).
+id: S-CB12B-9-cutscene334-heightmap
+name: Cutscene 334 blocks the corridor's west column in the heightmap
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 111
+model: false
+entities:
+  - {inject: {type: 35, x: 392, y: 344, z: 64, facing: SW, speed: 0, behaviour: 14}}
+scripts:
+  14: [{Pause: {Ticks: 2}}, {StartHiCutscene: {Cutscene: 334}}, {Pause: {Ticks: 60}}]
+player: {x: 392, y: 392, z: 64, facing: NE}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+watch: {cutscene: true}
+expect:
+  - {field: frames, equals: 20}
+  - {field: cutscene.started, from: 2, equals: 334}
+  - {field: heightmap_hash, from: 0, to: 1, equals: 4141909138}
+  - {field: heightmap_hash, from: 2, to: 19, equals: 4082743314}
+  - {field: slot5.animation, from: 4, values: [3]}
+  - {field: slot5.frame, from: 4, values: [5]}
+  - {field: slot5.frame, from: 10, values: [4]}
+  - {field: cutscene.ended, from: 16, equals: 334}
+  - {field: slot5.animation, from: 16, values: [1]}

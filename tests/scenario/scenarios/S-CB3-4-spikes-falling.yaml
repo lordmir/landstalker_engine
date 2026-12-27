@@ -1,0 +1,23 @@
+# CB3: the damage floors hurt only a player standing on the floor itself. Room021, the player let
+# fall from z 60 onto its spike floor (cells $0110: level 1, FLOOR_SPIKES) south of the grey
+# platform: while they fall, HandleFloorSpikes (floortypes.asm:378-392) finds the floor's type under
+# them each frame, but _chkStandingOnFloor (the player's z at the floor's height) fails, so nothing is
+# queued; they land (z 16, frame 15), and the next frame's :24 queues the contact hit ($80, $0100), taken at :42 the
+# same frame ($0119: the spread's draw $19).
+id: S-CB3-4-spikes-falling
+name: Room 21's spikes hurt the player once they land, not while they fall
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 432, z: 60, facing: NE}
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: player.ground, from: 0, to: 29, equals: 0x0110}
+  - {field: player.z, from: 0, values: [59, 58, 57, 55, 53, 51, 49, 46, 43, 40, 36, 32, 28, 23, 17, 16, 16]}
+  - {field: hit_taken, from: 0, to: 15, equals: none}
+  - {field: pending_hit, from: 0, to: 29, equals: none}
+  - {field: hit_taken, from: 16, equals: 256/-1}
+  - {field: hit_taken.damage, from: 16, equals: 0x119}
+  - {field: health, from: 15, values: [0x3FF, 0x2E6]}
+  - {field: hurt_timer, from: 15, values: [0, 1, 2]}

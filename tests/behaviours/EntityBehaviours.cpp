@@ -42,6 +42,7 @@
 // - a tick the same-tick guard undoes gives back the speeds SetEntitySpeed gave other sprites.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
+#include "../collision/PlaybackFixture.h"
 
 #include "RoomSession.h"
 
@@ -357,7 +358,7 @@ namespace
         explicit Session(RoomGraphics room, const EntityPosition& player = PLAYER,
                          RoomSession::RoomLoader loader = [](uint16_t) { return MakeRoom(); },
                          RoomEntities::Data data = MakeEntityData())
-            : session(std::move(loader), MakePhysics(), RoomMusic{}, std::move(data))
+            : session(std::move(loader), MakePhysics(), MakeInputPlayback(), RoomMusic{}, std::move(data))
         {
             session.Enter(std::move(room), player);
         }
@@ -877,6 +878,28 @@ namespace
         }
         // Stopped by the player
         CHECK_EQ(s.Body(0).centre_y, 20 * 16 + 8 - 1);
+        {
+            // Not while the hurt timer runs (ApplyContactDamage's tst.b g_PlayerHurtTimer, :202): no
+            // hit queued and Player_AttackStrength left as it was (nothing runs the timer here: no
+            // damage rules), the mover still stopped (_cdSolid)
+            GameStateRules rules{512, 64, 512, 800, 0x01, 0x02F, 0xFFFF, 0x3200, 62, 0x100, 0x100};
+            auto state = std::make_shared<GameState>(std::make_shared<const GameStateRules>(rules), [](uint16_t) -> uint8_t { return 0; });
+            state->transient.combat.hurt_timer = 5;
+            state->transient.combat.pending_hit.strength = 0x1234;
+            RoomGraphics hurt_room = MakeRoom();
+            hurt_room.entities.push_back(walker);
+            RoomSession hurt([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeEntityData(),
+                             state);
+            hurt.Enter(std::move(hurt_room), EntityPosition{20, 19, 8, 8, 0, Facing::SOUTH_WEST});
+            for (int t = 0; t < 3; ++t)
+            {
+                hurt.OnTick({});
+                CHECK(!hurt.GetEvents().pending_hit);
+            }
+            CHECK_EQ(state->transient.combat.pending_hit.strength, 0x1234);
+            CHECK_EQ(state->transient.combat.pending_hit.code, 0);
+            CHECK_EQ(hurt.GetBodies().at(1).centre_y, 20 * 16 + 8 - 1);
+        }
     }
 
     // A rider on MoveToTargetPosition is carried through the player, and walks through them

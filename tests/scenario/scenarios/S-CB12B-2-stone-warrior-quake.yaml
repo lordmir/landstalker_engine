@@ -1,0 +1,44 @@
+# CB12B: the Stone Warrior's quake as a set piece (ScreenShake and the stun), the engine's alone (the
+# model leaves at ScreenShake). As S-CB12B-1, but the player steps back (Down, frames 50-61: Y 520)
+# out of the hammer's box while it swings: the thud on frame 71 (8) hits nothing. On frame 72 (its
+# count's $20) ScreenShake runs inside the warrior's tick: 8 passes of 8 nudges, each two VBlanks (the
+# planes +amplitude, then back), the amplitude 9 less 1 a pass: 128 frames (72-199) shown frozen,
+# shake 1, shake.offset 9, 0, 9, 0... to 2, 0; g_RNG's 128 VBlanks counted once (21910 throughout,
+# then 1 a frame on). Then, the player on the floor (Player_Z+1 = Player_FloorHeight) and not hurt:
+# PlaybackInput 8, the stun (playback.word 129 from frame 72, counting down from frame 201). Frame
+# 200 is the rest of frame 72 (the shake over, offset 0); the warrior's count goes on from 201 and at
+# $2D (frame 207) it chases again. The same in every release.
+id: S-CB12B-2-stone-warrior-quake
+name: The Stone Warrior's quake shakes the screen for 128 frozen frames and stuns the player on the floor
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 288
+seed: 1
+player: {x: 384, y: 496, z: 16, facing: NE}
+max_health: 0x6300
+health: 0x6300
+model: false
+frames: 210
+input:
+  - {frames: 50, buttons: []}
+  - {frames: 12, buttons: [down]}
+  - {frames: 148, buttons: []}
+watch: {boss: true}
+expect:
+  - {field: frames, equals: 210}
+  - {field: player.cy, from: 62, to: 209, equals: 520}
+  - {field: sounds, from: 71, equals: "$58"}
+  - {field: hit_taken, from: 60, to: 209, equals: none}
+  - {field: shake, from: 71, values: [0, 1]}
+  - {field: shake, from: 72, to: 199, equals: 1}
+  - {field: shake, from: 200, to: 209, equals: 0}
+  - {field: shake.offset, from: 72, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 0]}
+  - {field: rng, from: 72, to: 199, equals: 21910}
+  - {field: rng, from: 200, values: [21911, 21912]}
+  - {field: slot3.ai_counter, from: 71, values: [30, 32]}
+  - {field: slot3.ai_counter, from: 72, to: 200, equals: 32}
+  - {field: slot3.ai_counter, from: 201, values: [34, 36, 38, 40, 42, 44, 46]}
+  - {field: slot3.ai_state, from: 206, values: [0x24, 0x10]}
+  - {field: playback.word, from: 71, values: [0, 129]}
+  - {field: playback.word, from: 72, to: 200, equals: 129}
+  - {field: playback.word, from: 201, values: [128, 127, 126]}
+  - {field: controls, from: 72, to: 209, equals: 0}

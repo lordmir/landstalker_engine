@@ -1,0 +1,25 @@
+# CB12B: the Gold Warrior's opening, up to its first ScreenShake, on both sides (the engine's Lua body,
+# the model's 68000 run of the release's AI bank). Room119's Gold Warrior (slot 2, type 171,
+# EnemyAI_StoneWarrior) runs Behaviour895's RunSpecialAI on frame 0: the B routine (StartEnemyChase,
+# the facing flipped, _startPounce: state $23, BHVS_POUNCE, invincible while airborne: combat 1 from
+# frame 1); it lands on frame 24 and the slam's first tick (frame 25) plays the thud (SND_DoorLock,
+# $58) in ACT_ATTACK4. Frame 26's ScreenShake is where the model leaves (S-CB12B-5 goes on, the
+# engine's alone). Every frame's slots, hits and sounds must agree; the same in every release.
+id: S-CB12B-4-gold-warrior-opening
+name: The Gold Warrior opens with the retaliation pounce and lands with a thud
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 119
+seed: 1
+player: {x: 520, y: 424, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 26
+input:
+  - {frames: 26, buttons: []}
+expect:
+  - {field: frames, equals: 26}
+  - {field: slot2.ai_state, from: 0, to: 25, equals: 0x23}
+  - {field: slot2.combat, from: 1, to: 23, equals: 1}
+  - {field: slot2.combat, from: 25, equals: 0}
+  - {field: slot2.action, from: 25, equals: 0x0400}
+  - {field: sounds, from: 25, equals: "$58"}

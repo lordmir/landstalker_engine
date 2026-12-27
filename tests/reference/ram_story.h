@@ -19,9 +19,14 @@ namespace reference
         uint32_t item_count = 0;  // likewise
         int64_t gold = 0, health = 0, max_health = 0;
         uint16_t room = 0;        // g_CurrentRoom
+        uint16_t playback = 0;    // g_ControllerPlayback ($FF12DE: buttons << 8 | timer)
         // g_Inventory's bytes ($FF1040, ram.inc:484): two items a byte, an even id in the low nibble,
         // each its count + 1 (0 never carried)
         std::vector<uint8_t> inventory;
+        // g_ChestOpenFlags' bytes ($FF1080, ram.inc:485): a bit per chest index (CheckIfChestOpened,
+        // openchest.asm:24-32). Only the action button (:31, which the model doesn't run) opens a
+        // chest, so the new game's are the model's for the whole scenario.
+        std::vector<uint8_t> chests;
         std::map<std::string, int64_t, std::less<>> values[3]; // by world::Lifetime
         bool operator==(const Story&) const = default;
     };

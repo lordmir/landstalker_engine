@@ -1,10 +1,12 @@
 # Lua conditions that fail, in Room001 with its seven entities and four crates injected after them,
 # each on WaitForCondition (spritebehaviours.asm:1735-1742) then PlaySound and Pause 0. Slot 8 (204:
 # while true do end) runs past its budget; slot 9 (205: sets flag G, $1FF, which no flag name has
-# and Room001 doesn't read, then raises an error); slot 10 (206: reads entity(0).health, which the
-# engine doesn't keep per entity yet); slot 11 (207: returns 1, not a boolean). 204, 205 and 207
-# stop their entities "fault" from frame 0, 206 "unsupported", each for good, their writes undone:
-# G stays clear and no PlaySound runs. The model's host faults 204 at the same instruction.
+# and Room001 doesn't read, then raises an error); slot 11 (207: returns 1, not a boolean). 204, 205
+# and 207 stop their entities "fault" from frame 0, each for good, their writes undone: G stays clear
+# and no PlaySound runs. The model's host faults 204 at the same instruction. Slot 10 (206: reads
+# entity(0).health) stopped "unsupported" until the engine kept an entity's health (CB7, with the
+# enemies' damage); now it is answered on both sides (slot 1's CurrentHealth high byte, 0: not met),
+# and slot 10 waits there.
 id: S-LUA3
 name: Failing Lua conditions stop their entities for good, their writes undone
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -52,7 +54,8 @@ watch:
 expect:
   - {field: slot8.stop, from: 0, to: 7, equals: fault}
   - {field: slot9.stop, from: 0, to: 7, equals: fault}
-  - {field: slot10.stop, from: 0, to: 7, equals: unsupported}
+  - {field: slot10.stop, from: 0, to: 7, equals: none}
+  - {field: slot10.cmd, from: 0, to: 7, equals: 0x36}
   - {field: slot11.stop, from: 0, to: 7, equals: fault}
   - {field: slot8.cmd, from: 0, to: 7, equals: 0x36}
   - {field: sounds, from: 0, to: 7, equals: ""}

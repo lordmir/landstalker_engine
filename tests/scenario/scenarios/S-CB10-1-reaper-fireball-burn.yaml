@@ -1,0 +1,53 @@
+# CB10: a Reaper's fireball burns the player. Room557's Reaper 1 (slot 1, type 136, EnemyAI_Reaper1,
+# code/gamelogic/ai/enemies/reaper1.asm) on both sides: the engine's Lua body (entities/enemy_ai/
+# Reaper1.lua) and the model's 68000 run of the release's AI bank. The player stands in the corridor
+# six and a half cells SE of it, facing it. Hidden since its first tick (Z $100, IF_NO_DRAW), on frame
+# 60 it tries to teleport (AIState $22) and on 61 lands $68 behind the player's facing (X 27, Z on its
+# floor, AIState $20, facing the player). Its cast counts up: on its count's $2D (frame 106) it
+# throws: SpawnSmallProjectile, the 15 slots' FindFreeSpriteSlot finding the list's end, a new slot 4
+# (the room has 3): SPR_SMLFIREBALL (135) one cell ahead (X 28), Z + $10, AttackStrength $300,
+# behaviour $21C (540: DisableGravity, ProjectileMove 32 ticks), CF_INVINCIBLE and IF_HOSTILE; the
+# list's end moved, UpdateEntities reaches it the same frame (its SmallFireball AI and its
+# ProjectileMove: param 31, centre 452 from 448). It flies 4 a tick until it touches the player
+# (frame 125): ApplyContactDamage's hit ($300, from slot 4, code $41) and RF_HIT_MAGIC
+# (hit_effect 1), and its ProjectileMove, blocked by a sprite of another type, despawns it (X $7F).
+# The player burns (hit_effect 1: the game's overlay, the $9880 tiles, instead of their sprite)
+# until the hurt timer's stage $10 (frame 140) clears it; then the hurt flicker (IF_NO_DRAW, $40, each
+# frame). Every frame's slots, hits and sounds must agree; the same in every release.
+id: S-CB10-1-reaper-fireball-burn
+name: A Reaper teleports, throws a fireball, and the player burns until stage $10, then flickers
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 557
+seed: 1
+player: {x: 536, y: 328, z: 16, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 150
+input:
+  - {frames: 150, buttons: []}
+expect:
+  - {field: frames, equals: 150}
+  - {field: slot1.ai_state, from: 59, values: [0x10, 0x22, 0x20]}
+  - {field: slot1.x, from: 60, values: [29, 27]}
+  - {field: slot1.z, from: 60, values: [256, 16]}
+  - {field: slots, from: 0, to: 105, equals: 3}
+  - {field: slots, from: 106, to: 149, equals: 4}
+  - {field: slot1.action, from: 105, values: [0, 512]}
+  - {field: slot4.script, from: 106, equals: 540}
+  - {field: slot4.combat, from: 106, to: 149, equals: 1}
+  - {field: slot4.interact, from: 106, to: 124, equals: 0x80}
+  - {field: slot4.x, from: 106, values: [28, 28, 28, 29]}
+  - {field: slot4.z, from: 106, equals: 32}
+  - {field: slot4.speed, from: 106, equals: 4}
+  - {field: slot4.param, from: 106, values: [31, 30, 29]}
+  - {field: slot4.cx, from: 106, values: [452, 456, 460]}
+  - {field: hit_taken, from: 124, values: [none, 768/4, none]}
+  - {field: hit_taken.code, from: 125, equals: 0x41}
+  - {field: slot4.x, from: 125, to: 149, equals: 127}
+  - {field: hit_effect, from: 0, to: 124, equals: 0}
+  - {field: hit_effect, from: 125, to: 139, equals: 1}
+  - {field: hit_effect, from: 140, to: 149, equals: 0}
+  - {field: hurt_timer, from: 139, values: [15, 16, 17]}
+  - {field: player_flags, from: 124, values: [0, 2, 3]}
+  - {field: player_flags, from: 126, to: 139, equals: 3}
+  - {field: player_flags, from: 140, values: [2, 0x42, 2, 0x42, 2]}

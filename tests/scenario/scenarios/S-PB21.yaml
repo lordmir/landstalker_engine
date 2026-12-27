@@ -1,0 +1,35 @@
+# RotatePlayer $50 (EB_RotatePlayer, spritebehaviours.asm:1921-1932) in Room068, its entities'
+# scripts replaced: slots 1-4 [Pause 3, TurnSEImmediate, Pause 0], slot 5 [Pause 3, RotatePlayer 2,
+# Pause 0]. On frame 3 slots 1-4 turn SE (RefreshSpriteFacing: posed at once, AC_FRAME_DIRTY), then
+# slot 5's tick turns the player SW (BehavParam << 6 into Player_RotationAndSize), poses them idle
+# (SetPlayerIdlePose) and runs LoadSprites, which clears every sprite's AC_FRAME_DIRTY: the four
+# keep the pose their turn gave them (animation 1, flipped), as UpdateFrames no longer resets it.
+id: S-PB21
+name: A behaviour turns the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [{Pause: {Ticks: 3}}, TurnSEImmediate, {Pause: {Ticks: 0}}]
+  253: [{Pause: {Ticks: 3}}, {RotatePlayer: {Direction: 2}}, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 2, behaviour: 252}
+  - {slot: 3, behaviour: 252}
+  - {slot: 4, behaviour: 252}
+  - {slot: 5, behaviour: 253}
+player: {x: 392, y: 392, z: 0, facing: NE}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: player.facing, from: 0, to: 2, equals: 0}
+  - {field: player.facing, from: 3, to: 39, equals: 128}
+  - {field: player.action, from: 0, to: 39, equals: 0}
+  - {field: slot5.offset, from: 2, values: [2, 4]}
+  - {field: slot5.stop, from: 0, to: 39, equals: none}
+  - {field: slot1.facing, from: 3, to: 39, equals: 64}
+  - {field: slot1.animation, from: 0, values: [0, 0, 0, 1]}
+  - {field: slot1.animation, from: 3, to: 39, equals: 1}
+  - {field: slot2.animation, from: 3, to: 39, equals: 1}
+  - {field: slot4.animation, from: 3, to: 39, equals: 1}
+  - {field: slot1.hflip, from: 0, to: 39, equals: 1}
+  - {field: slot1.frame, from: 0, to: 39, equals: 0}

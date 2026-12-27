@@ -1,0 +1,26 @@
+# E0: the controller read's entropy with the sprite table full: Room001's seven entities and eight
+# crates (type 22, held up out of the way at z 200), 15 in all. ProjectAllSprites (spriterender.asm:
+# 93-118) projects every slot (its dbf's 15: no end before them): d6 $80 + 15 x $80 = $800, H 8.
+# Idle: $1800 + $1FE + 1 = $19FF a frame; B held: $1800 + $2DE + 1 = $1ADF.
+id: S-E0-3-rng-full-table
+name: The pad's reads step g_RNG with the table full (H 8)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 22, x: 424, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 456, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 488, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 520, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 552, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 584, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 616, y: 360, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 424, y: 392, z: 200, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 6
+input:
+  - {frames: 3, buttons: []}
+  - {frames: 2, buttons: [b]}
+  - {frames: 1, buttons: []}
+expect:
+  - {field: slots, equals: 15}
+  - {field: rng, from: 0, values: [6655, 13310, 19965, 26844, 33723, 40378]}

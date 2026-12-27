@@ -1,0 +1,43 @@
+# CB8C, the enemy AI's Unicorns: Room048's four Unicorn1s (type 38) run the game's EnemyAI_Unicorn1
+# (code/gamelogic/ai/enemies/unicorn1.asm) on both sides: the engine's Lua body (entities/enemy_ai/
+# Unicorn1.lua, liblandstalker's Unicorn.lua under Unicorn1's name, with Unicorn1.yaml's values) and
+# the model's 68000 run of the release's own AI bank. The player stands NW of the room's middle, head
+# on to the two east ones (slots 5 and 6), in their confront ring (the outer box $40, not the inner
+# $30): on the first frame each rolls random(100) above charge_max (80) and stares them down (AIState
+# $20, script 0, the stare's pose $300: AnimationIndex 3); at the count's $10 (frame 16) each rolls
+# below charge_below and charges (AIState $21, script 24, BHVS_CHASE_BURST) to the chase again (32).
+# At point-blank range they thrust (AIState $24: the windup $100 from frame 41, the hit box live at
+# once: slot 6's hits on frame 42, its AttackStrength 1024, the sound $61). Slot 3 wakes on frame 13
+# (its detection box) and advances on frame 184 (AIState $23, BHVS_ADVANCE: the player isn't
+# swinging, so it doesn't back away). The player's health is the most (99 hearts) so that no hit
+# kills (the collapse's end isn't modelled). Every frame's slots, hits and sounds must agree; the
+# same in every release (the AI bank is the same bytes in all six).
+id: S-AI8C-1-unicorns
+name: Room048's unicorns stare the player down, charge and thrust
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 48
+seed: 24594
+player: {x: 470, y: 416, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+expect:
+  - {field: slot5.ai_state, from: 0, values: [0x10, 0x20]}
+  - {field: slot5.script, from: 0, values: [6, 0]}
+  - {field: slot6.ai_state, from: 0, values: [0x10, 0x20]}
+  - {field: slot5.action, from: 1, values: [0, 0x300, 0x300]}
+  - {field: slot5.animation, from: 1, values: [1, 3]}
+  - {field: slot5.ai_state, from: 15, values: [0x20, 0x21]}
+  - {field: slot5.script, from: 15, values: [0, 24]}
+  - {field: slot5.ai_state, from: 31, values: [0x21, 0x10]}
+  - {field: slot5.script, from: 31, values: [24, 6]}
+  - {field: slot3.ai_state, from: 12, values: [0, 0x10]}
+  - {field: slot6.ai_state, from: 40, values: [0x10, 0x24]}
+  - {field: slot6.action, from: 41, values: [0, 0x100]}
+  - {field: hit_taken, from: 41, values: [none, 1024/6, none]}
+  - {field: health, from: 41, values: [25344, 24244]}
+  - {field: sounds, from: 41, values: ["", "$61", ""]}
+  - {field: slot3.ai_state, from: 183, values: [0x10, 0x23]}
+  - {field: slot3.script, from: 183, values: [6, 17]}

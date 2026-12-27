@@ -1,0 +1,76 @@
+# CB4: Lua's player.faint() (API 8: PlayerDeath, combat.asm:846-855, as the game's scripts call it)
+# and the Massan rescue. Room426 (the waterfall's foot, $1AA), flag $004 clear, the player at its
+# south (R-0426-south's place), the behaviours frozen. A frame hook faints the player on its 3rd
+# call (frame 2): g_PlayerAnimation 1, the death playback and sound, then :45's collapse the same
+# frame (2). The end (frame 150): OnFaint, then room $1AA with flag $004 clear: _massanRescue
+# (playerspecialanim.asm:128-145): FadeOutToDarkness (21 frames), the count cleared, g_OriginalRoom
+# and the room $251 loaded at cell ($10, $0F) (the subcell kept), hidden (IF_NO_DRAW), facing SW;
+# InitRoomDisplay, Friday PERCH then HOVER, the lock (PlaybackInput(9)), FadeInFromDarkness (21).
+# The game's next frame runs CSA_001D (Massan's cutscene, which releases the lock): here the
+# behaviours are frozen, so nothing starts it and the lock stays on (logged). Hooks: player_death (cause 1: a script), faint_end (1: the rescue).
+# The engine's alone: the model doesn't run the end.
+id: S-CB4-5-lua-faint-rescue
+name: Lua faints the player at the waterfall, and Massan's rescue takes them away
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 426
+model: false
+behaviours: frozen
+player: {x: 456, y: 728, z: 0, facing: NE}
+lua:
+  lua.yaml: |
+    api: 8
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [rescue]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+      death: {type: i8, lifetime: session, initial: -1}
+      ended: {type: i8, lifetime: session, initial: -1}
+  rescue.lua: |
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 3 then player.faint() end
+    end)
+    events.on('player_death', function(cause) vars.death = cause end)
+    events.on('faint_end', function(branch) vars.ended = branch end)
+    return {}
+watch:
+  faint: true
+  friday: true
+  vars: [calls, death, ended]
+frames: 260
+input:
+  - {frames: 260, buttons: []}
+expect:
+  - {field: var.calls, from: 0, values: [1, 2, 3]}
+  - {field: health, from: 0, to: 259, equals: 0x3FF}
+  - {field: special_animation, from: 1, values: [0, 2, 3]}
+  - {field: special_animation, from: 149, values: [0x95, 0x96]}
+  - {field: special_animation, from: 171, to: 259, equals: 0}
+  - {field: playback.word, from: 2, values: [0x81, 0x80]}
+  - {field: sounds, from: 2, values: ["$65", ""]}
+  - {field: var.death, from: 0, to: 1, equals: -1}
+  - {field: var.death, from: 2, to: 259, equals: 1}
+  - {field: faint.collapse, from: 149, values: [1, 5, -1]}
+  - {field: var.ended, from: 0, to: 149, equals: -1}
+  - {field: var.ended, from: 150, to: 259, equals: 1}
+  # FadeOutToDarkness (frames 150-170), the load (171), FadeInFromDarkness; the frame's rest on 211
+  - {field: darkness, from: 149, values: [0, 1, 1, 1, 2]}
+  - {field: darkness, from: 168, to: 190, equals: 7}
+  - {field: darkness, from: 191, values: [6, 6, 6, 5]}
+  - {field: darkness, from: 209, to: 259, equals: 0}
+  - {field: blanked, from: 169, values: [0, 1, 1]}
+  - {field: faint.busy, from: 0, to: 149, equals: 0}
+  - {field: faint.busy, from: 150, to: 210, equals: 1}
+  - {field: faint.busy, from: 211, to: 259, equals: 0}
+  - {field: room, from: 0, to: 170, equals: 426}
+  - {field: room, from: 171, to: 259, equals: 593}
+  # Cell ($10, $0F), the subcell kept (8, 8); facing SW; hidden; Friday perched then hovering; locked
+  - {field: player.cx, from: 171, to: 259, equals: 264}
+  - {field: player.cy, from: 171, to: 259, equals: 248}
+  - {field: player.facing, from: 171, to: 259, equals: 0x80}
+  - {field: player_flags, from: 150, to: 170, equals: 0}
+  - {field: player_flags, from: 171, to: 259, equals: 0x40}
+  - {field: friday.current, from: 171, equals: 0x21}
+  - {field: friday.next, from: 171, to: 259, equals: 0x11}
+  - {field: playback.word, from: 171, to: 259, equals: 0xFE}
+  - {field: playback.offset, from: 171, to: 259, equals: 37}

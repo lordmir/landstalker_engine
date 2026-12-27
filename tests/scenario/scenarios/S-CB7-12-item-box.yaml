@@ -1,0 +1,46 @@
+# CB7: a dead enemy's item box, taken by the player (EB_Loot's item branch). As S-CB7-1 with g_RNG
+# 74 as frame 0 starts (CB9: Room001's Mushroom 1s' AI rolls before the kill now; CB7's seed was 92): on frame 5 the drop roll (Random(128)) is 0, no item box is in the room
+# (_boxScanLoop) and GetRemainingItemAllowedCount(EkeEke) is not 0: _dropItemBox: graphic $25,
+# Dialogue $60, gold 0, the Spectre 3's item (0, EkeEke, as a Lizard 1's; a Spectre 3, whose
+# routine has no body yet, because a Lizard 1's AI runs since CB8A and would chase), the box at
+# the Spectre's Z (32). Up from frame 62, the player reaches it on
+# frame 65: SND $69, GetItem (EkeEke 1), then the Found text (US/UK/FR/JP/BETA: string $13, the
+# release's code shape; DE: GetItemFoundString's, its index plus ItemFoundStringOffsets' word: $13 too) with
+# the item's name, A held answers it; the box goes off screen as the text closes (frame 72; the
+# game's MoveSpriteOffscreen follows SetUpTextDisplay, after the text). Engine alone.
+id: S-CB7-12-item-box
+name: A dead enemy's item box is taken with the Found text
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 1
+seed: 74
+entities:
+  - {inject: {type: 151, x: 392, y: 368, z: 32, facing: SW, speed: 0, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+max_health: 0x6000
+frames: 80
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 60, buttons: []}
+  - {frames: 8, buttons: [up]}
+  - {frames: 10, buttons: [a]}
+watch: {action: true, items: [0]}
+expect:
+  - {field: frames, equals: 80}
+  - {field: sounds, from: 5, equals: "$66"}
+  - {field: slot8.z, from: 5, values: [32, 32]}
+  - {field: item.0, from: 0, to: 64, equals: -1}
+  - {field: item.0, from: 65, to: 79, equals: 1}
+  - {field: sounds, from: 65, equals: "$69"}
+  - {field: gold, from: 0, to: 79, equals: 0}
+  - {field: texts, from: 69, values: [1, 0]}
+  - {field: text.item, from: 69, equals: 0}
+  - {release: US, field: text.string, from: 69, equals: 19}
+  - {release: EUR, field: text.string, from: 69, equals: 19}
+  - {release: FR, field: text.string, from: 69, equals: 19}
+  - {release: JP, field: text.string, from: 69, equals: 19}
+  - {release: BETA, field: text.string, from: 69, equals: 19}
+  - {release: DE, field: text.string, from: 69, equals: 19}
+  - {field: slot8.x, from: 0, to: 71, equals: 24}
+  - {field: slot8.x, from: 72, to: 79, equals: 127}

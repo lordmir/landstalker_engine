@@ -1,0 +1,43 @@
+# CB7: a Lizard killed by the sword and its gold picked up. Room001, a hostile Lizard 1 (type 26,
+# health 6, defence 17, gold 5, ONE_IN_128; injected as slot 8, Behaviour000: an EnemyTable type
+# whose AI isn't ported stands) one cell NE of the player. The maximum health is $6000 so one swing
+# kills it (CalculatePlayerDamageOutput, combat.asm: $6000 >> 2 less 17 << 7 = $1780, + $17 *
+# Random($60), above its $600). A on frame 1: the swing's ATTACK2 reaches it on its 5th frame
+# (frame 5): MarkEnemyDead (hostile and BehavParam cleared, CF_DIED), then :34's
+# ProcessDeadEnemies the same frame: _HandleEnemyDeath's $66, the drop roll (Random(128) != 0 at
+# g_RNG 0), so _dropMoney: graphic $5A, Dialogue $A, _dropCommon (Z = ZEnd - $F: 51; health 0,
+# the loot's timer; InteractFlags $21), and the bag falls to the floor (z 32 at frame 14). Its
+# EB_Loot counts its timer up a frame (CurrentHealth + 1). Up from frame 62: the player's box
+# reaches the bag's (centre +-$10) on frame 65: SND $6A ($69 is an item's), AddGold 5, and
+# MoveSpriteOffscreen ($7F).
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-CB7-1-kill-gold
+name: A Lizard killed by the sword drops its gold, picked up
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 26, x: 392, y: 368, z: 32, facing: SW, speed: 0, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+max_health: 0x6000
+frames: 70
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 60, buttons: []}
+  - {frames: 8, buttons: [up]}
+watch: {sword: true}
+expect:
+  - {field: frames, equals: 70}
+  - {field: sounds, from: 1, values: ["$51", "", "", "", "$66", ""]}
+  - {field: slot8.health, from: 0, to: 4, equals: 1536}
+  - {field: slot8.interact, from: 0, to: 4, equals: 0xA1}
+  - {field: slot8.health, from: 5, values: [0, 1, 2, 3]}
+  - {field: slot8.interact, from: 5, to: 64, equals: 0x21}
+  - {field: slot8.z, from: 5, values: [51, 50, 49, 47, 45, 43, 41, 38, 35, 32]}
+  - {field: slot8.health, from: 64, values: [59, 59, 59]}
+  - {field: slot8.x, from: 5, to: 64, equals: 24}
+  - {field: slot8.x, from: 65, to: 69, equals: 127}
+  - {field: sounds, from: 65, values: ["$6A", ""]}
+  - {field: gold, from: 0, to: 64, equals: 0}
+  - {field: gold, from: 65, to: 69, equals: 5}
+  - {field: player.cy, from: 64, values: [386, 384]}

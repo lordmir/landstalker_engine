@@ -37,8 +37,9 @@ int main()
         ++compared;
         const std::string name = theirs.name;
         CHECK_MSG(ours->player == ((theirs.on & C::ON_PLAYER) != 0), name + ": on the player differs");
-        // The Lua API gives facing on entities too (RotationAndSize is in every sprite): a superset
-        if (ours->field != world::Field::FACING)
+        // The Lua API gives facing on entities too (RotationAndSize is in every sprite), and (API 11)
+        // walk_backwards (CombatFlags', which a unicorn's dodge sets): a superset
+        if (ours->field != world::Field::FACING && ours->field != world::Field::WALK_BACKWARDS)
         {
             CHECK_MSG(ours->entity == ((theirs.on & C::ON_ENTITY) != 0), name + ": on entities differs");
         }

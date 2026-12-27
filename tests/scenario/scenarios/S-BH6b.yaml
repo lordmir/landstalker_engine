@@ -14,7 +14,7 @@ frames: 200
 input:
   - {frames: 200, buttons: []}
 expect:
-  - {field: rng, from: 0, values: [48880, 48881]}
+  - {field: rng, from: 0, values: [51694, 54509]}
   - {field: slot1.param, from: 0, equals: 15}
   - {field: slot2.param, from: 0, equals: 12}
   - {field: slot3.param, from: 0, equals: 9}
@@ -30,6 +30,6 @@ expect:
   - {field: slot2.action, from: 9, to: 11, equals: 0}
   - {field: slot2.param, from: 9, values: [3, 2, 1, 63]}
   - {field: slot2.offset, from: 12, equals: 2}
-  - {field: slot1.facing, from: 78, values: [0, 64]}
-  - {field: slot3.facing, from: 152, values: [192, 128]}
+  - {field: slot1.facing, from: 78, values: [0, 0]}
+  - {field: slot3.facing, from: 152, values: [0, 192]}
   - {field: slot5.facing, from: 146, values: [128, 192]}

@@ -67,6 +67,19 @@ struct PhysicsRules
     uint16_t statue_health = 0;
     uint8_t statue_sound = 0;
 
+    // The damage floors (HandleFloorSpikes, HandleFloorSwamp, HandleLava, floortypes.asm): standing
+    // on a floor of type floor with no hurt timer running queues a hit of strength (_floorDamage),
+    // unless the boots worn are item blocked_by (0: nothing blocks it, the swamp's)
+    struct FloorDamage
+    {
+        uint8_t floor = 0xFF; // None until given (a floor type is GroundType & $3F)
+        uint16_t strength = 0;
+        uint8_t blocked_by = 0;
+    };
+    FloorDamage spikes_damage;
+    FloorDamage swamp_damage;
+    FloorDamage lava_damage;
+
     // How high the player arrives in the room a room change loads (SetPlayerArrivalZ, mapload.asm):
     // down a pit, pit_drop under the room's top (in a byte), falling at pit_fall_rate (its FallRate);
     // up a ladder, climb_lift (1-8) above the highest floor under them (in a byte), not falling;

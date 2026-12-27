@@ -7,10 +7,10 @@
 //     (flags, sprite fields, $74's memory) and queue the same sounds, in order;
 //   - every conditional branch of every handler is taken and not taken on the states compared, and
 //     every condition is seen met and not met;
-//   - with the engine's mask of what it keeps (a game state and declared values: world::GAME_STATE,
-//     MEMORY), the evaluator either gives that same answer or stops (world::Unsupported) naming
-//     what it lacks; it stops exactly where the handler reads RAM the engine doesn't keep (a
-//     sprite's CurrentHealth, ChestIndex or PrevAction, g_ChestOpenFlags, g_ControllerPlayback,
+//   - with the engine's mask of what it keeps (a game state, declared values and the controller
+//     playback: world::GAME_STATE, MEMORY, PLAYBACK), the evaluator either gives that same answer or
+//     stops (world::Unsupported) naming what it lacks; it stops exactly where the handler reads RAM
+//     the engine doesn't keep (a sprite's CurrentHealth, ChestIndex or PrevAction, g_ChestOpenFlags,
 //     g_PlayerHurtTimer, g_PlayerAnimation), or tests the attack bits (design decision 7); and the
 //     reference evaluator over the RAM with the same mask (conditions/RamWorld.h), by which the
 //     scenarios' model stops, stops on the same states for the same. The conditions that stop are
@@ -22,6 +22,7 @@
 // check passes.
 
 #include "ArchiveOverlay.h"
+#include "EngineMask.h"
 #include "OracleWorld.h"
 #include "RamWorld.h"
 #include "conditions/ConditionEval.h"
@@ -61,8 +62,8 @@ namespace
         return ss.str();
     }
 
-    // What the engine keeps (EngineWorld::Available with a game state)
-    constexpr uint32_t ENGINE = world::GAME_STATE | world::MEMORY;
+    // What the engine keeps (EngineMask.h)
+    constexpr uint32_t ENGINE = engine_mask::ENGINE;
 
     // The generated state made one the engine can hold (as condition_archive_test's): SpriteUnderneath
     // $FFFF or a sprite's offset, SubX and SubY 0-15, the player never the list's end marker
@@ -94,14 +95,12 @@ namespace
             const RamLocation at = Locate(address);
             switch (at.kind)
             {
-            case Kind::CHEST_OPEN_FLAGS:
             case Kind::CONTROLLER_PLAYBACK:
             case Kind::PLAYER_HURT_TIMER:
             case Kind::PLAYER_ANIMATION:
                 return true;
             case Kind::SPRITE:
-                if (at.offset == field::CURRENT_HEALTH || at.offset == field::CURRENT_HEALTH + 1 || at.offset == field::CHEST_INDEX ||
-                    at.offset == field::PREV_ACTION || at.offset == field::PREV_ACTION + 1)
+                if (at.offset == field::CURRENT_HEALTH || at.offset == field::CURRENT_HEALTH + 1)
                 {
                     return true;
                 }
@@ -212,13 +211,13 @@ namespace
                 this_stop = u.missing;
                 stop_features |= u.missing;
             }
-            // A stop is where the code reads what the engine doesn't keep, or tests the attack bits
-            // (in the action word, which the engine keeps: it stops on them by choice, as they are
-            // never set without combat). The code may read more than decides (TA_11's tst.l reads
+            // A stop is where the code reads what the engine doesn't keep, or tests the damage bit
+            // (in the action word, which the engine keeps: it stops on it by choice, as it is never
+            // set without combat). The code may read more than decides (TA_11's tst.l reads
             // the previous action with the action): then the engine's answer, made without it, is
             // the code's (checked above), counted as answered.
             const bool missing = ReadsMissing(r);
-            const bool attack = (this_stop & world::ATTACK_BITS) != 0;
+            const bool attack = (this_stop & (world::ATTACK_BITS | world::DAMAGE_BIT)) != 0;
             if (stopped && !missing && !attack)
             {
                 ++stop_mismatches;

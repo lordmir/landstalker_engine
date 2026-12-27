@@ -1,0 +1,39 @@
+# M0 (enemy combat F2): a Unicorn's dodge of a real swing, checked against the model's ROM-run
+# :31 and :33 (ModelCombat.h). A Unicorn 1 (type 38, AI Unicorn1, health 2560: $0A00) injected
+# hostile in Room001 (slot 8, Behaviour000), facing the player, who faces it 40 away. The first
+# swing (A on frame 1) hits it on frame 5 ($67, health 2560 to 1300, knockback script 10: it falls
+# off the ledge); script 10's $2B on frame 21 puts it back to the chase (ai_state $10). The second
+# swing (A on frame 22): Unicorn1's _tryDodge reads Player_PrevAction (the swing's action, copied
+# at :43) and the two facings (head-on: NE against SW): on frame 24 its 31% roll takes, ai_state
+# $22, BHVS_BACKSTEP with CF_WALK_BACKWARDS (combat 2) on frames 24-25. The swing's frame 5 (frame
+# 26) still reaches it: $67, health 1300 to 48.
+id: S-EB0-3-unicorn-dodge
+name: A Unicorn dodges a real swing (it reads the player's previous action and facing)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 38, x: 392, y: 352, z: 32, facing: SW, speed: 2, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+health: 0x2000
+max_health: 0x2000
+frames: 30
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 20, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 7, buttons: []}
+watch: {sword: true}
+expect:
+  - {field: frames, equals: 30}
+  - {field: slot8.health, from: 0, to: 4, equals: 2560}
+  - {field: sounds, from: 5, equals: "$67"}
+  - {field: slot8.health, from: 5, to: 25, equals: 1300}
+  - {field: slot8.ai_state, from: 21, to: 23, equals: 0x10}
+  - {field: swing_frame, from: 21, values: [0, 1, 2, 3, 4, 5]}
+  - {field: slot8.ai_state, from: 24, to: 25, equals: 0x22}
+  - {field: slot8.combat, from: 21, values: [0, 0, 0, 2, 2, 0]}
+  - {field: slot8.facing, from: 23, equals: 128}
+  - {field: player.facing, from: 23, to: 25, equals: 0}
+  - {field: sounds, from: 26, equals: "$67"}
+  - {field: slot8.health, from: 26, to: 29, equals: 48}

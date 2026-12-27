@@ -127,6 +127,19 @@ struct EntitySpawnRules
     // move.w #beeps - 1,d7; trap #0; WaitUntilVBlank; dbf)
     int life_stock_alarm_beeps = 0;
     uint8_t life_stock_alarm_sound = 0;
+
+    // How GetEnemyStats (loadroomsprites.asm:468-512) decodes an enemy's stats, from
+    // entities/combat.yaml's enemy_stats (not spawn_rules.yaml): health invincible_health makes it
+    // invincible (CF_INVINCIBLE); its attack is (attack & attack_mask) << attack_shift
+    // (AttackStrength's high byte), its defence defence << defence_shift (Defence)
+    struct EnemyStatsDecode
+    {
+        uint8_t invincible_health = 0;
+        int defence_shift = 0;
+        int attack_mask = 0;
+        int attack_shift = 0;
+    };
+    EnemyStatsDecode enemy_stats;
 };
 
 #endif // _ENTITY_TYPES_H_

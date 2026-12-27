@@ -1,0 +1,77 @@
+# CB3 through the Lua API 7: a frame hook queues the player's hits (player.queue_hit, as the game's
+# sources write g_PlayerPendingHit and Player_AttackStrength), which :42's ProcessPlayerDamage takes
+# the same frame (the frame hook runs after the entities, before :42), and the player_hit hook
+# observes each hit taken (damage, strength, code, attacker, died). Room001, health $1000, the
+# entities' behaviours frozen. On the hook's 3rd call (frame 2) a directed hit of $0100 moving SW
+# ($42): the player turns to face it ((2 & 3) ^ 2: NE) and recoils SW (DamageRecoilCmd[NE] = 7). On
+# its 11th (frame 10) a contact of $0200, dropped by _UpdateHurtTimer while the timer runs: no
+# damage, no hook. The timer ends on frame 65; on frame 70 a hit of strength 0 moving NE ($40): no
+# damage (no number drawn), but the player turns SW, the sound, the timer and the recoil (6: NE).
+# The engine's alone: the model runs no Lua hooks.
+id: S-CB3-6-lua-hits
+name: Lua queues the player's hits and observes them taken
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+behaviours: frozen
+health: 0x1000
+max_health: 0x1000
+lua:
+  lua.yaml: |
+    api: 7
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [hits]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+      taken: {type: u8, lifetime: session, initial: 0}
+      damage: {type: u16, lifetime: session, initial: 0}
+      code: {type: u8, lifetime: session, initial: 0}
+      attacker: {type: i16, lifetime: session, initial: 0}
+  hits.lua: |
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 3 then player.queue_hit(0x100, 'SW') end
+      if vars.calls == 11 then player.queue_hit(0x200) end
+      if vars.calls == 71 then player.queue_hit(0, 'NE') end
+    end)
+    events.on('player_hit', function(damage, strength, code, attacker, died)
+      vars.taken = vars.taken + 1
+      vars.damage = damage
+      vars.code = code
+      vars.attacker = attacker
+    end)
+    return {}
+player: {x: 392, y: 392, z: 32, facing: SE}
+frames: 90
+input:
+  - {frames: 90, buttons: []}
+watch:
+  vars: [calls, taken, damage, code, attacker]
+expect:
+  - {field: var.calls, from: 0, values: [1, 2, 3]}
+  - {field: hit_taken, from: 0, to: 1, equals: none}
+  - {field: hit_taken, from: 2, equals: 256/-1}
+  - {field: hit_taken.code, from: 2, equals: 0x42}
+  - {field: hit_taken.damage, from: 2, equals: 0x10C}
+  - {field: hit_taken, from: 3, to: 69, equals: none}
+  - {field: pending_hit, from: 0, to: 89, equals: none}
+  - {field: hit_taken, from: 70, equals: 0/-1}
+  - {field: hit_taken.code, from: 70, equals: 0x40}
+  - {field: hit_taken.damage, from: 70, equals: 0}
+  - {field: hit_taken, from: 71, to: 89, equals: none}
+  - {field: health, from: 0, values: [0x1000, 0x1000, 0xEF4]}
+  - {field: health, from: 70, to: 89, equals: 0xEF4}
+  - {field: sounds, from: 1, values: ["", "$61", ""]}
+  - {field: sounds, from: 70, equals: "$61"}
+  - {field: hurt_timer, from: 63, values: [62, 63, 0, 0, 0, 0, 0, 1, 2]}
+  - {field: player.facing, from: 0, values: [64, 64, 0, 128]}
+  - {field: player.facing, from: 70, values: [128, 0]}
+  - {field: playback.word, from: 2, values: [0x0611, 0x0610]}
+  - {field: playback.word, from: 70, values: [0x0911, 0x0910]}
+  - {field: var.taken, from: 0, values: [0, 0, 1]}
+  - {field: var.taken, from: 69, values: [1, 2]}
+  - {field: var.damage, from: 2, to: 69, equals: 0x10C}
+  - {field: var.code, from: 2, to: 69, equals: 0x42}
+  - {field: var.damage, from: 70, equals: 0}
+  - {field: var.code, from: 70, equals: 0x40}
+  - {field: var.attacker, from: 2, to: 89, equals: -1}

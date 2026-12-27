@@ -1,0 +1,28 @@
+# CB5: NOHEAL (g_PlayerStatus bit 4) stops both counts: poison's ((status & $11) == $01,
+# combat.asm:956-959) and the Healing Boots' (combat.asm:995-997). Room001, poisoned and NOHEAL,
+# g_PoisonStepCounter $80 (the next step a hit), g_StepCounter $FD, the boots worn: walking, neither
+# count moves, no hit, no heal. The icon still shows poison (status & $0F). Both sides.
+id: S-CB5-7-healing-boots-noheal
+name: NOHEAL stops the Healing Boots' count, and poison's
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+player: {x: 392, y: 392, z: 32, facing: SW}
+health: 0x200
+max_health: 0x3FF
+equip: {boots: 7}
+status: 0x11
+status_counts: {boots_steps: 0xFD, poison_steps: 0x80, poison_hits_left: 8}
+watch:
+  status: true
+frames: 20
+input:
+  - {frames: 20, buttons: [down, left]}
+expect:
+  - {field: status.boots_steps, from: 0, to: 19, equals: 0xFD}
+  - {field: status.poison_steps, from: 0, to: 19, equals: 0x80}
+  - {field: health, from: 0, to: 19, equals: 0x200}
+  - {field: status, from: 0, to: 19, equals: 0x11}
+  - {field: status.palette0, from: 0, to: 19, equals: 0}
+  - {field: player.cy, from: 19, equals: 432}
+  - {field: status.icon_shown, from: 0, values: [0, 0, 0, 0, 0, 0, 1]}

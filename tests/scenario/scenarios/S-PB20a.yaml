@@ -1,0 +1,23 @@
+# WaitForCondition 9 (PlayerRow30NoPlayback: the player's Y $30 and g_ControllerPlayback 0) in
+# Room592 (Massan), its first villager on B121 (WaitForCondition 9, LockPlayerInput, MoveNoClip 48,
+# ...: the Gumi rites' walk, which the room's own B121 entity runs once it is shown), the player on
+# row $30. No playback: met on frame 0, the script locks the player (W $00FE)
+# and runs on, to StartLoCutscene 3 on frame 76, which the scenario's engine doesn't run (cutscenes: false, as the model).
+id: S-PB20a
+name: A script waits for the player on a row, no playback
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+entities:
+  - {slot: 1, behaviour: 121}
+player: {x: 520, y: 776, z: 0, facing: NW}
+cutscenes: false  # Room592's lock owner reaches Cutscene003 (CSA_0003), which the model doesn't run
+frames: 150
+input:
+  - {frames: 150, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 149, equals: 121}
+  - {field: player.cy, from: 0, to: 149, equals: 776}
+  - {field: playback.word, from: 0, to: 149, equals: 0x00FE}
+  - {field: slot1.offset, from: 0, to: 46, equals: 3}
+  - {field: slot1.stop, from: 0, to: 75, equals: none}
+  - {field: slot1.stop, from: 76, to: 149, equals: unsupported}

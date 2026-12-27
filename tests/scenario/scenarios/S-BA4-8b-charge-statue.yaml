@@ -1,0 +1,23 @@
+# Button actions step 4: the Golden Statue's timer (g_GoldenStatueTimer, 30 here) fills the meter
+# at $A00 a frame, counting itself down (29, 28, 27); A on frame 3 swings with it still running:
+# no cost (ProcessActionButton's tst.w g_GoldenStatueTimer / bne), and nothing primed (0x1E00 is
+# below 0x3200); the timer and meter wait while the swing runs. Engine alone.
+id: S-BA4-8b-charge-statue
+name: The Golden Statue's timer fills the charge and spares the cost
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+player: {x: 392, y: 392, z: 32, facing: NE}
+equip: {sword: 2}
+golden_statue_timer: 30
+frames: 6
+input:
+  - {frames: 3, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 2, buttons: []}
+watch: {action: true}
+expect:
+  - {field: sword_charge, from: 0, values: [0xA00, 0x1400, 0x1E00, 0x1E00, 0x1E00, 0x1E00]}
+  - {field: golden_statue_timer, from: 0, values: [29, 28, 27, 27, 27, 27]}
+  - {field: swing_frame, from: 3, values: [1, 2, 3]}
+  - {field: charged_sword, from: 3, to: 5, equals: 0}

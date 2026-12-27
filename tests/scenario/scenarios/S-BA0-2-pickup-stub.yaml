@@ -1,0 +1,19 @@
+# Button actions step 0, re-baselined at step 5 (the carry is built): a liftable crate in front
+# (CheckPickUpEntity's front scan) takes the press: frame 1 the pad is cleared (clr.b) and the lift
+# starts; from frame 2 _carryUpdate masks the pad to A/C (up drops out: 0x40). S-BA5-1 follows the
+# lift through. The model runs no action button (:31, not mirrored yet): engine alone.
+id: S-BA0-2-pickup-stub
+name: The pick-up probe finds a crate and takes the press
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+behaviours: frozen
+entities:
+  - {inject: {type: 22, x: 392, y: 376, z: 32, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 3, buttons: [up, a]}
+expect:
+  - {field: controls, from: 0, values: [0, 0, 0x40, 0x40]}

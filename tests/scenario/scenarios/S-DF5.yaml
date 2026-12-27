@@ -4,11 +4,18 @@
 # from z 56 onto the floor under it (z 48, frame 48), but MoveDownUntilCollision
 # (MoveSpriteDownToFloor, spritebehaviours.asm:1688-1712) lowers it by its Speed, 0: it never hits
 # anything, and the floor under it (GetHighestFloorUnder) is never above it, so the command never
-# lands and never advances. It stays there, solid and drawn, for good: no DecayFlash, no reset.
+# lands and never advances. It stays there, solid and drawn, for good: no DecayFlash, no reset. The
+# room's four golems (slots 3-6, Golem2's AI since CB8B) are made not hostile, so they keep to their
+# scripts (Behaviour000) on both sides: hostile, they would chase and smash the player standing by.
 id: S-DF5
 name: Room 166's speed-0 grey platform sinks onto the floor and stays there
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 166
+entities:
+  - {slot: 3, flags: {hostile: false}}
+  - {slot: 4, flags: {hostile: false}}
+  - {slot: 5, flags: {hostile: false}}
+  - {slot: 6, flags: {hostile: false}}
 player: {x: 312, y: 408, z: 96, facing: NE}
 frames: 400
 input:

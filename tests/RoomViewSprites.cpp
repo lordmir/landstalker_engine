@@ -4,7 +4,8 @@
 // front of a high-priority one hides it, and where a high-priority tile is over the low-priority one
 // the tile shows, not the sprite behind. On a hand-made room and sprites, with 8-bit textures and
 // with 32-bit ones, through SDL's software renderer in a window of the dummy video driver (no window
-// shows). Needs no ROM or archive.
+// shows). Needs no ROM or archive. And (M0) the textbox's sprite mask: no sprite on the lines from
+// its top down.
 #include "Check.h"
 #include "Graphics.h"
 #include "Palette.h"
@@ -15,6 +16,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <tuple>
 
 namespace
@@ -178,6 +180,30 @@ namespace
         scene.Draw({{1, 100, 40, false}, {0, 48, 40, true}});
         CHECK(scene.Shows(50, 44, RED));
         CHECK(scene.Shows(104, 44, GREEN));
+        // (M0) The textbox's sprite mask (SetSpriteMaskTop): from line 46 on, no sprite shows, of
+        // either priority, whole (below it) or in part (across it: its top rows), mirrored or not
+        scene.view->SetSpriteMaskTop(46.0f);
+        scene.Draw({{1, 100, 40, false}, {0, 48, 40, true}, {0, 140, 50, false}, {1, 170, 46, true}});
+        CHECK(scene.Shows(104, 44, GREEN));
+        CHECK(scene.Shows(104, 45, GREEN));
+        CHECK(scene.Shows(104, 46, 0x000));
+        CHECK(scene.Shows(104, 54, 0x000));
+        CHECK(scene.Shows(50, 45, RED));
+        CHECK(scene.Shows(50, 50, 0x000));
+        CHECK(scene.Shows(144, 54, 0x000));
+        CHECK(scene.Shows(174, 50, 0x000));
+        if (!indexed)
+        {
+            scene.Draw({{2, 56, 40, false}}, 0b1);
+            CHECK(scene.Shows(50, 44, GREEN));
+            CHECK(scene.Shows(50, 48, 0x000));
+            CHECK(scene.Shows(46, 44, 0x000));
+        }
+        // Lifted, they show whole again
+        scene.view->SetSpriteMaskTop(std::nullopt);
+        scene.Draw({{1, 100, 40, false}, {0, 140, 50, false}});
+        CHECK(scene.Shows(104, 54, GREEN));
+        CHECK(scene.Shows(144, 54, RED));
     }
 }
 

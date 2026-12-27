@@ -1,0 +1,17 @@
+# Button actions step 0 (re-based on step 4's swing): A with nothing in front goes to the sword swing.
+# The swing's andi.b #CTRLBF_AC keeps A and C of the frame's pad, and _swingTail does it again every
+# frame of the swing on the ground: up and A pressed, the player doesn't walk on the press frame nor
+# while the swing runs; with A held after, g_SwordButtonMask ($60, then $40 while held: and.b with
+# the pad) starts nothing more. Both sides (M0: the model runs the ROM's :31, ModelCombat.h).
+id: S-BA0-1-swing-stub
+name: The swing masks the press frame and its own
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 3, buttons: [up, a]}
+expect:
+  - {field: controls, from: 0, values: [0, 0x40, 0x40, 0x40]}
+  - {field: player.cy, from: 0, to: 3, equals: 392}

@@ -3,6 +3,7 @@
 #include <SDL3/SDL_main.h>
 #include <vector>
 #include <string>
+#include <cstring>
 #include <fstream>
 #include <cstdint>
 #include <iterator>
@@ -18,6 +19,7 @@
 
 #include "Graphics.h"
 #include "Audio.h"
+#include "DriverClock.h"
 #include "Timer.h"
 #include "VarWidthFont.h"
 #include "Keyboard.h"
@@ -28,6 +30,7 @@
 #include "InventoryMenu.h"
 #include "AssetSource.h"
 #include "DialogueBox.h"
+#include "ActionSequence.h"
 #include "RomProvider.h"
 #include "DefaultAssets.h"
 #include "GameText.h"
@@ -36,6 +39,11 @@
 #include "Player.h"
 #include "RoomEntities.h"
 #include "RoomSession.h"
+#include "combat/EnemyDamage.h"
+#include "cutscenes/CutsceneRunner.h"
+#include "combat/PlayerDamage.h"
+#include "combat/Status.h"
+#include "combat/Spawn.h"
 #include "RoomMusic.h"
 #include "RoomView.h"
 #include "ScriptResources.h"
@@ -52,6 +60,9 @@
 
 std::shared_ptr<Graphics> graphics;
 std::unique_ptr<Audio> audio;
+// The sound driver as the game's code waits on it (RoomSession::SetMusicClock): made whether or not
+// the sound starts, so the frames waited are the same with sound or without
+std::unique_ptr<MusicClock> music_clock;
 std::unique_ptr<DefaultAssets> default_assets;
 std::vector<std::shared_ptr<IDrawable>> drawables;
 std::shared_ptr<TextBox> fps;
@@ -74,7 +85,7 @@ FlagNames flag_names; // The flags' names, for the debug keys' logs
 // FlagsRoomReads), and the room it was chosen in
 std::optional<uint16_t> debug_flag;
 uint16_t debug_flag_room = 0;
-std::shared_ptr<DialogueBox> dialogue;
+std::shared_ptr<DialogueBox> dialogue_box;
 std::shared_ptr<const AssetSource> game_assets;
 std::shared_ptr<RoomView> room_view;
 uint16_t current_room = 0;
@@ -96,6 +107,76 @@ struct PlayerState
 };
 std::optional<PlayerState> player;
 constexpr uint8_t PLAYER_SPRITE = 0; // Nigel
+// The status icon's frames (graphics/effects/status), under a key no sprite id takes
+constexpr int STATUS_ICON_SPRITE = 0x100;
+// Friday's overlay sprite (her animation's tiles: RoomSession::GetFridayPose), likewise
+constexpr int FRIDAY_SPRITE = 0x101;
+// (CB10) The player's burn overlay (_chkHitOverlay: the sword effect tiles VRAM's $9880 holds),
+// likewise; (CB11) the others' (VRAM $F180's), and the quake's debris (RunQuakeEffect's pieces of
+// $F180's tiles)
+constexpr int BURN_SPRITE = 0x102;
+constexpr int OVERLAY_SPRITE_FIRST = 0x110; // + EffectTiles
+constexpr int DEBRIS_SPRITE = 0x120;
+
+// (CB10) A sword's effect tiles (graphics/effects/sword/<Name>Gfx: two 32x48 frames, each
+// _chkHitOverlay's 4x4 then 4x2 pieces) as a sheet drawn with its top left 16 left of and 40 above
+// the anchor (ScreenX - $10, ScreenY - $28). Throws, saying why, if they can't be read.
+// (CB11) The overlay's pieces: the 4x4 piece overlay_left and overlay_up from the anchor, the 4x2
+// one overlay_low_up above it (the tiles' frames lay them out so: the lower piece's top 32 below the
+// upper's, as with the game's values); other tiles (the Gaia Sword's, the coin fall's) aren't laid
+// out as an overlay: throws, saying why
+static std::shared_ptr<const SpriteSheet> MakeBurnSheet(const AssetSource& assets, GameState::Transient::Combat::EffectTiles tiles,
+                                                        const combat::SpawnRules* rules)
+{
+    using Tiles = GameState::Transient::Combat::EffectTiles;
+    if (tiles != Tiles::MAGIC && tiles != Tiles::THUNDER && tiles != Tiles::ICE)
+    {
+        throw std::runtime_error("the tiles there (the Gaia Sword's, or the coin fall's) aren't an overlay's two frames");
+    }
+    const char* name = tiles == Tiles::MAGIC ? "sword/MagicSwordGfx" : tiles == Tiles::THUNDER ? "sword/ThunderSwordGfx" : "sword/IceSwordGfx";
+    const TileImages images = assets.GetEffectTiles(name);
+    if (images.tiles.size() != 2 || images.bpp != 4 || images.width != 32 || images.height != 48)
+    {
+        throw std::runtime_error(std::string("graphics/effects/") + name + " isn't two 4bpp 32x48 frames");
+    }
+    auto sheet = std::make_shared<SpriteSheet>();
+    // _chkHitOverlay's subi.w #left,d1 (ScreenX) and subi.w #up,d2 (ScreenY): combat.yaml's
+    // sword_effect (the game's 16 and 40 without them)
+    sheet->origin_x = rules ? static_cast<int16_t>(rules->overlay_left) : 0x10;
+    sheet->origin_y = rules ? static_cast<int16_t>(rules->overlay_up) : 0x28;
+    sheet->frame_width = images.width;
+    sheet->frame_height = images.height;
+    sheet->frames = images.tiles;
+    return sheet;
+}
+
+// The status icon's frames as a sheet (combat::StatusIconSheetIndex's order: each list's frames the
+// rules pick from, from graphics/effects/status' <List>AnimFrame<n>, 1 first), each drawn with its
+// top left icon_left and icon_up from the player's anchor. Throws, saying why, if a frame is
+// missing or isn't a 4bpp image.
+static std::shared_ptr<const SpriteSheet> MakeStatusIconSheet(const AssetSource& assets, const combat::StatusRules& rules)
+{
+    static const char* const LISTS[combat::STATUS_ICONS] = {"PoisonAnimFrame", "ConfusionAnimFrame", "ParalysisAnimFrame", "CurseAnimFrame"};
+    auto sheet = std::make_shared<SpriteSheet>();
+    sheet->origin_x = static_cast<int16_t>(rules.icon_left);
+    sheet->origin_y = static_cast<int16_t>(rules.icon_up);
+    for (std::size_t list = 0; list < combat::STATUS_ICONS; ++list)
+    {
+        for (std::size_t k = 0; k < combat::StatusIconFrames(static_cast<combat::StatusIcon>(list), rules); ++k)
+        {
+            const std::string name = std::string("status/") + LISTS[list] + std::to_string(k + 1);
+            const TileImages tiles = assets.GetEffectTiles(name);
+            if (tiles.tiles.size() != 1 || tiles.bpp != 4 || (sheet->frame_width && (tiles.width != sheet->frame_width || tiles.height != sheet->frame_height)))
+            {
+                throw std::runtime_error("graphics/effects/" + name + " isn't one 4bpp image the size of the others");
+            }
+            sheet->frame_width = tiles.width;
+            sheet->frame_height = tiles.height;
+            sheet->frames.push_back(tiles.tiles.front());
+        }
+    }
+    return sheet;
+}
 
 // The room shown first: Verla Mine, B1F. The game state is a new game's, but for where the player
 // is: this room, not the start of the game's (NewGameRules), as this prototype shows it first.
@@ -222,6 +303,38 @@ static RoomEntities::Data LoadEntityData(const std::shared_ptr<const AssetSource
     // The room actions (rooms/room_actions.yaml), which the rooms' loads run (Init has refused an
     // archive whose actions can't be read: this throws for one, saying why)
     data.room_actions = GameRoomActions(assets);
+    // The action button's code values, and the rooms' characters it talks as: without the rules
+    // there's no action button (logged)
+    if (assets->GetActionRulesError().empty())
+    {
+        data.actions = std::shared_ptr<const ActionRules>(assets, &assets->GetActionRules());
+    }
+    else
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No action button: %s", assets->GetActionRulesError().c_str());
+    }
+    data.room_characters = [assets](uint16_t room) -> std::optional<std::vector<uint16_t>> {
+        try
+        {
+            return assets->GetRoomCharacters(room);
+        }
+        catch (const std::exception& e)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", e.what());
+            return std::nullopt;
+        }
+    };
+    data.room_shop = [assets](uint16_t room) -> std::optional<ShopRecord> {
+        try
+        {
+            return assets->GetShopRecord(room);
+        }
+        catch (const std::exception& e)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", e.what());
+            return std::nullopt;
+        }
+    };
     // The archive's Lua, its limits under the player's ceiling: without it the rest runs, and only
     // a Lua condition faults
     data.scripts = CeiledScripts(assets->GetScripts(), lua_ceiling);
@@ -238,7 +351,7 @@ static RoomEntities::Data LoadEntityData(const std::shared_ptr<const AssetSource
 // and forget those it no longer needs. Throws if a palette can't be made.
 static void SetRoomSprites(RoomView& view, const RoomSession& session)
 {
-    std::set<int> sheets{PLAYER_SPRITE};
+    std::set<int> sheets{PLAYER_SPRITE, STATUS_ICON_SPRITE, FRIDAY_SPRITE, BURN_SPRITE};
     for (const RoomEntities::Entity& entity : session.GetEntities().GetEntities())
     {
         if (entity.drawable)
@@ -273,6 +386,94 @@ static void ShowSprites(RoomView& view, PlayerState& state)
     }
     const auto& entities = session.GetEntities().GetEntities();
     std::vector<RoomView::SpriteDraw> shown;
+    // Friday's overlay sprite (gVDPSprFriday, the sprite table's entry 7, before the room's
+    // sprites: in front of them; the textbox's masking sprites 3-6 come before her, so the game
+    // hides her on the textbox's lines while a box is up: RoomView::SetSpriteMaskTop), while her
+    // Y isn't 0, in normal and frozen frames alike: the frame her animation last
+    // loaded to VRAM (LoadFridayTiles: GetFridayPose), at her VDP position (the screen's top left
+    // + 128; the frame's top left, its sheet's origin 8, 16 in), the player's anchor at the
+    // screen's (160, 104), her tile word's palette line, flip and priority
+    const auto& friday_pose = session.GetFridayPose();
+    if (game_state && friday_pose && game_state->transient.friday.y != 0)
+    {
+        const GameState::Transient::Friday& friday = game_state->transient.friday;
+        const auto& lookup = session.GetEntities().GetData().sheets;
+        const std::shared_ptr<const SpriteSheet> sheet = lookup ? lookup(friday_pose->graphic) : nullptr;
+        const auto frame = sheet ? ChooseSheetFrame(*sheet, friday_pose->pose) : std::nullopt;
+        if (frame)
+        {
+            view.SetSpriteSheet(FRIDAY_SPRITE, sheet);
+            constexpr int SCREEN_ANCHOR_X = 160;
+            constexpr int SCREEN_ANCHOR_Y = 104;
+            constexpr int VDP_OFFSET = 128;
+            const PixelPosition player_anchor = walker.GetAnchor();
+            // The VDP flips a sprite within its own box; a sheet's frame flips about its anchor
+            const bool hflip = (friday.tile & 0x0800) != 0;
+            const int left = player_anchor.x + friday.x - VDP_OFFSET - SCREEN_ANCHOR_X;
+            const PixelPosition anchor{hflip ? left + sheet->frame_width - sheet->origin_x : left + sheet->origin_x,
+                                       player_anchor.y + friday.y - VDP_OFFSET + sheet->origin_y - SCREEN_ANCHOR_Y};
+            // (Her palette line is 2, the player's, in every release's data)
+            shown.push_back(RoomView::SpriteDraw{FRIDAY_SPRITE, frame->index, SpritePaletteRef::Player(), anchor, hflip,
+                                                 (friday.tile & 0x8000) != 0});
+        }
+    }
+    // (CB11) The quake's debris (RunQuakeEffect: the entries after the room's sprites' in the
+    // table, linked before them: in front of them), $F180's tiles as GaiaSwordGfx's frames (the
+    // tile word's index from overlay_enemy_tiles', a frame each 16 tiles), its palette line and
+    // priority, at its VDP position from the player's anchor (the screen's (160, 104))
+    if (const combat::QuakeDebris* debris = session.GetQuakeDebris(); debris && game_state && game_assets &&
+        game_state->transient.combat.effect_tiles.f180 == GameState::Transient::Combat::EffectTiles::GAIA && session.GetSpawnRules())
+    {
+        static std::shared_ptr<const SpriteSheet> rocks;
+        static bool no_rocks = false;
+        if (!rocks && !no_rocks)
+        {
+            try
+            {
+                const TileImages images = game_assets->GetEffectTiles("sword/GaiaSwordGfx");
+                if (images.bpp != 4 || images.width != 32 || images.height != 32)
+                {
+                    throw std::runtime_error("graphics/effects/sword/GaiaSwordGfx isn't 4bpp 32x32 frames");
+                }
+                auto sheet = std::make_shared<SpriteSheet>();
+                sheet->frame_width = images.width;
+                sheet->frame_height = images.height;
+                sheet->frames = images.tiles;
+                rocks = std::move(sheet);
+            }
+            catch (const std::exception& e)
+            {
+                no_rocks = true;
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No quake debris shown: %s", e.what());
+            }
+        }
+        if (rocks)
+        {
+            view.SetSpriteSheet(DEBRIS_SPRITE, rocks);
+            constexpr int SCREEN_ANCHOR_X = 160;
+            constexpr int SCREEN_ANCHOR_Y = 104;
+            constexpr int VDP_OFFSET = 128;
+            constexpr int TILES_PER_FRAME = 16;
+            const PixelPosition player_anchor = walker.GetAnchor();
+            const int base = session.GetSpawnRules()->overlay_enemy_tiles & 0x7FF;
+            for (const combat::QuakeDebris::Piece& piece : debris->GetPieces())
+            {
+                const int frame = ((piece.tile & 0x7FF) - base) / TILES_PER_FRAME;
+                if (piece.y == 0 || piece.tile == 0 || frame < 0 || static_cast<std::size_t>(frame) >= rocks->frames.size())
+                {
+                    continue;
+                }
+                const int line = (piece.tile >> 13) & 3;
+                const SpritePaletteRef palette = line == 2 ? SpritePaletteRef::Player() : SpritePaletteRef::Room();
+                // (The VDP reads 9 bits of each: a piece above the screen wraps to below it)
+                const PixelPosition anchor{player_anchor.x + (piece.x & 0x1FF) - VDP_OFFSET - SCREEN_ANCHOR_X,
+                                           player_anchor.y + (piece.y & 0x1FF) - VDP_OFFSET - SCREEN_ANCHOR_Y};
+                shown.push_back(RoomView::SpriteDraw{DEBRIS_SPRITE, static_cast<std::size_t>(frame), palette, anchor, false,
+                                                     (piece.tile & 0x8000) != 0});
+            }
+        }
+    }
+    view.SetPlaneShake(session.GetPlaneShake());
     for (const RoomSession::ShownSprite& sprite : session.GetSprites())
     {
         const int key = sprite.entity ? entities[*sprite.entity].sprite : PLAYER_SPRITE;
@@ -290,6 +491,42 @@ static void ShowSprites(RoomView& view, PlayerState& state)
                 "(and so on for any others missing)", sprite.entity ? ("Sprite " + std::to_string(key)).c_str() : "The player's sprite",
                 sprite.pose.frame, sprite.pose.animation, frame->index);
         }
+        // The player's status icon: its piece before theirs (in front), in their palette and priority
+        if (sprite.status_icon)
+        {
+            shown.push_back(RoomView::SpriteDraw{STATUS_ICON_SPRITE, *sprite.status_icon, SpritePaletteRef::Player(), sprite.anchor, false,
+                                                 sprite.high_priority});
+        }
+        // (CB10) The player's burn: its two pieces instead of theirs, in line 1's colours; (CB11) an
+        // entity's, of $F180's tiles, in line 2's (the player's)
+        if (sprite.burn_frame && game_state && game_assets)
+        {
+            static std::map<GameState::Transient::Combat::EffectTiles, std::shared_ptr<const SpriteSheet>> burn_sheets;
+            static std::set<GameState::Transient::Combat::EffectTiles> unshown;
+            const auto tiles = sprite.overlay_tiles;
+            auto& burn = burn_sheets[tiles];
+            if (!burn && !unshown.count(tiles))
+            {
+                try
+                {
+                    burn = MakeBurnSheet(*game_assets, tiles, session.GetSpawnRules());
+                }
+                catch (const std::exception& e)
+                {
+                    unshown.insert(tiles);
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No hit overlay: %s (the sprite shows its own frame)", e.what());
+                }
+            }
+            if (burn)
+            {
+                const int key = OVERLAY_SPRITE_FIRST + static_cast<int>(tiles);
+                view.SetSpriteSheet(key, burn);
+                shown.push_back(RoomView::SpriteDraw{key, *sprite.burn_frame,
+                                                     sprite.entity ? SpritePaletteRef::Player() : session.GetEntities().GetBurnPalette(),
+                                                     sprite.anchor, false, sprite.high_priority});
+                continue;
+            }
+        }
         shown.push_back(RoomView::SpriteDraw{key, frame->index, sprite.palette, sprite.anchor, sprite.pose.hflip, sprite.high_priority});
     }
     view.ShowSprites(std::move(shown));
@@ -301,6 +538,124 @@ static void ShowSprites(RoomView& view, PlayerState& state)
 static unsigned int touch_buttons = 0;
 // Whatever replays the demo dialogue was held in the last tick
 static bool text_was_held = false;
+// The engine's "no player damage" (see ToggleNoPlayerDamage): on as play starts
+static bool no_player_damage = true;
+// The ROM or archive the game was started from (Init's): game over starts a new game from it
+static std::filesystem::path game_path;
+// The cutscene dialogue placeholder's answer to its Yes/No questions (the Y key: No to begin with,
+// never saved)
+static bool cutscene_answer_yes = false;
+
+// The textbox the session's actions print in (RoomSession::SetTextHost): the dialogue box, its
+// text going on for the joypad's A, B and C as read live (the game's text reads the joypad itself)
+class DialogueTextHost : public ActionTextHost
+{
+public:
+    void SetBox(std::shared_ptr<DialogueBox> new_box) { box = std::move(new_box); showing = false; }
+    void Open() override { showing = true; }
+    void Print(const TextRequest& request) override
+    {
+        if (!box)
+        {
+            return;
+        }
+        showing = true;
+        if (request.speaker)
+        {
+            box->SetSpeaker(*request.speaker, request.talk_sfx);
+        }
+        if (request.item)
+        {
+            // After the speaker's name, which is slot 0 (the shops' g_TextItemSlot1)
+            box->SetTextItem(request.speaker ? 1 : 0, *request.item);
+        }
+        if (request.number)
+        {
+            box->SetNumber(*request.number);
+        }
+        if (request.string_id)
+        {
+            box->DisplayText(*request.string_id);
+        }
+        else if (request.article_index)
+        {
+            // GetItemFoundString (DE): its string by the item's article isn't read yet
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "This release's chest strings are found by the item's article "
+                        "(GetItemFoundString), which the engine doesn't read yet");
+            box->DisplayText(ControlText("{WAIT_FOR_INPUT}"));
+        }
+        else
+        {
+            box->DisplayText(ControlText(request.text));
+        }
+    }
+    void Tick(const Joypad& live) override { abc = live.a || live.b || live.c; }
+    bool Done() const override { return !box || box->IsIdle(); }
+    void Reopen() override
+    {
+        showing = true;
+        if (box)
+        {
+            box->OpenTextbox();
+        }
+    }
+    void Close() override
+    {
+        if (box)
+        {
+            box->CloseTextbox();
+        }
+    }
+    // The box shows an action's text (or is closing it)
+    bool Showing()
+    {
+        showing = showing && box && !box->IsIdle();
+        return showing;
+    }
+    bool AdvanceHeld() const { return showing && abc; }
+
+private:
+    // The engine's text, with the dialogue's control codes in braces ({NEWLINE}...)
+    static GameText ControlText(const std::string& utf8)
+    {
+        static const std::pair<const char*, TextChar::Control> codes[] = {
+            {"{INSERT_SPEAKER_NAME}", TextChar::Control::INSERT_SPEAKER_NAME},
+            {"{INSERT_ITEM_NAME}", TextChar::Control::INSERT_ITEM_NAME},
+            {"{INSERT_NUMBER}", TextChar::Control::INSERT_NUMBER},
+            {"{NEWLINE}", TextChar::Control::NEWLINE},
+            {"{WAIT_FOR_INPUT}", TextChar::Control::WAIT_FOR_INPUT},
+        };
+        GameText text;
+        std::size_t at = 0;
+        while (at < utf8.size())
+        {
+            bool matched = false;
+            for (const auto& [name, code] : codes)
+            {
+                if (utf8.compare(at, std::strlen(name), name) == 0)
+                {
+                    text.push_back(TextChar::Ctrl(code));
+                    at += std::strlen(name);
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched)
+            {
+                const std::size_t next = utf8.find('{', at + 1);
+                const GameText plain = TextFromUtf8(utf8.substr(at, next == std::string::npos ? std::string::npos : next - at));
+                text.insert(text.end(), plain.begin(), plain.end());
+                at = next == std::string::npos ? utf8.size() : next;
+            }
+        }
+        return text;
+    }
+
+    std::shared_ptr<DialogueBox> box;
+    bool showing = false;
+    bool abc = false;
+};
+static DialogueTextHost action_text;
 
 // The joypad: on the keyboard, the arrow keys, Z, X and C for A, B and C, and Return for Start;
 // and the virtual pad's buttons (the web page's touch controls)
@@ -403,6 +758,19 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
     }
 }
 
+// The sounds Friday's animation sent at the end of the session's last frame (its spell's), after the
+// frame's own, on any frame the session counted (Hold's too): trap #0 commands
+static void PlayFridaySounds(const RoomSession& session, Audio* sound)
+{
+    if (sound)
+    {
+        for (const uint16_t id : session.GetFridayFrame().sounds)
+        {
+            sound->PlayCommand(static_cast<uint8_t>(id));
+        }
+    }
+}
+
 // Show what a frame of the player's session did: their sounds, and a room they've gone into
 static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* sound)
 {
@@ -412,6 +780,11 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
         for (const uint8_t id : events.sounds)
         {
             sound->PlayEffect(id);
+        }
+        // An action's: a chest's jingle, then its RestoreBGM
+        for (const uint8_t id : events.action_sounds)
+        {
+            sound->PlayCommand(id);
         }
         // The music of a room loaded on an earlier tick, which its load held up (see Events::music);
         // a room's that changed this tick starts as it shows, below
@@ -454,6 +827,19 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
             return;
         }
     }
+    // (CB10) A sprite enemy AI spawned, or the projectiles' colours: the entities' sheets and
+    // palettes again
+    if (events.sprites_changed && !events.room_changed && session.GetRoom())
+    {
+        try
+        {
+            SetRoomSprites(view, session);
+        }
+        catch (const std::exception& e)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A spawned sprite's colours can't be shown: %s", e.what());
+        }
+    }
     // The room's animated tiles, as they are now: also after the room is set again for a door,
     // which draws them as they first were (cheap when they haven't changed)
     view.SetTileFrames(session.GetTileFrames());
@@ -461,6 +847,26 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
     if (session.GetRoom())
     {
         view.SetRoomPalette(session.GetPalette());
+    }
+    // The player's colours under a script's flash (the church cure's CurePaletteEffect), and back
+    if (events.player_palette_changed && player)
+    {
+        // (CB11) GaiaEffect's sword, worn for the quake and taken off after (UpdateEquipPal): the
+        // colours of the equipment the state has now
+        if (game_state && game_assets)
+        {
+            try
+            {
+                const auto worn = PlayerPaletteItems(*game_state);
+                player->graphics.palette = game_assets->GetPlayerPalette(worn.first, worn.second);
+            }
+            catch (const std::exception& e)
+            {
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The player's colours stay: %s", e.what());
+            }
+        }
+        const auto flashed = session.GetPlayerPaletteFx(player->graphics.palette);
+        view.SetPlayerPalette(flashed ? *flashed : player->graphics.palette);
     }
 }
 
@@ -589,8 +995,23 @@ static void Init(const std::filesystem::path& path)
     auto assets = OpenAssetSource(path);
     SDL_Log("Loading assets from: %s", assets->GetDescription().c_str());
     // The game's own per-room fixups can't be left out of a game: an archive with rooms whose room
-    // actions can't be read (no rooms/room_actions.yaml, a raw: entry...) is refused, saying why
+    // actions can't be read (no rooms/room_actions.yaml, a raw: entry...) is refused, saying why;
+    // likewise its item use (items/item_use.yaml and items/use/) and its dialogue scripts (dialogue/:
+    // the talks', signs' and shops' scripts, the shops' records)
     GameRoomActions(assets);
+    GameItemUse(assets);
+    GameDialogue(assets);
+    // ... and its cutscenes, once read, must name only what the runner knows (the fields, values,
+    // tests, dialogues and colours: cutscene::CheckVocabulary)
+    if (assets->GetCutscenesError().empty())
+    {
+        const std::string why =
+            cutscene::CheckVocabulary(assets->GetCutscenes(), static_cast<int>(assets->GetDialogue().cutscenes.size()));
+        if (!why.empty())
+        {
+            throw std::runtime_error("No game can be played from " + assets->GetDescription() + ": " + why);
+        }
+    }
 
     // The engine's fonts, with the release's glyphs in place of their own for each character it has
     auto main_font = std::make_shared<TextFont>(default_assets->main_font);
@@ -625,6 +1046,7 @@ static void Init(const std::filesystem::path& path)
     auto new_dialogue = std::make_shared<DialogueBox>(graphics, assets, main_font, ui_tiles, ui_pal);
     LayOutUi(*new_hud, *new_fps, *new_dialogue);
     std::unique_ptr<Audio> new_audio;
+    std::unique_ptr<MusicClock> new_clock = MakeDriverClock(assets->GetSoundBank());
     try
     {
         new_audio = std::make_unique<Audio>(*assets);
@@ -666,14 +1088,161 @@ static void Init(const std::filesystem::path& path)
                 new_room_view->SetSpriteSheet(PLAYER_SPRITE, player_graphics->sheet);
                 new_room_view->SetPlayerPalette(player_graphics->palette);
                 // Rooms the player walks into come from the same assets, and their entities. The
-                // player moves by the release's physics: without them there's no player (this
-                // throws, saying why).
+                // player moves by the release's physics, and the doors walk them by its input
+                // playback: without either there's no player (this throws, saying why).
                 std::shared_ptr<const AssetSource> source = assets;
                 const PhysicsRules& physics = assets->GetPhysicsRules();
+                const InputPlaybackRules& playback = assets->GetInputPlaybackRules();
                 auto entity_data = LoadEntityData(assets, player_graphics->sheet, status_bar);
                 new_player = PlayerState{std::move(*player_graphics),
-                    RoomSession([source](uint16_t index) { return source->GetRoom(index); }, physics, assets->GetRoomMusic(),
-                        std::move(entity_data), new_state, assets->GetRoomTransitions()), {}};
+                    RoomSession([source](uint16_t index) { return source->GetRoom(index); }, physics, playback,
+                        assets->GetRoomMusic(), std::move(entity_data), new_state, assets->GetRoomTransitions()), {}};
+                // Each start and stop of the buttons played for the player, with who did it, once
+                // per change
+                new_player->session.GetPlayback().SetLog([](const std::string& line) { SDL_Log("%s", line.c_str()); });
+                // A behaviour's lock that no script the engine runs will release is released, and
+                // logged (the engine's guard, not the game's: README, F2)
+                new_player->session.SetPlaybackGuard(true);
+                // Friday's overlay animation, by the archive's rules (none: she never animates)
+                if (assets->GetFridayError().empty())
+                {
+                    new_player->session.SetFridayRules(&assets->GetFridayRules());
+                }
+                else
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Friday's animation unavailable: %s", assets->GetFridayError().c_str());
+                }
+                // The cutscene actions the entities' scripts start (their dialogue the placeholder's,
+                // its Yes/No as the Y key last set it)
+                if (assets->GetCutscenesError().empty())
+                {
+                    new_player->session.SetCutscenes(
+                        std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet>(assets, &assets->GetCutscenes()));
+                    new_player->session.SetCutsceneAnswerYes(cutscene_answer_yes);
+                }
+                else
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No cutscene actions: %s", assets->GetCutscenesError().c_str());
+                }
+                // The player side of combat (:42's ProcessPlayerDamage), by the archive's values, the
+                // armour's defence; with "no player damage" as the debug key K last left it (on as
+                // play starts: no health is lost until a death can return to a save)
+                try
+                {
+                    auto damage = std::make_shared<const combat::PlayerDamageRules>(
+                        combat::MakePlayerDamageRules(assets->GetCombatRules(), assets->GetInputPlaybackRules()));
+                    new_player->session.SetPlayerDamage(
+                        std::move(damage), std::shared_ptr<const EquipmentRules>(assets, &assets->GetEquipmentRules()));
+                }
+                catch (const std::exception& e)
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Nothing hurts the player: %s", e.what());
+                }
+                // The enemies' side of combat (:33's HandleAttack, :34's ProcessDeadEnemies, the drops'
+                // EB_Loot, a thrown object's hit), by the archive's values
+                try
+                {
+                    if (!assets->GetActionRulesError().empty())
+                    {
+                        throw std::runtime_error(assets->GetActionRulesError());
+                    }
+                    new_player->session.SetEnemyDamage(std::make_shared<const combat::EnemyDamageRules>(
+                        combat::MakeEnemyDamageRules(assets->GetCombatRules(), assets->GetActionRules())));
+                }
+                catch (const std::exception& e)
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No enemy takes damage: %s", e.what());
+                }
+                // (CB10) Enemy AI's spawns, teleports and projectiles' colours, and the fireballs'
+                // burn, by the archive's values
+                try
+                {
+                    new_player->session.SetSpawnRules(std::make_shared<const combat::SpawnRules>(
+                        combat::MakeSpawnRules(assets->GetCombatRules(), assets->GetProjectilePalettes(), assets->GetProjectilePalette2())));
+                }
+                catch (const std::exception& e)
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No enemy spawns or teleports: %s", e.what());
+                }
+                // (CB11) The Gaia Sword's quake (GaiaEffect, RunQuakeEffect), by the archive's values
+                try
+                {
+                    new_player->session.SetQuakeRules(std::make_shared<const combat::QuakeRules>(
+                        combat::MakeQuakeRules(assets->GetCombatRules())));
+                }
+                catch (const std::exception& e)
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No quake's set piece: %s", e.what());
+                }
+                // The collapse after a death, and what ends it (:45's LoadPlayerSpecialAnimation: the
+                // revive, the Massan rescue, game over), by the archive's values
+                try
+                {
+                    new_player->session.SetFaintRules(std::make_shared<const combat::FaintRules>(
+                        combat::MakeFaintRules(assets->GetCombatRules(), assets->GetInputPlaybackRules())));
+                }
+                catch (const std::exception& e)
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No faint after a death: %s", e.what());
+                }
+                // Each frame that reads the pad adds it into the random numbers, as the game's
+                // controller reads do (combat.yaml's controller_read)
+                try
+                {
+                    new_player->session.SetControllerEntropy(MakeControllerEntropy(assets->GetCombatRules()));
+                }
+                catch (const std::exception& e)
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The pad adds nothing to the random numbers: %s", e.what());
+                }
+                // The status effects (:48's UpdatePlayerStatusEffects, AddStatusEffect, the confusion's
+                // and the paralysis' hold on the pad), by the archive's values, and the icon's frames
+                try
+                {
+                    auto status = std::make_shared<const combat::StatusRules>(combat::MakeStatusRules(assets->GetCombatRules()));
+                    new_player->session.SetStatusRules(status);
+                    try
+                    {
+                        new_room_view->SetSpriteSheet(STATUS_ICON_SPRITE, MakeStatusIconSheet(*assets, *status));
+                    }
+                    catch (const std::exception& e)
+                    {
+                        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No status icon: %s", e.what());
+                    }
+                }
+                catch (const std::exception& e)
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No status effects: %s", e.what());
+                }
+                new_player->session.SetPlayerDamageOff(no_player_damage);
+                // The talks', signs' and shops' scripts (dialogue/: Init refused an archive without
+                // them), printed in the dialogue box (set below, as the box is made); without the
+                // action rules the actions' placeholder texts
+                if (assets->GetDialogueError().empty() && assets->GetActionRulesError().empty())
+                {
+                    std::weak_ptr<const AssetSource> weak = assets;
+                    new_player->session.SetDialogue(
+                        GameDialogue(assets),
+                        dialogue::MakeGainItemRules(assets->GetActionRules().gain_item), [weak](uint16_t id) -> uint8_t {
+                            const auto source = weak.lock();
+                            return source ? source->GetTalkSoundEffect(id) : 0;
+                        });
+                }
+                else
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No dialogue scripts (the talks show placeholders): %s",
+                                !assets->GetDialogueError().empty() ? assets->GetDialogueError().c_str()
+                                                                     : assets->GetActionRulesError().c_str());
+                }
+                // The game's debug menu (F1), by the archive's (none: F1 says so)
+                if (assets->GetDebugMenuError().empty())
+                {
+                    new_player->session.SetDebugMenu(std::shared_ptr<const DebugMenuData>(assets, &assets->GetDebugMenu()));
+                }
+                else
+                {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No debug menu: %s", assets->GetDebugMenuError().c_str());
+                }
             }
             catch (const std::exception& e)
             {
@@ -732,8 +1301,38 @@ static void Init(const std::filesystem::path& path)
     js_set_start_label(new_inventory ? "Start: inventory" : "Start: text");
 #endif
     if (!new_player) advance_buttons |= VirtualPad::A | VirtualPad::B | VirtualPad::C;
-    new_dialogue->SetAdvanceInput([advance_buttons]() { return (touch_buttons & advance_buttons) != 0; });
+    new_dialogue->SetAdvanceInput([advance_buttons]() { return (touch_buttons & advance_buttons) != 0 || action_text.AdvanceHeld(); });
 
+    // Item use: the handlers the menu runs (on the session's room, state and random numbers) and the
+    // post-use passes the session runs after the menu's close
+    if (new_player && new_inventory)
+    {
+        auto program = std::make_shared<items::ItemUseProgram>();
+        program->data = GameItemUse(assets);
+        program->name = [assets](uint8_t id)
+        {
+            std::u32string name;
+            for (const TextChar& c : assets->GetItemOrMenuString(id))
+            {
+                if (!c.control)
+                {
+                    name.push_back(c.value);
+                }
+            }
+            return Utf32ToUtf8(name);
+        };
+        program->log = [](const std::string& line) { SDL_Log("%s", line.c_str()); };
+        new_player->session.SetItemUse(program);
+        new_inventory->SetItemUse(program, []() {
+            if (!player || !game_state)
+            {
+                return InventoryMenu::ItemUseHost{};
+            }
+            RoomSession& session = player->session;
+            return InventoryMenu::ItemUseHost{game_state.get(), &session.GetItemWorld(), &session.GetRandom(), session.MakeItemLua(),
+                                              [&session](uint8_t item, items::UseResult result) { session.DispatchItemUse(item, result); }};
+        });
+    }
     // Only replace the (empty) state once everything has loaded
     fps = new_fps;
     hud = new_hud;
@@ -741,7 +1340,7 @@ static void Init(const std::filesystem::path& path)
     game_state = new_state;
     flag_names = new_state ? assets->GetFlagNames() : FlagNames{};
     debug_flag.reset();
-    dialogue = new_dialogue;
+    dialogue_box = new_dialogue;
     audio = std::move(new_audio);
     if (audio && !audio->Start())
     {
@@ -750,9 +1349,26 @@ static void Init(const std::filesystem::path& path)
     }
     room_view = new_room_view;
     player = std::move(new_player);
+    music_clock = std::move(new_clock);
+    // The session's actions print in the dialogue box, and wait for the sound driver's clock
+    action_text.SetBox(dialogue_box);
+    if (player)
+    {
+        player->session.SetTextHost(&action_text);
+        player->session.SetMusicClock(music_clock.get());
+        // The scripts print in the box's printer, running its frames themselves while they run
+        std::weak_ptr<DialogueBox> box = dialogue_box;
+        player->session.SetScriptText(dialogue_box ? &dialogue_box->GetPrinter() : nullptr, [box](bool running) {
+            if (const auto b = box.lock())
+            {
+                b->SetSelfTicking(!running);
+            }
+        });
+    }
     current_room = new_room;
     game_assets = assets;
-    drawables = {dialogue, hud, fps};
+    game_path = path;
+    drawables = {dialogue_box, hud, fps};
     if (room_view)
     {
         drawables.insert(drawables.begin(), room_view);
@@ -986,6 +1602,91 @@ static bool HasGameState(const char* what)
 // G and Shift+G: gold given or taken (a debugging choice)
 constexpr uint16_t DEBUG_GOLD_STEP = 100;
 
+// K: the engine's "no player damage" (RoomSession::SetPlayerDamageOff), on as play starts; J: a
+// contact hit of DEBUG_HIT_STRENGTH queued for the player, as a hostile's touch queues one (the
+// hit's damage is its strength by the armour's defence / 256)
+constexpr uint16_t DEBUG_HIT_STRENGTH = 0x100;
+
+static void ToggleNoPlayerDamage()
+{
+    no_player_damage = !no_player_damage;
+    if (player)
+    {
+        player->session.SetPlayerDamageOff(no_player_damage);
+    }
+    SDL_Log("No player damage: %s (hits %s health)", no_player_damage ? "on" : "off", no_player_damage ? "take no" : "take");
+}
+
+// L: the player faints now (RoomSession::Faint: PlayerDeath, as a grab drain runs it), whatever
+// "no player damage" says; E and Shift+E: the EkeEke count (combat.yaml's faint.revive_item) set
+// to DEBUG_EKEEKE or 0, to try the revive and game over
+constexpr int DEBUG_EKEEKE = 9;
+
+static void DebugFaint()
+{
+    if (!player)
+    {
+        SDL_Log("No faint: there is no player");
+        return;
+    }
+    if (const auto sound = player->session.Faint())
+    {
+        if (audio)
+        {
+            audio->PlayEffect(*sound);
+        }
+        SDL_Log("The player faints (PlayerDeath): the collapse runs, then the revive, or game over with no EkeEke");
+    }
+}
+
+// P: the next ailment (RoomSession::CycleStatus: poison, confusion, paralysis, curse, none), its
+// sound played, logged
+static void CycleDebugStatus()
+{
+    if (!player)
+    {
+        SDL_Log("No ailment: there is no player");
+        return;
+    }
+    const auto [what, sound] = player->session.CycleStatus();
+    if (sound && audio)
+    {
+        audio->PlayEffect(*sound);
+    }
+    SDL_Log("%s", what.c_str());
+}
+
+static void SetDebugEkeEke(int count)
+{
+    if (!HasGameState("EkeEke count") || !game_assets)
+    {
+        return;
+    }
+    try
+    {
+        const auto item = static_cast<uint16_t>(game_assets->GetCombatRules().Get("faint", "revive_item"));
+        game_state->inventory.SetQuantity(item, count);
+        SDL_Log("EkeEke (item %u): %d", item, game_state->inventory.Quantity(item));
+    }
+    catch (const std::exception& e)
+    {
+        SDL_Log("No EkeEke count set: %s", e.what());
+    }
+}
+
+static void QueueDebugHit()
+{
+    if (!player || !game_state)
+    {
+        SDL_Log("No hit to queue: there is no player or game state");
+        return;
+    }
+    // The state's (g_PlayerPendingHit, Player_AttackStrength), which the next frame starts from
+    game_state->transient.combat.pending_hit = {0x80, DEBUG_HIT_STRENGTH};
+    SDL_Log("Queued a contact hit of strength 0x%04X for the player (taken at the next frame's :42, unless the hurt timer runs)",
+            DEBUG_HIT_STRENGTH);
+}
+
 // A flag as the logs show it: its id, and its name if it has one
 static std::string FlagLabel(uint16_t flag)
 {
@@ -1058,6 +1759,80 @@ static void DumpGameState()
                 clears ? "clear" : "don't clear", clears ? "true" : "false",
                 clears ? "" : "; the stray blocks the game can then show aren't reproduced");
     }
+    if (player)
+    {
+        // Not the state's: the player's (g_ControllerPlayback, g_InputPlaybackAddr)
+        SDL_Log("Controller playback: %s", player->session.GetPlayer().GetPlayback().Describe().c_str());
+        // The cutscene running, if one is, and the placeholder's answer (the Y key)
+        const std::string running = player->session.DescribeCutscene();
+        SDL_Log("Cutscene: %s; Yes/No questions answered %s", running.empty() ? "none running" : running.c_str(),
+                player->session.GetCutsceneAnswerYes() ? "Yes" : "No");
+    }
+}
+
+// F2: stop the controller playback (the way out of a lock nothing releases); F3 and Shift+F3: start
+// the next or previous of the table's sequences (a debugging choice)
+static std::size_t debug_sequence = 0;
+static bool debug_sequence_started = false;
+
+// F1 (and the touch pad's Debug): the game's debug menu (misc/debugmenu.asm), which the game opens
+// only from a talk with pad 2's Down held in its debug mode: at the next frame's :31, if a talk
+// could start there (RoomSession::RequestDebugMenu logs a refusal)
+static void OpenDebugMenu()
+{
+    if (!player)
+    {
+        SDL_Log("No debug menu: there is no player");
+        return;
+    }
+    if (player->session.RequestDebugMenu())
+    {
+        SDL_Log("The debug menu: asked for, it opens at the next frame if a talk could start there");
+    }
+}
+
+static void StopPlayback()
+{
+    if (!player)
+    {
+        SDL_Log("No playback to stop: there is no player");
+        return;
+    }
+    ControllerPlayback& playback = player->session.GetPlayback();
+    if (!playback.Active())
+    {
+        SDL_Log("Controller playback: off already");
+        return;
+    }
+    playback.Stop({ControllerPlayback::Owner::Kind::DEBUG});
+}
+
+static void StepPlayback(int step)
+{
+    if (!player)
+    {
+        SDL_Log("No playback to start: there is no player");
+        return;
+    }
+    ControllerPlayback& playback = player->session.GetPlayback();
+    const std::size_t count = playback.Count();
+    if (count == 0)
+    {
+        SDL_Log("No playback to start: the table has no sequences");
+        return;
+    }
+    // The first press starts sequence 0 (or the last, going back); then on round the table
+    if (!debug_sequence_started)
+    {
+        debug_sequence = step > 0 ? 0 : count - 1;
+        debug_sequence_started = true;
+    }
+    else
+    {
+        debug_sequence = (debug_sequence % count + (step > 0 ? 1 : count - 1)) % count;
+    }
+    playback.Start(debug_sequence, {ControllerPlayback::Owner::Kind::DEBUG});
+    SDL_Log("Controller playback: %s", playback.Describe().c_str());
 }
 
 // The flags that choose which of room's story variants shows: those of the room transitions from its
@@ -1206,6 +1981,26 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
             rom_provider->Change();
             return SDL_APP_CONTINUE;
         }
+        // Y: the cutscene dialogue placeholder answers Yes / No (also during a cutscene, before its
+        // question), logging it and the cutscene running
+        if (event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_Y && !event->key.repeat &&
+            !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)))
+        {
+            cutscene_answer_yes = !cutscene_answer_yes;
+            if (player)
+            {
+                player->session.SetCutsceneAnswerYes(cutscene_answer_yes);
+                const std::string running = player->session.DescribeCutscene();
+                if (!running.empty())
+                {
+                    SDL_Log("Running: %s", running.c_str());
+                }
+            }
+            else
+            {
+                SDL_Log("Cutscene dialogue placeholder: Yes/No questions now answered %s (debug)", cutscene_answer_yes ? "Yes" : "No");
+            }
+        }
         // While the game is stopped (a room change, an effect, the menu), the room viewer's keys are
         // ignored; the key still goes to the keyboard below, so the joypad reads it as held or not
         const bool busy = player && player->session.IsBusy();
@@ -1230,6 +2025,11 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                         SDL_Log("No effect preview: the effects play in the player's game, and there is no player");
                     }
                 }
+                // Shift+F3: start the previous sequence of the controller playback's table
+                else if (key == SDL_SCANCODE_F3 && !event->key.repeat)
+                {
+                    StepPlayback(-1);
+                }
                 // Shift+G: take gold (RemoveGold: none if there isn't that much)
                 else if (key == SDL_SCANCODE_G && HasGameState("gold to take"))
                 {
@@ -1242,6 +2042,11 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                     GameRules::GainLifeStock(*game_state);
                     LogHealth();
                 }
+                // Shift+E: no EkeEke (a faint then ends in game over)
+                else if (key == SDL_SCANCODE_E && !event->key.repeat)
+                {
+                    SetDebugEkeEke(0);
+                }
             }
             else
             {
@@ -1251,7 +2056,8 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                 // (the arrow keys walk the player: see SDL_AppIterate), M hides or draws the tile
                 // swaps' sources the original never shows. The game state: D logs it, 6
                 // and 7 choose a flag the room reads and 8 toggles it, 9 gives every item, 0 fills
-                // or empties the sword's charge, G gives gold and H heals (Shift: see above).
+                // or empties the sword's charge, G gives gold and H heals (Shift: see above), P
+                // steps through the ailments.
                 switch (key)
                 {
                 case SDL_SCANCODE_D:
@@ -1305,6 +2111,54 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
                     if (!event->key.repeat)
                     {
                         ToggleViewMasking();
+                    }
+                    break;
+                case SDL_SCANCODE_K:
+                    if (!event->key.repeat)
+                    {
+                        ToggleNoPlayerDamage();
+                    }
+                    break;
+                case SDL_SCANCODE_J:
+                    if (!event->key.repeat)
+                    {
+                        QueueDebugHit();
+                    }
+                    break;
+                case SDL_SCANCODE_L:
+                    if (!event->key.repeat)
+                    {
+                        DebugFaint();
+                    }
+                    break;
+                case SDL_SCANCODE_E:
+                    if (!event->key.repeat)
+                    {
+                        SetDebugEkeEke(DEBUG_EKEEKE);
+                    }
+                    break;
+                case SDL_SCANCODE_P:
+                    if (!event->key.repeat)
+                    {
+                        CycleDebugStatus();
+                    }
+                    break;
+                case SDL_SCANCODE_F1:
+                    if (!event->key.repeat)
+                    {
+                        OpenDebugMenu();
+                    }
+                    break;
+                case SDL_SCANCODE_F2:
+                    if (!event->key.repeat)
+                    {
+                        StopPlayback();
+                    }
+                    break;
+                case SDL_SCANCODE_F3:
+                    if (!event->key.repeat)
+                    {
+                        StepPlayback(1);
                     }
                     break;
                 case SDL_SCANCODE_PAGEUP:
@@ -1374,11 +2228,11 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 #ifndef __EMSCRIPTEN__
     ExportArchiveIfChosen();
 #endif
-    if (graphics->UpdateView() && hud && fps && dialogue)
+    if (graphics->UpdateView() && hud && fps && dialogue_box)
     {
-        LayOutUi(*hud, *fps, *dialogue);
+        LayOutUi(*hud, *fps, *dialogue_box);
     }
-    if (!dialogue)
+    if (!dialogue_box)
     {
         // No ROM yet: no room to change and no player, so the touch controls do nothing (rather
         // than all being carried out at once when one is loaded, in the frame it loads). Buttons
@@ -1392,7 +2246,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     {
         return result;
     }
-    if (!dialogue)
+    if (!dialogue_box)
     {
         graphics->Render(drawables);
         return SDL_APP_CONTINUE;
@@ -1417,7 +2271,18 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     // menu, an effect, a room change: see ChangeRoom), rather than all carried out at once after
     while (const auto command = VirtualPad::TakeCommand())
     {
-        ChangeRoom(*command == VirtualPad::Command::PREVIOUS_ROOM ? -1 : 1);
+        if (*command == VirtualPad::Command::STOP_PLAYBACK)
+        {
+            StopPlayback();
+        }
+        else if (*command == VirtualPad::Command::DEBUG_MENU)
+        {
+            OpenDebugMenu();
+        }
+        else
+        {
+            ChangeRoom(*command == VirtualPad::Command::PREVIOUS_ROOM ? -1 : 1);
+        }
     }
     if (player && room_view)
     {
@@ -1440,11 +2305,14 @@ SDL_AppResult SDL_AppIterate(void *appstate)
                                    (touch_buttons & VirtualPad::TEXT) || (!inventory && pad.start);
             const bool text_pressed = text_held && !text_was_held;
             text_was_held = text_held;
-            if (text_pressed && dialogue->IsIdle() && !session.IsBusy())
+            // (Nor part-way through a frame, nor while an action's text shows: the action's frames
+            // are the session's)
+            const bool mid_frame = session.IsBusy() || session.IsMidFrame() || action_text.Showing();
+            if (text_pressed && dialogue_box->IsIdle() && !mid_frame)
             {
-                QueueDemoScript(*dialogue, *game_assets);
+                QueueDemoScript(*dialogue_box, *game_assets);
             }
-            const bool reading = !dialogue->IsIdle() && !session.IsBusy();
+            const bool reading = !dialogue_box->IsIdle() && !mid_frame;
             // While the menu shows, the joypad is its; the session's frames only count. Once it has
             // closed, the room fades in.
             if (session.InMenu())
@@ -1458,11 +2326,13 @@ SDL_AppResult SDL_AppIterate(void *appstate)
                 }
                 if (!inventory->IsOpen())
                 {
+                    bool post_use = false;
                     if (const auto result = inventory->TakeResult())
                     {
                         ApplyMenuClose(*result);
+                        post_use = result->post_use;
                     }
-                    session.CloseMenu();
+                    session.CloseMenu(post_use);
                 }
                 pad = {};
             }
@@ -1481,6 +2351,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
                 }
                 ApplySessionEvents(*room_view, session, audio.get());
             }
+            PlayFridaySounds(session, audio.get());
         }
         if (!menu_shown())
         {
@@ -1497,6 +2368,22 @@ SDL_AppResult SDL_AppIterate(void *appstate)
             ++game_state->play_frames;
         }
     });
+    // Game over's wait has ended (RoomSession::IsGameOver): the game clears its RAM (g_RNG 0) and
+    // reloads the last save (RestartFromSave). There is no save system yet, so every slot is blank,
+    // and a blank slot starts a new game: a new session from the same ROM, its random numbers from 0
+    if (player && player->session.IsGameOver() && !game_path.empty())
+    {
+        SDL_Log("game over: no save system, new game");
+        try
+        {
+            Init(game_path);
+        }
+        catch (const std::exception& e)
+        {
+            ShowError(std::string("The new game after game over failed: ") + e.what());
+            return SDL_APP_FAILURE;
+        }
+    }
     if (menu_shown())
     {
         graphics->Render({inventory, hud, fps});
@@ -1506,12 +2393,18 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     {
         ShowSprites(*room_view, *player);
     }
+    if (room_view)
+    {
+        // The textbox's sprite mask, while the box is up: no sprite on its lines (Friday's, the
+        // player's and the room's alike), as the game's masking sprites hide them
+        room_view->SetSpriteMaskTop(dialogue_box->GetSpriteMaskTop(RoomSession::GAME_SCREEN_HEIGHT));
+    }
     // Without a player, the demo dialogue goes round and round, a second apart (with one, the game
     // waits for the text, and only for the text: see ProcessTicks)
-    if (!player && dialogue->IsIdle())
+    if (!player && dialogue_box->IsIdle())
     {
-        dialogue->Sleep(60);
-        QueueDemoScript(*dialogue, *game_assets);
+        dialogue_box->Sleep(60);
+        QueueDemoScript(*dialogue_box, *game_assets);
     }
     graphics->Render(drawables);
 
@@ -1527,7 +2420,8 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     room_view.reset();
     player.reset();
     game_state.reset();
-    dialogue.reset();
+    action_text.SetBox(nullptr);
+    dialogue_box.reset();
     audio.reset();
     inventory.reset();
     hud.reset();

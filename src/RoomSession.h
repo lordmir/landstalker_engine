@@ -1,17 +1,31 @@
 #ifndef _ROOM_SESSION_H_
 #define _ROOM_SESSION_H_
 
+#include "ActionSequence.h"
+#include "DebugMenu.h"
 #include "EntityBehaviours.h"
 #include "GameRandom.h"
+#include "MusicClock.h"
 #include "PhysicsRules.h"
+#include "PlaybackGuard.h"
 #include "Player.h"
+#include "PlayerActions.h"
 #include "VisualEffect.h"
+#include "ControllerEntropy.h"
+#include "EquipmentRules.h"
+#include "combat/EnemyDamage.h"
+#include "combat/Faint.h"
+#include "combat/Quake.h"
+#include "combat/PlayerDamage.h"
+#include "combat/Status.h"
+#include "friday/Friday.h"
 #include "RoomEntities.h"
 #include "RoomGraphics.h"
 #include "RoomTransitions.h"
 #include "PaletteAnimator.h"
 #include "SpriteGraphics.h"
 #include "TileAnimator.h"
+#include "items/ItemUseRunner.h"
 #include "rooms/RoomActions.h"
 #include "script/ScriptHost.h"
 #include "state/GameState.h"
@@ -23,6 +37,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The player in a room, with the room's entities (see RoomEntities) and its tiles and colours
@@ -43,14 +58,25 @@
 // The room's entities stand, fall, walk, carry what stands on them and get in the player's way as
 // the game's sprites do (see SpriteCollision), running their behaviour scripts (see
 // EntityBehaviours: so far their moves and turns): each game frame runs the game's steps for the
-// player and the sprites in GameLoop's order (gameloop.asm), and records the player's contact hit
-// without applying it (Events::pending_hit).
+// player and the sprites in GameLoop's order (gameloop.asm). The player's hits (contact, the damage
+// floors) are kept as the game state's pending hit until ProcessPlayerDamage takes it at :42 (see
+// SetPlayerDamage): the damage, the recoil, the hurt timer and its flicker.
 //
 // The game's state (GameState), if it has one, decides which entities show (RoomEntities::Spawn
 // and ApplyFlagTables), which music each room starts (LoadRoomMusic: Events::music), and whether
 // the menu may open; and
 // each room the game loads does its bookkeeping (GameRules::OnRoomLoad). The session shares the
 // state with its owner (main), which changes it between frames.
+namespace cutscene
+{
+class Runner;
+class PlaceholderCutsceneDialogue;
+}
+namespace Landstalker::Cutscenes
+{
+struct CutsceneSet;
+}
+
 class RoomSession
 {
 public:
@@ -66,9 +92,11 @@ public:
     // A room change goes to the story's variant of the room it leads to, by transitions (copied,
     // AssetSource::GetRoomTransitions: see ResolveStoryRoom) and the state's flags: with none, or
     // no state, to the room itself.
-    // The Goddess Statue's floor heals the player by physics' statue rules.
-    RoomSession(RoomLoader loader, const PhysicsRules& physics, const RoomMusic& music, RoomEntities::Data entities = {},
-                std::shared_ptr<GameState> state = nullptr, RoomTransitions transitions = {});
+    // The Goddess Statue's floor heals the player by physics' statue rules. The buttons played for
+    // the player (Player::GetPlayback: the doors' walks...) are playback's (copied, the release's
+    // AssetSource::GetInputPlaybackRules).
+    RoomSession(RoomLoader loader, const PhysicsRules& physics, const InputPlaybackRules& playback, const RoomMusic& music,
+                RoomEntities::Data entities = {}, std::shared_ptr<GameState> state = nullptr, RoomTransitions transitions = {});
 
     // How a room is entered from outside the game: as the game loads one (GAME: LoadRoom_0's
     // bookkeeping, GameRules::OnRoomLoad, on the state); or browsing to it for debugging (DEBUG:
@@ -121,13 +149,18 @@ public:
         std::vector<uint8_t> tile_swaps;
         bool tiles_changed = false;  // An animation of the room's tiles moved on: see GetTileFrames
         bool palette_changed = false; // A colour of the room's palette changed: see GetPalette
+        // The player's palette line (2) changed under a script's flash: see GetPlayerPaletteFx
+        bool player_palette_changed = false;
         // The room to go to couldn't be loaded (why): the player is in no room now
         std::optional<std::string> error;
-        // The player touched a hostile sprite this frame, or stands on one, or one stands on them
-        // (g_PlayerPendingHit with Player_AttackStrength, which the game's ProcessPlayerDamage takes
-        // in the same frame): the last hit's strength and sprite (GetBodies' index). Recorded, not
-        // applied: nothing hurts the player yet.
+        // The player's hit pending at :42, where the game's ProcessPlayerDamage takes it
+        // (g_PlayerPendingHit with Player_AttackStrength): queued as they touched a hostile sprite,
+        // stood on one, or one stood on them, or by a damage floor, this frame or before, the last
+        // hit's strength and sprite (GetBodies' index), as it was before ProcessPlayerDamage
         std::optional<PendingHit> pending_hit;
+        // What ProcessPlayerDamage did at :42 (see SetPlayerDamage), if it ran: none without a
+        // state or the rules
+        std::optional<combat::PlayerDamageOutcome> player_damage;
         // The floor started a room change this frame (Player::BeginTick): the rest of the game's
         // frame waits for the new room, the story's variant of the one the floor leads to, and
         // original says which that was (see ResolveStoryRoom)
@@ -143,6 +176,38 @@ public:
         // the Life Stock's beeps hold up (its alarm, in the game's debug mode only) starts it on a
         // later tick.
         std::optional<uint8_t> music;
+        // The sound commands an action sent part-way through the game (a chest's jingle, then
+        // RestoreBGM's g_BGM again), in order, each as the game's trap #0 sends it: a track as
+        // music, an effect as a sound (Audio::PlayCommand). The room's music (GetMusic) is
+        // unchanged.
+        std::vector<uint8_t> action_sounds;
+        // The texts the action button's sequence printed this tick (see SetTextHost)
+        std::vector<TextRequest> texts;
+        // The action button started a sequence this tick (a chest, a talk): the game stops for it
+        bool action_started = false;
+        // A shop's door event was checked this tick, its gates passed or not ("OnLeave", "OnSteal",
+        // "OnEnter": CheckShopExit's and CheckShopEnter's room and facing tests passed)
+        std::optional<std::string> shop_event;
+        // What the collapse (LoadPlayerSpecialAnimation, :45: see SetFaintRules) did this tick, if
+        // it ran: the count stepped, a pose, or its end's branch
+        std::optional<combat::CollapseOutcome::Kind> collapse;
+        // The revive's end (EkeEkeHealthRecover): the health it gave
+        std::optional<uint16_t> revived;
+        // Game over's wait ended this tick (IsGameOver)
+        bool game_over = false;
+        // What :48's UpdatePlayerStatusEffects did this tick, if it ran (see SetStatusRules)
+        std::optional<combat::StatusOutcome> status;
+        // A cutscene action started this tick (its id: see SetCutscenes), and one ended (its id, and
+        // whether it abandoned the script that started it)
+        std::optional<uint16_t> cutscene_started;
+        std::optional<std::pair<uint16_t, bool>> cutscene_ended;
+        // (CB7) What :33's HandleAttack and :34's ProcessDeadEnemies did, if they ran (see
+        // SetEnemyDamage)
+        std::optional<combat::AttackOutcome> attack;
+        std::optional<combat::DeathOutcome> deaths;
+        // (CB10) The entities' sheets or palettes changed this tick (enemy AI spawned a sprite,
+        // or loaded a projectile's colours): give the view GetEntities()' sheets and palettes again
+        bool sprites_changed = false;
     };
     const Events& GetEvents() const;
 
@@ -156,7 +221,17 @@ public:
     // The room's palette line as the screen shows it now (its palette animations'), undarkened:
     // its own colours as it is entered or loaded
     const std::array<uint16_t, 16>& GetPalette() const;
-    // How dark the room should be shown (see RoomView::SetColourState): 0 but in a fade
+    // The player's palette line (Nigel's, line 2) as a script's flash leaves it, base being the
+    // player's own colours: the church cure's CurePaletteEffect (script_visualfx.asm: lines 0 and 2
+    // brighter in two ramps of 8 steps, then back down to the saved palette). None while no flash
+    // runs. Line 0 is GetPalette's.
+    std::optional<std::array<uint16_t, 16>> GetPlayerPaletteFx(const std::array<uint16_t, 16>& base) const;
+    // The flash's colours of a line: base after steps of CurePaletteEffect's 24 (_palAdd ($0,$1,$2)
+    // 8 times, _palAdd ($2,$1,$1) 8 times, _palSubToSaved ($2,$2,$2) bounded by base 8 times), on
+    // colours 1-14
+    static std::array<uint16_t, 16> CurePaletteColours(const std::array<uint16_t, 16>& base, int steps);
+    // How dark the room should be shown (see RoomView::SetColourState): 0 but in a fade; below 0,
+    // how much whiter (a cutscene's white fades)
     int GetDarkness() const;
     // The visual effect showing (a warp's, or one PlayEffect started), if Active: what it does to
     // the colours, and what it draws
@@ -169,8 +244,58 @@ public:
     // Whether the game is part-way through a frame that reached a Goddess Statue below full health
     // (StartStatueHeal): stopped for its effect, or the rest of the frame still to run
     bool IsStatueHealing() const { return pause == Pause::STATUE || resume == Pause::STATUE; }
+    // Whether the next tick is RestorePalette0's VBlank (the last frame's :58 after a poison
+    // flash): a frame of the game's with no game code, the flash's frame's second VBlank
+    bool IsRestoringPalette0() const { return !steps.empty() && steps.front().kind == Step::Kind::PALETTE0; }
+    // Whether the game is part-way through a frame: stopped for the statue's effect or an action
+    // (a chest, a talk), or the rest of the statue's frame still to run. Nothing else (a text of
+    // the engine's own) should take the frames meanwhile.
+    bool IsMidFrame() const
+    {
+        return IsStatueHealing() || pause == Pause::ACTION || pause == Pause::DEBUG_MENU || pause == Pause::CUTSCENE;
+    }
+
+    // The game's debug menu (DebugMenu, its data state/debug_menu.yaml's: null, none), which the
+    // engine opens on a key of its own (F1, the virtual pad's command): the game's way in, talking
+    // with pad 2's Down held in its debug mode, is never taken (no release's header has it).
+    void SetDebugMenu(std::shared_ptr<const DebugMenuData> menu) { debug_menu_data = std::move(menu); }
+    // Ask for the menu: it opens at the next frame's :31, where a talk could start (no carry, no
+    // swing, the action button's latch clear, not climbing or in the air, no controller playback,
+    // no lock), and stops the game there until it closes, the rest of that frame then run (from
+    // :32). Refused (false, and logged) now if the game is stopped (a room change, the menu, a text,
+    // an effect) or there's no menu; refused (logged) at :31 if a talk couldn't start there. The
+    // menu reads the live pad; its text goes to the text host (TextRequest::Kind::DEBUG, the main
+    // strings), its sounds to Events::action_sounds; MAP warps as MapMenuEnter (original_room the
+    // map's room, the current room its story variant, the player on its cell, sub-positions kept,
+    // then LoadRoom_0's full bookkeeping: no door sound, no shop welcome), FLAG clears the flags'
+    // first bytes and sets the option's, then reloads the room (FlagMenuEnter).
+    bool RequestDebugMenu();
+    bool InDebugMenu() const { return debug_menu.has_value(); }
+    const DebugMenu* GetDebugMenu() const { return debug_menu ? &*debug_menu : nullptr; }
+    // The action button (ProcessActionButton, GameLoop's :31): its latch, and what it is doing
+    const PlayerActions& GetActions() const { return actions; }
+    // The textbox the actions' texts show in (main's DialogueBox, the tests' HeadlessText), or none:
+    // a text then takes a frame. Not owned.
+    void SetTextHost(ActionTextHost* host) { text_host = host; }
+    // The sound driver as the actions wait for it (RestoreBGM), moved on a frame at each tick's
+    // end, or none: a wait then takes a frame. Not owned.
+    void SetMusicClock(MusicClock* clock) { music_clock = clock; }
+    // The dialogue scripts (the archive's dialogue/: Landstalker::Dialogue::DialogueData), GainItem's
+    // strings (dialogue::MakeGainItemRules) and the special characters' voices (by character id,
+    // AssetSource::GetTalkSoundEffect), which the talks, the signs, the shops and the lifts outside a
+    // shop run (RoomDialogue.cpp: a dialogue::ScriptRunner in the action's frames, its set pieces the
+    // no-money darkening and the fades); and the textbox they print in (main's DialogueBox's
+    // printer, a test's TextPrinter: not owned), running told true as a script starts and false as
+    // it ends (the box then doesn't run its own frames). Without either, or for a script the
+    // capability check refuses (the church's cure flash, the island map, the Spell Book, saving),
+    // the action's placeholder text, logged.
+    void SetDialogue(std::shared_ptr<const Landstalker::Dialogue::DialogueData> data, dialogue::GainItemRules gain_item,
+                     std::function<uint8_t(uint16_t)> special_sfx);
+    void SetScriptText(dialogue::ScriptText* text, std::function<void(bool running)> running = {});
     bool IsChangingRoom() const;
     const Player& GetPlayer() const;
+    // The player's controller playback, to start, lock or stop (the debug keys, a test's set-up)
+    ControllerPlayback& GetPlayback() { return player.GetPlayback(); }
     // The room's entities: their sprites and their own palettes (RoomEntities::GetPalettes), set
     // as the room is entered or loaded
     const RoomEntities& GetEntities() const;
@@ -197,6 +322,10 @@ public:
         RoomAct::Report report;
     };
     const RoomActionLoad& GetRoomActionLoad() const { return room_action_load; }
+    // The controller playback's softlock guard (PlaybackGuard: the engine's, not the game's): off
+    // by default, as the tests run the game; on in play. Its messages go to the entities' log.
+    void SetPlaybackGuard(bool on) { guard.SetEnabled(on); }
+    bool IsPlaybackGuarded() const { return guard.IsEnabled(); }
     // For debugging: no entity's script runs (the rest of each frame does)
     void SetBehavioursFrozen(bool frozen) { behaviours.SetFrozen(frozen); }
     bool AreBehavioursFrozen() const { return behaviours.IsFrozen(); }
@@ -210,6 +339,22 @@ public:
         SpritePaletteRef palette;
         PixelPosition anchor; // In the room's layer image pixels (GetEntityAnchor)
         bool high_priority = true;
+        // The player's status icon over them (BuildVdpSpriteEntry's _chkStatusIcon: in front of
+        // them, in their palette and priority, its top left StatusRules::icon_left and icon_up from
+        // the anchor), as the frame VRAM's $A280 holds (an index among the status icon's frames,
+        // combat::StatusIconSheetIndex); none for an entity, or with no ailment the icon shows, the
+        // player not drawn this frame, or no frame loaded yet (what VRAM held there isn't kept)
+        std::optional<std::size_t> status_icon;
+        // (CB10) The player's burn (BuildVdpSpriteEntry's _chkHitOverlay: IF_HURT with a hit effect
+        // bit, RF_HIT_MAGIC, set): drawn instead of them, the tiles VRAM's $9880 holds
+        // (GameState's combat.effect_tiles.x9880, a sword's effect), this frame (0 or 1: the
+        // VBlank count's low bit, +$18 tiles) of them, in RoomEntities::GetBurnPalette's colours
+        // (palette line 1); none for an entity, or with no burn or nothing loaded there
+        // (CB11) An entity's too: its overlay from the tiles VRAM's $F180 holds
+        // (effect_tiles.f180: LoadMagicSwordGfx's, a cutscene's), in the player's palette (line 2)
+        std::optional<std::size_t> burn_frame;
+        // (CB11) Which tiles burn_frame's are (x9880's for the player, f180's for an entity)
+        GameState::Transient::Combat::EffectTiles overlay_tiles = GameState::Transient::Combat::EffectTiles::NONE;
     };
     // The sprites to show, the one in front first, as the game lists and orders them each frame
     // (LoadSprites, spriterender.asm: ProjectAllSprites, then SortSpritesByDepth): the player, then
@@ -291,10 +436,9 @@ public:
     void PlayEffect(VisualEffect::Id id, int frames = 0);
 
     // Whether Start would open the menu now (CheckForMenuOpen's tests): in a room, the game not
-    // stopped, and the state's menu not locked (LPA_NO_MENU in g_LockPlayerActions:
-    // GameState::Transient::menu_locked). Not done yet, as nothing sets them: the game also won't
-    // while the player swings their sword (g_SwordSwingFrame), or while a lift is under way
-    // (g_CarryPhase other than 0 or $17).
+    // stopped, the state's menu not locked (LPA_NO_MENU in g_LockPlayerActions:
+    // GameState::Transient::menu_locked), no sword swing under way (g_SwordSwingFrame) and no lift
+    // (g_CarryPhase 0, or the carry's held: ActionRules::Carry), which PlayerActions keeps.
     bool CanOpenMenu() const;
     // Whether the menu shows: the game stopped for it, the screen faded out, until CloseMenu. The
     // joypad is the menu's meanwhile (InventoryModel::Tick), and this session's ticks only count.
@@ -306,7 +450,186 @@ public:
     // The game reloads the room as the menu closes (_cmReload, inventorymenu.asm:148-157: LoadRoom):
     // its map is loaded again, with the swaps its flags apply (ReloadRoomMap), so a swap a
     // behaviour script made is lost unless a flag now applies it; its entities stay as they were.
-    void CloseMenu();
+    //
+    // The close goes on as _cmReload does after LoadRoom: InitRoomDisplayAndFadeIn (FADE_IN), then
+    // LoadMagicSwordGfx (a frame, two with a sword worn as it closes: FlushDMACopyQueue, and with a
+    // sword its graphics' decompression and a second flush), then RunItemPostUse: with post_use
+    // (the menu's MenuResult::post_use) the item's Post pass (items/ItemUseRunner.h) on the frozen
+    // frames of the reloaded room (nothing else moves; its waits are frames, its sounds and tile
+    // swaps the frames' events) - and only then the rest of the frame, with no buttons.
+    void CloseMenu(bool post_use = false);
+    // The item use the post-use pass runs from (null: none)
+    void SetItemUse(std::shared_ptr<const items::ItemUseProgram> program) { item_use = std::move(program); }
+
+    // Friday's overlay animation (friday/Friday.h), run at the end of every frame the session
+    // counts (OnTick's and Hold's, as the start of the game's WaitUntilVBlank runs it), on the
+    // state's GameState::Transient::friday by these rules (null, or no state: not run). Gated as the
+    // game's: not while the screen is blanked (from a fade out's last frame, or the menu's close
+    // reloading the room, to a fade in's first frame: IsScreenBlanked) nor while the menu shows.
+    void SetFridayRules(const FridayRules* rules) { friday_rules = rules; }
+    // The player side of combat (combat/PlayerDamage.h), run at :42 on the state (none, or no
+    // state: the hit is only recorded, Events::pending_hit): ProcessPlayerDamage by these rules, the
+    // defence the armour worn gives (equipment.yaml's, GameRules::PlayerDefence), and the damage
+    // pose. The damage floors queue their hits whatever is set (Player::BeginTick).
+    void SetPlayerDamage(std::shared_ptr<const combat::PlayerDamageRules> rules, std::shared_ptr<const EquipmentRules> equipment);
+    // The engine's "no player damage" (not the game's): the hits are taken as the game's, their
+    // random numbers drawn, the recoil, the hurt timer and its flicker run, but no health is lost
+    // (so no death). Off as a session starts (every test); main turns it on for play until a death
+    // can return to a save, with a debug key.
+    void SetPlayerDamageOff(bool off) { player_damage_off = off; }
+    bool IsPlayerDamageOff() const { return player_damage_off; }
+    // The player's collapse and what ends it (combat/Faint.h), run at :45 on the state with the
+    // damage rules (none, or no state: g_PlayerAnimation stays as PlayerDeath left it, logged once).
+    // While g_PlayerAnimation isn't 0 the frame reads no buttons (Player::SetInputLocked). Its end:
+    // - the stall (the flag) steps the count back, each frame;
+    // - Fahl's duel's actions (CSA_0032, CSA_0033) aren't run: logged, the count as the code leaves it;
+    // - the Massan rescue: the fade out (21 frames, blanked after), g_PlayerAnimation cleared, the
+    //   rescue's room (no story variant: LoadRoom_0 with g_CurrentRoom written) and g_OriginalRoom,
+    //   the player on its cell (sub-positions kept), hidden (IF_NO_DRAW), facing its way, the room
+    //   loaded (LOAD), Friday's states and the rescue's lock (owner DEATH), the fade in, then the
+    //   rest of the frame (from :46) in the next tick. The lock is CSA_001D's to release, which the
+    //   engine doesn't run: logged (F2 stops it);
+    // - the revive (an EkeEke carried): one used (CheckAndConsumeItem), then the game stopped for
+    //   Friday's flight (combat::ReviveWait: Sleep's VBlanks, then until she perches, each a tick,
+    //   her animation stepped at each), then the idle pose, the sprites listed (LoadSprites), the
+    //   heal (the item use module's ekeeke_heal helper), g_PlayerAnimation 0, the hurt timer, and
+    //   the rest of that frame (from :46) in the same tick;
+    // - game over (none carried): the rest of the frame isn't run; the sound command (trap #0's
+    //   byte: Events::action_sounds), FadeToBlack (7 steps of 2 frames), Sleep(wait) (wait + 1
+    //   frames, black), then IsGameOver: what follows (the RAM cleared, g_RNG 0, the save's reload)
+    //   is the session's owner's (a new session: main.cpp's new game, as no save exists).
+    void SetFaintRules(std::shared_ptr<const combat::FaintRules> rules) { faint_rules = std::move(rules); }
+    // (CB7) The enemies' side of combat (combat/EnemyDamage.h), on the state: :33's HandleAttack
+    // (the player's sweep: the clink, the damage, the hitstun and knockback script, MarkEnemyDead),
+    // :34's ProcessDeadEnemies (the duel, the Sacred Trees, the respawn of the permanent ones, the
+    // drops, the Mummy 3's revive), and the entities' EB_Loot ($2D Loot) and EB_ThrownObject hits.
+    // None (or no state): no enemy takes damage, the conditions on an entity's health can't be read.
+    void SetEnemyDamage(std::shared_ptr<const combat::EnemyDamageRules> rules);
+    // What each frame that reads the pad adds to the random numbers (ControllerEntropy, combat.yaml's
+    // controller_read): the joypad's buttons as the session got them (OnTick, the second pad
+    // absent), with d6's high byte as the last frame's LoadSprites left it: by the room's entities
+    // before the end of the list (the game's at most 15, the loop's bound past them). None: no
+    // entropy (the engine's tests that don't read it).
+    void SetControllerEntropy(std::optional<ControllerEntropy> entropy) { controller_entropy = entropy; }
+    // The player's status effects (combat/Status.h), run on the state with the damage rules (none, or
+    // no state or damage rules: no ailment runs, logged once if one is set): :48's
+    // UpdatePlayerStatusEffects after the tiles animate (the poison's hits on walking steps, a death
+    // from one through PlayerDeath, the flash of the room's line, which the next tick's start puts
+    // back: RestorePalette0, :58; the paralysis' timer; the Healing Boots), the status icon's count
+    // and frame at each LoadSprites (and the room loads': their counts cleared, InitPlayerForRoom),
+    // and the pad's hold while paralysed or confused (Player::SetStatusInput)
+    void SetStatusRules(std::shared_ptr<const combat::StatusRules> rules) { status_rules = std::move(rules); }
+    // (CB10) What enemy AI's spawns and teleports run by (combat.yaml's spawn, teleport, contact
+    // and sword_effect, the projectiles' palettes): without them, SpawnProjectile and
+    // TeleportBesidePlayer are refused (the routine's tick fails, logged) and no step burns
+    void SetSpawnRules(std::shared_ptr<const combat::SpawnRules> rules);
+    const combat::SpawnRules* GetSpawnRules() const { return spawn_rules.get(); }
+    // (CB11) What the Gaia Sword's quake runs by (combat.yaml's quake): without them a quake that
+    // would run GaiaEffect doesn't (said once)
+    void SetQuakeRules(std::shared_ptr<const combat::QuakeRules> rules) { quake_rules = std::move(rules); }
+    // (CB11) GaiaEffect's debris while it shows (RunQuakeEffect's pieces: the VDP's coordinates,
+    // the screen's top left at 128, 128), none else; the planes' scroll the shake adds
+    const combat::QuakeDebris* GetQuakeDebris() const { return gaia && gaia->debris_shown ? &gaia->debris : nullptr; }
+    // (CB12B) and the bosses' ScreenShake (the SHAKE step's frame: its nudge, or 0)
+    int GetPlaneShake() const
+    {
+        if (shake && spawn_rules)
+        {
+            return spawn_rules->screen_shake.Offset(shake->frame);
+        }
+        return gaia && gaia->debris_shown ? gaia->debris.GetShake() : 0;
+    }
+    // (CB12B) A boss's ScreenShake is showing (the SHAKE step)
+    bool ShakeRunning() const { return shake.has_value(); }
+    // (CB11) GaiaEffect's set piece is running (the QUAKE step)
+    bool QuakeRunning() const { return gaia.has_value(); }
+    // (CB11) The sprite table entries the last LoadSprites filled from 16 (RunQuakeEffect's search)
+    std::size_t GetVdpEntries() const { return vdp_entries; }
+    const combat::StatusRules* GetStatusRules() const { return status_rules.get(); }
+    // AddStatusEffect of the bit (g_PlayerStatus' STATUS_*) now, between frames: the ring's ward, the
+    // sound (returned, the caller's to play), the counters. Without a state or the status rules,
+    // nothing (logged). The engine's debug key and item use run it.
+    std::optional<uint8_t> InflictStatus(uint8_t bit);
+    // The engine's debug key: the next ailment of poison, confusion, paralysis and curse (the first
+    // after the lowest one set, none after the curse), each set cleared (ClearPlayerStatus) and the
+    // next one added (AddStatusEffect: a ring's ward refuses it, as the game's); a line saying what
+    // it did, and the sound
+    std::pair<std::string, std::optional<uint8_t>> CycleStatus();
+    // Game over's wait has ended: the session does nothing more (its ticks only count)
+    bool IsGameOver() const { return game_over; }
+    // The engine's debug key: PlayerDeath now, between frames (as a grab drain's, which runs it at
+    // :37): the hurt timer and the pending hit cleared, g_PlayerAnimation 1, the death's playback,
+    // g_PlayerStatus cleared; its sound returned (the caller plays it). Refused (none, logged)
+    // without a room, a state or the damage rules, or while the game is stopped.
+    std::optional<uint8_t> Faint();
+    // What the last frame's step did (stepped false if it didn't run): its tiles, its sounds (the
+    // spell's; trap #0 commands, which the session's events don't carry: play them after the
+    // frame's, Hold's frames too) and its colours
+    const friday::Frame& GetFridayFrame() const { return friday_frame; }
+    // Whether the game's screen is blanked (g_VDPReg10_HIntLine $8A18)
+    bool IsScreenBlanked() const { return blanked; }
+    // The room as item use sees it (g_CurrentRoom, the player's cell, floor and ground type, the
+    // sprites CheckForLifestock scans), its sounds this frame's events, its tile swaps the room's
+    items::ItemWorld& GetItemWorld()
+    {
+        item_world = RoomItemWorld(this);
+        return item_world;
+    }
+    // The post-use pass running, for the debug overlay ("Item049 Post step 3/5 wait"), or ""
+    std::string DescribeItemUse() const;
+    bool InItemPostUse() const;
+    // (Lua API 5) The item_use hook's functions (item, result: item.SUCCESS...), observe-only: the
+    // menu calls it as the item's menu part ends
+    void DispatchItemUse(uint8_t item, items::UseResult result);
+    // The runner of the item passes written in Lua, on this session's script host and world
+    items::ItemLuaFactory MakeItemLua();
+
+    // The cutscene actions (the archive's cutscenes/: AssetSource::GetCutscenes; null, none) that the
+    // entities' StartLoCutscene and StartHiCutscene start (cutscene::Runner: the cutscene design,
+    // §5). The game stops inside UpdateEntities at the entity that started one (Pause::CUTSCENE):
+    // its steps run up to their first wait in that frame, each wait a frozen frame (no game code but
+    // the VBlank side: Friday's step, the counter, the random numbers, the sound driver), the sprites
+    // drawn as the last LoadSprites listed them until a `redraw` lists them again; the steps after
+    // its last wait run in the frame it ends in, then the entity's script goes on (its record done)
+    // and the entities after it, or after an `abandon` the frame goes on at :38 (the record kept).
+    // Its dialogue is the placeholder's (cutscene::PlaceholderCutsceneDialogue: a box with the
+    // dialogue's id, every Yes/No answered No unless SetCutsceneAnswerYes; the dialogue's script not
+    // run), in the text host (SetTextHost) if there is one, else for SetCutsceneDialogueFrames each.
+    // A cutscene the engine can't run whole (a step, a field or a form of a step its world hasn't:
+    // the capability check, before anything of it runs) isn't started: the entity's script stops on
+    // the record (logged once), as for a command the engine doesn't run. A room it loads (`load_room`)
+    // is loaded as LoadRoom_0 loads it, with the engine's load frames (SetLoadFrames), and after
+    // the cutscene the frame goes on at :38 in the new room.
+    void SetCutscenes(std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet> set);
+    bool InCutscene() const { return pause == Pause::CUTSCENE; }
+    // The cutscene running, for the debug overlay ("Cutscene022 (CSA_0016) at Do[3]: dialogue, frame
+    // 12, for Room601's entity 2"), or ""
+    std::string DescribeCutscene() const;
+    // The cutscene running (its index), if one is
+    std::optional<uint16_t> GetCutsceneId() const;
+    // The placeholder's Yes/No answer (the debug key: logged, never saved), and its frames a box
+    // without a text host (at least 1)
+    void SetCutsceneAnswerYes(bool yes);
+    bool GetCutsceneAnswerYes() const;
+    void SetCutsceneDialogueFrames(int frames);
+    // Why cutscene id wouldn't run now (the capability check's reason), or "" if it would
+    std::string CutsceneMissing(uint16_t id) const;
+    // The same for a talk's (sign's) queued cutscene action and cutscene.start's: also a step a
+    // talk's action can't have (`self`, the caller's rotation or handover, a room load; from a sign,
+    // an abandon)
+    std::string TalkCutsceneMissing(uint16_t id, bool sign) const;
+    // A talk's queued cutscene action (_processPendingDialogue, PlayerActions' ACTION step): its
+    // run, or none (why: TalkCutsceneMissing's); abandoned is called once it ends in an abandon
+    // (queued: cutscene.start's, at the ACTION point)
+    ActionScripts::Run TalkCutscene(uint16_t id, bool sign, std::function<void()> abandoned, std::string& why, bool queued = false);
+    // Friday's sprite as the last tile load of her animation left VRAM ($FE00: LoadFridayTiles):
+    // the graphic (SpriteGfx099), its animation and frame (the sheet's), or none before any load
+    struct FridayPose
+    {
+        uint8_t graphic = 0;
+        SpritePose pose;
+    };
+    const std::optional<FridayPose>& GetFridayPose() const { return friday_pose; }
 private:
     // A step of a room change, which lasts some frames
     struct Step
@@ -322,6 +645,33 @@ private:
             MENU,        // The menu shows, until CloseMenu
             RESTORE,     // The room's own colours back after an effect, the game still stopped
             ALARM,       // The Life Stock's alarm as a room is entered (Enter), the screen black
+            SWORD_GFX,   // The menu's close: LoadMagicSwordGfx's frames
+            ITEM_POST_USE, // The menu's close: RunItemPostUse's pass, until it ends
+            ACTION,      // An action's frames (PlayerActions::Sequence), until it's over
+            DEBUG_MENU,  // The debug menu, until it closes
+            // A shop's door event (CheckShopExit or the Wholesaler's stairs before the fade out,
+            // CheckShopEnter after the fade in: PlayerActions::RunShopEvent), its sequence's frames
+            // within the room change; once over, the change goes on in the same frame
+            SHOP,
+            // The revive's wait (combat::ReviveWait), until Friday perches; then the rest of the
+            // frame the collapse stopped (from :46), in the same tick
+            REVIVE,
+            // Game over: FadeToBlack, then the Sleep, then IsGameOver
+            GAME_OVER_FADE,
+            GAME_OVER_SLEEP,
+            // A cutscene action's frames (cutscene::Runner), until it returns (RoomCutscenes.cpp)
+            CUTSCENE,
+            // RestorePalette0 (GameLoop's :58) after a frame that left g_Pal0Active's colour 0 not 0
+            // (the poison's flash): the room's line back, and its VBlank (FlushDMACopyQueue), a
+            // frame with no game code
+            PALETTE0,
+            // (CB11) GaiaEffect's VBlank waits (combat::QuakeDebris' frames among them), after
+            // _ScreenQuakeAttack; then the rest of the frame (:34 on), in the tick it's over in
+            QUAKE,
+            // (CB12B) A boss's ScreenShake (its 128 VBlanks, inside an enemy AI's tick): frozen frames
+            // but for the planes' nudge, Friday and the music; then the entities after it, in the
+            // tick it's over in
+            SHAKE,
         };
         Kind kind;
         int frames;
@@ -354,13 +704,95 @@ private:
     // A game frame after ProcessFloorType (GameLoop, gameloop.asm:25-49): the player's controls,
     // Start opening the menu, then ContinueGameFrame
     void RunGameFrame(const Joypad& pad);
-    // The rest of it, from ProcessJumpAndFall (:30): the player's jump or fall and walk, the
-    // sprites' steps, the player's ride and animation, then FinishGameFrame
+    // The rest of it, from ProcessJumpAndFall (:30): the player's jump or fall, then the action
+    // button (:31), which may stop the game for an action's frames (ACTION), then
+    // ContinueFromMovement
     void ContinueGameFrame();
+    // From :32: the player's walk, the sprites' steps, the player's ride and animation, then
+    // FinishGameFrame
+    void ContinueFromMovement();
+    // :33 HandleAttack (SetEnemyDamage): true when GaiaEffect starts (a QUAKE step), the rest of
+    // the frame (ContinueAfterAttack) once it's over
+    bool RunAttack(SpriteList& bodies);
+    // From :34 ProcessDeadEnemies on
+    void ContinueAfterAttack();
+    // (CB11) GaiaEffect (combat.asm:1039-1065) from HandleAttack (StartQuake: up to its first
+    // VBlank wait), then a VBlank wait a tick (StepQuake: false once it has returned)
+    void StartQuake();
+    bool StepQuake();
+    // (CB11) LoadMagicSwordGfx's tiles at $F180 for the equipped sword (none for none: as they were)
+    void LoadSwordGfx();
+    // :37 UpdateEntities from entity first on, then AfterEntities. A command that stops the game
+    // (EB_Item's GainItem) ends the frame there, its sequence run as an ACTION step; once it's
+    // over, the entities after it run (resume_entities), then the rest of that frame.
+    void RunEntitiesFrom(std::size_t first);
+    // (CB10) The behaviours' spawn hooks over this session's room (EntityBehaviours::SpawnHooks)
+    void SetSpawnHooks();
+    // From :38 on: the sprites' supports and platforms, the player's ride and animation, then
+    // FinishGameFrame
+    void AfterEntities();
+    // A frame of the action's sequence: true while it takes frames
+    bool StepAction();
+    // The action button's view of the room (PlayerActions::Room), as :31 and the shop events see it
+    PlayerActions::Room ActionRoom();
+    // At :31, a debug menu asked for: opened (true: the frame stops there) if a talk could start
+    bool OpenDebugMenu();
+    // A frame of the debug menu: its text printing, or a poll; true while it's open
+    bool StepDebugMenu();
+    void ApplyDebugMenu(const std::vector<DebugMenu::Effect>& effects);
+    // The menu closed on a warp or the flags: the room change (FADE_OUT, LOAD, FADE_IN)
+    void StartDebugWarp();
+    void DebugLog(const std::string& message);
+    // _doorEnter's CheckShopExit (a door, the player facing SE or SW, the room in the Shops list:
+    // RunShopSteal carrying, else RunShopFarewell) or HandleFloorStairs' RunShopFarewell (the
+    // Wholesaler's stairs), as change starts, before its room is resolved (by g_OriginalRoom as it
+    // was): true if a sequence started, the SHOP step to run before the fade out
+    bool StartShopExit();
+    // _doorEnter's CheckShopEnter after the fade in (a door, the player facing NE or NW, the new
+    // room in the Shops list: RunShopWelcome): true if it started a SHOP step
+    bool StartShopEnter();
     // The rest of a game frame, once the player and the sprites have moved: the entities' poses
-    // (UpdateFrames), the sprites listed (LoadSprites), the room's tiles animate (UpdateAnimTiles,
-    // GameLoop), then the frame's sounds
-    void FinishGameFrame();
+    // (UpdateFrames), the frame's sounds, the player's collapse (:45, RunCollapse), then unless that
+    // stopped the frame, FinishFromSprites. pose: the player's before :43 (Player::Animate).
+    void FinishGameFrame(const SpritePose& pose);
+    // From :46: the sprites listed (LoadSprites), the room's tiles animate (UpdateAnimTiles,
+    // GameLoop) and its colours
+    void FinishFromSprites();
+    // :45 LoadPlayerSpecialAnimation (combat/Faint.h, SetFaintRules): false if the frame stops there
+    // (the revive's wait, the rescue's fades, game over). pose: the player's before :43, shown
+    // again where :45 clears AC_FRAME_DIRTY (the stall, whose :43 ran unfrozen) and writes none.
+    bool RunCollapse(const SpritePose& pose);
+    void StartRevive();
+    void FinishRevive();
+    void StartRescue();
+    // The rescue's writes before LoadRoom_0, and after it (Friday, the lock)
+    void PrepareRescueLoad();
+    void FinishRescueLoad();
+    void StartGameOver();
+    // The faint's hooks (API 8): player_death as the collapse starts, faint_end at its end's branch,
+    // revive as the revive ends, game_over as its wait ends; observe only
+    enum class DeathCause : int64_t
+    {
+        HIT = 0,    // ProcessPlayerDamage (:42)
+        SCRIPT = 1, // anything else that set g_PlayerAnimation to 1 (Lua's player.faint)
+        DEBUG = 2,  // the engine's debug key (Faint)
+        POISON = 3, // :48's poison hit (UpdatePlayerStatusEffects' beq.w PlayerDeath)
+    };
+    // The player's pending hit is the state's (GameState::Transient::Combat::pending_hit, the
+    // game's RAM, which only its takers clear: a load, and ProcessPlayerDamage, PlayerDeath and
+    // cutscenes when they come). The collision routines queue it into the player's copy
+    // (Player::GetPendingHit) through the frame: LoadPendingHit takes the state's into it as a tick
+    // starts (as it is, if the state's is still the copy's), StorePendingHit writes it back as every
+    // tick ends (a damage floor's hit queued at :24 outlives a menu or a room change that stops the
+    // frame there). Without a state the copy is all there is.
+    void LoadPendingHit();
+    void StorePendingHit();
+    // Combat's player flags into the player (Player::SetCombatGates, SetCombatFlags): the hurt
+    // timer's gates, the boots worn, IF_HURT, IF_NO_ROTATE and IF_NO_DRAW, as the state has them
+    void SyncPlayerCombat();
+    // :42, ProcessPlayerDamage (see SetPlayerDamage): its sounds into sounds, the recoil or the death
+    // playback started
+    void ProcessPlayerDamage(std::vector<uint8_t>& sounds);
     // What the game does to the state as it loads a room (GAME: GameRules::OnRoomLoad; DEBUG: its
     // GameRules::ClearRoomScratch; DEBUG_RELOAD: nothing), then the room's map as it loads
     // (LoadRoomParams): the tile swaps its flags apply (see ApplyRoomLoadTileSwaps), the map before
@@ -387,10 +819,23 @@ private:
     // The session's Lua, if the archive lists modules, made now if it isn't yet; and session_start
     // on world, once a host is there, if it hasn't run
     void StartScripts(world::World& world);
-    // What the scripts' Lua reads besides the room (EntityBehaviours::SetSession)
-    EntityBehaviours::Session LuaSession() const;
+    // What the scripts (their commands and Lua) reach besides the room (EntityBehaviours::
+    // SetSession): the player's controller playback and the player among it
+    EntityBehaviours::Session LuaSession();
+    // The room's name for messages ("Room 148" if it has none)
+    std::string RoomName() const;
     // List the sprites to show (see GetSprites)
     void ListSprites();
+    // :48 UpdatePlayerStatusEffects (see SetStatusRules) on the state: a death from it through
+    // PlayerDeath; whether the room's line flashed (the caller fills it, after the lava's writes)
+    bool RunStatusEffects();
+    // LoadStatusGfx as BuildVdpSpriteEntry runs it for the player (built: their entry built,
+    // InitRoomSpriteGfx's always, LoadSprites' when they are listed: ListSprites' player_listed),
+    // then the player's ShownSprite::status_icon as it shows
+    void StepStatusIcon(bool built);
+    void ShowStatusIcon();
+    // InitPlayerForRoom's clears of the icon's and the poison's counts (LoadRoom_0)
+    void ClearStatusCounts();
     // The Goddess Statue the player reached (Player::ReachedStatue) heals them if their health is
     // below the maximum (HandleGoddessStatue, floortypes.asm:513-528): the game stops for its effect
     // (DoVisualEffect, then FlushDMACopyQueue: a frame), the room's colours back (another), then the
@@ -420,6 +865,22 @@ private:
     PaletteAnimator palettes;
     RoomEntities entities;
     EntityBehaviours behaviours;
+    PlayerActions actions;
+    // The entity to run on from once the ACTION step's sequence is over, if a command stopped
+    // UpdateEntities (RunEntitiesFrom); none, the sequence was the action button's (:31)
+    std::optional<std::size_t> resume_entities;
+    ActionTextHost* text_host = nullptr;
+    std::shared_ptr<const DebugMenuData> debug_menu_data;
+    bool debug_menu_requested = false;
+    std::optional<DebugMenu> debug_menu;
+    bool debug_printing = false;
+    // The menu's warp (MAP) or reload (FLAG), the room change to come as it closes
+    std::optional<FloorEvent> debug_warp;
+    MusicClock* music_clock = nullptr;
+    Joypad live_pad; // The joypad this tick, as the action's text reads it
+    Joypad raw_pad;  // The joypad as OnTick or Hold got it, before the menu's close masks it (the entropy's)
+    std::optional<ControllerEntropy> controller_entropy; // SetControllerEntropy
+    PlaybackGuard guard; // See SetPlaybackGuard
     // The archive's Lua (RoomEntities::Data::scripts): one VM for the game session, made as its
     // first room's entities spawn if the scripts list modules (or, restarted, at the next frame),
     // else at the first lua: room action or Lua condition (ScriptSession); null without scripts.
@@ -459,6 +920,14 @@ private:
         MENU,
         EFFECT,
         STATUE,
+        ACTION,
+        DEBUG_MENU, // The debug menu, and its warp's or flags' room change (the rest of the frame: :32)
+        REVIVE,     // The revive's wait (the rest of the frame: :46, in the tick it ends)
+        RESCUE,     // The Massan rescue's fades and load (the rest of the frame: :46)
+        GAME_OVER,  // Game over's fade and wait (no rest of the frame)
+        CUTSCENE,   // A cutscene action inside UpdateEntities (the rest of the frame: :37's entities, or :38)
+        QUAKE,      // (CB11) GaiaEffect, from HandleAttack (the rest of the frame: :34)
+        SHAKE,      // (CB12B) A boss's ScreenShake (the rest of the frame: :37's entities after it)
     };
     Pause pause = Pause::NONE;
     // The room change, the menu or the statue's effect is over, but the rest of the frame that
@@ -471,6 +940,7 @@ private:
     Joypad masked;
     bool start_held = false;
     bool start_pressed = false; // Pressed on this tick, not the last
+    bool start_held_before = false; // start_held before this tick's ReadButtons (PALETTE0 keeps it)
     int darkness = 0;
     int load_frames = LOAD_FRAMES;
     // The Life Stock's beeps still to sound in the load (or alarm) step, their sound, and the music
@@ -480,6 +950,184 @@ private:
     std::optional<uint8_t> load_music;
     uint16_t frame_counter = 0;
     GameRandom random;
+    // Item use: the program, the world it sees, and the post-use pass running
+    class RoomItemWorld : public items::ItemWorld
+    {
+    public:
+        explicit RoomItemWorld(RoomSession* session) : session(session) {}
+        uint16_t GetRoom() const override;
+        int64_t GetPlayer(Landstalker::ItemUse::PlayerField field) const override;
+        bool LifeStockNearby(uint8_t item, int slots) const override;
+        void PlaySound(uint8_t sound) override;
+        bool TileSwap(uint8_t trigger) override;
+        bool Inflict(uint8_t bit) override;
+        bool AnyHostileEnemies() const override;
+
+    private:
+        RoomSession* session;
+    };
+    std::shared_ptr<const items::ItemUseProgram> item_use;
+    RoomItemWorld item_world{this}; // (its session set again on each use: a session may move)
+    std::unique_ptr<items::ItemPass> post_pass;
+    bool post_done = false;
+    // Run a frame of the post-use pass (ITEM_POST_USE)
+    void RunItemPostUse();
+    // Friday's: the rules, the last frame's step, the screen blanked (and blanked from the next
+    // frame: FadeOutToDarkness writes it after its last wait), and the menu's window over it (from
+    // its first frame to its close)
+    const FridayRules* friday_rules = nullptr;
+    // SetPlayerDamage's, and SetPlayerDamageOff's
+    std::shared_ptr<const combat::PlayerDamageRules> damage_rules;
+    std::shared_ptr<const EquipmentRules> equipment_rules;
+    bool player_damage_off = false;
+    // A paralysis roll read past ParalysisClearChance's words, and a death whose collapse isn't
+    // run: said once a session
+    bool logged_paralysis_past = false;
+    bool logged_collapse = false;
+    // The faint (SetFaintRules), the revive's wait, game over's end, the death's cause for the
+    // player_death hook, the hooks to dispatch at the frame's end, and what's been said once
+    std::shared_ptr<const combat::FaintRules> faint_rules;
+    std::shared_ptr<const combat::EnemyDamageRules> enemy_rules;
+    bool logged_release = false;
+    std::optional<combat::ReviveWait> revive;
+    bool game_over = false;
+    DeathCause death_cause = DeathCause::SCRIPT;
+    bool collapse_started = false;
+    bool logged_duel = false;
+    bool logged_duel_crash = false; // (CB13) An abandon from the collapse's cutscene (the game's crash)
+    bool logged_rescue = false;
+    bool logged_heal = false;
+    // The status effects (SetStatusRules); the player's entry built by the last ListSprites (listed
+    // by the game) and drawn (not hidden); the ailments without rules, said once. (The room's line
+    // the flash wrote is put back by the PALETTE0 step, RestorePalette0's VBlank.)
+    std::shared_ptr<const combat::StatusRules> status_rules;
+    std::shared_ptr<const combat::SpawnRules> spawn_rules; // (CB10)
+    // (CB11) The quake (SetQuakeRules), GaiaEffect's place in its code and what it keeps (the
+    // sword it saved, the debris); the sprite table entries the last LoadSprites filled from 16
+    // (each listed, shown sprite's pieces, the status icon's, an overlay's two) and the sprites it
+    // projected into the game's window (ScreenX:ScreenY not 0), by body
+    std::shared_ptr<const combat::QuakeRules> quake_rules;
+    struct GaiaRun
+    {
+        enum class Phase : uint8_t
+        {
+            TILES,      // LoadMagicSwordGfx's graphics and second flush (the quake's sword)
+            START,      // UpdateEquipPal, the rumble, RunQuakeEffect's search and first pass
+            LOOP,       // CheckQuakeDone after a wait, the next pass
+            RESTORE,    // The sword back, LoadMagicSwordGfx's first flush
+            RESTORE_TILES, // Its graphics and second flush, with a sword
+            PALETTE,    // UpdateEquipPal, CopyBasePaletteToActivePalette, FlushDMACopyQueue
+            DONE,       // Returned: the rest of the frame
+        };
+        Phase phase = Phase::TILES;
+        std::optional<uint16_t> saved_sword;
+        combat::QuakeDebris debris;
+        bool debris_shown = false;
+    };
+    std::optional<GaiaRun> gaia;
+    // (CB12B) The bosses' ScreenShake (EntityBehaviours::TakeScreenShake): its frames and the one
+    // showing; and the VBlanks whose g_RNG step the AI's tick took already (EndFrame skips them)
+    struct ShakeRun
+    {
+        uint32_t frames = 0;
+        uint32_t frame = 0;
+    };
+    std::optional<ShakeRun> shake;
+    uint32_t shake_prepaid = 0;
+    // The run's tile swaps StartShake showed (on the shake's first frame): the rest of the frame
+    // (AfterEntities, after the shake) shows only those after them
+    std::size_t shake_swaps_shown = 0;
+    void StartShake(uint32_t frames, std::size_t next);
+    std::size_t vdp_entries = 0;
+    std::vector<bool> on_screen;
+    // (CB10) The spawns of the frame's run, each slot's room lists as they were before (none:
+    // appended), for a failed AI call's undo (SetSpawnHooks)
+    std::vector<std::pair<std::size_t, std::optional<RoomEntities::Slot>>> spawn_undo;
+    bool player_listed = false;
+    bool player_drawn = false;
+    bool logged_status = false;
+    friday::Frame friday_frame;
+    bool blanked = false;
+    bool blank_after_frame = false;
+    bool window = false;
+    std::optional<FridayPose> friday_pose; // GetFridayPose
+
+    // The cutscenes (RoomCutscenes.cpp): the set, the runner, its world and the placeholder, and the
+    // running one's state (Cutscene)
+    class CutsceneWorld;
+    struct Cutscene;
+    // (Their types are RoomCutscenes.cpp's alone)
+    struct CutsceneDelete
+    {
+        void operator()(CutsceneWorld* p) const;
+        void operator()(Cutscene* p) const;
+        void operator()(cutscene::PlaceholderCutsceneDialogue* p) const;
+        void operator()(cutscene::Runner* p) const;
+    };
+    std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet> cutscene_set;
+    std::unique_ptr<CutsceneWorld, CutsceneDelete> cutscene_world;
+    std::unique_ptr<cutscene::PlaceholderCutsceneDialogue, CutsceneDelete> cutscene_dialogue;
+    std::unique_ptr<cutscene::Runner, CutsceneDelete> cutscene_runner;
+    std::unique_ptr<Cutscene, CutsceneDelete> cutscene;
+    bool cutscene_answer_yes = false;
+    int cutscene_dialogue_frames = 1;
+    // Made on first need (the runner holds the set, the world and the placeholder)
+    void MakeCutsceneRunner();
+    // (API 12) The cutscene hooks (cutscene, cutscene_end) and cutscene.running; cutscene.start's
+    // requests run at the ACTION point
+    void CutsceneStarted(uint16_t id, int64_t caller);
+    void CutsceneEnded(uint16_t id, bool abandoned);
+    void StartQueuedCutscenes();
+
+    // The dialogue scripts (RoomDialogue.cpp): the actions' ActionScripts, and a run dropped (a room
+    // entered from outside the game)
+    class DialogueScripts;
+    struct DialogueDelete
+    {
+        void operator()(DialogueScripts* p) const;
+    };
+    std::unique_ptr<DialogueScripts, DialogueDelete> dialogue_scripts;
+    // CurePaletteEffect's steps done (GetPlayerPaletteFx), while it runs
+    std::optional<int> cure_palette_steps;
+    // (CB11) A cutscene's sword_effect_tiles colours in line 2's 13-14 (GetPlayerPaletteFx), and
+    // whether CRAM alone holds them (the palette's next DMA puts them back) or g_Pal2Base too
+    // (UpdateEquipPal does); none after a room's load
+    std::optional<std::array<uint16_t, 2>> sword_colours;
+    bool sword_colours_cram = false;
+    ActionScripts* Scripts();
+    void DropScripts();
+    // PrintText ($59): the behaviours' host (BindPrintText, at each entity pass); UpdateEntities
+    // stopped inside it (StartPrintText: the ACTION step's frames, resume_text set), and the
+    // entity's tick past its record once they're over (ResumeAfterText)
+    void BindPrintText();
+    void StartPrintText();
+    void ResumeAfterText();
+    bool resume_text = false;
+    // The behaviours' CutsceneHost: the capability check, and what a cutscene does to a lock
+    void BindCutscenes();
+    // UpdateEntities stopped at entity index for a cutscene (EntityBehaviours::GetSuspended): it
+    // starts, and its steps run up to their first wait
+    void StartCutscene(std::size_t index);
+    // A frame of it (CUTSCENE)
+    void StepCutscene();
+    // What the runner said: a frame waited (true), or its end (the rest of the frame then runs)
+    bool OnCutsceneStatus(int status);
+    void EndCutscene();
+    // (CB13) The dojo's actions from the player's collapse (:45 LoadPlayerSpecialAnimation:
+    // CSA_0032 by bsr at the collapse's last pose, CSA_0033 by bra at its end): no caller, `self`
+    // the stale a5 (the sprite list's end MoveSpritesWithPlatforms stopped at). True if the frame
+    // goes on (it returned, or didn't run: refused, logged once), false while it holds frames: at its
+    // end, the rest of the frame from :46 (FinishFromSprites)
+    bool StartCollapseCutscene(uint16_t id);
+    // A room entered or left from outside the game while one runs: it's gone (its box closed)
+    void DropCutscene();
+    // After a step's frame: the colours of the cutscene's fades
+    void CutsceneColours();
+    // UpdateEntities' stop at entity stopped (Run's or Resume's): a cutscene, an action's sequence,
+    // or on with the next entity
+    void OnEntitiesStopped(std::size_t stopped);
+    // Friday's tiles as the frame's step loaded them (friday_frame: GetFridayPose)
+    void TakeFridayPose();
 };
 
 #endif // _ROOM_SESSION_H_

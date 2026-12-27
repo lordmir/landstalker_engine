@@ -210,6 +210,16 @@ namespace script
         }
     }
 
+    void ResumeThread(lua_State* L, lua_State* co, int narg, int* status, int* nres)
+    {
+        *nres = 0;
+        {
+            Transfer transfer(L, co);
+            *status = lua_resume(co, L, narg, nres);
+        }
+        PassAbort(L, *status);
+    }
+
     void OpenCoroutines(lua_State* L)
     {
         luaL_requiref(L, LUA_COLIBNAME, luaopen_coroutine, 1);

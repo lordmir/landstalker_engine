@@ -130,7 +130,7 @@ namespace
         const Joypad none;
 
         // The ride, to the room change
-        RoomSession ride(loader, assets->GetPhysicsRules(), assets->GetRoomMusic(), data, MakeNewGame(*assets));
+        RoomSession ride(loader, assets->GetPhysicsRules(), assets->GetInputPlaybackRules(), assets->GetRoomMusic(), data, MakeNewGame(*assets));
         ride.Enter(assets->GetRoom(c.from), Position(c.cx, c.cy, c.z));
         int frames = 0;
         while (!ride.GetEvents().room_change && frames < MAX_RIDE_FRAMES)
@@ -178,7 +178,7 @@ namespace
         CHECK_MSG(arrived_z >= 0, name + ": the room loads");
 
         // The same room entered with the player where SetPlayerArrivalZ puts them
-        RoomSession entered(loader, assets->GetPhysicsRules(), assets->GetRoomMusic(), data, MakeNewGame(*assets));
+        RoomSession entered(loader, assets->GetPhysicsRules(), assets->GetInputPlaybackRules(), assets->GetRoomMusic(), data, MakeNewGame(*assets));
         entered.Enter(assets->GetRoom(c.to), Position(cx, cy, c.arrival_z));
         int fell_at = -1, differs_at = -1;
         for (int frame = 0; frame < RIDE_FRAMES; ++frame)

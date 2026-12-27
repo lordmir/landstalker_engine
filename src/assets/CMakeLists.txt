@@ -15,12 +15,20 @@ add_library(dds520_assets STATIC
     ZipWriter.cpp
     # The data model the loader returns
     ../BehaviourProgram.cpp
+    ../combat/CombatRules.cpp
+    ../friday/FridayRules.cpp
+    ../ActionRules.cpp
+    ../DebugMenuData.cpp
     ../GameText.cpp
     ../TextEncoding.cpp
     ../TextFont.cpp
     ../TileImages.cpp
     ../TileSwaps.cpp
     ConditionFiles.cpp
+    CutsceneFiles.cpp
+    DialogueFiles.cpp
+    EnemyAiFiles.cpp
+    ItemUseFiles.cpp
     RoomActionFiles.cpp
     ScriptFiles.cpp
     ViewMaskFiles.cpp

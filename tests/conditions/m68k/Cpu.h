@@ -6,15 +6,17 @@
 //
 // Written from the M68000 Programmer's Reference Manual (Motorola M68000PM/AD), user-level
 // integer instructions only. It decodes an instruction completely before running it, and any
-// encoding it does not implement (BCD, ADDX/SUBX/NEGX, the ROX rotates, DIVU/DIVS, MOVEP, CHK,
-// LINK/UNLK, the SR moves, TAS, line A/F, 68010+ forms) throws m68k::Unsupported naming the
+// encoding it does not implement (BCD, ADDX/SUBX/NEGX, the ROX rotates, MOVEP, CHK, LINK/UNLK,
+// TAS, STOP/RESET/RTR/TRAPV, line A/F, 68010+ forms) throws m68k::Unsupported naming the
 // address and the opcode word: the oracle never guesses. ConditionOracle.h's Analyse decodes
 // every instruction reachable from ProcessTriggerAction's table in a ROM, so an instruction this
 // core lacks fails there, before anything runs.
 //
 // Timing, interrupts, the bus error, privilege and the trace mode are not modelled: the handlers
 // run in supervisor mode (as the game does) on one stack, a7. A word or long access at an odd
-// address throws (the 68000's address error).
+// address throws (the 68000's address error), as does a divide by zero (the zero divide trap).
+// The SR moves (move sr,<ea>, move <ea>,ccr/sr, ori/andi/eori #,sr) only change the register:
+// an interrupt mask written there masks nothing, there being no interrupts.
 //
 // Header-only, C++20, standard library only. No engine or liblandstalker code.
 #pragma once
@@ -135,7 +137,8 @@ namespace m68k
         JSR, JMP, RTS, RTE, NOP, TRAP,
         ADDQ, SUBQ, SCC, DBCC, BCC, BRA, BSR,
         OR, AND, EOR, SUB, SUBA, ADD, ADDA, CMP, CMPA, EXG, MULU, MULS,
-        ASL, ASR, LSL, LSR, ROL, ROR
+        ASL, ASR, LSL, LSR, ROL, ROR,
+        DIVU, DIVS, MOVE_FROM_SR, MOVE_TO_CCR, MOVE_TO_SR, ORI_SR, ANDI_SR, EORI_SR
     };
 
     inline const char* Mnemonic(Op op)
@@ -150,7 +153,8 @@ namespace m68k
             "jsr", "jmp", "rts", "rte", "nop", "trap",
             "addq", "subq", "s", "db", "b", "bra", "bsr",
             "or", "and", "eor", "sub", "suba", "add", "adda", "cmp", "cmpa", "exg", "mulu", "muls",
-            "asl", "asr", "lsl", "lsr", "rol", "ror"};
+            "asl", "asr", "lsl", "lsr", "rol", "ror",
+            "divu", "divs", "move", "move", "move", "ori", "andi", "eori"};
         return names[static_cast<int>(op)];
     }
     inline const char* ConditionName(int cond)
@@ -593,9 +597,16 @@ namespace m68k
             if (mode == 7 && reg == 4)
             {
                 // To CCR (byte) or SR (word, privileged)
-                if (size_bits != 0 || (kind != 0 && kind != 1 && kind != 5))
+                if ((size_bits != 0 && size_bits != 1) || (kind != 0 && kind != 1 && kind != 5))
                 {
-                    Bad(op, "immediate to SR");
+                    Bad(op, "immediate to CCR/SR");
+                }
+                if (size_bits == 1)
+                {
+                    in.op = kind == 0 ? Op::ORI_SR : kind == 1 ? Op::ANDI_SR : Op::EORI_SR;
+                    in.size = 2;
+                    in.src = Imm(Next());
+                    return;
                 }
                 in.op = kind == 0 ? Op::ORI_CCR : kind == 1 ? Op::ANDI_CCR : Op::EORI_CCR;
                 in.size = 1;
@@ -662,6 +673,30 @@ namespace m68k
                 Bad(op, "chk");
             }
             const int size_bits = (op >> 6) & 3;
+            if ((op & 0xFFC0) == 0x40C0)
+            {
+                // MOVE from SR (a word)
+                in.op = Op::MOVE_FROM_SR;
+                in.size = 2;
+                in.dst = DecodeEa(op, mode, reg, 2);
+                if (!IsDataAlterable(in.dst))
+                {
+                    Bad(op, "move from sr operand");
+                }
+                return;
+            }
+            if ((op & 0xFFC0) == 0x44C0 || (op & 0xFFC0) == 0x46C0)
+            {
+                // MOVE to CCR (the source word's low byte) or to SR (the word)
+                in.op = (op & 0x0200) ? Op::MOVE_TO_SR : Op::MOVE_TO_CCR;
+                in.size = 2;
+                in.src = DecodeEa(op, mode, reg, 2);
+                if (!IsData(in.src))
+                {
+                    Bad(op, "move to ccr/sr operand");
+                }
+                return;
+            }
             switch (op & 0x0F00)
             {
             case 0x0200: // CLR
@@ -761,7 +796,15 @@ namespace m68k
                 switch (line)
                 {
                 case 0x8:
-                    Bad(op, "divu/divs");
+                    in.op = to_ea ? Op::DIVS : Op::DIVU;
+                    in.size = 2;
+                    in.src = DecodeEa(op, mode, reg, 2);
+                    in.dst = DReg(reg9);
+                    if (!IsData(in.src))
+                    {
+                        Bad(op, "div operand");
+                    }
+                    return;
                 case 0xC:
                     in.op = to_ea ? Op::MULS : Op::MULU;
                     in.size = 2;
@@ -793,6 +836,14 @@ namespace m68k
                     in.dst = DReg(reg);
                     return;
                 }
+                if (line == 0xB)
+                {
+                    // CMPM (Ay)+,(Ax)+: a CMP of two postincrements, the source's read first
+                    in.op = Op::CMP;
+                    in.src = DecodeEa(op, 3, reg, size);
+                    in.dst = DecodeEa(op, 3, reg9, size);
+                    return;
+                }
                 if (line == 0xC)
                 {
                     const int exg = (op >> 3) & 0x1F;
@@ -805,7 +856,7 @@ namespace m68k
                         return;
                     }
                 }
-                Bad(op, "abcd/sbcd/addx/subx/cmpm");
+                Bad(op, "abcd/sbcd/addx/subx");
             }
             switch (line)
             {
@@ -966,6 +1017,15 @@ namespace m68k
         case Op::ANDI_CCR:
         case Op::EORI_CCR:
             return text + "\t#" + Hex(in.src.value) + ",ccr";
+        case Op::ORI_SR:
+        case Op::ANDI_SR:
+        case Op::EORI_SR:
+            return text + "\t#" + Hex(in.src.value) + ",sr";
+        case Op::MOVE_FROM_SR:
+            return text + "\tsr," + FormatEa(in.dst, 2);
+        case Op::MOVE_TO_CCR:
+        case Op::MOVE_TO_SR:
+            return text + "\t" + FormatEa(in.src, 2) + (in.op == Op::MOVE_TO_SR ? ",sr" : ",ccr");
         case Op::MOVEM_RM:
         case Op::MOVEM_MR:
         {
@@ -1057,6 +1117,7 @@ namespace m68k
         CCR_N = 8,
         CCR_X = 16
     };
+    constexpr uint16_t SR_BITS = 0xA71F;
 
     class Cpu
     {
@@ -1423,6 +1484,25 @@ namespace m68k
             case Op::EORI_CCR:
                 sr = static_cast<uint16_t>(sr ^ (in.src.value & 0x1F));
                 return;
+            // The SR's bits the 68000 has: T, S, the interrupt mask and the CCR (PRM 1.3.2)
+            case Op::ORI_SR:
+                sr = static_cast<uint16_t>((sr | in.src.value) & SR_BITS);
+                return;
+            case Op::ANDI_SR:
+                sr = static_cast<uint16_t>(sr & in.src.value & SR_BITS);
+                return;
+            case Op::EORI_SR:
+                sr = static_cast<uint16_t>((sr ^ in.src.value) & SR_BITS);
+                return;
+            case Op::MOVE_FROM_SR:
+                Write(Locate(in.dst, 2), 2, sr);
+                return;
+            case Op::MOVE_TO_CCR:
+                sr = static_cast<uint16_t>((sr & 0xFF00) | (Read(Locate(in.src, 2), 2) & 0x1F));
+                return;
+            case Op::MOVE_TO_SR:
+                sr = static_cast<uint16_t>(Read(Locate(in.src, 2), 2) & SR_BITS);
+                return;
             case Op::BTST:
             case Op::BCHG:
             case Op::BCLR:
@@ -1650,6 +1730,46 @@ namespace m68k
                                                                static_cast<int32_t>(static_cast<int16_t>(dv)));
                 d[in.dst.reg] = r;
                 SetLogic(r, 4);
+                return;
+            }
+            case Op::DIVU:
+            case Op::DIVS:
+            {
+                // The long in Dn by the source word: the quotient in the low word, the remainder (with
+                // the dividend's sign, for DIVS) in the high one. A quotient that doesn't fit a word
+                // (signed, for DIVS) is an overflow: Dn is left as it was, V set, C clear; N and Z,
+                // which the PRM leaves undefined, are set and clear, as a 68000 leaves them for DIVU
+                const uint32_t s = Read(Locate(in.src, 2), 2);
+                if (s == 0)
+                {
+                    throw Error(in.pc, "divide by zero (the zero divide trap is not modelled)");
+                }
+                const uint32_t dv = d[in.dst.reg];
+                uint32_t quotient = 0, remainder = 0;
+                bool overflow = false;
+                if (in.op == Op::DIVU)
+                {
+                    quotient = dv / s;
+                    remainder = dv % s;
+                    overflow = quotient > 0xFFFF;
+                }
+                else
+                {
+                    const int64_t dividend = static_cast<int32_t>(dv);
+                    const int64_t divisor = static_cast<int16_t>(s);
+                    const int64_t q = dividend / divisor; // C++ truncates towards zero, as DIVS does
+                    const int64_t r = dividend % divisor; // with the dividend's sign, as DIVS's
+                    overflow = q < -0x8000 || q > 0x7FFF;
+                    quotient = static_cast<uint32_t>(q);
+                    remainder = static_cast<uint32_t>(r);
+                }
+                if (overflow)
+                {
+                    SetCcr(Flag(CCR_X), true, false, true, false);
+                    return;
+                }
+                d[in.dst.reg] = (remainder & 0xFFFF) << 16 | (quotient & 0xFFFF);
+                SetCcr(Flag(CCR_X), (quotient & 0x8000) != 0, (quotient & 0xFFFF) == 0, false, false);
                 return;
             }
             case Op::ASL:

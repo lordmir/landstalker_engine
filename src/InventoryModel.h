@@ -27,6 +27,10 @@ struct MenuResult
 {
     std::array<std::optional<uint16_t>, 4> equipped; // As MenuState::equipped
     std::optional<uint16_t> used_item;               // The item chosen on the Use screen, if any
+    // Its handler armed the post-use pass (ReturnSuccessAndEnablePostUse), which runs after the
+    // close (RunItemPostUse); and whether UseItem ran at all (not the B-skip, not the Equip screen)
+    bool post_use = false;
+    bool item_used = false;
 };
 
 // The inventory menu's logic, as the game runs it once the room has faded out (CheckForMenuOpen and
@@ -76,6 +80,8 @@ public:
         PROMPT,  // Choosing Use or Equip, the screen pointed at previewed
         GRID,    // Choosing an item or the gear
         MESSAGE, // An item's use message shows (see FinishMessage)
+        EXTRA_TEXT, // Its extra text (ItemMenuSelect's MenuText), if it has one (FinishExtraText)
+        USE,     // Its handler runs, the menu still shown (UseItem: FinishUse)
         CLOSING, // Fading out to black
     };
     // Open on the prompt (Use pointed at) with the player's items and equipment, fading in from the
@@ -87,6 +93,11 @@ public:
     // The use message has printed and been answered (its continue prompt): the menu closes once
     // the buttons are let go
     void FinishMessage();
+    // The extra text has been answered (or the item has none): B or Start held then (ItemMenuExit's
+    // ReadMenuExitButtons) closes the menu with no UseItem (the B-skip); else USE
+    void FinishExtraText(bool exit_held);
+    // The handler is done (UseItem's return): the menu closes; post_use: it armed the post-use pass
+    void FinishUse(bool post_use);
     Phase GetPhase() const { return phase; }
     bool IsOpen() const { return phase != Phase::CLOSED; }
     // What it did, once it has closed (then none until it closes again)
@@ -214,6 +225,7 @@ private:
     int vertical_pressed = 0, horizontal_pressed = 0;
     std::optional<uint16_t> used_item;
     bool message_done = false;
+    bool post_use = false, item_used = false;
 };
 
 #endif // _INVENTORY_MODEL_H_

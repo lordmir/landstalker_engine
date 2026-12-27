@@ -1,0 +1,57 @@
+# PlaybackInput $34 (spritebehaviours.asm:1716-1719) in the intro's first room: Room139's ball (slot
+# 1, b663: PlaybackInput 47, Pause 200, ShowWhenCollisionClear, PlaySound $59, Pause 60, RotatePlayer
+# 1, EnableGravity, MoveUntilCollision, Pause 50, StartHiCutscene 269), the new game's flags
+# (INTRO_IN_PROGRESS) and the player where ClearGameData puts them, locked as it leaves them
+# (playback: lock, W $00FE). Every button of the pad is held throughout, and never read: frame 0 is
+# locked, and the command (UpdateEntities, after :26) starts sequence 47, played from frame 1's :26:
+# 137 frames NW (controls 5), 217 still, 105 NW, B (the jump sound), 49 NW, B, 49 NW. The fetch on
+# the last NW frame (559) loads the hold: W $00FE from the end of frame 559, the controls 0 from 560.
+# On frame 260, the player standing, RotatePlayer 1 (EB_RotatePlayer, :1921-1932) turns them SE
+# (Player_RotationAndSize $40) in their idle pose; walking on from 355 turns them NW again. The ball's
+# script then stops at StartHiCutscene (frame 558), which the scenario's engine doesn't run (cutscenes: false, as the model), and the hold
+# stays (the softlock guard is off in the tests).
+id: S-PB1
+name: The intro's walk across the sea bridge, played over a held pad
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 139
+flags: [0x13B]
+player: {x: 1000, y: 392, z: 144, facing: NE, playback: lock}
+cutscenes: false  # Room139's lock owner reaches Cutscene269 (CSA_010D), which the model doesn't run
+frames: 640
+input:
+  - {frames: 640, buttons: [up, down, left, right, a, b, c]}
+expect:
+  - {field: slot1.script, from: 0, to: 639, equals: 663}
+  - {field: playback.word, from: 0, values: [0x0589, 0x0588, 0x0587]}
+  - {field: playback.word, from: 136, values: [0x0501, 0x00D9, 0x00D8]}
+  - {field: playback.word, from: 353, values: [0x0001, 0x0569, 0x0568]}
+  - {field: playback.word, from: 458, values: [0x0501, 0x1001, 0x0531, 0x0530]}
+  - {field: playback.word, from: 509, values: [0x1001, 0x0531, 0x0530]}
+  - {field: playback.word, from: 558, values: [0x0501]}
+  - {field: playback.word, from: 559, to: 639, equals: 0x00FE}
+  - {field: playback.offset, from: 0, to: 136, equals: 367}
+  - {field: playback.offset, from: 559, to: 639, equals: 381}
+  - {field: controls, from: 0, to: 0, equals: 0}
+  - {field: controls, from: 1, to: 137, equals: 5}
+  - {field: controls, from: 138, to: 354, equals: 0}
+  - {field: controls, from: 355, to: 459, equals: 5}
+  - {field: controls, from: 460, values: [16]}
+  - {field: controls, from: 461, to: 509, equals: 5}
+  - {field: controls, from: 510, values: [16]}
+  - {field: controls, from: 511, to: 559, equals: 5}
+  - {field: controls, from: 560, to: 639, equals: 0}
+  - {field: sounds, from: 460, values: [jump]}
+  - {field: sounds, from: 510, values: [jump]}
+  - {field: player.cx, from: 0, values: [1000, 998, 996]}
+  - {field: player.cx, from: 137, to: 354, equals: 726}
+  - {field: player.cx, from: 559, to: 639, equals: 320}
+  - {field: player.cy, from: 0, to: 639, equals: 392}
+  - {field: player.facing, from: 0, values: [0, 192]}
+  - {field: player.facing, from: 259, values: [192, 64]}
+  - {field: player.facing, from: 260, to: 354, equals: 64}
+  - {field: player.facing, from: 355, to: 639, equals: 192}
+  - {field: player.action, from: 138, to: 354, equals: 0}
+  - {field: slot1.offset, from: 259, values: [9, 12]}
+  - {field: slot1.cmd, from: 260, values: [0x13]}
+  - {field: slot1.stop, from: 0, to: 557, equals: none}
+  - {field: slot1.stop, from: 558, to: 639, equals: unsupported}

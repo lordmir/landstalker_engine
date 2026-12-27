@@ -5,6 +5,7 @@
 
 #include "Binding.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -82,6 +83,10 @@ namespace script
                 names.push_back("behaviour_word");
                 names.push_back("end_list");
                 names.push_back("retype");
+                for (const char* method : {"on_tick", "load_behaviour", "player_in_range", "try_hit_player"})
+                {
+                    names.push_back(method);
+                }
             }
             return names;
         }
@@ -114,6 +119,38 @@ namespace script
             const int body = CheckBody(L, 1);
             luaL_argcheck(L, body != world::PLAYER, 1, "the player can't be hidden: an entity can");
             NeedWorld(L, "entity:hide").Hide(body);
+            return 0;
+        }
+
+        // API 7: player.queue_hit(strength, direction|nil): the player's pending hit as the game's
+        // sources write it (World::QueueHit): a contact without a direction ("NE", "SE", "SW", "NW":
+        // the way the hit moves, as a hostile mover's)
+        int QueueHit(lua_State* L)
+        {
+            const lua_Integer strength = luaL_checkinteger(L, 1);
+            luaL_argcheck(L, strength >= 0 && strength <= 0xFFFF, 1, "a strength is 0-65535 (Player_AttackStrength)");
+            std::optional<uint8_t> direction;
+            if (!lua_isnoneornil(L, 2))
+            {
+                const char* text = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : nullptr;
+                for (std::size_t n = 0; text && n < FACINGS.size(); ++n)
+                {
+                    if (std::strcmp(text, FACINGS[n]) == 0)
+                    {
+                        direction = static_cast<uint8_t>(n);
+                    }
+                }
+                luaL_argcheck(L, direction.has_value(), 2, "a direction is \"NE\", \"SE\", \"SW\", \"NW\" or nil (a contact)");
+            }
+            NeedFeatures(L, "player.queue_hit", world::PLAYER_STATUS | world::LUA_STATE)
+                .QueueHit(static_cast<uint16_t>(strength), direction);
+            return 0;
+        }
+
+        // API 8: player.faint(): PlayerDeath now (World::Faint), as the grab drains run it
+        int Faint(lua_State* L)
+        {
+            NeedFeatures(L, "player.faint", world::PLAYER_STATUS | world::LUA_STATE).Faint();
             return 0;
         }
 
@@ -251,6 +288,16 @@ namespace script
                 lua_pushinteger(L, body);
                 return 1;
             }
+            if (body == world::PLAYER && key == "queue_hit")
+            {
+                lua_pushcfunction(L, Guarded<QueueHit>);
+                return 1;
+            }
+            if (body == world::PLAYER && key == "faint")
+            {
+                lua_pushcfunction(L, Guarded<Faint>);
+                return 1;
+            }
             if (body != world::PLAYER && key == "hide")
             {
                 lua_pushcfunction(L, Guarded<Hide>);
@@ -264,6 +311,20 @@ namespace script
             if (body != world::PLAYER && key == "retype")
             {
                 lua_pushcfunction(L, Guarded<Retype>);
+                return 1;
+            }
+            // (API 10) The enemy AI's kit (AiApi.cpp)
+            if (body != world::PLAYER)
+            {
+                if (const lua_CFunction method = AiMethod(key))
+                {
+                    lua_pushcfunction(L, method);
+                    return 1;
+                }
+            }
+            else if (const lua_CFunction method = AiPlayerMethod(key))
+            {
+                lua_pushcfunction(L, method);
                 return 1;
             }
             if (body != world::PLAYER && key == "behaviour_word")
@@ -333,7 +394,11 @@ namespace script
             const std::string_view key = CheckName(L, 2);
             for (const SpawnName& spawn : SPAWN_FIELDS)
             {
-                if (body != world::PLAYER && key == spawn.name)
+                // (API 13) z in an enemy AI's call is the field's write (Z(a5): an ambusher's, a
+                // mimic's), the spawn's elsewhere
+                const bool ai_z = spawn.field == world::SpawnField::Z && HostOf(L).ai_depth > 0 && HostOf(L).world &&
+                                  !HostOf(L).world->Spawning();
+                if (body != world::PLAYER && key == spawn.name && !ai_z)
                 {
                     return WriteSpawnField(L, body, spawn);
                 }
@@ -350,7 +415,13 @@ namespace script
                                   std::string(key).c_str());
             }
             const std::string what = std::string(body_name) + "." + std::string(key);
-            const uint32_t needs = info->needs | (info->writable ? 0u : uint32_t{world::LUA_STATE});
+            // (The enemy AI's writes, API 10, need ENEMY_AI: the action word's too, and API 11's PrevAction)
+            // (API 13) and Z and the player's hurt timer: the ambushers' and the drains' writes
+            const bool ai_write = (info->needs & world::ENEMY_AI) != 0 || info->field == world::Field::ACTION ||
+                                  info->field == world::Field::PREVIOUS_ACTION || info->field == world::Field::Z ||
+                                  info->field == world::Field::HURT_TIMER;
+            const uint32_t needs =
+                info->needs | (info->writable ? 0u : ai_write ? uint32_t{world::ENEMY_AI} : uint32_t{world::LUA_STATE});
             int64_t value = 0;
             switch (info->kind)
             {
@@ -380,9 +451,10 @@ namespace script
                 break;
             }
             default:
-                if (!lua_isinteger(L, 3) || lua_tointeger(L, 3) < 0 || lua_tointeger(L, 3) > 0xFF)
+                if (!lua_isinteger(L, 3) || lua_tointeger(L, 3) < 0 || lua_tointeger(L, 3) > info->max)
                 {
-                    return luaL_error(L, "%s is set to an integer 0-255, not %s", what.c_str(), Shown(ToString(L, 3)).c_str());
+                    return luaL_error(L, "%s is set to an integer 0-%d, not %s", what.c_str(), static_cast<int>(info->max),
+                                      Shown(ToString(L, 3)).c_str());
                 }
                 value = lua_tointeger(L, 3);
                 break;
@@ -522,6 +594,120 @@ namespace script
             return 1;
         }
 
+        // API 5: set_item_count(id, n), n -1 (never carried) up
+        int SetItemCount(lua_State* L)
+        {
+            world::World& world = NeedFeatures(L, "set_item_count", world::GAME_STATE | world::LUA_STATE);
+            const uint16_t id = ItemId(L, world);
+            const lua_Integer count = luaL_checkinteger(L, 2);
+            if (count < -1 || count > 15)
+            {
+                return luaL_error(L, "set_item_count's count is -1 (never carried) to 15, not %I", static_cast<LUAI_UACINT>(count));
+            }
+            world.SetItemCount(id, static_cast<int>(count));
+            return 0;
+        }
+
+        // API 5: game.add_health(n), AddHealth's (up to the maximum, which a 16-bit carry gives too)
+        int GameAddHealth(lua_State* L)
+        {
+            const lua_Integer amount = luaL_checkinteger(L, 1);
+            if (amount < 0 || amount > 0xFFFF)
+            {
+                return luaL_error(L, "game.add_health takes 0-65535, not %I", static_cast<LUAI_UACINT>(amount));
+            }
+            world::World& world = NeedFeatures(L, "game.add_health", world::GAME_STATE | world::LUA_STATE);
+            const int64_t sum = world.Read(world::Story::HEALTH) + amount;
+            const int64_t max = world.Read(world::Story::MAX_HEALTH);
+            world.Write(world::Story::HEALTH, sum > 0xFFFF || sum > max ? max : sum);
+            return 0;
+        }
+
+        // API 5: game.cure(name), ClearPlayerStatus's (status.inc's ailment names)
+        int GameCure(lua_State* L)
+        {
+            static const char* const ailments[] = {"poison", "confusion", "paralysis", "curse", "no_heal", nullptr};
+            const int bit = luaL_checkoption(L, 1, nullptr, ailments);
+            world::World& world = NeedFeatures(L, "game.cure", world::GAME_STATE | world::LUA_STATE);
+            world.Write(world::Story::STATUS, world.Read(world::Story::STATUS) & ~(int64_t{1} << bit));
+            return 0;
+        }
+
+        // API 9: game.inflict(name), AddStatusEffect's (a ring's ward refuses it: false)
+        int GameInflict(lua_State* L)
+        {
+            static const char* const ailments[] = {"poison", "confusion", "paralysis", "curse", "no_heal", nullptr};
+            const int bit = luaL_checkoption(L, 1, nullptr, ailments);
+            world::World& world = NeedFeatures(L, "game.inflict", world::GAME_STATE | world::LUA_STATE | world::PLAYER_STATUS);
+            lua_pushboolean(L, world.Inflict(static_cast<uint8_t>(bit)));
+            return 1;
+        }
+
+        // API 5: the item.* functions, for an item's Lua pass only
+        ScriptHost::ItemCall& NeedItemCall(lua_State* L, const char* what, bool pre_only)
+        {
+            ScriptHost::ItemCall* call = HostOf(L).item_call;
+            if (!call)
+            {
+                luaL_error(L, "item.%s is only for an item's Lua pass (items/use/)", what);
+            }
+            if (pre_only && !call->pre)
+            {
+                luaL_error(L, "item.%s is only for a Pre pass (the menu shown)", what);
+            }
+            return *call;
+        }
+
+        int ItemConsume(lua_State* L)
+        {
+            ScriptHost::ItemCall& call = NeedItemCall(L, "consume", true);
+            // ConsumeItem: CheckAndConsumeItem now, ClearInventoryWindow's frames after the call
+            NeedFeatures(L, "item.consume", world::GAME_STATE | world::LUA_STATE).TakeItem(call.item);
+            call.effects.push_back({ScriptHost::ItemCall::Effect::Kind::CONSUME, 0, {}});
+            return 0;
+        }
+
+        int ItemMessage(lua_State* L)
+        {
+            ScriptHost::ItemCall& call = NeedItemCall(L, "message", true);
+            const lua_Integer id = luaL_checkinteger(L, 1);
+            if (id < 0 || id > 0xFFFF)
+            {
+                return luaL_error(L, "item.message takes a main string id 0-65535, not %I", static_cast<LUAI_UACINT>(id));
+            }
+            call.effects.push_back({ScriptHost::ItemCall::Effect::Kind::MESSAGE, id, {}});
+            return 0;
+        }
+
+        int ItemSay(lua_State* L)
+        {
+            ScriptHost::ItemCall& call = NeedItemCall(L, "say", true);
+            std::size_t length = 0;
+            const char* text = luaL_checklstring(L, 1, &length);
+            call.effects.push_back({ScriptHost::ItemCall::Effect::Kind::SAY, 0, std::string(text, std::min<std::size_t>(length, 1024))});
+            return 0;
+        }
+
+        int ItemSucceed(lua_State* L)
+        {
+            ScriptHost::ItemCall& call = NeedItemCall(L, "succeed", true);
+            bool post = false;
+            if (lua_istable(L, 1))
+            {
+                lua_getfield(L, 1, "post");
+                post = lua_toboolean(L, -1);
+                lua_pop(L, 1);
+            }
+            call.exit = post ? ScriptHost::ItemCall::Exit::POST : ScriptHost::ItemCall::Exit::SUCCEED;
+            return 0;
+        }
+
+        int ItemFail(lua_State* L)
+        {
+            NeedItemCall(L, "fail", true).exit = ScriptHost::ItemCall::Exit::FAIL;
+            return 0;
+        }
+
         int ItemCarried(lua_State* L)
         {
             world::World& world = NeedFeatures(L, "item_carried", world::GAME_STATE);
@@ -536,8 +722,13 @@ namespace script
             uint32_t needs;
             int64_t maximum; // writable up to it (0: read-only)
             bool at_spawn = false; // written only as the room's entities spawn (World::Spawning)
+            bool spawn_needs_only = false; // as they spawn, written with needs alone (no lua_state)
         };
-        constexpr std::array<StoryName, 11> STORY = {{
+        // API 4: the playback's own fields and functions besides its word (World::ReadPlayback...)
+        constexpr std::array<std::string_view, 7> PLAYBACK_EXTRAS = {
+            "playback_offset", "playback_sequence", "playback_step", "playback_owner", "playback_sequences", "play_input",
+            "lock_player_input"};
+        constexpr std::array<StoryName, 14> STORY = {{
             {"gold", world::Story::GOLD, world::GAME_STATE, 0xFFFF},
             {"health", world::Story::HEALTH, world::GAME_STATE, 0xFFFF},
             {"max_health", world::Story::MAX_HEALTH, world::GAME_STATE, 0xFFFF},
@@ -549,7 +740,14 @@ namespace script
             // API 3
             {"original_room", world::Story::ORIGINAL_ROOM, world::GAME_STATE | world::LUA_STATE, 0},
             {"music", world::Story::MUSIC, world::LUA_STATE, 0},
-            {"playback", world::Story::PLAYBACK, world::PLAYBACK, 0xFFFF, true},
+            // API 3 (written only as a room's entities spawn, needing playback alone); API 4:
+            // written any time (lua_state too)
+            {"playback", world::Story::PLAYBACK, world::PLAYBACK, 0xFFFF, false, true},
+            // API 7
+            {"defence", world::Story::DEFENCE, world::GAME_STATE | world::PLAYER_STATUS, 0},
+            // API 9
+            {"paralysis_timer", world::Story::PARALYSIS_TIMER, world::GAME_STATE | world::PLAYER_STATUS, 0},
+            {"poison_hits_left", world::Story::POISON_HITS_LEFT, world::GAME_STATE | world::PLAYER_STATUS, 0},
         }};
 
         const StoryName& CheckStory(lua_State* L)
@@ -564,16 +762,150 @@ namespace script
                 }
                 names.push_back(entry.name);
             }
+            names.insert(names.end(), PLAYBACK_EXTRAS.begin(), PLAYBACK_EXTRAS.end());
+            names.push_back("friday");
             const std::string suggestion = Suggest(key, names);
             luaL_error(L, "game has no '%s'%s", Shown(key).c_str(),
                        suggestion.empty() ? " (gold, health, max_health, room, status, frames, sword_charge, room_serial, "
-                                            "original_room, music, playback)"
+                                            "original_room, music, playback, defence, playback_offset, playback_sequence, "
+                                            "playback_step, playback_owner, playback_sequences, play_input, lock_player_input, "
+                                            "friday)"
                                           : (" (did you mean '" + suggestion + "'?)").c_str());
             std::abort();
         }
 
+        bool IsPlaybackExtra(std::string_view key)
+        {
+            return std::find(PLAYBACK_EXTRAS.begin(), PLAYBACK_EXTRAS.end(), key) != PLAYBACK_EXTRAS.end();
+        }
+
+        // game.play_input(k): EB_PlaybackInput's PlaybackInput, sequence k of the archive's (0 up to
+        // their count: no ext.w), played from the next frame's ProcessControlScript
+        int PlayInput(lua_State* L)
+        {
+            world::World& world = NeedFeatures(L, "game.play_input", world::PLAYBACK | world::LUA_STATE);
+            const lua_Integer k = luaL_checkinteger(L, 1);
+            const std::size_t count = world.PlaybackSequences().size();
+            if (k < 0 || static_cast<uint64_t>(k) >= count)
+            {
+                return luaL_error(L, "game.play_input: sequence %I is past the archive's %d", static_cast<LUAI_UACINT>(k),
+                                  static_cast<int>(count));
+            }
+            world.PlayInput(static_cast<uint32_t>(k));
+            return 0;
+        }
+
+        // game.lock_player_input(): EB_LockPlayerInput's (the lock, the player's action cleared)
+        int LockPlayerInput(lua_State* L)
+        {
+            NeedFeatures(L, "game.lock_player_input", world::PLAYBACK | world::LUA_STATE).LockPlayerInput();
+            return 0;
+        }
+
+        int PlaybackExtra(lua_State* L, std::string_view key)
+        {
+            if (key == "play_input")
+            {
+                lua_pushcfunction(L, Guarded<PlayInput>);
+                return 1;
+            }
+            if (key == "lock_player_input")
+            {
+                lua_pushcfunction(L, Guarded<LockPlayerInput>);
+                return 1;
+            }
+            const std::string what = "game." + std::string(key);
+            world::World& world = NeedFeatures(L, what.c_str(), world::PLAYBACK);
+            if (key == "playback_sequences")
+            {
+                // [k + 1]: sequence k's steps, each {buttons = b, timer = t} ($FE a hold)
+                const auto sequences = world.PlaybackSequences();
+                lua_createtable(L, static_cast<int>(sequences.size()), 0);
+                for (std::size_t k = 0; k < sequences.size(); ++k)
+                {
+                    lua_createtable(L, static_cast<int>(sequences[k].size()), 0);
+                    for (std::size_t i = 0; i < sequences[k].size(); ++i)
+                    {
+                        lua_createtable(L, 0, 2);
+                        lua_pushinteger(L, sequences[k][i].buttons);
+                        lua_setfield(L, -2, "buttons");
+                        lua_pushinteger(L, sequences[k][i].timer);
+                        lua_setfield(L, -2, "timer");
+                        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+                    }
+                    lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+                }
+                return 1;
+            }
+            const world::World::PlaybackView view = world.ReadPlayback();
+            if (key == "playback_offset")
+            {
+                lua_pushinteger(L, view.offset);
+            }
+            else if (key == "playback_sequence")
+            {
+                if (view.sequence < 0)
+                {
+                    lua_pushnil(L);
+                }
+                else
+                {
+                    lua_pushinteger(L, view.sequence);
+                }
+            }
+            else if (key == "playback_step")
+            {
+                lua_pushinteger(L, view.step);
+            }
+            else
+            {
+                lua_pushlstring(L, view.owner.data(), view.owner.size());
+            }
+            return 1;
+        }
+
+        // game.friday (API 6): Friday's animation as it stands, a table read afresh at each read
+        // (World::ReadFriday): {state = "HOVER", current = 0x12, next = 0x21, framecount = 8, x = ...,
+        // y = ...}
+        int Friday(lua_State* L)
+        {
+            const world::World::FridayView view = NeedFeatures(L, "game.friday", world::GAME_STATE | world::LUA_STATE).ReadFriday();
+            lua_createtable(L, 0, 6);
+            lua_pushlstring(L, view.state.data(), view.state.size());
+            lua_setfield(L, -2, "state");
+            lua_pushinteger(L, view.current);
+            lua_setfield(L, -2, "current");
+            lua_pushinteger(L, view.next);
+            lua_setfield(L, -2, "next");
+            lua_pushinteger(L, view.framecount);
+            lua_setfield(L, -2, "framecount");
+            lua_pushinteger(L, view.x);
+            lua_setfield(L, -2, "x");
+            lua_pushinteger(L, view.y);
+            lua_setfield(L, -2, "y");
+            return 1;
+        }
+
         int GameIndex(lua_State* L)
         {
+            if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "friday")
+            {
+                return Friday(L);
+            }
+            if (lua_type(L, 2) == LUA_TSTRING && IsPlaybackExtra(lua_tostring(L, 2)))
+            {
+                return PlaybackExtra(L, lua_tostring(L, 2));
+            }
+            if (lua_type(L, 2) == LUA_TSTRING && (std::string_view(lua_tostring(L, 2)) == "add_health" || std::string_view(lua_tostring(L, 2)) == "cure"))
+            {
+                lua_pushcfunction(L, std::string_view(lua_tostring(L, 2)) == "cure" ? Guarded<GameCure> : Guarded<GameAddHealth>);
+                return 1;
+            }
+            if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "inflict")
+            {
+                lua_pushcfunction(L, Guarded<GameInflict>);
+                return 1;
+            }
             const StoryName& entry = CheckStory(L);
             const std::string what = "game." + std::string(entry.name);
             lua_pushinteger(L, NeedFeatures(L, what.c_str(), entry.needs).Read(entry.story));
@@ -582,6 +914,10 @@ namespace script
 
         int GameNewIndex(lua_State* L)
         {
+            if (lua_type(L, 2) == LUA_TSTRING && (IsPlaybackExtra(lua_tostring(L, 2)) || std::string_view(lua_tostring(L, 2)) == "friday"))
+            {
+                return luaL_error(L, "game.%s can't be set", lua_tostring(L, 2));
+            }
             const StoryName& entry = CheckStory(L);
             const std::string what = "game." + std::string(entry.name);
             if (entry.maximum == 0)
@@ -597,7 +933,8 @@ namespace script
                 return luaL_error(L, "%s is set to an integer 0-%d, not %s", what.c_str(), static_cast<int>(entry.maximum),
                                   Shown(ToString(L, 3)).c_str());
             }
-            NeedFeatures(L, what.c_str(), entry.needs | (entry.at_spawn ? 0u : uint32_t{world::LUA_STATE}))
+            const bool spawn_only = entry.at_spawn || (entry.spawn_needs_only && NeedWorld(L, what.c_str()).Spawning());
+            NeedFeatures(L, what.c_str(), entry.needs | (spawn_only ? 0u : uint32_t{world::LUA_STATE}))
                 .Write(entry.story, lua_tointeger(L, 3));
             return 0;
         }
@@ -1042,6 +1379,7 @@ namespace script
                                       {"set_room_visited", Guarded<SetRoomVisited>},
                                       {"give_item", Guarded<GiveItem>},
                                       {"take_item", Guarded<TakeItem>},
+                                      {"set_item_count", Guarded<SetItemCount>},
                                       {"equipped", Guarded<Equipped>},
                                       {nullptr, nullptr}};
         luaL_setfuncs(L, functions, 0);
@@ -1062,6 +1400,17 @@ namespace script
         lua_pushstring(L, host.resources.version.c_str());
         lua_setfield(L, -2, "version");
         lua_setfield(L, -2, "engine");
+        // API 5: item.*, the item passes' (and the hooks' result codes)
+        const luaL_Reg item[] = {{"consume", Guarded<ItemConsume>}, {"message", Guarded<ItemMessage>}, {"say", Guarded<ItemSay>},
+                                 {"succeed", Guarded<ItemSucceed>}, {"fail", Guarded<ItemFail>}, {nullptr, nullptr}};
+        luaL_newlib(L, item);
+        static const char* const results[] = {"SUCCESS", "POST", "FAILURE", "NO_HANDLER", "SKIPPED", "UNSUPPORTED", "FAULT"};
+        for (int code = 0; code < 7; ++code)
+        {
+            lua_pushinteger(L, code);
+            lua_setfield(L, -2, results[code]);
+        }
+        lua_setfield(L, -2, "item");
         const luaL_Reg events[] = {{"on", Guarded<EventsOn>}, {"off", Guarded<EventsOff>}, {nullptr, nullptr}};
         luaL_newlib(L, events);
         lua_setfield(L, -2, "events");

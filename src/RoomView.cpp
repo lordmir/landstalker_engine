@@ -149,6 +149,17 @@ RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, i
                 colour |= static_cast<uint16_t>(std::max(component - level, 0) << (shift + 1));
             }
         }
+        else if (level < 0)
+        {
+            // Brighter (a cutscene's white fades: BrightenColour, palette.asm), each component up by
+            // -level, stopping at the top
+            colour = 0;
+            for (int shift = 0; shift < 12; shift += 4)
+            {
+                const int component = (genesis[i] >> (shift + 1)) & 7;
+                colour |= static_cast<uint16_t>(std::min(component - level, 7) << (shift + 1));
+            }
+        }
         colours[i] = Palette::GenesisToSdlColour(effect.Colour(colour, line));
     }
     // The Nole warp writes its colours over whatever else it does (NoleWarpKazaltFlash)
@@ -797,7 +808,7 @@ void RoomView::LogOnce(const std::string& message)
 
 void RoomView::SetColourState(const VisualEffect& state, int level)
 {
-    level = std::clamp(level, 0, BLACK);
+    level = std::clamp(level, -WHITE, BLACK);
     const bool changed = level != darkness || state.PaletteKey() != effect.PaletteKey();
     effect = state;
     darkness = level;
@@ -913,7 +924,8 @@ void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const
         return;
     }
     // Clip to the texture: SDL would stretch a source rectangle that runs off its edge
-    SDL_FRect s{GetCameraX(), GetCameraY(), GetViewWidth(), GetViewHeight()};
+    // (CB11) The quake's shake scrolls both planes, not the sprites (VSRAM)
+    SDL_FRect s{GetCameraX(), GetCameraY() + static_cast<float>(plane_shake), GetViewWidth(), GetViewHeight()};
     SDL_FRect d{0.0f, 0.0f, s.w * scale, s.h * scale};
     if (effect.Waves())
     {
@@ -1175,7 +1187,23 @@ void RoomView::DrawSprites(SDL_Renderer* renderer, bool high_priority)
         const SDL_Rect rect = GetSpriteRect(sprite, *sprite_sheets.at(sprite.sheet).sheet);
         // The same whole-pixel camera as the layers, so the sprite stays put on the floor as it
         // scrolls. The renderer clips whatever is off screen.
-        const SDL_FRect dst{(rect.x - GetCameraX()) * scale, (rect.y - GetCameraY()) * scale, rect.w * scale, rect.h * scale};
+        SDL_FRect dst{(rect.x - GetCameraX()) * scale, (rect.y - GetCameraY()) * scale, rect.w * scale, rect.h * scale};
+        if (sprite_mask_top && dst.y + dst.h > *sprite_mask_top)
+        {
+            // The textbox's sprite mask: only the part above its first line shows (a sprite is
+            // only ever mirrored across, so its top rows are the texture's)
+            if (dst.y >= *sprite_mask_top)
+            {
+                continue;
+            }
+            float texture_w = 0.0f, texture_h = 0.0f;
+            SDL_GetTextureSize(texture, &texture_w, &texture_h);
+            const float shown = *sprite_mask_top - dst.y;
+            const SDL_FRect src{0.0f, 0.0f, texture_w, texture_h * shown / dst.h};
+            dst.h = shown;
+            SDL_RenderTextureRotated(renderer, texture, &src, &dst, 0.0, nullptr, sprite.hflip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+            continue;
+        }
         SDL_RenderTextureRotated(renderer, texture, nullptr, &dst, 0.0, nullptr, sprite.hflip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
     }
     if (high_priority)

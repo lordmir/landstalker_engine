@@ -1,0 +1,48 @@
+# Button actions step 6: a crate above the player (z 104) leaves no room to raise the carried one
+# $20: with FIX_COLL_2 (US, EUR, DE, FR) the throw is refused (phase stays held, word 0, still
+# carried); JP and BETA have no check and throw it ($0010 armed, released at frame 32 with $56).
+# Engine alone.
+id: S-BA6-2-throw-headroom
+name: No headroom, no throw (FIX_COLL_2)
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 1
+entities:
+  - {inject: {type: 22, x: 392, y: 376, z: 32, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 392, y: 392, z: 104, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 34
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 23, buttons: []}
+  - {frames: 1, buttons: [b]}
+  - {frames: 1, buttons: [a, b]}
+  - {frames: 7, buttons: []}
+watch: {action: true}
+expect:
+  - {field: frames, equals: 34}
+  - {release: US, field: carry_phase, from: 24, to: 33, equals: 23}
+  - {release: US, field: throw_behaviour, from: 24, to: 33, equals: 0}
+  - {release: US, field: sword_mask, from: 25, values: [0, 96, 0]}
+  - {release: US, field: slot8.state_flags, from: 24, to: 33, equals: 64}
+  - {release: EUR, field: carry_phase, from: 24, to: 33, equals: 23}
+  - {release: EUR, field: throw_behaviour, from: 24, to: 33, equals: 0}
+  - {release: EUR, field: sword_mask, from: 25, values: [0, 96, 0]}
+  - {release: EUR, field: slot8.state_flags, from: 24, to: 33, equals: 64}
+  - {release: DE, field: carry_phase, from: 24, to: 33, equals: 23}
+  - {release: DE, field: throw_behaviour, from: 24, to: 33, equals: 0}
+  - {release: DE, field: sword_mask, from: 25, values: [0, 96, 0]}
+  - {release: DE, field: slot8.state_flags, from: 24, to: 33, equals: 64}
+  - {release: FR, field: carry_phase, from: 24, to: 33, equals: 23}
+  - {release: FR, field: throw_behaviour, from: 24, to: 33, equals: 0}
+  - {release: FR, field: sword_mask, from: 25, values: [0, 96, 0]}
+  - {release: FR, field: slot8.state_flags, from: 24, to: 33, equals: 64}
+  - {release: JP, field: carry_phase, from: 24, values: [23, 23, 24, 25, 26, 27, 28, 29, 30, 31]}
+  - {release: JP, field: throw_behaviour, from: 24, values: [0, 0, 16, 16, 16, 16, 16, 16, 16, 16]}
+  - {release: JP, field: sounds, from: 32, to: 32, equals: "$56"}
+  - {release: JP, field: slot8.cmd, from: 31, values: [0, 16, 16]}
+  - {release: BETA, field: carry_phase, from: 24, values: [23, 23, 24, 25, 26, 27, 28, 29, 30, 31]}
+  - {release: BETA, field: throw_behaviour, from: 24, values: [0, 0, 16, 16, 16, 16, 16, 16, 16, 16]}
+  - {release: BETA, field: sounds, from: 32, to: 32, equals: "$56"}
+  - {release: BETA, field: slot8.cmd, from: 31, values: [0, 16, 16]}

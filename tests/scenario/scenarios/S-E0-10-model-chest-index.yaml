@@ -1,0 +1,33 @@
+# E0: an opened chest on both sides. Room712's chest (entity 0) is its original room's (ChestIndex
+# 194, 193 in JP and the beta: S-BA1-1); with every chest opened in the new game (chests: all) it
+# spawns opened (_initChest, loadroomsprites.asm:266-273: contents $FF, frame 3, its top 8 higher)
+# and a Lua condition on a crate injected after the room's entities (WaitForCondition 201) reads
+# entity(0).chest_opened: its ChestIndex's flag (CheckIfChestOpened), set: PlaySound $53 on frame 0.
+id: S-E0-10-model-chest-index
+name: An opened chest's flag, by its ChestIndex, on the model too
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 712
+chests: all
+lua:
+  lua.yaml: |
+    api: 1
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: []
+    variables: {}
+lua_conditions:
+  201:
+    name: ChestZeroOpened
+    lua: |
+      return entity(0).chest_opened
+scripts:
+  48: [{WaitForCondition: {Condition: 201}}, {PlaySound: {Sound: 83}}, {Pause: {Ticks: 0}}]
+entities:
+  - {inject: {type: 22, x: 456, y: 856, z: 200, facing: NE, speed: 0, behaviour: 48, flags: {no_gravity: true}}}
+player: {x: 392, y: 792, z: 0, facing: NE}
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: slot1.frame, from: 0, to: 2, equals: 3}
+  - {field: slot1.z_end, from: 0, to: 2, equals: 23}
+  - {field: sounds, from: 0, values: ["$53", "", ""]}

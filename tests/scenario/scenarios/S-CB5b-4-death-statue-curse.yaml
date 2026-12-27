@@ -1,0 +1,28 @@
+# Combat CB5b: the Death Statue (item 44, itemuse Item044: message 0x1C, roll = GenerateRandomNumber(20))
+# used from the menu (as I-GOLDEN-STATUE's frames), seed 100: a roll under 8 inflicts roll & 3 as a
+# status bit (here 3: the curse, status 8), then the statue is consumed. item_use_oracle runs the
+# same pass against each ROM's own Item044. Engine alone (the model has no menu).
+id: S-CB5b-4-death-statue-curse
+name: The Death Statue's roll under 8 inflicts a status
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+seed: 100
+items: {44: 1}
+health: 0x200
+max_health: 0x400
+watch:
+  items: [44, 0x14, 0x13, 0x2D, 0x12, 0x15, 0x2E, 0x16, 0]
+player: {x: 392, y: 392, z: 32, facing: NE}
+item_use: {frame: 2, item: 44}
+frames: 60
+input:
+  - {frames: 60, buttons: []}
+expect:
+  - {field: status, from: 0, to: 22, equals: 0}
+  - {field: status, from: 23, to: 59, equals: 8}
+  - {field: health, from: 0, to: 59, equals: 512}
+  - {field: item.44, from: 0, to: 22, equals: 1}
+  - {field: item.44, from: 23, to: 59, equals: 0}
+  - {field: item_being_used, from: 0, to: 22, equals: 0}
+  - {field: item_being_used, from: 23, to: 59, equals: 44}

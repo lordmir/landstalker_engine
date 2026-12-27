@@ -1,0 +1,22 @@
+# Detox Grass on a poisoned player (itemuse1.asm Item018): the poison bit is cleared, one is
+# consumed. The menu's frames as I-EKEKE's.
+id: I-DETOX
+name: Detox Grass cures poison and is consumed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+items: {18: 1}
+status: 0x01
+watch:
+  items: [18]
+player: {x: 392, y: 392, z: 32, facing: NE}
+item_use: {frame: 2, item: 18}
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: status, from: 0, to: 22, equals: 1}
+  - {field: item.18, from: 0, to: 22, equals: 1}
+  - {field: status, from: 23, to: 29, equals: 0}
+  - {field: item.18, from: 23, to: 29, equals: 0}
+  - {field: item_being_used, from: 23, to: 29, equals: 18}

@@ -23,6 +23,43 @@ add_test(NAME reference_model COMMAND reference_model_test)
 add_executable(arrival_rom_test reference/ArrivalRom.cpp)
 target_include_directories(arrival_rom_test PRIVATE reference conditions)
 
+# The engine's controller playback (src/ControllerPlayback.h) against the reference model's
+# PlaybackInput and ProcessControlScript and, given each release's archive and ROM, against the ROM's
+# own, found by their code, run on the 68000 interpreter (conditions/m68k/Cpu.h): every sequence, a
+# fuzz, and synthetic tables. ctest runs the synthetic tables, engine against model; the archives and
+# ROMs are the user's, given as arguments (--archive RELEASE=... --rom RELEASE=...).
+add_executable(controller_playback_test playback/ControllerPlayback.cpp)
+target_include_directories(controller_playback_test PRIVATE reference conditions collision)
+target_link_libraries(controller_playback_test PRIVATE dds520_core)
+add_test(NAME controller_playback COMMAND controller_playback_test)
+if(NOT MSVC)
+    target_compile_options(controller_playback_test PRIVATE -Wall -Wextra)
+endif()
+
+# What each frame's controller read adds to g_RNG (src/ControllerEntropy.h, RoomSession's read)
+# against the reference model's ProcessControlScript and LoadSprites and, given each release's
+# archive and ROM, against the ROM's own ProjectAllSprites and ProcessControlScript (its pad reads
+# emulated), found by their code, run on the 68000 interpreter. ctest runs engine against model on
+# a synthetic table; the archives and ROMs are the user's (--archive RELEASE=... --rom RELEASE=...).
+add_executable(controller_read_oracle_test playback/ControllerReadOracle.cpp)
+target_include_directories(controller_read_oracle_test PRIVATE reference conditions collision)
+target_link_libraries(controller_read_oracle_test PRIVATE dds520_core)
+add_test(NAME controller_read_oracle COMMAND controller_read_oracle_test)
+if(NOT MSVC)
+    target_compile_options(controller_read_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
+# The controller playback's softlock guard (src/PlaybackGuard.h) on hand-made rooms; given archives
+# and the golden file (data/lock_sites.txt, tools/locks.py's), the engine's static walk from each
+# lock site of their scripts: --golden FILE ARCHIVE.zip... (the user's: not run by ctest)
+add_executable(lock_guard_test playback/LockGuard.cpp)
+target_include_directories(lock_guard_test PRIVATE collision)
+target_link_libraries(lock_guard_test PRIVATE dds520_core)
+add_test(NAME lock_guard COMMAND lock_guard_test)
+if(NOT MSVC)
+    target_compile_options(lock_guard_test PRIVATE -Wall -Wextra)
+endif()
+
 # The behaviour-script reference model's own self-test (reference/behav_model.h). Its check of the US
 # script tables takes the disassembly's assets_packed/spritedata as an optional argument: ctest runs
 # it without.
@@ -46,8 +83,8 @@ target_include_directories(model_trace PRIVATE reference)
 # them (scenario/snapshot.py) are the user's, given as arguments (scenario/run_scenarios.sh): not run
 # by ctest.
 add_executable(scenario_test scenario/scenario_test.cpp)
-target_include_directories(scenario_test PRIVATE reference ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(scenario_test PRIVATE dds520_core)
+target_include_directories(scenario_test PRIVATE reference ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/conditions)
+target_link_libraries(scenario_test PRIVATE dds520_core dds520_clock)
 
 # liblandstalker's read of the physics rules (entities/physics.yaml) from each release's ROM and the
 # disassembly, its refusals and its write back (design_v3 §4.6, §9.7), and the engine's read of an
@@ -71,7 +108,7 @@ target_link_libraries(code_tables_read_test PRIVATE dds520_assets landstalker ya
 # The archives are the user's, given as arguments: not run by ctest.
 add_executable(archive_check ArchiveCheck.cpp)
 target_include_directories(archive_check PRIVATE collision)
-target_link_libraries(archive_check PRIVATE dds520_assets dds520_state)
+target_link_libraries(archive_check PRIVATE dds520_core dds520_assets dds520_state)
 
 # The Verla Mine elevators (rooms 257, 261 and 262) ridden across their room changes, through
 # RoomSession: the player stays on the platforms, arriving as the game places them (SetPlayerArrivalZ,
@@ -119,10 +156,39 @@ add_test(NAME warp_pads COMMAND warp_pads_test)
 
 # Room changes through doorways and pits (RoomSession): the walk through a doorway, which goes on in
 # the room arrived in, and the story's variant of the room gone to. Needs no ROM or archive.
+# The action button (PlayerActions, RoomSession's ACTION step) on hand-made rooms: the probe, the
+# latch and the pad's masks, the pick-up found (and not yet done), the chests and talking, and
+# their frames. Needs no ROM or archive.
+add_executable(player_actions_test actions/PlayerActionsTest.cpp)
+target_include_directories(player_actions_test PRIVATE collision actions)
+target_link_libraries(player_actions_test PRIVATE dds520_core)
+add_test(NAME player_actions COMMAND player_actions_test)
+
+# The game's debug menu (DebugMenu, misc/debugmenu.asm) on hand-made menus: its draws, the latch
+# cleared as each level opens (the held button's cascade), the highest new button, the wraps, the
+# close of every level, the map's warp and the flags; ParseDebugMenu's refusals. With archives
+# (data, not ctest): each release's state/debug_menu.yaml as its code has it (DE/FR's 17th flag
+# option).
+add_executable(debug_menu_test DebugMenuTest.cpp)
+target_include_directories(debug_menu_test PRIVATE collision)
+target_link_libraries(debug_menu_test PRIVATE dds520_core)
+add_test(NAME debug_menu COMMAND debug_menu_test)
+
 add_executable(room_changes_test RoomChanges.cpp)
 target_include_directories(room_changes_test PRIVATE collision)
 target_link_libraries(room_changes_test PRIVATE dds520_core)
 add_test(NAME room_changes COMMAND room_changes_test)
+
+# The doors' walks with the controller playback (Player::BeginTick, floortypes.asm:64-190): the
+# sequences the table's uses name, the lock's branches of each door and of FLOOR_DOOR, and
+# FLOOR_DOOR's warp at a later step's timer byte. Needs no ROM or archive.
+add_executable(player_doors_test PlayerDoors.cpp)
+target_include_directories(player_doors_test PRIVATE collision)
+target_link_libraries(player_doors_test PRIVATE dds520_core)
+add_test(NAME player_doors COMMAND player_doors_test)
+if(NOT MSVC)
+    target_compile_options(player_doors_test PRIVATE -Wall -Wextra)
+endif()
 
 # The room load's passes over the entities' records (SpawnRecord: RoomEntities::Spawn, ApplyFlagTables,
 # Place, then the bodies and EntityBehaviours::Reset), through RoomSession and by hand: the end of the
@@ -152,13 +218,43 @@ target_include_directories(room_action_load_test PRIVATE collision ${CMAKE_SOURC
 target_link_libraries(room_action_load_test PRIVATE dds520_core)
 add_test(NAME room_action_load COMMAND room_action_load_test)
 
-# The floors whose handler the game runs (ProcessFloorType) and the engine doesn't yet (spikes,
-# swamp, lava, ice): RoomSession logs each, once per type; and the Nole staircase and the goddess
-# statue, which it runs. Needs no ROM or archive.
+# The floors whose handler the game runs (ProcessFloorType) and the engine doesn't yet (ice):
+# RoomSession logs each, once per type; and the Nole staircase, the goddess statue and the damage
+# floors, which it runs. Needs no ROM or archive.
 add_executable(unrun_floors_test UnrunFloors.cpp)
 target_include_directories(unrun_floors_test PRIVATE collision)
 target_link_libraries(unrun_floors_test PRIVATE dds520_core)
 add_test(NAME unrun_floors COMMAND unrun_floors_test)
+
+# The player side of combat (src/combat/PlayerDamage.h, CB3): ProcessPlayerDamage on its own RAM by
+# results worked from the asm, then in a RoomSession: the damage floors and their boots, the hurt
+# timer's gate, a hit kept through the menu, the damage pose and its freeze, the flicker, the "no
+# player damage" switch, the rules' strict read. Needs no ROM or archive.
+add_executable(player_damage_test combat/PlayerDamage.cpp)
+target_include_directories(player_damage_test PRIVATE collision)
+target_link_libraries(player_damage_test PRIVATE dds520_core)
+add_test(NAME player_damage COMMAND player_damage_test)
+
+# The player's collapse and what ends it (combat/Faint.h, CB4): the rules' strict read,
+# LoadPlayerSpecialAnimation's count, poses and end branches, the revive's wait; in a RoomSession on
+# hand-made rooms the pad's lock, the revive (the heal, the timer from $10, a held hit dropped, the
+# flicker), game over, the stall, the Massan rescue, the duel's actions logged, the debug faint.
+# Needs no ROM or archive.
+add_executable(faint_test combat/Faint.cpp)
+target_include_directories(faint_test PRIVATE collision)
+target_link_libraries(faint_test PRIVATE dds520_core)
+add_test(NAME faint COMMAND faint_test)
+
+# The player's status effects (combat/Status.h, CB5): the rules' strict read, AddStatusEffect for
+# each bit and ring, UpdatePlayerStatusEffects' poison steps, hits, flash, wear-off and death, the
+# paralysis timer and the Healing Boots, LoadStatusGfx's count and choice, the confusion and the
+# paralysis' pad; in a RoomSession on a hand-made room the room load's icon steps, the flash and its
+# restore, a poison death, the pad's hold, the confusion's walk, the debug cycle, the rings' wards
+# and a session without the rules. Needs no ROM or archive.
+add_executable(status_test combat/Status.cpp)
+target_include_directories(status_test PRIVATE collision)
+target_link_libraries(status_test PRIVATE dds520_core)
+add_test(NAME status COMMAND status_test)
 
 # The player's walk cycle (PlayerAnimation) against the game's (PlayerMove, playeranim.asm), walking
 # backwards included, and through Player: their CombatFlags turn it backwards until a room's load.
@@ -196,6 +292,15 @@ add_executable(behaviour_commands_test behaviours/BehaviourCommands.cpp)
 target_include_directories(behaviour_commands_test PRIVATE collision)
 target_link_libraries(behaviour_commands_test PRIVATE dds520_core)
 add_test(NAME behaviour_commands COMMAND behaviour_commands_test)
+
+# The behaviour commands the carry puts an object on (src/BehaviourCarry.cpp): ThrownObject and
+# ThrownItem, PutDownObject and PutDownItem, Item (with a fake CarryHost: the stop in UpdateEntities
+# and the resume), SpecialAnimation, UpdateCarriedSpritePos; unbound without the action rules. Needs
+# no ROM or archive.
+add_executable(carry_commands_test behaviours/CarryCommands.cpp)
+target_include_directories(carry_commands_test PRIVATE collision)
+target_link_libraries(carry_commands_test PRIVATE dds520_core)
+add_test(NAME carry_commands COMMAND carry_commands_test)
 
 # The behaviour commands that read and change the game's state (src/BehaviourStateCommands): the
 # flags, the switches and the tile swaps, in the game's frame (RoomSession) with a game state, the
@@ -246,6 +351,17 @@ add_executable(menu_tests Menu.cpp)
 target_include_directories(menu_tests PRIVATE collision)
 target_link_libraries(menu_tests PRIVATE dds520_core)
 add_test(NAME menu COMMAND menu_tests)
+
+# Item use (src/items/ItemUseRunner.h) on hand-written item files: the runner's frames, texts,
+# default, placeholder and B-skip, and the post-use pass in the menu's close (RoomSession). Needs no
+# ROM or archive.
+add_executable(item_use_runner_tests items/ItemUseRunner.cpp)
+target_include_directories(item_use_runner_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(item_use_runner_tests PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(item_use_runner_tests PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME item_use_runner COMMAND item_use_runner_tests)
 
 # The order the sprites are drawn in (src/SpriteOrder: the game's SortSpritesByDepth), on hand-made
 # boxes and through RoomSession on a hand-made room. Needs no ROM or archive.
@@ -384,6 +500,126 @@ add_subdirectory(lua)
 add_executable(m68k_cpu_test conditions/m68k/cpu_test.cpp)
 add_test(NAME m68k_cpu COMMAND m68k_cpu_test)
 
+# The combat oracle's harness (combat/CombatOracle.h): each release's own HandleAttack and
+# ProcessDeadEnemies, found by their code, run on the 68000 interpreter over hand-built sweeps,
+# against the damage formula and what the asm says they do. ctest runs its self-test on
+# hand-assembled code; the ROMs are the user's, given as arguments.
+add_executable(combat_oracle_test combat/combat_oracle_test.cpp)
+target_include_directories(combat_oracle_test PRIVATE conditions ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME combat_oracle COMMAND combat_oracle_test --self-test)
+
+# The player side of combat (src/combat/PlayerDamage.h: ProcessPlayerDamage, _UpdateHurtTimer,
+# PlayerDeath, CalculateEnemyDamageOutput) against each release's own code run by the 68000 oracle
+# (combat/PlayerDamageOracle.cpp), by the rules the release's archive holds: every hurt timer stage,
+# every hit code and facing, the paralysis roll at every count, every seed, and random states. The
+# archives and ROMs are the user's, given as arguments: not run by ctest.
+add_executable(player_damage_oracle_test combat/PlayerDamageOracle.cpp)
+target_include_directories(player_damage_oracle_test PRIVATE conditions ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(player_damage_oracle_test PRIVATE dds520_core)
+
+# The enemies' side of combat (src/combat/EnemyDamage.h, CB7) against each release's own HandleAttack,
+# ProcessDeadEnemies, EB_ThrownObject's hit and EB_Loot, found by their bytes and run on the 68000
+# interpreter (combat/EnemyDamageOracle.cpp), by the rules the release's archive holds: the whole
+# sprite table, the flags, the inventory, g_RNG, the sounds, the B routines run and the registers the
+# game carries between slots, over random rooms. The archives and ROMs are the user's, given as
+# arguments: not run by ctest.
+add_executable(enemy_damage_oracle_test combat/EnemyDamageOracle.cpp)
+target_include_directories(enemy_damage_oracle_test PRIVATE conditions ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(enemy_damage_oracle_test PRIVATE dds520_core)
+
+# The player's collapse and what ends it (src/combat/Faint.h, CB4) against each release's own
+# LoadPlayerSpecialAnimation (playerspecialanim.asm), found by its bytes and run on the 68000
+# interpreter a call a frame, with GetItemQtyAndMaxQty, CheckAndConsumeItem, Sleep, WaitUntilVBlank
+# (the VBlank the oracle's, Friday's step run), SetPlayerIdlePose and EkeEkeHealthRecover running too
+# (combat/FaintOracle.cpp), by the rules the release's archive holds: every count, whole collapses
+# for each facing, EkeEke count, maximum health, the stall, the rescue and the duel, IF_NO_DRAW and
+# the dog; and GameOver's sound and VBlanks. The archives and ROMs are the user's, given as
+# arguments: not run by ctest.
+add_executable(faint_oracle_test combat/FaintOracle.cpp)
+target_include_directories(faint_oracle_test PRIVATE conditions ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(faint_oracle_test PRIVATE dds520_core)
+
+# The player's status effects (src/combat/Status.h, CB5) against each release's own AddStatusEffect,
+# UpdatePlayerStatusEffects (with RemoveHealth, AddHealth, ClearPlayerStatus and PlayerDeath),
+# LoadStatusGfx, ProcessControlScript's _liveInput and HandleDirectionalInput's dispatch, found by
+# their bytes and run on the 68000 interpreter (combat/StatusOracle.cpp), by the rules the release's
+# archive holds: every d0 and ring, random ticks and whole poisoned walks to the wear-off or the
+# death, every icon count and ailment, every pad. The archives and ROMs are the user's, given as
+# arguments: not run by ctest.
+add_executable(status_oracle_test combat/StatusOracle.cpp)
+target_include_directories(status_oracle_test PRIVATE conditions ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(status_oracle_test PRIVATE dds520_core)
+
+# The enemy AI (CB6: src/script/AiApi.cpp, the archive's entities/enemy_ai/ bodies run by the
+# ScriptHost) against each release's own AI bank, run on the 68000 interpreter (combat/AiRom.h) on
+# the same RAM and stubs (combat/AiCorpus.h): random states and runs, every AIState and AnimPhase,
+# aimed rolls, re-tuned values (the ROM patched by liblandstalker's write-back) at their extremes, the
+# register scramble, a fresh host each case. The archives and ROMs are the user's, given as
+# arguments (--quick for a short run): not run by ctest.
+add_executable(ai_oracle_test combat/AiOracle.cpp)
+target_include_directories(ai_oracle_test PRIVATE conditions ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ai_oracle_test PRIVATE dds520_core)
+# (CB8) Each ported routine's Lua body (--routines: a list) against each release's own code, the same
+# way, its sprite one of the routine's types (combat/AiRoutineOracle.cpp): not run by ctest
+add_executable(ai_routine_oracle_test combat/AiRoutineOracle.cpp)
+target_include_directories(ai_routine_oracle_test PRIVATE conditions ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ai_routine_oracle_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(ai_routine_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
+# liblandstalker's read of the combat values (entities/combat.yaml), the damage floors
+# (physics.yaml's floors.damage) and the enemy AI routines (enemy_ai.yaml's routines) from each
+# release's ROM and the disassembly, its refusals, its write back to the ROM and the disassembly
+# (byte for byte when unchanged), and the engine's read of an archive's. The disassembly directory,
+# with the six ROMs, and the archive are the user's, given as arguments: not run by ctest.
+# liblandstalker's read of the action button's code values (SpriteData::GetPlayerActionRules,
+# entities/player_actions.yaml) from each release's ROM and disassembly, its refusals, its write
+# back, and the engine's read of the archive's file. The disassembly directory and an archive are
+# the user's, given as arguments: not run by ctest.
+add_executable(action_rules_read_test actions/ActionRulesRead.cpp)
+target_include_directories(action_rules_read_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(action_rules_read_test PRIVATE dds520_assets)
+
+# The action button's sign and sword pieces (src/PlayerActions.h's SignSlot, IncrementSwordCharge,
+# DecreaseSwordCharge, PrimedSword, AdvanceSwing and SwordWallClinks), as the engine reads their
+# values from each archive, against that release's own CheckTalk, IncrementSwordCharge,
+# DecreaseSwordCharge, SwordSwing and _swingAdvance run by the 68000 oracle (given each archive's ROM:
+# --rom). The archives and ROMs are the user's, given as arguments: not run by ctest.
+add_executable(action_oracle_test actions/ActionOracle.cpp)
+target_include_directories(action_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
+target_link_libraries(action_oracle_test PRIVATE dds520_core)
+
+# The wall signs' census: every room's sign cells, the dialogue slots they read (SignSlot) and the
+# characters their rooms (or the rooms they stand in for) have for them, counted and checked against
+# the counts given. The archives are the user's, given as arguments: not run by ctest.
+add_executable(sign_census_test actions/SignCensus.cpp)
+target_include_directories(sign_census_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(sign_census_test PRIVATE dds520_core)
+
+add_executable(combat_read_test combat/CombatRead.cpp)
+target_include_directories(combat_read_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(combat_read_test PRIVATE dds520_assets)
+
+# The combat state (design CB1): the enemy stats, MaxHealth, gold and type an entity spawns with and
+# ResetToInitParams puts back, MakeHostile's stats, a looping tick undone, and the combat RAM a game
+# start and a load zero and the tick journal puts back, on hand-made rooms (ctest); with each
+# release's archive and ROM (the user's, given as arguments), the engine's enemy stats against the
+# reference model's GetEnemyStats on the ROM's own table.
+add_executable(combat_state_test combat/CombatState.cpp)
+target_include_directories(combat_state_test PRIVATE reference ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(combat_state_test PRIVATE dds520_core)
+add_test(NAME combat_state COMMAND combat_state_test)
+
+# The enemy AI in the game's frame (CB6: EntityBehaviours' RunAi, RunSpecialAi, AiOnTick; EngineWorld's
+# kit) on hand-made rooms and scripts, liblandstalker's canonical bodies or edited ones: dispatch by
+# the current type, the stock Orc1's chase and swing and its hit, $2B, failures and depth, the
+# budgets, the enemy_tick hook, an archive without bodies. Needs no ROM or archive.
+add_executable(enemy_ai_engine_test behaviours/EnemyAi.cpp)
+target_include_directories(enemy_ai_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(enemy_ai_engine_test PRIVATE dds520_core landstalker)
+add_test(NAME enemy_ai_engine COMMAND enemy_ai_engine_test)
+
 # The WaitForCondition oracle (conditions/m68k/ConditionOracle.h): each release's own trigger handlers
 # run on game states, every instruction they reach decoded, its self-tests against results worked by
 # hand from the asm, every branch of every handler seen both ways on generated states, and the six
@@ -427,6 +663,57 @@ add_executable(room_action_rooms_test rooms/RoomActionRooms.cpp)
 target_include_directories(room_action_rooms_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
 target_link_libraries(room_action_rooms_test PRIVATE dds520_core)
 
+# Item use (src/items/ItemUseRunner.h) against each release's own UseItem and RunItemPostUse run by
+# the 68000 oracle (items/ItemUseOracle.cpp, item-use design §5.3): every handler the engine runs, on
+# random RAM, leaves the same state, sounds, texts, tile swaps and frames; the rest are refused. The
+# ROMs (each after its archive, for the status rules an inflict runs on) are the user's, given as
+# arguments: not run by ctest.
+add_executable(item_use_oracle_test items/ItemUseOracle.cpp)
+target_include_directories(item_use_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(item_use_oracle_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(item_use_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
+# The dialogue textbox printer and script runner (dialogue scripts design DS4, DS5: src/dialogue/),
+# headless, on each release's archive (REL=ARCHIVE): the printer's frames, the Yes/No prompt's input
+# rules and layout, the speaker name per release, the runner's semantics on made-up scripts, and
+# every table entry of the archive run to its end or refused by the capability check. The archives
+# are the user's, given as arguments: not run by ctest.
+add_executable(dialogue_test dialogue/DialogueTest.cpp)
+target_include_directories(dialogue_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(dialogue_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(dialogue_test PRIVATE -Wall -Wextra)
+endif()
+
+# The dialogue script runner against each release's own RunTextCmd (dialogue scripts design DS6),
+# on the WaitForCondition oracle's 68000 interpreter with the textbox, the prompt and the set
+# pieces stubbed: every table entry on random RAM and answer patterns, the events in order and the
+# state left compared. Given ARCHIVE ROM pairs (the user's): not run by ctest.
+add_executable(dialogue_oracle_test dialogue/DialogueOracle.cpp)
+target_include_directories(dialogue_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
+target_link_libraries(dialogue_oracle_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(dialogue_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
+# Friday's overlay animation (src/friday/Friday.h) frame by frame on hand-made rules with the game's
+# values: each state, the gate, the journal's entry, the strict read of entities/friday.yaml.
+add_executable(friday_tests friday/FridayTest.cpp)
+target_include_directories(friday_tests PRIVATE collision)
+target_link_libraries(friday_tests PRIVATE dds520_core)
+add_test(NAME friday COMMAND friday_tests)
+
+# Friday's overlay animation against each release's own UpdateFridayAnimation run by the 68000
+# oracle (friday/FridayOracle.cpp): the engine's friday::Step, by the rules liblandstalker reads from
+# the same ROM, leaves the same RAM, tiles, sounds and colours frame by frame, over the revive's and
+# the rescue's sequences, every path, every state, the gate, and random states and writes. The ROMs
+# are the user's, given as arguments: not run by ctest.
+add_executable(friday_oracle_test friday/FridayOracle.cpp)
+target_include_directories(friday_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
+target_link_libraries(friday_oracle_test PRIVATE dds520_core)
+
 # The WaitForCondition command in the engine (src/BehaviourConditions.cpp over EngineWorld), on
 # hand-made rooms: the game's conditions (the golden set, liblandstalker's tests/data/conditions)
 # against the reference evaluator over the game's RAM (conditions/RamWorld.h) on random engine
@@ -437,7 +724,7 @@ target_include_directories(conditions_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE
 target_link_libraries(conditions_engine_test PRIVATE dds520_core)
 add_test(NAME conditions_engine COMMAND conditions_engine_test
          ${CMAKE_SOURCE_DIR}/modules/liblandstalker/tests/data/conditions)
-foreach(target IN ITEMS m68k_cpu_test condition_oracle_test condition_archive_test engine_oracle_test conditions_engine_test room_action_oracle_test room_action_rooms_test)
+foreach(target IN ITEMS friday_tests friday_oracle_test m68k_cpu_test combat_oracle_test player_damage_oracle_test enemy_damage_oracle_test faint_oracle_test status_oracle_test combat_read_test action_rules_read_test action_oracle_test sign_census_test condition_oracle_test condition_archive_test engine_oracle_test conditions_engine_test room_action_oracle_test room_action_rooms_test)
     if(NOT MSVC)
         target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()
@@ -447,8 +734,63 @@ endforeach()
 # engine builds without these)
 foreach(target IN ITEMS collision_tests reference_model_test arrival_rom_test reference_behaviour_test reference_behaviour_commands_test model_trace scenario_test physics_read_test code_tables_read_test
         archive_check elevator_rooms_test scratch_flag_rooms_test effects_tests warp_pads_test room_changes_test room_load_passes_test room_actions_test room_action_load_test unrun_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_order_rom_test behaviour_program_tests behaviour_read_test
-        entity_behaviours_test behaviour_commands_test state_commands_test tile_swaps_test view_mask_files_test view_masks_model view_masks_model_test view_masks_check state_tests state_menu_test state_session_test state_data_test ll_state_read_test)
+        entity_behaviours_test behaviour_commands_test carry_commands_test state_commands_test tile_swaps_test view_mask_files_test view_masks_model view_masks_model_test view_masks_check state_tests state_menu_test state_session_test state_data_test ll_state_read_test
+        combat_state_test player_actions_test player_damage_test faint_test status_test ai_oracle_test enemy_ai_engine_test)
     if(NOT MSVC)
         target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+
+# The cutscene runner (src/cutscenes/CutsceneRunner.h) and the dialogue placeholder on hand-made
+# cutscenes over a fake world (cutscenes/RamWorld.h): frames, loops, registers, fields, tests,
+# calls and labels, abandon, wait_until, the placeholder's text and answer, the capability check.
+# Needs no ROM or archive.
+add_executable(cutscene_runner_test cutscenes/CutsceneRunnerTest.cpp)
+target_include_directories(cutscene_runner_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(cutscene_runner_test PRIVATE dds520_core)
+add_test(NAME cutscene_runner COMMAND cutscene_runner_test)
+if(NOT MSVC)
+    target_compile_options(cutscene_runner_test PRIVATE -Wall -Wextra)
+endif()
+
+# Which cutscenes the engine refuses in play, and why (cutscenes/CutsceneCensus.cpp:
+# RoomSession::CutsceneMissing), against the golden file (cutscenes/data/refused_cutscenes.txt):
+# cutscene_census_test --golden FILE ARCHIVE.zip... (the user's archives: run by the data checks)
+add_executable(cutscene_census_test cutscenes/CutsceneCensus.cpp)
+target_link_libraries(cutscene_census_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(cutscene_census_test PRIVATE -Wall -Wextra)
+endif()
+
+# The cutscene runner against each ROM's own handlers (cutscenes/CutsceneOracle.cpp, the cutscene
+# design §8.4): every cutscene action on random RAM, both answers, the same stubs on both sides;
+# frames, the trace of the stubbed calls, the abandon and RAM agree. Data: archives and ROMs
+# (cutscene_oracle_test [--quick] ARCHIVE --rom ROM ...), run by the data checks.
+add_executable(cutscene_oracle_test cutscenes/CutsceneOracle.cpp)
+target_include_directories(cutscene_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(cutscene_oracle_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(cutscene_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
+# A cutscene's hold on the frame inside an entity's tick (EntityBehaviours: Flow::SUSPEND, Resume
+# normal and abandon, the journal's commit), through the engine's binding of StartLoCutscene. Needs
+# no ROM or archive.
+add_executable(cutscene_suspend_test cutscenes/SuspendTest.cpp)
+target_include_directories(cutscene_suspend_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(cutscene_suspend_test PRIVATE dds520_core)
+add_test(NAME cutscene_suspend COMMAND cutscene_suspend_test)
+if(NOT MSVC)
+    target_compile_options(cutscene_suspend_test PRIVATE -Wall -Wextra)
+endif()
+
+# Cutscenes as RoomSession runs them (RoomCutscenes.cpp): the frozen frames, the capability check,
+# hand-over, the placeholder's Yes/No, the white fades, a room load, the hitbox and centre words, on
+# a hand-made room, scripts and cutscenes. Needs no ROM or archive.
+add_executable(cutscene_session_test cutscenes/SessionTest.cpp)
+target_include_directories(cutscene_session_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(cutscene_session_test PRIVATE dds520_core)
+add_test(NAME cutscene_session COMMAND cutscene_session_test)
+if(NOT MSVC)
+    target_compile_options(cutscene_session_test PRIVATE -Wall -Wextra)
+endif()

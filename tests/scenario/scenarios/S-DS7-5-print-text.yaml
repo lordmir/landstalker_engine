@@ -1,0 +1,136 @@
+# Dialogue scripts (PrintText, $59): EB_PrintText (spritebehaviours.asm:2045) inside an entity's tick
+# holds the game: ReloadTextbox (the tiles cleared and copied: FlushDMACopyQueue, a frame) and
+# PrintStringInstantly of main string BehavParam << 8 | the record's third byte (a copy a line), then
+# LoadNextCmd(3) and ProcessNextCmd, the rest of the tick in the same frame. Room098's Invisible Cube
+# (Behaviour292, the one stock script with PrintText; its KaylaRoomEntry wait and Cutscene88 left
+# out: scripts:) prints string 4 on frame 2 and, after a 20-tick pause, string 5: the held frames
+# step g_RNG by the pad's reads alone (+1, no entities run). DE's longer strings take a line more.
+# Engine alone.
+id: S-DS7-5-print-text
+name: PrintText prints its string in a held frame
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 98
+player: {x: 600, y: 300, z: 0, facing: SW}
+scripts:
+  292: [{Pause: {Ticks: 2}}, {PrintText: {String: 4}}, {Pause: {Ticks: 20}}, {PrintText: {String: 5}}, {Pause: {Ticks: 0}}]
+frames: 60
+input:
+  - {frames: 60, buttons: []}
+watch: {action: true}
+expect:
+  - {field: texts, from: 0, to: 1, equals: 0}
+  - {field: texts, from: 2, values: [1]}
+  - {release: US, field: texts, from: 3, to: 23, equals: 0}
+  - {release: US, field: texts, from: 24, values: [1]}
+  - {release: US, field: texts, from: 25, to: 59, equals: 0}
+  - {release: EUR, field: texts, from: 3, to: 23, equals: 0}
+  - {release: EUR, field: texts, from: 24, values: [1]}
+  - {release: EUR, field: texts, from: 25, to: 59, equals: 0}
+  - {release: DE, field: texts, from: 3, to: 24, equals: 0}
+  - {release: DE, field: texts, from: 25, values: [1]}
+  - {release: DE, field: texts, from: 26, to: 59, equals: 0}
+  - {release: FR, field: texts, from: 3, to: 23, equals: 0}
+  - {release: FR, field: texts, from: 24, values: [1]}
+  - {release: FR, field: texts, from: 25, to: 59, equals: 0}
+  - {release: JP, field: texts, from: 3, to: 23, equals: 0}
+  - {release: JP, field: texts, from: 24, values: [1]}
+  - {release: JP, field: texts, from: 25, to: 59, equals: 0}
+  - {release: BETA, field: texts, from: 3, to: 23, equals: 0}
+  - {release: BETA, field: texts, from: 24, values: [1]}
+  - {release: BETA, field: texts, from: 25, to: 59, equals: 0}
+  - {field: text.string, from: 0, to: 1, equals: -1}
+  - {field: text.string, from: 2, values: [4]}
+  - {release: US, field: text.string, from: 3, to: 23, equals: -1}
+  - {release: US, field: text.string, from: 24, values: [5]}
+  - {release: US, field: text.string, from: 25, to: 59, equals: -1}
+  - {release: EUR, field: text.string, from: 3, to: 23, equals: -1}
+  - {release: EUR, field: text.string, from: 24, values: [5]}
+  - {release: EUR, field: text.string, from: 25, to: 59, equals: -1}
+  - {release: DE, field: text.string, from: 3, to: 24, equals: -1}
+  - {release: DE, field: text.string, from: 25, values: [5]}
+  - {release: DE, field: text.string, from: 26, to: 59, equals: -1}
+  - {release: FR, field: text.string, from: 3, to: 23, equals: -1}
+  - {release: FR, field: text.string, from: 24, values: [5]}
+  - {release: FR, field: text.string, from: 25, to: 59, equals: -1}
+  - {release: JP, field: text.string, from: 3, to: 23, equals: -1}
+  - {release: JP, field: text.string, from: 24, values: [5]}
+  - {release: JP, field: text.string, from: 25, to: 59, equals: -1}
+  - {release: BETA, field: text.string, from: 3, to: 23, equals: -1}
+  - {release: BETA, field: text.string, from: 24, values: [5]}
+  - {release: BETA, field: text.string, from: 25, to: 59, equals: -1}
+  - {field: rng, from: 0, values: [2047]}
+  - {field: rng, from: 1, values: [4094]}
+  - {field: rng, from: 2, values: [6141]}
+  - {field: rng, from: 3, values: [6142]}
+  - {field: rng, from: 4, values: [6143]}
+  - {release: US, field: rng, from: 5, values: [8190]}
+  - {release: US, field: rng, from: 6, values: [10237]}
+  - {release: EUR, field: rng, from: 5, values: [8190]}
+  - {release: EUR, field: rng, from: 6, values: [10237]}
+  - {release: DE, field: rng, from: 5, values: [6144]}
+  - {release: DE, field: rng, from: 6, values: [8191]}
+  - {release: FR, field: rng, from: 5, values: [8190]}
+  - {release: FR, field: rng, from: 6, values: [10237]}
+  - {release: JP, field: rng, from: 5, values: [8190]}
+  - {release: JP, field: rng, from: 6, values: [10237]}
+  - {release: BETA, field: rng, from: 5, values: [8190]}
+  - {release: BETA, field: rng, from: 6, values: [10237]}
+  - {field: rng, from: 25, values: [47084]}
+  - {field: rng, from: 26, values: [47085]}
+  - {release: US, field: rng, from: 22, values: [42989]}
+  - {release: US, field: rng, from: 23, values: [45036]}
+  - {release: US, field: rng, from: 24, values: [47083]}
+  - {release: US, field: rng, from: 27, values: [49132]}
+  - {release: US, field: rng, from: 28, values: [51179]}
+  - {release: EUR, field: rng, from: 22, values: [42989]}
+  - {release: EUR, field: rng, from: 23, values: [45036]}
+  - {release: EUR, field: rng, from: 24, values: [47083]}
+  - {release: EUR, field: rng, from: 27, values: [49132]}
+  - {release: EUR, field: rng, from: 28, values: [51179]}
+  - {release: DE, field: rng, from: 22, values: [40943]}
+  - {release: DE, field: rng, from: 23, values: [42990]}
+  - {release: DE, field: rng, from: 24, values: [45037]}
+  - {release: DE, field: rng, from: 27, values: [47086]}
+  - {release: DE, field: rng, from: 28, values: [49133]}
+  - {release: FR, field: rng, from: 22, values: [42989]}
+  - {release: FR, field: rng, from: 23, values: [45036]}
+  - {release: FR, field: rng, from: 24, values: [47083]}
+  - {release: FR, field: rng, from: 27, values: [49132]}
+  - {release: FR, field: rng, from: 28, values: [51179]}
+  - {release: JP, field: rng, from: 22, values: [42989]}
+  - {release: JP, field: rng, from: 23, values: [45036]}
+  - {release: JP, field: rng, from: 24, values: [47083]}
+  - {release: JP, field: rng, from: 27, values: [49132]}
+  - {release: JP, field: rng, from: 28, values: [51179]}
+  - {release: BETA, field: rng, from: 22, values: [42989]}
+  - {release: BETA, field: rng, from: 23, values: [45036]}
+  - {release: BETA, field: rng, from: 24, values: [47083]}
+  - {release: BETA, field: rng, from: 27, values: [49132]}
+  - {release: BETA, field: rng, from: 28, values: [51179]}
+  - {field: slot3.stop, from: 0, to: 59, equals: "none"}
+  - {field: slot3.offset, from: 0, values: [0]}
+  - {release: US, field: slot3.offset, from: 1, to: 3, equals: 2}
+  - {release: US, field: slot3.offset, from: 4, to: 22, equals: 5}
+  - {release: US, field: slot3.offset, from: 23, to: 25, equals: 7}
+  - {release: US, field: slot3.offset, from: 26, to: 59, equals: 10}
+  - {release: EUR, field: slot3.offset, from: 1, to: 3, equals: 2}
+  - {release: EUR, field: slot3.offset, from: 4, to: 22, equals: 5}
+  - {release: EUR, field: slot3.offset, from: 23, to: 25, equals: 7}
+  - {release: EUR, field: slot3.offset, from: 26, to: 59, equals: 10}
+  - {release: DE, field: slot3.offset, from: 1, to: 4, equals: 2}
+  - {release: DE, field: slot3.offset, from: 5, to: 23, equals: 5}
+  - {release: DE, field: slot3.offset, from: 24, to: 26, equals: 7}
+  - {release: DE, field: slot3.offset, from: 27, to: 59, equals: 10}
+  - {release: FR, field: slot3.offset, from: 1, to: 3, equals: 2}
+  - {release: FR, field: slot3.offset, from: 4, to: 22, equals: 5}
+  - {release: FR, field: slot3.offset, from: 23, to: 25, equals: 7}
+  - {release: FR, field: slot3.offset, from: 26, to: 59, equals: 10}
+  - {release: JP, field: slot3.offset, from: 1, to: 3, equals: 2}
+  - {release: JP, field: slot3.offset, from: 4, to: 22, equals: 5}
+  - {release: JP, field: slot3.offset, from: 23, to: 25, equals: 7}
+  - {release: JP, field: slot3.offset, from: 26, to: 59, equals: 10}
+  - {release: BETA, field: slot3.offset, from: 1, to: 3, equals: 2}
+  - {release: BETA, field: slot3.offset, from: 4, to: 22, equals: 5}
+  - {release: BETA, field: slot3.offset, from: 23, to: 25, equals: 7}
+  - {release: BETA, field: slot3.offset, from: 26, to: 59, equals: 10}

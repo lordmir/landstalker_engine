@@ -1,0 +1,49 @@
+# CB11: S-CB11-3 in a 640x360 view (RoomSession::SetViewSize): the Bubbles in slots 1 and 3, outside
+# the game's window, are listed and drawn now (draw.1, draw.3), but the window the quake reads is
+# still the game's (ScreenX:ScreenY: RoomSession::IsInGameWindow from the player's anchor), and the
+# sprite table entries the debris finds taken are still the game's LoadSprites' (14): the same
+# strikes, the same 41 pieces and the same g_RNG, frame by frame, as in the game's 320x224 (a wide
+# view may draw more, never play differently).
+id: S-CB11-4-room179-quake-wide
+name: The Gaia quake in room 179 in a wide view plays as in the game's view
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 179
+player: {x: 392, y: 264, z: 0, facing: SE}
+equip: {sword: 4}
+sword_charge: 0x3200
+behaviours: frozen
+model: false
+view: {width: 640, height: 360}
+frames: 166
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 164, buttons: []}
+watch: {action: true, quake: true, draw: [0, 1, 3, 4, 5]}
+expect:
+  - {field: frames, equals: 166}
+  - {field: quake, from: 11, to: 161, equals: 1}
+  - {field: quake, from: 162, to: 165, equals: 0}
+  - {field: swing_frame, from: 162, values: [11, 12, 13]}
+  - {field: vdp_entries, from: 10, equals: 14}
+  - {field: sounds, from: 13, equals: "$59"}
+  - {field: quake.first, from: 13, to: 158, equals: 30}
+  - {field: quake.pieces, from: 12, values: [0, 41]}
+  - {field: quake.pieces, from: 157, values: [1, 0, 0]}
+  - {field: quake.waves, from: 61, values: [0, 1]}
+  - {field: quake.waves, from: 111, values: [1, 2]}
+  - {field: effect.f180, from: 12, to: 165, equals: 4}
+  - {field: rng, from: 10, values: [47989, 63566, 63567, 53978, 53979]}
+  - {field: rng, from: 157, values: [42536, 42537, 42538, 42539, 42540, 42541, 46892]}
+  - {field: slot1.health, from: 0, to: 165, equals: 0x200}
+  - {field: slot3.health, from: 0, to: 165, equals: 0x200}
+  - {field: slot1.interact, from: 0, to: 165, equals: 0x80}
+  - {field: slot3.interact, from: 0, to: 165, equals: 0x80}
+  - {field: slot4.health, from: 10, values: [0x200, 0x93]}
+  - {field: slot5.health, from: 10, values: [0x200, 0x4C]}
+  - {field: slot4.interact, from: 11, to: 161, equals: 0x82}
+  - {field: slot5.interact, from: 11, to: 161, equals: 0x82}
+  - {field: slot4.script, from: 11, to: 165, equals: 0xE3}
+  - {field: slot5.script, from: 11, to: 165, equals: 0xE3}
+  - {field: draw.1, from: 0, to: 161, equals: 3}
+  - {field: draw.3, from: 0, to: 161, equals: 1}

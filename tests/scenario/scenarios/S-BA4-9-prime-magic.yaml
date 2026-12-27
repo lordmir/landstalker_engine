@@ -1,0 +1,23 @@
+# Button actions step 4: the swing primes the charge every swing (SwordSwing's g_ChargedSwordW):
+# the Magic Sword (1, one of the swords that prime themselves) with the meter full: 1; the meter
+# spent, the next swing (frame 21) primes nothing (0), the word rewritten.
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-BA4-9-prime-magic
+name: The Magic Sword primes itself, full; the next swing, empty, primes nothing
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+player: {x: 392, y: 392, z: 32, facing: NE}
+equip: {sword: 1}
+sword_charge: 0x3200
+frames: 22
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 19, buttons: []}
+  - {frames: 1, buttons: [a]}
+watch: {sword: true}
+expect:
+  - {field: charged_sword, from: 0, values: [0, 1]}
+  - {field: charged_sword, from: 1, to: 20, equals: 1}
+  - {field: charged_sword, from: 21, equals: 0}
+  - {field: sounds, from: 21, equals: "$51"}

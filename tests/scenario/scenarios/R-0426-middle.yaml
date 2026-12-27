@@ -2,6 +2,8 @@
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
 # release's own code. #1 (customroomactions1.asm:15-28): Player_Y below 0x22 or above 0x27 hides
 # slots 1 and 2 (HideSprite: X and Y $7F, SF_HIDDEN); between them nothing is hidden.
+# The raft (slot 1: B116, LockPlayerInput, MoveDownUntilCollision, StartLoCutscene 0) takes
+# the controller playback's lock on frame 0 (W $00FE, offset 37) and stops at its cutscene.
 id: R-0426-middle
 name: "Room 426 with the player arriving at Y 0x24: the raft and the bear stay"
 releases: [US, EUR, DE, FR, JP, BETA]

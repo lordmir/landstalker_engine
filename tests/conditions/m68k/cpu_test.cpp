@@ -9,6 +9,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace m68k;
@@ -155,6 +156,18 @@ namespace
         Alu("mulu.w d1,d0", {0xC0C1}, 0xFFFF, 0xFFFF, 0xFFFE0001, "-N---");
         Alu("muls.w d1,d0", {0xC1C1}, 0xFFFF, 0x0002, 0xFFFFFFFE, "-N---");
         Alu("exg d0,d1", {0xC141}, 1, 2, 2, "-----");
+        // DIVU/DIVS: remainder:quotient; an overflow leaves d0 and sets V (and N), X kept
+        Alu("divu.w d1,d0", {0x80C1}, 100007, 10, (7u << 16) | 10000, "-----");
+        Alu("divu.w #$100,d0 (combat.asm:915)", {0x80FC, 0x0100}, 0x12345, 0, (0x45u << 16) | 0x123, "-----");
+        Alu("divu.w #$A,d0 of 0", {0x80FC, 0x000A}, 0, 0, 0, "X-Z--", CCR_X | CCR_C);
+        Alu("divu.w d1,d0 quotient $8000", {0x80C1}, 0x10000, 2, 0x8000, "-N---");
+        Alu("divu.w d1,d0 overflow", {0x80C1}, 0x10000, 1, 0x10000, "XN-V-", CCR_X | CCR_Z | CCR_C);
+        Alu("divu.w d1,d0 overflow (largest)", {0x80C1}, 0xFFFFFFFF, 0xFFFF, 0xFFFFFFFF, "-N-V-");
+        Alu("divu.w d1,d0 just fits", {0x80C1}, 0xFFFE0001, 0xFFFF, 0xFFFF, "-N---");
+        Alu("divs.w d1,d0", {0x81C1}, static_cast<uint32_t>(-7), 2, (0xFFFFu << 16) | 0xFFFD, "-N---");
+        Alu("divs.w d1,d0 negative divisor", {0x81C1}, 7, static_cast<uint32_t>(-2), (1u << 16) | 0xFFFD, "-N---");
+        Alu("divs.w d1,d0 overflow", {0x81C1}, 0x8000, 1, 0x8000, "-N-V-");
+        Alu("divs.w d1,d0 -$8000 fits", {0x81C1}, static_cast<uint32_t>(-0x10000), 2, 0x8000, "-N---");
         Alu("seq d0 (Z set)", {0x57C0}, 0x1200, 0, 0x12FF, "--Z--", CCR_Z);
         Alu("seq d0 (Z clear)", {0x57C0}, 0x12FF, 0, 0x1200, "-----");
         // Shifts: C (and X) is the last bit out; ASL sets V when the sign changes on the way
@@ -189,6 +202,28 @@ namespace
             Expect(m.cpu->a[0] == RAM + 0x100 && m.Ccr() == "-N---", "tst.w -(a0)");
             m.Steps(1);
             Expect(m.Ccr() == "--Z--", "cmp.b $39(a0),d0: " + m.Ccr());
+        }
+        {
+            // HandleProgressDependentDialogue's merge loop
+            current = "cmpm.b (a1)+,(a0)+; cmpm.w (a0)+,(a1)+; cmpm.b (a7)+,(a7)+";
+            Machine m({0xB109, 0xB348, 0xBF0F});
+            m.cpu->a[0] = RAM + 0x10;
+            m.cpu->a[1] = RAM + 0x20;
+            m.ram[0x10] = 5;
+            m.ram[0x20] = 7;
+            m.ram[0x12] = 0x12;
+            m.ram[0x13] = 0x34;
+            m.ram[0x22] = 0x12;
+            m.ram[0x23] = 0x34;
+            m.Steps(1);
+            Expect(m.cpu->a[0] == RAM + 0x11 && m.cpu->a[1] == RAM + 0x21 && m.Ccr() == "-N--C", "cmpm.b: 5 - 7, " + m.Ccr());
+            m.cpu->a[0] = RAM + 0x12;
+            m.cpu->a[1] = RAM + 0x22;
+            m.Steps(1);
+            Expect(m.cpu->a[0] == RAM + 0x14 && m.cpu->a[1] == RAM + 0x24 && m.Ccr() == "--Z--", "cmpm.w: equal, " + m.Ccr());
+            const uint32_t sp = m.cpu->a[7];
+            m.Steps(1);
+            Expect(m.cpu->a[7] == sp + 4, "cmpm.b on a7 keeps it even");
         }
         {
             current = "bset #7,(a0); bclr d1,(a0); bclr #7,$A0(a0)";
@@ -326,17 +361,73 @@ namespace
             m.Steps(1);
             Expect(m.Ccr() == "-----", "andi #$FE,ccr clears it");
         }
+        {
+            // ReadControllerInput's (systemutil.asm:50-59) and the VDP copies' masking
+            current = "sr moves";
+            Machine m({0x40C5, 0x007C, 0x0700, 0x46C5, 0x44FC, 0x0013, 0x46FC, 0x2300, 0x027C, 0xF8FF, 0x0A7C, 0x0001,
+                       0x40E7, 0x46DF});
+            m.cpu->sr = 0x2304;
+            m.Steps(1);
+            Expect((m.cpu->d[5] & 0xFFFF) == 0x2304, "move sr,d5: " + HexOf(m.cpu->d[5]));
+            m.Steps(1);
+            Expect(m.cpu->sr == 0x2704, "ori #$700,sr masks interrupts");
+            m.Steps(1);
+            Expect(m.cpu->sr == 0x2304, "move d5,sr restores it");
+            m.Steps(1);
+            Expect(m.cpu->sr == 0x2313 && m.Ccr() == "X--VC", "move #$13,ccr keeps the system byte");
+            m.Steps(1);
+            Expect(m.cpu->sr == 0x2300, "move #$2300,sr");
+            m.Steps(1);
+            Expect(m.cpu->sr == 0x2000, "andi #$F8FF,sr");
+            m.Steps(1);
+            Expect(m.cpu->sr == 0x2001, "eori #1,sr");
+            const uint32_t sp = m.cpu->a[7];
+            m.Steps(1);
+            Expect(m.cpu->a[7] == sp - 2 && m.Read(sp - 2, 2) == 0x2001, "move sr,-(sp)");
+            m.cpu->sr = 0x2700;
+            m.Steps(1);
+            Expect(m.cpu->a[7] == sp && m.cpu->sr == 0x2001, "move (sp)+,sr");
+        }
+        {
+            // The SR's undefined bits stay 0 whatever is written, the CCR's top three too (PRM 1.3.2)
+            current = "sr and ccr undefined bits";
+            Machine m({0x44FC, 0x00FF, 0x007C, 0xFFFF, 0x46FC, 0x2000, 0x0A7C, 0x58E0, 0x46FC, 0xFFFF});
+            m.cpu->sr = 0x2300;
+            m.Steps(1);
+            Expect(m.cpu->sr == 0x231F, "move #$FF,ccr sets the five flags alone: " + HexOf(m.cpu->sr));
+            m.Steps(1);
+            Expect(m.cpu->sr == 0xA71F, "ori #$FFFF,sr sets the defined bits alone: " + HexOf(m.cpu->sr));
+            m.Steps(2);
+            Expect(m.cpu->sr == 0x2000, "eori #$58E0,sr changes no undefined bit: " + HexOf(m.cpu->sr));
+            m.Steps(1);
+            Expect(m.cpu->sr == 0xA71F, "move #$FFFF,sr sets the defined bits alone: " + HexOf(m.cpu->sr));
+        }
+        for (const auto& [op, name] : {std::pair<uint16_t, const char*>{0x80C1, "divu"}, {0x81C1, "divs"}})
+        {
+            current = std::string(name) + " by zero";
+            Machine m({op});
+            bool threw = false;
+            try
+            {
+                m.Steps(1);
+            }
+            catch (const Error&)
+            {
+                threw = true;
+            }
+            Expect(threw, "a divide by zero throws (the trap isn't modelled)");
+        }
     }
 
     void Refusals()
     {
         const std::map<uint16_t, std::string> refused = {
-            {0x80C1, "divu"},  {0x81C1, "divs"},    {0xC101, "abcd"},        {0x8101, "sbcd"},  {0xD141, "addx"},
+            {0x80C9, "divu an"}, {0x81C9, "divs an"}, {0xC101, "abcd"},        {0x8101, "sbcd"},  {0xD141, "addx"},
             {0x9141, "subx"},  {0x4000, "negx"},    {0xE350, "roxl"},        {0xE250, "roxr"},  {0x0108, "movep"},
-            {0x4E56, "link"},  {0x4E5E, "unlk"},    {0x40C0, "move from sr"}, {0x46C0, "move to sr"},
-            {0x44C0, "move to ccr"}, {0x4AC0, "tas"}, {0x4180, "chk"},       {0xA000, "line A"}, {0xF000, "line F"},
-            {0x4800, "nbcd"},  {0xB108, "cmpm"},    {0x4E72, "stop"},        {0x4E70, "reset"},  {0x4E76, "trapv"},
-            {0x4E77, "rtr"},   {0x4AFC, "illegal"}, {0x027C, "andi to sr"},  {0x60FF, "bra.l (68020)"}};
+            {0x4E56, "link"},  {0x4E5E, "unlk"},    {0x40C8, "move from sr to an"}, {0x46C8, "move an to sr"},
+            {0x40FC, "move from sr to #"}, {0x4AC0, "tas"}, {0x4180, "chk"},       {0xA000, "line A"}, {0xF000, "line F"},
+            {0x4800, "nbcd"},  {0x4E72, "stop"},        {0x4E70, "reset"},  {0x4E76, "trapv"},
+            {0x4E77, "rtr"},   {0x4AFC, "illegal"}, {0x0C7C, "cmpi to sr"},  {0x60FF, "bra.l (68020)"}};
         for (const auto& [opcode, name] : refused)
         {
             current = "refuses " + name;

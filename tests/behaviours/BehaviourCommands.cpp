@@ -14,10 +14,21 @@
 //   game's 15 (a room of 20), and on one past the room's entities (logged);
 // - EnableWalkBackwards: the walk pose turned round, the cycle counting down; DisableWalkBackwards;
 // - DecayFlash's flips and end; FlashSpinAppear's quarter turns, posed as SetSpriteRotationAnimFlags
-//   poses them (no ghost's spawn pose; an ambush keeps its flip and loses its combat flags);
-// - PlaySound: the frame's sounds after the player's (its landing's too), music logged.
+//   poses them (no ghost's spawn pose; an ambush keeps its flip, its combat flags CF_ALT_ANIM_BANK
+//   alone);
+// - PlaySound: the frame's sounds after the player's (its landing's too), music logged;
+// - PlaybackInput, ResetPlayback and LockPlayerInput (src/BehaviourPlayback.cpp): the sequence
+//   started in the tick, played from the next frame (an index of $80 or more plays 0); a stop that
+//   keeps the offset; the lock, both copies of the player's action cleared in the tick, the command
+//   after it run in the same tick; the later of two locks in a tick owns it; a tick undone as a loop
+//   (LOOP_VISITS) takes the playback and the action back with it; a stop's owner is who stopped it;
+// - RotatePlayer: the player's facing and idle pose (a walking player's cycle restarts from it);
+//   LoadSprites keeps an earlier entity's turned pose (its pose reset made the pose at once), but
+//   not a hidden one's with its layout dirty (its AC_FRAME_DIRTY kept); a tick undone as a loop
+//   takes the facing and pose back.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
+#include "../collision/PlaybackFixture.h"
 
 #include "RoomSession.h"
 #include "SoundIds.h"
@@ -36,10 +47,12 @@ namespace
     constexpr uint16_t ENEMY_TYPE = 2; // A type with enemy stats (but no enemy AI)
     constexpr uint16_t GHOST_TYPE = 3;  // Drawn with GHOST_SPRITE
     constexpr uint16_t AMBUSH_TYPE = 4; // Drawn with AMBUSH_SPRITE, with enemy stats
+    constexpr uint16_t IDLER_TYPE = 5;  // Drawn with IDLER_SPRITE
     constexpr uint8_t SPRITE = 1;
     // Sprites with spawn poses: the ghost's (flipped with its facing) and an ambush's (not)
     constexpr uint8_t GHOST_SPRITE = 2;
     constexpr uint8_t AMBUSH_SPRITE = 3;
+    constexpr uint8_t IDLER_SPRITE = 4; // Two idle frames: its idle cycle counts (AnimPhase)
     constexpr uint8_t GHOST_ANIMATION = 2;
     constexpr uint8_t AMBUSH_ANIMATION = 6;
     constexpr uint8_t AMBUSH_FRAME = 3;
@@ -77,6 +90,11 @@ namespace
         FLASH_SPIN_DISAPPEAR = 0x48,
         PLAY_SOUND = 0x49,
         TURN_180_IMMEDIATE = 0x4A,
+        PLAYBACK_INPUT = 0x4B,
+        RESET_PLAYBACK = 0x4C,
+        LOCK_PLAYER_INPUT = 0x4D,
+        ROTATE_PLAYER = 0x4E,
+        TURN_SE_IMMEDIATE = 0x4F,
     };
     BehaviourProgram::Commands MakeCommands()
     {
@@ -108,6 +126,11 @@ namespace
         c[FLASH_SPIN_DISAPPEAR] = BehaviourProgram::Command{"FlashSpinDisappear", 2, 0};
         c[PLAY_SOUND] = BehaviourProgram::Command{"PlaySound", 2, 0};
         c[TURN_180_IMMEDIATE] = BehaviourProgram::Command{"Turn180Immediate", 1, 0};
+        c[PLAYBACK_INPUT] = BehaviourProgram::Command{"PlaybackInput", 2, 0};
+        c[RESET_PLAYBACK] = BehaviourProgram::Command{"ResetPlayback", 1, 0};
+        c[LOCK_PLAYER_INPUT] = BehaviourProgram::Command{"LockPlayerInput", 1, 0};
+        c[ROTATE_PLAYER] = BehaviourProgram::Command{"RotatePlayer", 2, 0};
+        c[TURN_SE_IMMEDIATE] = BehaviourProgram::Command{"TurnSEImmediate", 1, 0};
         return c;
     }
 
@@ -140,8 +163,22 @@ namespace
         WAIT_SLOT_17,   // WaitSpriteNotHostile 17, SetEntitySpeed 17 2, Pause 0
         HOSTILE_SPIN,   // MakeHostile, FlashSpinAppear 0, Pause 0
         TURN_DESPAWN,   // Turn180Immediate, DespawnEntity
+        PLAY_STOP,      // PlaybackInput 10, Pause 3, ResetPlayback, Pause 0
+        PLAY_HIGH,      // PlaybackInput $80, Pause 0: sequence 0
+        LOCK,           // LockPlayerInput, SetSpeed2, Pause 0
+        PLAY_LOCK_LOOP, // PlaybackInput 10, LockPlayerInput, GoToInstruction 0: a loop round both
+        ROTATE,         // RotatePlayer 1, Pause 0
+        TURN_SE,        // TurnSEImmediate, Pause 0
+        ROTATE_LATE,    // Pause 8, RotatePlayer 1, Pause 0
+        ROTATE_LOOP,    // RotatePlayer 1, GoToInstruction 0: a loop in a tick
+        HIDE_TURN_SE,   // Hide, TurnSEImmediate, Pause 0
         SCRIPT_COUNT,
     };
+    // ROTATE_LATE's turn of a player walking south-east from the first frame: the frame it runs
+    // (0-based), and the walk's frame then, and without it
+    constexpr int ROTATE_FRAME = 8;
+    constexpr unsigned ROTATED_WALK_FRAME = 1;
+    constexpr unsigned UNROTATED_WALK_FRAME = 3;
     constexpr uint16_t TARGET_X = 21 * 16;
     constexpr uint16_t TARGET_Y = 20 * 16 + 8;
     std::vector<std::vector<uint8_t>> MakeScripts()
@@ -173,6 +210,15 @@ namespace
         s[WAIT_SLOT_17] = {WAIT_NOT_HOSTILE, 17, SET_ENTITY_SPEED, 17, 2, PAUSE, 0};
         s[HOSTILE_SPIN] = {MAKE_HOSTILE, FLASH_SPIN_APPEAR, 0, PAUSE, 0};
         s[TURN_DESPAWN] = {TURN_180_IMMEDIATE, DESPAWN};
+        s[PLAY_STOP] = {PLAYBACK_INPUT, 10, PAUSE, 3, RESET_PLAYBACK, PAUSE, 0};
+        s[PLAY_HIGH] = {PLAYBACK_INPUT, 0x80, PAUSE, 0};
+        s[LOCK] = {LOCK_PLAYER_INPUT, SET_SPEED_2, PAUSE, 0};
+        s[PLAY_LOCK_LOOP] = {PLAYBACK_INPUT, 10, LOCK_PLAYER_INPUT, GOTO, static_cast<uint8_t>(-3)};
+        s[ROTATE] = {ROTATE_PLAYER, 1, PAUSE, 0};
+        s[TURN_SE] = {TURN_SE_IMMEDIATE, PAUSE, 0};
+        s[ROTATE_LATE] = {PAUSE, 8, ROTATE_PLAYER, 1, PAUSE, 0};
+        s[ROTATE_LOOP] = {ROTATE_PLAYER, 1, GOTO, static_cast<uint8_t>(-2)};
+        s[HIDE_TURN_SE] = {HIDE, TURN_SE_IMMEDIATE, PAUSE, 0};
         return s;
     }
 
@@ -204,7 +250,9 @@ namespace
         EntityType ambush{"Ambush", AMBUSH_SPRITE, {}, {}, 0, {}, {}};
         ambush.enemy_stats = enemy.enemy_stats;
         (*types)[AMBUSH_TYPE] = ambush;
+        (*types)[IDLER_TYPE] = EntityType{"Idler", IDLER_SPRITE, {}, {}, 0, {}, {}};
         auto rules = std::make_shared<EntitySpawnRules>();
+        rules->enemy_stats = {0xFF, 7, 0x7F, 8}; // combat.yaml's enemy_stats: GetEnemyStats' decode
         rules->first_item_type = 0xC0;
         rules->item_sprite = SPRITE;
         rules->speeds = {0, 1, 2, 4, 8, 0, 0, 0};
@@ -224,6 +272,10 @@ namespace
         data.rules = rules;
         data.sheets = [sheet](uint8_t id)
         { return id == SPRITE || id == GHOST_SPRITE || id == AMBUSH_SPRITE ? sheet : nullptr; };
+        auto idler = std::make_shared<SpriteSheet>(*sheet);
+        idler->animation_flags = 0;
+        const auto sheets = data.sheets;
+        data.sheets = [sheets, idler](uint8_t id) { return id == IDLER_SPRITE ? idler : sheets(id); };
         data.log = [](const std::string& message) { logs.push_back(message); };
         return data;
     }
@@ -283,13 +335,14 @@ namespace
     {
         RoomSession session;
         explicit Session(RoomGraphics room, const EntityPosition& player = PLAYER)
-            : session([](uint16_t) { return MakeRoom(); }, MakePhysics(), RoomMusic{}, MakeEntityData())
+            : session([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeEntityData())
         {
             session.Enter(std::move(room), player);
         }
         const BehaviourState& State(std::size_t k) const { return session.GetBehaviours().GetEntities().at(k).state; }
         const SpriteBody& Body(std::size_t k) const { return session.GetBodies().at(k + 1); }
         const SpriteBody& Player() const { return session.GetBodies().at(0); }
+        const ControllerPlayback& Playback() { return session.GetPlayback(); }
         const RoomEntities::Entity& Entity(std::size_t k) const { return session.GetEntities().GetEntities().at(k); }
         const BehaviourProgram& Program() const
         {
@@ -728,8 +781,8 @@ namespace
     }
 
     // FlashSpin's pose is SetSpriteRotationAnimFlags': a ghost's is its facing's, not its spawn
-    // pose; an ambush takes its ambush pose again, its flip as it was, and its combat flags go
-    // (invincible no longer)
+    // pose; an ambush takes its ambush pose again, its flip as it was, its combat flags are
+    // CF_ALT_ANIM_BANK alone (invincible no longer) and its AIState _initAmbush's $10
     void CheckFlashSpinPoses()
     {
         RoomGraphics room = MakeRoom();
@@ -744,13 +797,16 @@ namespace
         CHECK_EQ(s.Entity(1).pose.animation, AMBUSH_ANIMATION);
         CHECK_EQ(s.Entity(1).pose.frame, AMBUSH_FRAME);
         CHECK(!s.Entity(1).pose.hflip);
+        CHECK_EQ(s.Body(1).ai_state, SpriteBody::AI_STATE_AMBUSH);
+        const_cast<SpriteBody&>(s.Body(1)).ai_state = 0x33; // (as enemy AI would leave it)
         s.Tick();
         CHECK(s.Body(0).facing == SpriteBody::FACING_SE);
         CHECK_EQ(s.Entity(0).pose.animation, 1u);
         CHECK(s.Entity(0).pose.hflip);
         CHECK(s.Body(1).facing == SpriteBody::FACING_SE);
         CHECK(s.Body(1).interact & SpriteBody::IF_HOSTILE);
-        CHECK_EQ(s.Body(1).combat_flags, 0);
+        CHECK_EQ(s.Body(1).combat_flags, SpriteBody::CF_ALT_ANIM_BANK);
+        CHECK_EQ(s.Body(1).ai_state, SpriteBody::AI_STATE_AMBUSH);
         CHECK_EQ(s.Entity(1).pose.animation, AMBUSH_ANIMATION);
         CHECK_EQ(s.Entity(1).pose.frame, AMBUSH_FRAME);
         CHECK(!s.Entity(1).pose.hflip);
@@ -812,6 +868,188 @@ namespace
     }
 }
 
+namespace
+{
+    using Owner = ControllerPlayback::Owner;
+
+    // PlaybackInput starts the sequence in the tick (after the frame's :26: played from the next
+    // frame), its owner the entity; ResetPlayback stops it and keeps the offset. An index of $80 or
+    // more plays sequence 0 (ext.w: a negative index is 0).
+    void CheckPlaybackInput()
+    {
+        const InputPlaybackRules rules = MakeInputPlayback();
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, PLAY_STOP));
+        Session s(std::move(room));
+        s.Tick();
+        const InputPlaybackRules::Step first = rules.sequences[10].steps[0];
+        CHECK_EQ(s.Playback().Word(), static_cast<uint16_t>(first.buttons << 8 | first.timer));
+        CHECK(s.Playback().Sequence() == std::optional<std::size_t>(10));
+        CHECK(s.Playback().GetOwner().kind == Owner::Kind::BEHAVIOUR);
+        CHECK_EQ(s.Playback().GetOwner().slot, 0);
+        CHECK_EQ(s.State(0).cmd, PAUSE);
+        // The pad empty, the player walks the played buttons from the next frame
+        s.Tick();
+        CHECK_EQ(s.session.GetPlayer().GetControls(), first.buttons);
+        CHECK_EQ(s.Playback().Word(), static_cast<uint16_t>(first.buttons << 8 | (first.timer - 1)));
+        const uint32_t offset = s.Playback().Offset();
+        s.Tick(3);
+        CHECK_EQ(s.Playback().Word(), 0);
+        CHECK_EQ(s.Playback().Offset(), offset);
+        // Its owner the one that stopped it
+        CHECK(s.Playback().GetOwner().kind == Owner::Kind::BEHAVIOUR);
+        CHECK_EQ(s.Playback().GetOwner().slot, 0);
+        CHECK_EQ(s.Playback().GetOwner().behaviour, PLAY_STOP);
+        s.Tick();
+        CHECK_EQ(s.session.GetPlayer().GetControls(), 0);
+
+        RoomGraphics high = MakeRoom();
+        high.entities.push_back(MakeEntity(20, 20, PLAY_HIGH));
+        Session h(std::move(high));
+        h.Tick();
+        const InputPlaybackRules::Step door = rules.sequences[0].steps[0];
+        CHECK_EQ(h.Playback().Word(), static_cast<uint16_t>(door.buttons << 8 | door.timer));
+        CHECK(h.Playback().Sequence() == std::optional<std::size_t>(0));
+    }
+
+    // LockPlayerInput: W $00FE, and Player_Action cleared in the tick (the player's state and its
+    // body both), the next command run in the same tick. Of two locks in one tick the later
+    // entity's owns it.
+    void CheckLockPlayerInput()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, HALT));
+        room.entities.push_back(MakeEntity(22, 20, HALT));
+        // Falling: an action (Player_Action's fall bit) the lock clears
+        Session s(std::move(room), EntityPosition{29, 29, 8, 8, 48, Facing::SOUTH_WEST});
+        s.Tick();
+        CHECK(s.Player().action != 0);
+        CHECK(s.session.GetPlayer().GetState().action != 0);
+        // The lock this time: the entities' ticks come after the player's fall (JumpOrFall)
+        RoomGraphics again = MakeRoom();
+        again.entities.push_back(MakeEntity(20, 20, LOCK));
+        again.entities.push_back(MakeEntity(22, 20, LOCK));
+        Session t(std::move(again), EntityPosition{29, 29, 8, 8, 48, Facing::SOUTH_WEST});
+        t.Tick();
+        CHECK_EQ(t.Playback().Word(), ControllerPlayback::LOCK_WORD);
+        CHECK_EQ(t.Player().action, 0);
+        CHECK_EQ(t.session.GetPlayer().GetState().action, 0);
+        CHECK_EQ(t.Body(0).speed, 2);
+        CHECK_EQ(t.Body(1).speed, 2);
+        CHECK(t.Playback().GetOwner().kind == Owner::Kind::BEHAVIOUR);
+        CHECK_EQ(t.Playback().GetOwner().slot, 1);
+        CHECK_EQ(t.Playback().GetOwner().behaviour, LOCK);
+    }
+
+    // A tick that goes round a loop is undone (LOOP_VISITS): the sequence it started and the lock it
+    // took with it, and the action it cleared
+    void CheckPlaybackLoopUndone()
+    {
+        logs.clear();
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, PLAY_LOCK_LOOP));
+        Session s(std::move(room), EntityPosition{29, 29, 8, 8, 48, Facing::SOUTH_WEST});
+        s.Tick();
+        CHECK(s.State(0).stopped == Stop::LOOP);
+        CHECK_EQ(s.Playback().Word(), 0);
+        CHECK_EQ(s.Playback().Offset(), 0u);
+        CHECK(s.Playback().GetOwner().kind == Owner::Kind::NONE);
+        CHECK(s.Player().action != 0);
+        CHECK_EQ(s.Player().action, s.session.GetPlayer().GetState().action);
+        CHECK_EQ(CountLogs("goes round a loop"), 1u);
+    }
+
+    // RotatePlayer: the player's facing (BehavParam << 6) and idle pose (SetPlayerIdlePose: SE
+    // flipped, animation 1); LoadSprites, after an earlier entity's turn in the same frame, leaves
+    // that entity the pose its turn gave it
+    void CheckRotatePlayer()
+    {
+        RoomGraphics room = MakeRoom();
+        room.entities.push_back(MakeEntity(20, 20, TURN_SE));
+        room.entities.push_back(MakeEntity(22, 20, ROTATE));
+        Session s(std::move(room), EntityPosition{29, 29, 8, 8, 0, Facing::NORTH_EAST});
+        CHECK_EQ(s.Entity(0).pose.animation, 0u);
+        CHECK(!s.Entity(0).pose.hflip);
+        s.Tick();
+        CHECK(s.session.GetPlayer().GetPosition().facing == Facing::SOUTH_EAST);
+        CHECK_EQ(s.Player().facing, SpriteBody::FACING_SE);
+        CHECK_EQ(s.session.GetPlayer().GetPose().animation, 1u);
+        CHECK(s.session.GetPlayer().GetPose().hflip);
+        CHECK_EQ(s.session.GetPlayer().GetPose().frame, 0u);
+        CHECK_EQ(s.State(1).cmd, PAUSE);
+        CHECK(s.Body(0).facing == SpriteBody::FACING_SE);
+        CHECK_EQ(s.Entity(0).pose.animation, 1u);
+        CHECK(s.Entity(0).pose.hflip);
+        CHECK(!s.State(0).refresh_pose);
+        CHECK(!s.State(0).rotation_pose);
+        CHECK(!s.Entity(0).frame_dirty);
+
+        // A hidden entity turned before it, its layout dirty: LoadSprites leaves its AC_FRAME_DIRTY
+        // (LoadSpriteFrames skips an SF_HIDDEN sprite): the pose reset stays for UpdateFrames
+        RoomGraphics hidden = MakeRoom();
+        hidden.entities.push_back(MakeEntity(20, 20, HIDE_TURN_SE));
+        hidden.entities.push_back(MakeEntity(22, 20, ROTATE));
+        Session h(std::move(hidden));
+        h.Tick();
+        CHECK(h.Body(0).state_flags & SpriteBody::SF_HIDDEN);
+        CHECK(h.Body(0).facing == SpriteBody::FACING_SE);
+        CHECK(h.Entity(0).pose.animation == 1 && h.Entity(0).pose.hflip);
+        CHECK(!h.State(0).refresh_pose);
+        // So UpdateFrames resets its pose (_resetFrame) and doesn't step its idle cycle, as it does
+        // for one LoadSprites cleared it on (two idle frames: the cycle's count shows it)
+        for (const bool hide : {true, false})
+        {
+            RoomGraphics idlers = MakeRoom();
+            idlers.entities.push_back(MakeEntity(20, 20, hide ? HIDE_TURN_SE : TURN_SE));
+            idlers.entities.back().type = IDLER_TYPE;
+            idlers.entities.push_back(MakeEntity(22, 20, ROTATE));
+            Session i(std::move(idlers));
+            const uint8_t phase = i.Entity(0).phase;
+            i.Tick();
+            CHECK_EQ(i.Entity(0).phase, hide ? phase : static_cast<uint8_t>(phase + 1));
+        }
+
+        // The player walking south-east as it runs: their idle pose restarts the walk cycle
+        // (SetPlayerIdlePose: AnimationFrame cleared, the step's phase kept), which the frame's walk
+        // then steps on from; the same walk without it goes on
+        RoomGraphics late = MakeRoom();
+        late.entities.push_back(MakeEntity(20, 20, ROTATE_LATE));
+        RoomGraphics still = MakeRoom();
+        still.entities.push_back(MakeEntity(20, 20, HALT));
+        const EntityPosition walker{14, 27, 8, 8, 0, Facing::SOUTH_EAST};
+        Session r(std::move(late), walker);
+        Session c(std::move(still), walker);
+        Joypad pad;
+        pad.down = pad.right = true;
+        int differs = -1;
+        for (int frame = 0; frame < 16 && differs < 0; ++frame)
+        {
+            r.session.OnTick(pad);
+            c.session.OnTick(pad);
+            if (r.session.GetPlayer().GetPose().frame != c.session.GetPlayer().GetPose().frame)
+            {
+                differs = frame;
+            }
+        }
+        CHECK_EQ(differs, ROTATE_FRAME);
+        CHECK_EQ(r.session.GetPlayer().GetPose().animation, 3u);
+        CHECK_EQ(r.session.GetPlayer().GetPose().frame, ROTATED_WALK_FRAME);
+        CHECK_EQ(c.session.GetPlayer().GetPose().frame, UNROTATED_WALK_FRAME);
+        CHECK(r.session.GetPlayer().GetPosition().facing == Facing::SOUTH_EAST);
+
+        // A tick undone as a loop (LOOP_VISITS): the facing and the pose as they were
+        RoomGraphics loop = MakeRoom();
+        loop.entities.push_back(MakeEntity(20, 20, ROTATE_LOOP));
+        Session l(std::move(loop), EntityPosition{29, 29, 8, 8, 0, Facing::NORTH_EAST});
+        l.Tick();
+        CHECK(l.State(0).stopped == Stop::LOOP);
+        CHECK(l.session.GetPlayer().GetPosition().facing == Facing::NORTH_EAST);
+        CHECK_EQ(l.Player().facing, SpriteBody::FACING_NE);
+        CHECK_EQ(l.session.GetPlayer().GetPose().animation, 0u);
+        CHECK(!l.session.GetPlayer().GetPose().hflip);
+    }
+}
+
 int main()
 {
     CheckRepeat();
@@ -833,6 +1071,10 @@ int main()
     CheckFlashSpinPoses();
     CheckTurnThenDespawn();
     CheckSound();
+    CheckPlaybackInput();
+    CheckLockPlayerInput();
+    CheckPlaybackLoopUndone();
+    CheckRotatePlayer();
     std::printf("behaviour_commands_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

@@ -1,6 +1,9 @@
 # design_v3 §9.5 A-S4, without behaviours. Walking SW into the hostile slot 2 (type 4, attack 2):
-# commits to cy 488, then is blocked, recording a contact hit from slot 2 every blocked frame;
-# collided stays false (the box is reverted). The same in every release.
+# commits to cy 488 and is blocked on frame 1, which queues a contact hit from slot 2
+# (QueueContactDamage, $80, strength $0200); collided stays false (the box is reverted).
+# ProcessPlayerDamage (combat.asm:785-842) takes it at :42 the same frame: $0262 (the spread's draw
+# $31), sound $61, the hurt timer, IF_HURT, and the recoil (DamageRecoilCmd[SW] = 6: NE), which plays
+# over the pad from frame 2, walking them back NE and turning them. The same in every release.
 id: A-S4
 name: Hostile contact
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -11,7 +14,16 @@ frames: 6
 input:
   - {frames: 6, buttons: [down, left]}
 expect:
-  - {field: player.cy, from: 0, to: 5, equals: 488}
-  - {field: pending_hit, from: 0, equals: none}
-  - {field: pending_hit, from: 1, to: 5, equals: 512/2}
+  - {field: player.cy, from: 0, values: [488, 488, 486, 484, 482, 480]}
+  - {field: player.facing, from: 0, values: [128, 128, 0, 0, 0, 0]}
+  - {field: pending_hit, from: 0, to: 5, equals: none}
+  - {field: hit_taken, from: 0, values: [none, 512/2, none, none, none, none]}
+  - {field: hit_taken.code, from: 1, equals: 0x80}
+  - {field: hit_taken.damage, from: 1, equals: 0x262}
+  - {field: health, from: 0, values: [0x3FF, 0x19D, 0x19D]}
+  - {field: sounds, from: 0, values: ["", "$61", ""]}
+  - {field: hurt_timer, from: 0, values: [0, 1, 2, 3, 4, 5]}
+  - {field: player_flags, from: 0, values: [0, 2, 3, 3, 3, 3]}
+  - {field: controls, from: 0, values: [6, 6, 9, 9]}
+  - {field: playback.word, from: 0, values: [0, 0x0911, 0x0910]}
   - {field: player.collided, from: 0, to: 5, equals: "false"}

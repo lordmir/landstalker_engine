@@ -91,6 +91,33 @@ BehaviourProgram::BehaviourProgram(std::vector<std::size_t> lengths, std::vector
     }
 }
 
+BehaviourProgram::WalkResult BehaviourProgram::Walk(uint32_t from, const std::function<WalkStep(uint32_t at)>& step) const
+{
+    std::vector<bool> seen(bytes.size(), false);
+    uint32_t at = from;
+    for (;;)
+    {
+        if (!IsRecordStart(at))
+        {
+            return WalkResult{WalkEnd::STOPS, at};
+        }
+        if (seen[at])
+        {
+            return WalkResult{WalkEnd::CYCLES, at};
+        }
+        seen[at] = true;
+        switch (step(at))
+        {
+        case WalkStep::RELEASE: return WalkResult{WalkEnd::RELEASES, at};
+        case WalkStep::STOP: return WalkResult{WalkEnd::STOPS, at};
+        case WalkStep::GO: break;
+        }
+        const Command* command = GetCommand(bytes[at]);
+        at = command->target ? static_cast<uint32_t>(static_cast<int64_t>(at) + static_cast<int8_t>(bytes[at + command->target]))
+                             : at + command->size;
+    }
+}
+
 uint32_t BehaviourProgram::GetScriptStart(std::size_t id) const
 {
     if (id >= starts.size())

@@ -16,15 +16,16 @@
 
 // The archive's Lua (lua/: docs/lua_api.md, docs/assets_format.md): engine-only logic the game
 // keeps as 68000 code or doesn't have at all (custom conditions and hooks now; custom commands,
-// cutscenes, AI, shops and room actions later), and mods, run in a sandboxed VM (ScriptHost) on a
-// view of the game (world::World). Never written to a ROM or the disassembly. The original game
-// runs no Lua: an archive without user Lua never starts a VM.
+// cutscenes, shops and room actions later), and mods, run in a sandboxed VM (ScriptHost) on a
+// view of the game (world::World); and (API 10) the stock enemy AI's bodies (entities/enemy_ai/),
+// which run in the same VM. Never written to a ROM or the disassembly. The original game runs no mod
+// Lua: an archive without user Lua starts the VM at its first enemy AI tick, for the stock bodies.
 namespace script
 {
     // The API this engine has (docs/lua_api.md's changes list): lua.yaml's api may not exceed it.
     // Level 1 (the integer-only draft, never released) is read as level 2, and an archive asking for
     // an earlier level than this engine's gets its language and API.
-    constexpr int API_LEVEL = 3;
+    constexpr int API_LEVEL = 14;
     // The most problems one ScriptError lists (bounds a load message: not behaviour)
     constexpr std::size_t MAX_PROBLEMS = 50;
 
@@ -32,9 +33,27 @@ namespace script
     // with a world), each room's load (after its entities spawn, before their behaviours run) and
     // leave, each game frame (after the entities' behaviours), and (API 3) each room's entities as
     // they spawn (after the room actions, before the flag tables: room_spawn)
-    constexpr std::array<std::string_view, 5> HOOK_NAMES = {"session_start", "room_spawn", "room_load", "room_leave", "frame"};
+    // (API 5) each item use, observe-only: item_use after the menu's part (item, result: the
+    // item.* result codes) and item_post_use after the post-use pass (item); (API 7) each hit the
+    // player takes, observe-only: player_hit after :42's ProcessPlayerDamage (damage, strength,
+    // code, attacker, died); (API 8) the faint, observe-only: player_death as the collapse starts
+    // (cause), faint_end at its end's branch (branch), revive as the revive ends (item, healed),
+    // game_over as its wait ends
+    // (API 10) each enemy AI tick, observe-only: enemy_tick after an entity's AI routine has run its
+    // tick (slot)
+    // (API 12) the cutscenes and the dialogue scripts, observe-only: cutscene as one starts (id, the
+    // caller's slot or -1), cutscene_end as it ends (id, abandoned), dialogue as a script entry
+    // starts (kind 0 talk, 1 sign, 2 shop, 3 GainItem; the character, room or item), talk
+    // (character, slot, entity), sign (character, slot) and shop (event, item, room) with it
+    constexpr std::array<std::string_view, 19> HOOK_NAMES = {"session_start", "room_spawn", "room_load",     "room_leave",
+                                                             "frame",         "item_use",   "item_post_use", "player_hit",
+                                                             "player_death",  "faint_end",  "revive",        "game_over",
+                                                             "enemy_tick",    "cutscene",   "cutscene_end",  "dialogue",
+                                                             "talk",          "sign",       "shop"};
     // HOOK_NAMES for messages
-    constexpr const char* HOOK_LIST = "session_start, room_spawn, room_load, room_leave, frame";
+    constexpr const char* HOOK_LIST = "session_start, room_spawn, room_load, room_leave, frame, item_use, item_post_use, player_hit, "
+                                      "player_death, faint_end, revive, game_over, enemy_tick, cutscene, cutscene_end, dialogue, "
+                                      "talk, sign, shop";
 
     // A limit: a count, or nullopt for unlimited
     using Limit = std::optional<uint64_t>;
@@ -71,6 +90,20 @@ namespace script
             // Per Lua condition id, and per hook name: their calls' instructions
             std::map<uint8_t, Limit> conditions;
             std::map<std::string, Limit, std::less<>> hooks;
+            // Per item id: its Lua passes' instructions, each call (the item-use design's budget)
+            std::map<uint8_t, Limit> items;
+            // (API 10) An enemy AI routine's call (its tick or reset) when it is a mod's: one a lua/
+            // module defines, or an edited entities/enemy_ai/<Routine>.lua (a stock body runs on the
+            // engine's own budget, STOCK_AI_INSTRUCTIONS, which no limit here reaches). Unset:
+            // limits.instructions'
+            std::optional<Limit> ai;
+            // (API 12) The bodies run as coroutines (ScriptHost::StartBody): each segment's
+            // instructions (between two waits) per Lua cutscene id (unset: limits.instructions; an
+            // item pass's: limits.items'), and the frames a body may wait in all (its cutscene.wait
+            // and wait_until frames: a box waiting for the player's button isn't counted), per kind
+            std::map<uint16_t, Limit> cutscenes;
+            Limit cutscene_frames = 36000;
+            Limit item_frames = 36000;
         };
         // A module: "lib.cells", from "lua/lib/cells.lua"
         struct Module
@@ -98,6 +131,25 @@ namespace script
         std::map<std::string, uint16_t, std::less<>> flag_names;
         // The archive's release, its manifest.yaml's source region ("USA", "Japanese"...: engine.release), empty if unknown
         std::string release;
+        // (API 10) The enemy AI's Lua (entities/enemy_ai/: docs/lua_api.md, Enemy AI), in load order
+        // (ai_common first): each module's body as the archive has it, whether that is
+        // liblandstalker's canonical body (stock: it runs on the engine's budget; else it is a mod's,
+        // under limits.ai, and ai.stock runs the canonical one), the canonical text, and its values (P:
+        // entities/enemy_ai/<Module>.yaml's, by their dotted names, in its order). Their names are
+        // the stock routines': a lua/ module can't ai.define one (an edited <Routine>.lua replaces it)
+        struct AiBody
+        {
+            std::string name;
+            std::string path;
+            std::string text;
+            bool stock = true;
+            std::string canonical;
+            std::vector<std::pair<std::string, int64_t>> params;
+        };
+        std::vector<AiBody> ai_bodies;
+        // Why the archive's enemy AI bodies can't be read ("" if they could): then ai_bodies is
+        // empty and the entities whose AI they are stand (logged once)
+        std::string ai_error;
 
         const Variable* FindVariable(std::string_view name) const;
     };
@@ -107,7 +159,7 @@ namespace script
     // limit asked for above its ceiling, or unlimited under a ceiling, is the ceiling. The defaults
     // are generous, ten to sixteen times lua.yaml's own (memory four times: 1 GiB, which the web
     // build's 2 GiB heap still holds), so a mod may raise its limits that far without the player.
-    // instructions also bounds each of limits.conditions and limits.hooks: they are a call's
+    // instructions also bounds each of limits.conditions, limits.hooks and limits.items: they are a call's
     // instructions too.
     struct Ceiling
     {
@@ -120,9 +172,13 @@ namespace script
         Limit log_bytes = 65536;
         Limit log_messages = 2000;
         Limit log_per_second = 10000;
+        // (API 12) The frames a body may wait in all (limits.cutscene_frames and item_frames each):
+        // an hour
+        Limit frames = 216000;
     };
     // The settings' names of the ceiling's limits ("instructions", "storage.bytes", "log.per_second"),
-    // each with its member, in lua.yaml's order
+    // each with its member, in lua.yaml's order (limit null: a ceiling over several of lua.yaml's
+    // limits, as frames over limits.cutscene_frames and item_frames)
     struct CeilingKey
     {
         std::string_view name;
@@ -139,8 +195,10 @@ namespace script
         {"log.per_second", &Ceiling::log_per_second, &ScriptLibrary::Limits::log_per_second},
         {"storage.bytes", &Ceiling::storage_bytes, &ScriptLibrary::Limits::storage_bytes},
         {"storage.files", &Ceiling::storage_files, &ScriptLibrary::Limits::storage_files},
+        {"frames", &Ceiling::frames, nullptr},
     };
-    // limits each clamped to ceiling's (limits.conditions' and limits.hooks' to its instructions):
+    // limits each clamped to ceiling's (limits.conditions', limits.hooks', limits.items',
+    // limits.cutscenes' to its instructions, the frames limits to its frames):
     // a message for each limit clamped, naming lua.yaml's key, what it asked for (or the default,
     // if it asked for nothing) and the ceiling ("Lua: limits.memory is unlimited (lua.yaml's, or its
     // default), above the player's ceiling of 1073741824 (memory): it is 1073741824")
@@ -210,6 +268,20 @@ namespace script
     // One condition's (CheckLuaConditions)
     std::vector<Problem> CheckLuaCondition(const ScriptLibrary& library, std::string_view where, std::string_view text,
                                            const Ceiling& ceiling = {});
+    // A lua: room action's text (rooms/room_actions.yaml's, the body of function(room,
+    // original_room)), where it is for messages, and its chunk's name (RoomAct::Entry::name)
+    struct RoomActionText
+    {
+        std::string where;
+        std::string name;
+        std::string text;
+    };
+    // lua: room actions' texts compiled as the host compiles them (ScriptHost::RoomAction; nothing
+    // runs), for the room actions' refusal as the archive opens: their problems (each naming its
+    // entry's where), in the chain's order; none if every one compiles. One parse-only Lua state
+    // for them all, within limits.memory under ceiling's (as Check).
+    std::vector<Problem> CheckLuaRoomActions(const ScriptLibrary& library, std::span<const RoomActionText> actions,
+                                             const Ceiling& ceiling = {});
     // A Lua text compiled (nothing runs): its problems, under where (archive_check's look at the
     // archive's other lua/ files)
     std::vector<Problem> CheckChunk(std::string_view where, std::string_view text);

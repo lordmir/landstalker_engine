@@ -1,0 +1,45 @@
+# CB8B, the enemy AI's Knight family: Room079's knights (slots 1-4, type 29, the routine Knight1:
+# code/gamelogic/ai/enemies/knight1.asm) run the game's code on both sides: the engine's Lua body
+# (entities/enemy_ai/Knight1.lua with Knight1.yaml's values) and the model's 68000 run of the
+# release's own AI bank (tests/combat/AiRom.h). The player (health raised) stands west of slot 4 and
+# never attacks, so no knight raises its guard (the guard's roll needs the player's attack number:
+# tests/combat/AiRoutineOracle.cpp checks it). Slots 2 and 4 chase from the first frame (AIState $10,
+# script 6). On frame 9 slot 4 thrusts its spear standing ($24, script 0): the windup ($100) to
+# AnimPhase $0E, the strike ($200) from $0F, which hits on frame 24 (1024, the health $63FF to
+# 24459); at $1E (frame 39) the chase again. Slot 3 wakes on frame 33, and on frame 222 hops to
+# thrust ($23, script 9), its strike hitting on frame 237. The knights' touch hurts too (frames 88
+# and 158). Every frame's slots (their AIState and AICounter too), hits and sounds must agree.
+id: S-AI8B-2-knights
+name: Room079's knights thrust their spears, standing and hopping
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 79
+player: {x: 352, y: 352, z: 0, facing: NE}
+health: 0x63FF
+max_health: 0x63FF
+frames: 240
+input:
+  - {frames: 240, buttons: []}
+expect:
+  - {field: slot2.ai_state, from: 0, values: [0x10]}
+  - {field: slot4.ai_state, from: 0, to: 8, equals: 0x10}
+  - {field: slot4.ai_state, from: 9, values: [0x24]}
+  - {field: slot4.script, from: 8, values: [6, 0]}
+  - {field: slot4.phase, from: 8, values: [0, 0, 1, 2]}
+  - {field: slot4.action, from: 9, values: [0, 0x100, 0x100]}
+  - {field: slot4.phase, from: 22, values: [13, 14, 15, 16]}
+  - {field: slot4.action, from: 22, values: [0x100, 0x100, 0x200, 0x200]}
+  - {field: hit_taken, from: 23, values: [none, 1024/4, none]}
+  - {field: health, from: 23, values: [25599, 24459]}
+  - {field: sounds, from: 23, values: ["", "$61", ""]}
+  - {field: slot4.ai_state, from: 37, values: [0x24, 0x24, 0x10]}
+  - {field: slot4.phase, from: 37, values: [28, 29, 30, 0]}
+  - {field: slot3.ai_state, from: 32, values: [0, 0x10]}
+  - {field: slot3.script, from: 32, values: [1, 6]}
+  - {field: health, from: 87, values: [24459, 23283]}
+  - {field: health, from: 157, values: [23283, 21967]}
+  - {field: slot3.ai_state, from: 221, values: [0x10, 0x23]}
+  - {field: slot3.script, from: 221, values: [6, 9]}
+  - {field: slot3.phase, from: 222, values: [0, 1, 2]}
+  - {field: slot3.action, from: 236, values: [0x100, 0x200]}
+  - {field: hit_taken, from: 236, values: [none, 1024/3, none]}
+  - {field: health, from: 236, values: [21967, 20595]}

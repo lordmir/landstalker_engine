@@ -41,7 +41,9 @@ struct SpawnRecord
     uint8_t palette = 0;     // TileSource's palette select (RoomEntity::palette & 3)
     uint8_t interact = 0;    // InteractFlags
     uint8_t state_flags = 0; // StateFlags: SF_HIDDEN, not solid
-    uint8_t combat = 0;      // CombatFlags: CF_INVINCIBLE, from its type's enemy stats
+    uint8_t combat = 0;      // CombatFlags: CF_INVINCIBLE, from its type's enemy stats; an ambush's CF_ALT_ANIM_BANK
+    uint8_t gold = 0;        // GoldOrChestContents: an item's id, a hostile's gold (its enemy stats)
+    uint8_t ai_state = 0;    // AIState: an ambush's AI_STATE_AMBUSH (_initAmbush, which _chkEnemyType keeps), else 0
     uint8_t fall_rate = 0;   // FallRate: its no-gravity bit
     // Its script as LoadSpriteBehaviour loaded it, the phase stagger taken off its BehavParam
     // (InitialiseSprites, :432-441): BehavParam and BehavCmd are its word

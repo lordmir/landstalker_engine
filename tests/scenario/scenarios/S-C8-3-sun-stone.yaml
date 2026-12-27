@@ -1,0 +1,38 @@
+# Cutscenes C8: a room load inside a cutscene between white fades, and what the cutscene does after
+# it. Room628 with b508 (the old man, slot 1) replaced by `StartLoCutscene 207, Pause 0`, the Sun
+# Stone carried. Cutscene207 (CSA_00CF): its dialogue ($0BC: the flush and the placeholder's box,
+# frames 0-1), SUN_STONE_PLACED (0x131) set, g_CurrentRoom Room629, then SpecialWarp: sound $79,
+# FadeToWhite (7 steps of 5 frames: frames 2-36, a step whiter as each starts), WarpToRoomNoFade with
+# no warp at the player's cell (g_OriginalRoom kept: Room628), LoadRoom_0 of Room629 on frame 37 (the
+# engine's load frames, 37-56: LoadRoom_0 clears the scratch flag byte, flags 8-15), FadeFromWhite
+# (frames 57-91); then SCRATCH_EVENT_DONE (0x008) set after the load, so it stays, the Sun Stone
+# taken (CheckAndConsumeItem), and the abandon on frame 92.
+id: S-C8-3-sun-stone
+name: The Sun Stone's warp, the flag after the load kept
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 628
+scripts:
+  508: [{StartLoCutscene: {Cutscene: 207}}, {Pause: {Ticks: 0}}]
+items: {0x1E: 1}
+player: {x: 392, y: 408, z: 16, facing: NE}
+model: false  # the model doesn't run cutscenes
+watch: {cutscene: true, flags: [0x131, 0x008], items: [0x1E]}
+frames: 94
+input:
+  - {frames: 94, buttons: []}
+expect:
+  - {field: cutscene, from: 0, to: 91, equals: 207}
+  - {field: flag.0x131, from: 0, values: [0, 0, 1]}
+  - {field: darkness, from: 0, values: [0, 0, -1, -1, -1, -1, -1, -2]}
+  - {field: darkness, from: 32, to: 56, equals: -7}
+  - {field: darkness, from: 57, values: [-6, -6, -6, -6, -6, -5]}
+  - {field: darkness, from: 87, to: 93, equals: 0}
+  - {field: room, from: 0, to: 36, equals: 628}
+  - {field: room, from: 37, to: 93, equals: 629}
+  - {field: original_room, from: 0, to: 93, equals: 628}
+  - {field: flag.0x008, from: 0, to: 91, equals: 0}
+  - {field: flag.0x008, from: 92, to: 93, equals: 1}
+  - {field: item.30, from: 0, to: 91, equals: 1}
+  - {field: item.30, from: 92, to: 93, equals: 0}
+  - {field: cutscene.ended, from: 91, values: [-1, 207, -1]}
+  - {field: cutscene.abandoned, from: 92, equals: 1}

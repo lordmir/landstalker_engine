@@ -1,0 +1,37 @@
+# CB10: a Spectre's teleport beside the player and its fireball. Room572's Spectre 1 (slot 4, type
+# 149, EnemyAI_Spectre1, code/gamelogic/ai/enemies/spectre1.asm) on both sides (the engine's Lua body,
+# the model's 68000 run of the release's AI bank). The player stands still. The Spectre chases, then
+# vanishes (frame 198: Z $100, IF_NO_DRAW, still chasing) and, hidden, tries to reappear beside the
+# player: TeleportBesidePlayer (nole.asm's enemyteleport.asm) puts it 3 to 9 cells (random) along
+# the player's X or Y at their Z and validates the spot: on frame 228 (Y 29) and 229 (X 13) the spot
+# isn't valid (Z back to $100, HitBoxZEnd $120, the spot kept), on 230 it is (X 20, Y 24, Z 16,
+# HitBoxZEnd Z + $F): it materialises (IF_NO_DRAW cleared). Casting (AIState $22) it throws on its
+# count's $2D (frame 286): a new slot 6 (the room has 5), one cell NE of it, ticked that frame
+# (param 31), which burns the player on frame 288 ($300 from slot 6, hit_effect 1). Every frame's
+# slots, hits and sounds must agree; the same in every release.
+id: S-CB10-3-spectre-teleport
+name: A Spectre teleports beside the player (two spots refused) and throws a fireball
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 572
+seed: 1
+player: {x: 392, y: 344, z: 16, facing: SE}
+max_health: 0x6300
+health: 0x6300
+frames: 300
+input:
+  - {frames: 300, buttons: []}
+expect:
+  - {field: frames, equals: 300}
+  - {field: slot4.interact, from: 197, values: [0x80, 0xC0]}
+  - {field: slot4.x, from: 227, values: [21, 20, 13, 20]}
+  - {field: slot4.y, from: 227, values: [21, 29, 21, 24]}
+  - {field: slot4.z, from: 227, values: [256, 256, 256, 16]}
+  - {field: slot4.z_end, from: 227, values: [288, 288, 288, 31]}
+  - {field: slot4.interact, from: 229, values: [0xC0, 0x80]}
+  - {field: slots, from: 285, values: [5, 6]}
+  - {field: slot4.ai_state, from: 286, equals: 0x22}
+  - {field: slot6.script, from: 286, equals: 540}
+  - {field: slot6.param, from: 286, values: [31, 30]}
+  - {field: slot6.facing, from: 286, equals: 0}
+  - {field: hit_taken, from: 287, values: [none, 768/6, none]}
+  - {field: hit_effect, from: 287, values: [0, 1, 1]}

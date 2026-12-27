@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,43 @@ public:
     std::string GetName() const override
     {
         return files.GetName();
+    }
+
+    // The folder's names as the archive lists them, with the files added there (a subfolder's as
+    // "name/") and those taken away left out
+    std::optional<std::vector<std::string>> List(const std::string& folder) const override
+    {
+        std::optional<std::vector<std::string>> listed = files.List(folder);
+        std::set<std::string> names;
+        if (listed)
+        {
+            names.insert(listed->begin(), listed->end());
+        }
+        const std::string prefix = folder.empty() ? std::string() : folder + "/";
+        bool added = false;
+        for (const auto& [path, contents] : changes)
+        {
+            if (path.compare(0, prefix.size(), prefix) != 0 || path.size() == prefix.size())
+            {
+                continue;
+            }
+            const std::string rest = path.substr(prefix.size());
+            const std::size_t slash = rest.find('/');
+            if (contents)
+            {
+                names.insert(slash == std::string::npos ? rest : rest.substr(0, slash + 1));
+                added = true;
+            }
+            else if (slash == std::string::npos)
+            {
+                names.erase(rest);
+            }
+        }
+        if (!listed && !added)
+        {
+            return std::nullopt;
+        }
+        return std::vector<std::string>(names.begin(), names.end());
     }
 
     // The archive, changed, as the engine opens it

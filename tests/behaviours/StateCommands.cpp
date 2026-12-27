@@ -16,6 +16,7 @@
 //   closes (LoadRoom): the scripts' swaps gone, the flags' as they are then applied.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
+#include "../collision/PlaybackFixture.h"
 
 #include "RoomSession.h"
 
@@ -239,7 +240,7 @@ namespace
         RoomSession session;
         explicit Session(RoomGraphics room, std::shared_ptr<GameState> state_in = MakeState(), const EntityPosition& player = PLAYER)
             : state(std::move(state_in)),
-              session([](uint16_t) { return MakeRoom(); }, MakePhysics(), RoomMusic{}, MakeEntityData(), state)
+              session([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeEntityData(), state)
         {
             session.Enter(std::move(room), player);
         }

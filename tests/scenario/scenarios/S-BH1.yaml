@@ -5,8 +5,9 @@
 # ends that walk at `cy` 216, frame 64 turns NW, and so on; the loop is 128 frames. All four balls
 # are no_rotate (InteractFlags bit 0): UpdateSpriteFrame returns before the walk path on a step tick
 # (spriteanimation.asm:61-62) and RefreshFacingIfRotatable skips the Immediate turns' refresh
-# (SB:464-466), so the pose never changes. Nothing uses the RNG: it counts VBlanks. The player is
-# away from the loops.
+# (SB:464-466), so the pose never changes. Nothing draws from the RNG: it steps by the pad's read
+# (ReadControllerInput: $300 x 3 for the room's five entities, plus $1FE for no buttons) and the
+# VBlank's 1, $AFF a frame. The player is away from the loops.
 id: S-BH1
 name: Room240's spiked balls
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -16,7 +17,7 @@ frames: 140
 input:
   - {frames: 140, buttons: []}
 expect:
-  - {field: rng, from: 0, values: [1, 2, 3, 4]}
+  - {field: rng, from: 0, values: [2815, 5630, 8445, 11260]}
   - {field: slot1.script, from: 0, to: 139, equals: 548}
   - {field: slot1.stop, from: 0, to: 139, equals: none}
   - {field: slot1.speed, from: 0, to: 139, equals: 8}

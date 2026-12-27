@@ -1,5 +1,7 @@
 #include "Player.h"
 
+#include "combat/Status.h"
+
 #include <algorithm>
 #include <stdexcept>
 
@@ -66,24 +68,19 @@ namespace
     constexpr uint8_t BUTTON_A = 0x40;
     constexpr uint8_t BUTTON_START = 0x80;
 
-    // The buttons held to walk the player through a doorway, and for how many frames, counting the
-    // one they start in (InputPlayback sequences 0-3): 17 or 16 frames, 2 cells
-    constexpr uint8_t PLAYBACK_DOOR_SE_TIMER = 0x12;
-    constexpr uint8_t PLAYBACK_DOOR_SW_TIMER = 0x12;
-    constexpr uint8_t PLAYBACK_DOOR_NE_TIMER = 0x11;
-    constexpr uint8_t PLAYBACK_DOOR_NW_TIMER = 0x11;
-    // The timer that holds the buttons for good (a cutscene's: none here)
-    constexpr uint8_t PLAYBACK_HOLD = 0xFE;
-    // A FLOOR_DOOR cell sends the player on when the walk through the opening has this many frames
-    // left: two cells past the opening's cell
-    constexpr uint8_t PLAYBACK_DOOR_TIMER = 2;
+    // Who starts a door's walk
+    const ControllerPlayback::Owner DOOR_OWNER{ControllerPlayback::Owner::Kind::DOOR};
 }
 
-Player::Player(const PhysicsRules& physics)
+Player::Player(const PhysicsRules& physics, const InputPlaybackRules& playback_rules)
     : rules(MakeCollisionRules(physics))
     , staircase_up(physics.staircase_up)
     , staircase_down(physics.staircase_down)
     , sprites(1)
+    , playback(std::make_shared<const InputPlaybackRules>(playback_rules))
+    , door_walks(playback_rules.doors)
+    , door_warp_timer(playback_rules.door_warp_timer)
+    , damage_floors{physics.spikes_damage, physics.swamp_damage, physics.lava_damage}
 {
 }
 
@@ -96,10 +93,12 @@ void Player::Enter(const RoomGraphics& room, const EntityPosition& start)
 {
     position = start;
     SetRoom(room);
-    // Standing, as rooms are chosen here, with nothing held for them. (A door keeps the animation
-    // going: see Arrive.) A held jump button stays held.
+    // Standing, as rooms are chosen here, with nothing played for them (a new game or a load:
+    // InitLoadGameState clears g_ControllerPlayback, not g_InputPlaybackAddr). (A door keeps the
+    // animation going, and what's played: see Arrive.) A held jump button stays held.
     const bool jump_latch = state.jump_latch;
     state = State{};
+    playback.Reset();
     state.speed = WALK_SPEED;
     state.jump_latch = jump_latch;
     // As if they'd arrived here: a warp pad under them doesn't send them on until they step off it
@@ -107,7 +106,6 @@ void Player::Enter(const RoomGraphics& room, const EntityPosition& start)
     state.previous_ground = state.ground;
     ResetBody();
     state.floor = GetFloorUnder(position.z);
-    hit = {};
     animation.Reset(position.facing);
 }
 
@@ -169,12 +167,19 @@ void Player::SyncBody()
     body.box.z_end = state.head;
     body.ground = state.ground;
     body.action = state.action;
+    body.prev_action = animation.GetPreviousAction();
     body.fall_rate = state.fall_rate;
     body.jump_rate = state.jump_rate;
     body.floor_height = static_cast<uint8_t>(state.floor);
     body.moved_dir_flags = MOVED_ALL_DIRECTIONS;
     // Player_RotationAndSize's facing bits (RotationAndSize >> 6), which a condition or a script reads
     body.facing = static_cast<uint8_t>(static_cast<int>(position.facing) << 6);
+}
+
+void Player::SetHead(uint16_t head)
+{
+    state.head = head;
+    Body().box.z_end = head;
 }
 
 void Player::ReadBody()
@@ -210,7 +215,6 @@ void Player::Leave()
     // Only their own body is left, so it stands on nothing (the room's sprites are gone)
     sprites.resize(1);
     Body().underneath = -1;
-    hit = {};
 }
 
 bool Player::IsInRoom() const
@@ -252,10 +256,81 @@ bool Player::IsStandingOnFloor() const
     return position.z == RoomMap::GetCellHeight(state.ground) * LEVEL_HEIGHT;
 }
 
-void Player::PlayBack(uint8_t buttons, uint8_t timer)
+void Player::ClearAction()
 {
-    state.playback_buttons = buttons;
-    state.playback_timer = timer;
+    state.action = 0;
+    Body().action = 0;
+}
+
+void Player::SetCombatFlags(bool hurt_flag, bool no_rotate, bool no_draw)
+{
+    SpriteBody& body = Body();
+    const auto bit = [&body](uint8_t mask, bool set) {
+        body.interact = set ? static_cast<uint8_t>(body.interact | mask) : static_cast<uint8_t>(body.interact & ~mask);
+    };
+    bit(SpriteBody::IF_HURT, hurt_flag);
+    bit(SpriteBody::IF_NO_ROTATE, no_rotate);
+    bit(SpriteBody::IF_NO_DRAW, no_draw);
+}
+
+void Player::SetFacing(Facing facing)
+{
+    position.facing = facing;
+    SpriteBody& body = Body();
+    body.facing = static_cast<uint8_t>((body.facing & ~SpriteBody::FACING_MASK) | (static_cast<uint8_t>(facing) << 6));
+}
+
+void Player::SetPosition(const EntityPosition& place)
+{
+    position = place;
+    if (map)
+    {
+        SyncBody();
+    }
+}
+
+void Player::RefreshGround()
+{
+    if (map)
+    {
+        state.ground = GetCell();
+        Body().ground = state.ground;
+    }
+}
+
+void Player::AddAction(uint16_t bits)
+{
+    state.action = static_cast<uint16_t>(state.action | bits);
+    Body().action = state.action;
+}
+
+void Player::Rotate(uint8_t facing)
+{
+    // EB_RotatePlayer: the facing bits of Player_RotationAndSize (andi.b #~DIR_MASK; or.b), then
+    // SetPlayerIdlePose. (Its AC_FRAME_DIRTY and LoadSprites only draw the pose now: the engine
+    // draws each frame's.)
+    position.facing = static_cast<Facing>(facing & 3);
+    animation.SetIdlePose(position.facing);
+}
+
+std::function<void()> Player::SaveRotation()
+{
+    return [this, facing = position.facing, pose = animation]() {
+        position.facing = facing;
+        animation = pose;
+    };
+}
+
+uint8_t Player::GetControls() const
+{
+    return PadBits(frame_pad);
+}
+
+uint8_t Player::PadBits(const Joypad& pad)
+{
+    return static_cast<uint8_t>((pad.up ? BUTTON_UP : 0) | (pad.down ? BUTTON_DOWN : 0) | (pad.left ? BUTTON_LEFT : 0) |
+                                (pad.right ? BUTTON_RIGHT : 0) | (pad.b ? BUTTON_B : 0) | (pad.c ? BUTTON_C : 0) |
+                                (pad.a ? BUTTON_A : 0) | (pad.start ? BUTTON_START : 0));
 }
 
 FloorEvent Player::MakeEvent(FloorEvent::Kind kind) const
@@ -338,56 +413,106 @@ std::optional<FloorEvent> Player::BeginTick()
         }
         return EnterDoor();
     };
+    // The doors walk them through with the sequences the table's uses name (uses.doors), unless the
+    // playback is the lock (W $00FE, the whole word: cmpi.w #$FE,(g_ControllerPlayback).l), which
+    // each tests in its own way (floortypes.asm:64-190): any other playback they replace
+    const bool locked = playback.Locked();
+    // The damage floors (HandleLava, HandleFloorSpikes, HandleFloorSwamp, floortypes.asm:372-392),
+    // the dispatch's entries for their types (physics.yaml's): unless the boots worn block it
+    // (cmpi.b #ITM_...,(g_EquippedBoots); beq), standing on the floor itself (_chkStandingOnFloor)
+    // with no hurt timer running, a contact hit of the floor's strength (move.b #$80,
+    // (g_PlayerPendingHit); move.w d1,(Player_AttackStrength)), which ProcessPlayerDamage takes at :42
+    const uint8_t floor_type = static_cast<uint8_t>(state.ground & FLOOR_TYPE_MASK);
+    for (const PhysicsRules::FloorDamage& damage : damage_floors)
+    {
+        if (damage.floor != floor_type)
+        {
+            continue;
+        }
+        if ((damage.blocked_by == 0 || boots_worn != damage.blocked_by) && IsStandingOnFloor() && !hurt)
+        {
+            hit.pending = true;
+            hit.code = 0x80;
+            hit.strength = damage.strength;
+            hit.attacker = -1;
+        }
+        return std::nullopt;
+    }
     switch (state.ground & FLOOR_TYPE_MASK)
     {
     case FLOOR_DOOR_NE:
         // When the hitbox's leading edge reaches the cell behind (so never, if that's a wall): any
-        // door graphic opens, they'll be walked on through the doorway in the next room, and off
-        // they go
+        // door graphic opens, they'll be walked on through the doorway in the next room (not under
+        // the lock, which goes through with them: :73-74), and off they go
         if (position.sub_y >= 7)
         {
             return std::nullopt;
         }
         {
             auto opened = FindDoorBlocks(*map, doors, position.x, position.y, true);
-            PlayBack(BUTTON_UP | BUTTON_RIGHT, PLAYBACK_DOOR_NE_TIMER);
+            if (!locked)
+            {
+                playback.Start(door_walks.ne, DOOR_OWNER);
+            }
             return EnterDoor(std::move(opened));
         }
     case FLOOR_DOOR_NW:
+        // Likewise, but the lock isn't tested: the walk replaces it (:115-125)
         if (position.sub_x >= 7)
         {
             return std::nullopt;
         }
         {
             auto opened = FindDoorBlocks(*map, doors, position.x, position.y, false);
-            PlayBack(BUTTON_UP | BUTTON_LEFT, PLAYBACK_DOOR_NW_TIMER);
+            playback.Start(door_walks.nw, DOOR_OWNER);
             return EnterDoor(std::move(opened));
         }
     case FLOOR_DOOR_SE:
     case FLOOR_LOCKED_DOOR_SE:
         // Past the cell's centre, facing out: walk them on out, which starts afresh every frame
-        // until they've left the cell (the FLOOR_DOOR cell then takes them)
+        // until they've left the cell (the FLOOR_DOOR cell then takes them). The cell is latched
+        // first; under the lock nothing else happens, the turn round included (:86-91)
         if (position.sub_x <= 9 || position.facing != Facing::SOUTH_EAST)
         {
             return std::nullopt;
         }
         state.previous_ground = state.ground;
-        PlayBack(BUTTON_DOWN | BUTTON_RIGHT, PLAYBACK_DOOR_SE_TIMER);
+        if (locked)
+        {
+            return std::nullopt;
+        }
+        playback.Start(door_walks.se, DOOR_OWNER);
         state.flip = true;
         return std::nullopt;
     case FLOOR_DOOR_SW:
     case FLOOR_LOCKED_DOOR_SW:
+        // Under the lock, only the walk is left out: the latch and the turn round happen (:103-110)
         if (position.sub_y <= 9 || position.facing != Facing::SOUTH_WEST)
         {
             return std::nullopt;
         }
-        PlayBack(BUTTON_DOWN | BUTTON_LEFT, PLAYBACK_DOOR_SW_TIMER);
+        if (!locked)
+        {
+            playback.Start(door_walks.sw, DOOR_OWNER);
+        }
         state.previous_ground = state.ground;
         state.flip = true;
         return std::nullopt;
     case FLOOR_DOOR:
-        // Only at that point of the walk out (the timer is tested whatever the buttons are)
-        if (state.playback_timer != PLAYBACK_DOOR_TIMER)
+        // Under the lock, straight through the door (_doorEnter), unless they came from this floor
+        // or a north-east door (_chkCameFromDoor, :175-183, :186-187); otherwise only on the frame a
+        // playback's timer byte is uses.door_warp_timer (any playback's, whatever its buttons:
+        // :188-190), as _warpIfNewFloor has it
+        if (locked)
+        {
+            const uint8_t came_from = state.previous_ground & FLOOR_TYPE_MASK;
+            if (came_from == FLOOR_DOOR || came_from == FLOOR_DOOR_NE)
+            {
+                return std::nullopt;
+            }
+            return EnterDoor();
+        }
+        if (playback.Timer() != door_warp_timer)
         {
             return std::nullopt;
         }
@@ -483,21 +608,9 @@ uint8_t Player::GetFloorType() const
 const char* Player::GetUnrunFloorHandler(uint8_t floor_type)
 {
     // The floor types FloorTypeDispatch (floortypes.asm:11-59) sends to a handler of their own that
-    // BeginTick doesn't run (floors.inc). The damage floors only queue the hit
-    // (g_PlayerPendingHit $80, Player_AttackStrength), which the game's ProcessPlayerDamage
-    // (combat.asm:785-840: health, knockback, the hurt timer) takes: the engine has no player
-    // damage yet (Events::pending_hit is recorded only).
+    // BeginTick doesn't run (floors.inc). (The damage floors' it runs: physics.yaml's.)
     switch (floor_type)
     {
-    case 0x10: // FLOOR_SPIKES
-        return "HandleFloorSpikes (floortypes.asm:378-392): a contact hit of strength $100 whenever the player "
-               "stands on the floor itself (_chkStandingOnFloor, :534-541), unless Iron Boots are worn";
-    case 0x19: // FLOOR_SWAMP
-        return "HandleFloorSwamp (floortypes.asm:382-392): a contact hit of strength $100 whenever the player "
-               "stands on the floor itself (_chkStandingOnFloor, :534-541)";
-    case 0x29: // FLOOR_LAVA
-        return "HandleLava (floortypes.asm:372-392): a contact hit of strength $500 whenever the player stands on "
-               "the floor itself (_chkStandingOnFloor, :534-541), unless Fireproof Boots are worn";
     case 0x2A: // FLOOR_ICE_NE
     case 0x2B: // FLOOR_ICE_SE
     case 0x2C: // FLOOR_ICE_SW
@@ -511,26 +624,35 @@ const char* Player::GetUnrunFloorHandler(uint8_t floor_type)
 
 Joypad Player::ReadButtons(const Joypad& pad)
 {
-    // Buttons held for them replace the whole joypad, so they can't jump or do anything else
-    // meanwhile. The last frame of a walk is the joypad's again.
-    if (state.playback_buttons == 0 && state.playback_timer == 0)
+    // Buttons played for them replace the whole joypad, so they can't jump or do anything else
+    // meanwhile. The last frame of a sequence is the joypad's again (ControllerPlayback::Read),
+    // through _liveInput: none while g_PlayerAnimation isn't 0 (_animLock's clr.b, SetInputLocked),
+    // else START alone while paralysed (andi.b #CTRLBF_START, SetStatusInput): combat::LiveInput
+    const std::optional<uint8_t> played = playback.Read();
+    // (UpdateControllerInputs runs unless _animLock skips it)
+    pad_read = !played && !input_locked;
+    if (!played)
     {
-        state.locked = false;
-        return pad;
-    }
-    const uint8_t buttons = state.playback_buttons;
-    if (state.playback_timer != PLAYBACK_HOLD)
-    {
-        state.playback_timer = static_cast<uint8_t>(state.playback_timer - 1);
-        if (state.playback_timer == 0)
+        const uint8_t live = static_cast<uint8_t>((pad.up ? BUTTON_UP : 0) | (pad.down ? BUTTON_DOWN : 0) | (pad.left ? BUTTON_LEFT : 0) |
+                                                  (pad.right ? BUTTON_RIGHT : 0) | (pad.b ? BUTTON_B : 0) | (pad.c ? BUTTON_C : 0) |
+                                                  (pad.a ? BUTTON_A : 0) | (pad.start ? BUTTON_START : 0));
+        const uint8_t kept = combat::LiveInput(live, input_locked, status_paralysed);
+        if (kept == live)
         {
-            // Each walk is one step, so this is its end
-            state.playback_buttons = 0;
-            state.locked = false;
             return pad;
         }
+        Joypad masked;
+        masked.up = kept & BUTTON_UP;
+        masked.down = kept & BUTTON_DOWN;
+        masked.left = kept & BUTTON_LEFT;
+        masked.right = kept & BUTTON_RIGHT;
+        masked.b = kept & BUTTON_B;
+        masked.c = kept & BUTTON_C;
+        masked.a = kept & BUTTON_A;
+        masked.start = kept & BUTTON_START;
+        return masked;
     }
-    state.locked = true;
+    const uint8_t buttons = *played;
     Joypad held;
     held.up = buttons & BUTTON_UP;
     held.down = buttons & BUTTON_DOWN;
@@ -560,6 +682,7 @@ void Player::RunControls(const Joypad& pad)
 
 const Joypad& Player::ReadControls(const Joypad& pad)
 {
+    pad_read = false;
     if (!map)
     {
         frame_pad = {};
@@ -567,8 +690,7 @@ const Joypad& Player::ReadControls(const Joypad& pad)
     }
     // In the game's order (GameLoop, gameloop.asm): what the player did is cleared each frame (but
     // climbing, which lasts until they let go of the ladder), and the buttons are read (or held for
-    // them)
-    hit = {};
+    // them). Their pending hit stays: only what takes it clears it (see GetPendingHit).
     state.action &= PlayerAnimation::CLIMB;
     state.jumped = false;
     state.landed = false;
@@ -603,10 +725,23 @@ void Player::RunMovement()
     SyncBody();
     state.collided = CheckForCollision(sprites, 0, Body().box) >= 0;
     state.speed = WALK_SPEED;
-    if (const auto direction = GetWalkDirection(frame_pad))
+    // Confused, the table's directions (HandleDirectionalInput: not while buttons are played)
+    Joypad walk_pad = frame_pad;
+    if (status_confusion && !playback.Active())
     {
-        // Walking by themselves ends what a door did to the joypad's single directions
-        if (state.playback_buttons == 0 && state.playback_timer == 0)
+        const int bits = (frame_pad.up ? BUTTON_UP : 0) | (frame_pad.down ? BUTTON_DOWN : 0) | (frame_pad.left ? BUTTON_LEFT : 0) |
+                         (frame_pad.right ? BUTTON_RIGHT : 0);
+        const uint8_t confused = combat::ConfuseDirections(static_cast<uint8_t>(bits), *status_confusion);
+        walk_pad.up = (confused & BUTTON_UP) != 0;
+        walk_pad.down = (confused & BUTTON_DOWN) != 0;
+        walk_pad.left = (confused & BUTTON_LEFT) != 0;
+        walk_pad.right = (confused & BUTTON_RIGHT) != 0;
+    }
+    if (const auto direction = GetWalkDirection(walk_pad))
+    {
+        // Walking by themselves ends what a door did to the joypad's single directions (not while
+        // anything is played, a pause or the lock included: playermovement.asm:216-218 etc.)
+        if (!playback.Active())
         {
             state.flip = false;
         }
@@ -677,7 +812,7 @@ void Player::FollowSupportXY()
     riding = true;
     riding_raft = support.ground & GROUND_RAFT_TRACK;
     state.speed = speed;
-    if (state.playback_buttons == 0 && state.playback_timer == 0)
+    if (!playback.Active())
     {
         state.flip = false;
     }
@@ -695,7 +830,8 @@ void Player::Animate()
     // The animation steps by the speed, which a wall slows (UpdatePlayerSprite, playeranim.asm), and
     // backwards if a script has them walk backwards (their CombatFlags, which only scripts and
     // conditions set: the room's load clears them)
-    animation.OnTick(state.action, state.speed, position.facing, (Body().combat_flags & SpriteBody::CF_WALK_BACKWARDS) != 0);
+    animation.OnTick(state.action, state.speed, position.facing, (Body().combat_flags & SpriteBody::CF_WALK_BACKWARDS) != 0,
+                     (Body().interact & SpriteBody::IF_NO_ROTATE) != 0);
 }
 
 void Player::OnTick(const Joypad& pad)
@@ -718,16 +854,21 @@ void Player::Arrive(const RoomGraphics& room, const FloorEvent& event)
     case FloorEvent::Kind::DOOR:
     case FloorEvent::Kind::STAIRS:
     case FloorEvent::Kind::WARP_PAD:
+    case FloorEvent::Kind::DEBUG_WARP:
     {
         // The arrival cell's centre (or where they were, with nowhere to go) (InitPlayerForRoom),
         // and as high above the floor as they were: the highest floor under them, impassable or
-        // not, plus their height above the floor they had
+        // not, plus their height above the floor they had. The debug warp writes the cell only
+        // (move.w (a0)+,(Player_X).l): the sub-positions are kept.
         if (event.arrival)
         {
             position.x = event.arrival->x;
             position.y = event.arrival->y;
-            position.sub_x = 8;
-            position.sub_y = 8;
+            if (event.kind != FloorEvent::Kind::DEBUG_WARP)
+            {
+                position.sub_x = 8;
+                position.sub_y = 8;
+            }
         }
         SetRoom(room);
         state.ground = GetCell();
@@ -770,6 +911,9 @@ void Player::Arrive(const RoomGraphics& room, const FloorEvent& event)
         break;
     }
     }
+    // A carry in progress is cancelled: its pose bits go (InitPlayerForRoom, mapload.asm:361-366;
+    // PlayerActions::OnRoomLoad clears its phase and object)
+    state.action = static_cast<uint16_t>(state.action & ~PlayerAnimation::CARRY_MASK);
     // Nothing under them, their box where they are (InitPlayerForRoom, InitSprites)
     ResetBody();
     // Everything else carries on: their walk, jump, fall or climb, the buttons held for them, the
@@ -886,8 +1030,7 @@ void Player::Walk(Facing direction, int speed)
         probe.x_start = static_cast<uint16_t>(probe.x_start + speed * dx);
         probe.x_end = static_cast<uint16_t>(probe.x_end + speed * dx);
     }
-    // (g_PlayerHurtTimer: nothing hurts the player yet)
-    constexpr bool hurt = false;
+    // g_PlayerHurtTimer running: only what isn't hostile stops them (_xxHurtPush), and nothing hurts
     if (CheckPlayerStep(sprites, probe, hurt, state.collided, rules, hit) >= 0)
     {
         FinishWalk(direction);
@@ -974,7 +1117,7 @@ void Player::JumpAndFall(const Joypad& pad)
     {
         // A jump can only start from the floor (HandleJump, playerjump.asm), and goes the same
         // height however long B is held
-        if (state.jump_latch || !pad.b)
+        if (jump_blocked || state.jump_latch || !pad.b)
         {
             return;
         }

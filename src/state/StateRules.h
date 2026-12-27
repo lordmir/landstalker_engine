@@ -54,7 +54,7 @@ struct StateLocation
 
 // state/new_game.yaml (liblandstalker's RoomData::GetNewGameRulesYaml): what a new game starts with
 // (LoadGame and ClearGameData, mapload.asm; everything else saved starts at 0, as an erased save
-// slot), and what the intro's end changes (CSA_0112, CSA_0113, dialogueactions.asm), read per release
+// slot), and what the intro's end changes (its cutscenes' steps: CSA_0112, CSA_0113), read per release
 struct NewGameRules
 {
     // ClearGameData's room, cell and height, with InitLoadGameState's sub-position (every load sets
@@ -62,10 +62,19 @@ struct NewGameRules
     StateLocation location;
     uint16_t health = 0;
     uint16_t max_health = 0;
+    // ClearGameData starts the controller playback locked (move.w #$00FE,(g_ControllerPlayback).l):
+    // the input playback's hold with no buttons, until the intro's cutscenes release it. The engine
+    // starts a new game at the intro's end, so it doesn't apply it (yet).
+    bool controls_locked = false;
     std::vector<uint16_t> flags_set;      // SetFlag, in order
     std::map<uint16_t, uint8_t> flag_bytes; // Flag byte -> value (move.b #v,(g_Flags+n).l), after flags_set
+    // The intro's end: new_game.yaml names its cutscenes (intro_end: {cutscenes: [Cutscene274,
+    // Cutscene275]}), and the rest is read from their steps as the archive opens
+    // (CutsceneFiles::ReadIntroEnd): CSA_0112's take_item, CSA_0113's room, place, facing and
+    // clear_flag
     struct IntroEnd
     {
+        std::vector<uint16_t> cutscenes;
         uint16_t consume_item = 0; // CheckAndConsumeItem: left carried with none
         StateLocation location;
         std::vector<uint16_t> flags_cleared;

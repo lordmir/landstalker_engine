@@ -1,0 +1,21 @@
+# Button actions step 4: the crypt's Condition053 (PlayerSwingsSword: the player's action, any of
+# $0700). Room659 (Mercator Crypt), slot 3's Behaviour346 waits for it, then sets SCRATCH_BIT1
+# (flag 9). A swing on frame 1 sets ACT_ATTACK1 at :31; the entities' scripts run at :37 the same
+# frame: the condition is met and the flag set (the attack bits are kept now: world::ATTACK_BITS).
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-BA4-10-crypt-swing
+name: A swing meets Condition053 (PlayerSwingsSword)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 659
+player: {x: 392, y: 312, z: 0, facing: NE}
+frames: 4
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 2, buttons: []}
+watch: {sword: true, flags: [9]}
+expect:
+  - {field: flag.9, from: 0, values: [0, 1, 1, 1]}
+  - {field: flags, from: 1, equals: "+9"}
+  - {field: slot3.script, from: 0, to: 3, equals: 346}
+  - {field: slot3.stop, from: 0, to: 3, equals: none}

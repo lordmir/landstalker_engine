@@ -1,0 +1,116 @@
+# Button actions step 5: Room032's Behaviour324 (the ribbon, slot 3): WaitForCondition 47 (player
+# in cells $22-$23 x $20-$21, z $10), LockPlayerInput, moved to (31,34) z 8, the drop, EnableGravity,
+# PlaybackInput 32 (b, up+left x26, down+left x9, a x2), SetFlag 176, Item. Stand-ins (written
+# before the engine ran cutscenes; its two, 111 and 112, run now, the ribbon then lifted the same
+# way): scripts: replaces 324 without them, and the second's CSA_0070 (bset #IF_LIFTABLE) is the
+# slot change no_pickup: false. The playback
+# walks the player under it and A lifts it (frame 119: head 78, 'climb'); at phase $11 EB_Item sees
+# the player holding it (prev_action & $C0) and runs RunShopItemPickUp outside a shop: GainItem stops
+# the game inside UpdateEntities (jingle 5, item $18 given, string $11 then $13 - the article
+# strings in DE/FR), RestoreBGM (37 at frame 251: it waits, a VBlank at a time, for the driver's FM1
+# to go idle, the jingle over, as the engine's driver clock has it with sound or without), the
+# ribbon used up is parked (x $7F) and the carry ends with the head back (frame 253). Engine alone.
+# Re-baselined with the dialogue scripts: GainItem's strings ($11 then $13; DE/FR the
+# ItemFoundStringOffsets article form, DS10) each wait for A, pressed every other frame from frame
+# 140, before RestoreBGM and the carry's end.
+id: S-BA5-10-room032-ribbon
+name: Room032's Blue Ribbon, end to end
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 32
+player: {x: 552, y: 520, z: 16, facing: NW}
+scripts:
+  324: [{WaitForCondition: {Condition: 47}}, LockPlayerInput, {MoveToXYPosImmediate: {X: 31, Y: 34}}, {MoveToZPosImmediate: {Z: 8}}, {Pause: {Ticks: 2}}, {MoveDownAbsolute: {Z: 6}}, {MoveDownAbsolute: {Z: 3}}, EnableGravity, {PlaybackInput: {InputScript: 32}}, {SetFlag: {Flag: 176}}, Item, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 3, flags: {no_pickup: false}}
+frames: 400
+input:
+  - {frames: 140, buttons: []}
+  - {frames: 60, buttons: [a], every: 2}
+  - {frames: 200, buttons: []}
+watch: {action: true, items: [0x18]}
+expect:
+  - {field: carry_phase, from: 110, to: 118, equals: 0}
+  - {field: carry_phase, from: 119, values: [1]}
+  - {field: carry_phase, from: 120, values: [2]}
+  - {field: carry_phase, from: 121, values: [3]}
+  - {field: carry_phase, from: 122, values: [4]}
+  - {field: carry_phase, from: 123, values: [5]}
+  - {field: carry_phase, from: 124, values: [6]}
+  - {field: carry_phase, from: 125, values: [7]}
+  - {field: carry_phase, from: 126, values: [8]}
+  - {field: carry_phase, from: 127, values: [9]}
+  - {field: carry_phase, from: 128, values: [10]}
+  - {field: carry_phase, from: 129, values: [11]}
+  - {field: carry_phase, from: 130, values: [12]}
+  - {field: carry_phase, from: 131, values: [13]}
+  - {field: carry_phase, from: 132, values: [14]}
+  - {field: carry_phase, from: 133, values: [15]}
+  - {field: carry_phase, from: 134, values: [16]}
+  - {field: carry_phase, from: 135, to: 252, equals: 17}
+  - {field: carry_phase, from: 253, to: 399, equals: 0}
+  - {field: carried, from: 110, to: 118, equals: -1}
+  - {field: carried, from: 119, to: 252, equals: 3}
+  - {field: carried, from: 253, to: 399, equals: -1}
+  - {field: item.24, from: 110, to: 134, equals: -1}
+  - {field: item.24, from: 135, to: 399, equals: 1}
+  - {field: action_sound, from: 110, to: 134, equals: -1}
+  - {field: action_sound, from: 135, values: [5]}
+  - {field: action_sound, from: 136, to: 250, equals: -1}
+  - {field: action_sound, from: 251, values: [37]}
+  - {field: action_sound, from: 252, to: 399, equals: -1}
+  - {field: texts, from: 110, to: 134, equals: 0}
+  - {field: texts, from: 135, values: [1]}
+  - {release: US, field: texts, from: 136, to: 157, equals: 0}
+  - {release: US, field: texts, from: 158, values: [1]}
+  - {release: US, field: texts, from: 159, to: 399, equals: 0}
+  - {release: EUR, field: texts, from: 136, to: 157, equals: 0}
+  - {release: EUR, field: texts, from: 158, values: [1]}
+  - {release: EUR, field: texts, from: 159, to: 399, equals: 0}
+  - {release: DE, field: texts, from: 136, to: 163, equals: 0}
+  - {release: DE, field: texts, from: 164, values: [1]}
+  - {release: DE, field: texts, from: 165, to: 399, equals: 0}
+  - {release: FR, field: texts, from: 136, to: 157, equals: 0}
+  - {release: FR, field: texts, from: 158, values: [1]}
+  - {release: FR, field: texts, from: 159, to: 399, equals: 0}
+  - {release: JP, field: texts, from: 136, to: 153, equals: 0}
+  - {release: JP, field: texts, from: 154, values: [1]}
+  - {release: JP, field: texts, from: 155, to: 399, equals: 0}
+  - {release: BETA, field: texts, from: 136, to: 157, equals: 0}
+  - {release: BETA, field: texts, from: 158, values: [1]}
+  - {release: BETA, field: texts, from: 159, to: 399, equals: 0}
+  - {field: text.string, from: 110, to: 134, equals: -1}
+  - {field: text.string, from: 135, values: [17]}
+  - {release: US, field: text.string, from: 136, to: 157, equals: -1}
+  - {release: US, field: text.string, from: 158, values: [19]}
+  - {release: US, field: text.string, from: 159, to: 399, equals: -1}
+  - {release: EUR, field: text.string, from: 136, to: 157, equals: -1}
+  - {release: EUR, field: text.string, from: 158, values: [19]}
+  - {release: EUR, field: text.string, from: 159, to: 399, equals: -1}
+  - {release: DE, field: text.string, from: 136, to: 163, equals: -1}
+  - {release: DE, field: text.string, from: 164, values: [19]}
+  - {release: DE, field: text.string, from: 165, to: 399, equals: -1}
+  - {release: FR, field: text.string, from: 136, to: 157, equals: -1}
+  - {release: FR, field: text.string, from: 158, values: [19]}
+  - {release: FR, field: text.string, from: 159, to: 399, equals: -1}
+  - {release: JP, field: text.string, from: 136, to: 153, equals: -1}
+  - {release: JP, field: text.string, from: 154, values: [19]}
+  - {release: JP, field: text.string, from: 155, to: 399, equals: -1}
+  - {release: BETA, field: text.string, from: 136, to: 157, equals: -1}
+  - {release: BETA, field: text.string, from: 158, values: [19]}
+  - {release: BETA, field: text.string, from: 159, to: 399, equals: -1}
+  - {field: player.head, from: 110, to: 118, equals: 62}
+  - {field: player.head, from: 119, to: 252, equals: 78}
+  - {field: player.head, from: 253, to: 399, equals: 62}
+  - {field: slot3.state_flags, from: 110, to: 119, equals: 0}
+  - {field: slot3.state_flags, from: 120, to: 133, equals: 32}
+  - {field: slot3.state_flags, from: 134, values: [64]}
+  - {field: slot3.state_flags, from: 135, to: 399, equals: 72}
+  - {field: slot3.x, from: 110, to: 252, equals: 31}
+  - {field: slot3.x, from: 253, to: 399, equals: 127}
+  - {field: sounds, from: 110, to: 118, equals: ""}
+  - {field: sounds, from: 119, values: ["climb"]}
+  - {field: sounds, from: 120, to: 140, equals: ""}
+  - {field: flags, from: 60, to: 81, equals: ""}
+  - {field: flags, from: 82, values: ["+176"]}
+  - {field: flags, from: 83, to: 100, equals: ""}

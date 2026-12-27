@@ -4,7 +4,7 @@
 // it is drawn from (or with one of its palettes the wrong size), or with gear on its Equip screen
 // that has no colours for the player, the error naming the file. The use message's layout in the
 // menu's textbox (DialogueBox's menu layout) against the game's, and that it draws no frame of its
-// own. Run from build/ (for the engine's fonts in assets/), with SDL_VIDEO_DRIVER=dummy for no
+// own, and (M0) the in-game box's sprite mask. Run from build/ (for the engine's fonts in assets/), with SDL_VIDEO_DRIVER=dummy for no
 // window on screen:
 //
 //   equipment_test ROM_OR_ARCHIVE
@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <optional>
 
 constexpr int SCALE = Graphics::UNITS_PER_GAME_PIXEL;
 
@@ -114,6 +115,20 @@ static void CheckMessageLayout(std::shared_ptr<const AssetSource> assets)
     CHECK(menu->GetWidthPixels() == 320 * SCALE && menu->GetHeightPixels() == 48 * SCALE && 224 - 48 == 176);
     CHECK(in_menu.x == 16 && in_menu.y == 8 && in_menu.columns == 36 && in_menu.lines == 2);
     CHECK(in_menu.arrow_x == 288 && in_menu.arrow_y == 200 - 176);
+    // (M0) The textbox's sprite mask (the rules' TextboxSpriteMaskY: TextBoxSprites' sprite 4 at VDP
+    // Y $121, line 161): none before the box is up; in-game one line into the box, whose top is on
+    // line 160; none in the menus' layout, box up or not
+    CHECK(!game->GetSpriteMaskTop(224) && !menu->GetSpriteMaskTop(224));
+    for (DialogueBox* box : {game.get(), menu.get()})
+    {
+        box->GetPrinter().LoadTextboxGraphics();
+        while (box->GetPrinter().Step({}))
+        {
+        }
+    }
+    CHECK(game->GetPrinter().BoxVisible() && menu->GetPrinter().BoxVisible());
+    CHECK(game->GetSpriteMaskTop(224) == std::optional<float>(static_cast<float>((161 - 160) * SCALE)));
+    CHECK(!menu->GetSpriteMaskTop(224));
 
     // Printed frame for frame alike but for the scrolls: the menus' box scrolls on its third line,
     // eight frames of 2px (ScrollTextboxUp), the in-game box on its fourth (_newLine: past $20, $30)

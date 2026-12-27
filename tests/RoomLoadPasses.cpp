@@ -16,6 +16,7 @@
 //   spawned (_saveInitState runs before CheckFlags).
 // Needs no ROM or archive: the rules and rooms are fixtures of the test. Exits 1 if a check fails.
 #include "../collision/Check.h"
+#include "../collision/PlaybackFixture.h"
 
 #include "RoomSession.h"
 
@@ -139,7 +140,7 @@ namespace
     {
         RoomSession session;
         Session(RoomGraphics room, std::shared_ptr<GameState> state, RoomEntities::Data data = MakeEntityData())
-            : session([](uint16_t) { return MakeRoom(); }, MakePhysics(), RoomMusic{}, std::move(data), std::move(state))
+            : session([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, std::move(data), std::move(state))
         {
             session.Enter(std::move(room), PLAYER);
         }

@@ -4,7 +4,9 @@
 #include "VarWidthFont.h"
 #include "AssetSource.h"
 #include "InventoryModel.h"
+#include "items/ItemUseRunner.h"
 
+#include <functional>
 #include <map>
 
 class DialogueBox;
@@ -33,6 +35,20 @@ public:
     std::vector<int> Tick(const Joypad& pad);
     // What it did, once it has closed
     std::optional<MenuResult> TakeResult() { return model.TakeResult(); }
+    // Item use: the game's handlers (ItemUseMenu), run on what host gives as each frame needs it
+    // (the state, the room's world, the random numbers). Without a program the menu closes after the
+    // use message, using nothing.
+    struct ItemUseHost
+    {
+        GameState* state = nullptr;
+        items::ItemWorld* world = nullptr;
+        GameRandom* random = nullptr;
+        items::ItemLuaFactory lua;                                // the Lua passes' runner
+        std::function<void(uint8_t item, items::UseResult)> on_use; // the item_use hook
+    };
+    void SetItemUse(std::shared_ptr<const items::ItemUseProgram> program, std::function<ItemUseHost()> host);
+    // The handler running, for the debug overlay ("Item050 Pre step 2/4 consume"), or ""
+    std::string DescribeItemUse() const { return use_menu ? use_menu->Describe() : std::string{}; }
     const InventoryModel& GetModel() const { return model; }
     // The top of the menu's window, in view units (under the HUD)
     void SetTop(unsigned int view_units);
@@ -66,6 +82,9 @@ private:
     const ItemArt& GetArt(uint16_t id) const;
     // Print the item's use message in the menu's textbox
     void ShowUseMessage(uint16_t id);
+    // The extra text and the handler (EXTRA_TEXT, USE)
+    void TickExtraText();
+    void TickUse(std::vector<int>& sounds);
 
     std::shared_ptr<Graphics> graphics;
     std::shared_ptr<const AssetSource> assets;
@@ -88,4 +107,8 @@ private:
     // The use message, and the joypad it reads (the menu's)
     std::unique_ptr<DialogueBox> message;
     Joypad pad;
+    std::shared_ptr<const items::ItemUseProgram> use_program;
+    std::function<ItemUseHost()> use_host;
+    std::unique_ptr<items::ItemUseMenu> use_menu;
+    bool use_text = false; // A text of the use's shows, waiting for its prompt
 };

@@ -2,8 +2,10 @@
 # speed 1, facing SE, at c(504,696). The player stands in its path at c(552,696). Frames 0..28
 # pause; frame 29 loads MoveRelative 80; frames 30..62 step `cx` +1. From frame 63 the player blocks
 # it: MoveRelative waits (action 0, `cx` and the param constant, no pending hit: the bear isn't
-# hostile). The player walks NE from frame 90 and is clear by frame 97, when the bear steps on;
-# frame 144 is Turn180, frame 145 the pause again.
+# hostile). The player walks NE from frame 90 and is clear by frame 97, when the bear steps on. Slot
+# 5 (b4, a walker whose turns draw from g_RNG, which the pad's reads step: ReadControllerInput) walks
+# into its way: blocked again from frame 122 to 136 (`cx` 562), it steps on from 137, reaches `cx`
+# 584 on frame 158 (offset 4: Turn180), and frame 159 turns it NW and is the pause again.
 id: S-BH4
 name: Room592's bear blocked by the player
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -26,8 +28,11 @@ expect:
   - {field: slot3.action, from: 63, to: 96, equals: 0}
   - {field: slot3.cx, from: 97, values: [538, 539]}
   - {field: slot3.action, from: 97, equals: 8}
-  - {field: slot3.cx, from: 143, to: 159, equals: 584}
-  - {field: slot3.facing, from: 143, values: [64, 192]}
-  - {field: slot3.offset, from: 144, values: [5, 0]}
+  - {field: slot3.cx, from: 122, to: 136, equals: 562}
+  - {field: slot3.action, from: 122, to: 136, equals: 0}
+  - {field: slot3.cx, from: 137, values: [563, 564]}
+  - {field: slot3.cx, from: 158, to: 159, equals: 584}
+  - {field: slot3.offset, from: 157, values: [2, 4, 5]}
+  - {field: slot3.facing, from: 158, values: [64, 192]}
   - {field: slot3.cy, from: 0, to: 159, equals: 696}
   - {field: pending_hit, from: 0, to: 159, equals: none}

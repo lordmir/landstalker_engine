@@ -32,25 +32,35 @@
 // too, before the first frame. Exits 1 if any run fails.
 
 #include "EngineHooks.h"
+#include "ModelCombat.h"
 #include "ModelDriver.h"
 #include "Scenario.h"
 
 #include "ArchiveOverlay.h"
 #include "AssetSource.h"
+#include "DriverClock.h"
 #include "NewGame.h"
 #include "RoomSession.h"
 #include "TickJournal.h"
+#include "dialogue/TextPrinter.h"
 #include "conditions/ConditionEval.h"
+#include "items/ItemUseRunner.h"
 #include "conditions/RamWorld.h"
 #include "conditions/m68k/ConditionOracle.h"
+#include "combat/AiRom.h"
+#include "combat/EnemyDamage.h"
+#include "combat/Spawn.h"
 #include "lua/LuaConditionBinding.h"
 #include "ram_world.h"
 #include "script/ScriptHost.h"
+
+#include <landstalker/enemy_ai/EnemyAi.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <set>
 #include <memory>
 
 namespace
@@ -62,6 +72,9 @@ namespace
     {
         std::shared_ptr<const AssetSource> assets;
         RoomEntities::Data data;
+        // The archive's sound bank, for each run's MusicClock (DriverClock: the game's wait on the
+        // driver, RestoreBGM's), read once
+        std::shared_ptr<const SoundBank> sound_bank;
     };
 
     // A scenario's scripts as the archive's files of them (entities/behaviours/BehaviourNNN.yaml, in
@@ -81,6 +94,40 @@ namespace
         for (const auto& [path, text] : s.lua)
         {
             changes["lua/" + path] = text;
+        }
+        // (EB fix-up) Files replaced whole, then the edits of the archive's text (or of a file above)
+        for (const auto& [path, text] : s.files)
+        {
+            changes[path] = text;
+        }
+        for (const Scenario::Edit& edit : s.edits)
+        {
+            std::string text;
+            if (const auto found = changes.find(edit.file); found != changes.end() && found->second)
+            {
+                text = *found->second;
+            }
+            else
+            {
+                const ArchiveOverlay original(archive, {});
+                const auto bytes = original.Read(edit.file);
+                if (!bytes)
+                {
+                    throw std::runtime_error(s.id + ": edits: the archive has no " + edit.file);
+                }
+                text.assign(bytes->begin(), bytes->end());
+            }
+            std::size_t replaced = 0;
+            for (std::size_t at = text.find(edit.replace); at != std::string::npos; at = text.find(edit.replace, at + edit.with.size()))
+            {
+                text.replace(at, edit.replace.size(), edit.with);
+                ++replaced;
+            }
+            if (replaced == 0)
+            {
+                throw std::runtime_error(s.id + ": edits: " + edit.file + " has no \"" + edit.replace + "\"");
+            }
+            changes[edit.file] = text;
         }
         // Its Lua conditions as the archive's condition files (Index, Name, Lua: liblandstalker's
         // Conditions), which the archive's reader checks each WaitForCondition against
@@ -144,6 +191,137 @@ namespace
         return (oracles[release] = std::move(oracle)).get();
     }
 
+    // (API 10) The release's enemy AI bank on the 68000 oracle (combat/AiRom.h) for the model's
+    // enemy AI: its ROM kept with it; null without --rom
+    struct AiRom
+    {
+        std::vector<uint8_t> rom;
+        std::unique_ptr<ai_rom::Runner> runner;
+    };
+    ai_rom::Runner* AiRunnerFor(const std::string& release)
+    {
+        static std::map<std::string, std::unique_ptr<AiRom>> runners;
+        auto& entry = runners[release];
+        if (!entry)
+        {
+            const auto path = rom_paths.find(release);
+            if (path == rom_paths.end())
+            {
+                return nullptr;
+            }
+            entry = std::make_unique<AiRom>();
+            entry->rom = cond_oracle::LoadRom(path->second);
+            entry->runner = std::make_unique<ai_rom::Runner>(entry->rom);
+        }
+        return entry->runner.get();
+    }
+
+    // (M0) The release's own action button, HandleAttack, ProcessDeadEnemies and EB_Loot for the
+    // model (ModelCombat.h), its ROM analysed once; null without --rom
+    model_combat::Machine* CombatFor(const std::string& release)
+    {
+        static std::map<std::string, std::unique_ptr<model_combat::Machine>> machines;
+        auto& machine = machines[release];
+        if (!machine)
+        {
+            const auto path = rom_paths.find(release);
+            if (path == rom_paths.end())
+            {
+                return nullptr;
+            }
+            machine = std::make_unique<model_combat::Machine>(cond_oracle::LoadRom(path->second));
+        }
+        return machine.get();
+    }
+
+    // The model's RAM as the AI bank's code reads and writes it; its thunks the model's own OnTick
+    // and LoadSpriteBehaviour, and a hit TryHitPlayer queues logged as the model's ContactDamage
+    // (the trace's hit_attacker)
+    class ModelAiMemory : public ai_rom::Memory
+    {
+    public:
+        explicit ModelAiMemory(scenario::World& w) : w(w) {}
+        uint8_t& Sprite(uint32_t offset) override { return w.r.spr.at(offset); }
+        uint16_t& Rng() override { return w.r.rng; }
+        uint8_t& HurtTimer() override { return w.r.playerHurtTimer; }
+        uint8_t& PendingHit() override { return w.r.playerPendingHit; }
+        void OnTick(uint32_t a5) override { scenario::OnTick(w, static_cast<int>(a5 / lsgm::SPRITE_SIZE)); }
+        void LoadBehaviour(uint32_t a5) override { lsbm::LoadSpriteBehaviour(w.r, a5); }
+        void PendingHitWritten(uint32_t a5) override { w.r.log.push_back("ContactDamage:" + std::to_string(a5 / lsgm::SPRITE_SIZE)); }
+        // (CB9) The ambushers' and drainers' calls out of the bank: the model's own
+        // ValidateSpritePosition, RemoveHealth (sub.w; bcc; clr.w: its HUD refresh draws nothing
+        // here), AddStatusEffect and PlayerDeath (damage_model.h), and trap #0's sound
+        uint8_t& PlayerAnimation() override { return w.r.playerAnimation; }
+        bool ValidatePosition(uint32_t a5) override { return !lsgm::ValidateSpritePosition(w.r, w.r.config, a5).carry; }
+        void RemoveHealth(uint32_t a5, uint16_t amount) override
+        {
+            const uint16_t health = w.r.w(a5 + lsgm::off::CurrentHealth);
+            w.r.sw(a5 + lsgm::off::CurrentHealth, health > amount ? static_cast<uint16_t>(health - amount) : uint16_t{0});
+        }
+        void AddStatusEffect(uint8_t bit) override { lsdm::AddStatusEffect(w.r, w.damage, bit); }
+        void PlayerDeath() override { lsdm::PlayerDeath(w.r); }
+        void Sound(uint16_t id) override { lsgm::detail::LogSound(w.r, static_cast<uint8_t>(id)); }
+        void CalcHitbox(uint32_t a1) override { lsgm::CalcSpriteHitbox(w.r, a1); }
+        // (CB10) InitSpawnedSprite (spritebehaviours.asm:2535-2562) on the slot SpawnSmallProjectile's
+        // FindFreeSpriteSlot (the ROM's, run on this RAM) found: StateFlags, InteractFlags, AnimCtrl 1,
+        // SpriteType; the graphic, AnimFlags, size and height its tables give the type (the
+        // snapshot's J, from the release's ROM); CalcSpriteHitbox, SetSpriteRotationAnimFlags,
+        // RF_LAYOUT_DIRTY, the $FFFF end kept past it, LoadSpriteBehaviour. A slot past the list's
+        // end is the list's now (UpdateEntities reaches it this frame).
+        void InitSpawned(uint32_t a1, uint8_t type) override
+        {
+            lsbm::BRam& r = w.r;
+            const auto look = w.room.spawn_looks.find(type);
+            if (look == w.room.spawn_looks.end())
+            {
+                throw std::runtime_error("the snapshot has no look for spawned type " + std::to_string(type));
+            }
+            r.sb(a1 + lsgm::off::StateFlags, 0);
+            r.sb(a1 + lsgm::off::InteractFlags, 0);
+            r.sb(a1 + lsgm::off::AnimCtrl, 0x01);
+            r.sb(a1 + lsgm::off::SpriteType, type);
+            r.sb(a1 + lsgm::off::SpriteGraphic, static_cast<uint8_t>(look->second[0]));
+            r.sb(a1 + lsbm::boff::AnimFlags, static_cast<uint8_t>(look->second[3]));
+            r.sb(a1 + lsgm::off::RotationAndSize, static_cast<uint8_t>(r.b(a1 + lsgm::off::RotationAndSize) | look->second[1]));
+            r.sb(a1 + lsgm::off::Height, static_cast<uint8_t>(look->second[2]));
+            lsgm::CalcSpriteHitbox(r, a1);
+            lsbm::SetSpriteRotationAnimFlags(r, a1, r.b(a1 + lsgm::off::RotationAndSize));
+            r.sb(a1 + lsbm::boff::RenderFlags, static_cast<uint8_t>(r.b(a1 + lsbm::boff::RenderFlags) | 0x80));
+            if (a1 + lsgm::SPRITE_SIZE < r.spr.size() && r.w(a1 + lsgm::SPRITE_SIZE) == 0)
+            {
+                r.sw(a1 + lsgm::SPRITE_SIZE, 0xFFFF);
+            }
+            lsbm::LoadSpriteBehaviour(r, a1);
+            const int slot = static_cast<int>(a1 / lsgm::SPRITE_SIZE);
+            if (slot >= w.count)
+            {
+                w.count = slot + 1;
+            }
+        }
+        // LoadMagicSwordEffect and LoadProjectilePalette: VRAM and CRAM, which the model hasn't
+        void LoadSwordEffect(uint32_t, uint8_t) override {}
+        void LoadProjectilePalette(uint8_t) override {}
+        // (CB12B) The bosses' calls: LoadPal3Low and Gola's CRAM writes (CRAM, which the model
+        // hasn't); g_ControllerPlayback (Gola's dive waits for it to end) the model's own word. The
+        // set pieces the model doesn't run (ScreenShake's 128 frozen frames, PlaybackInput's stun,
+        // DoTileSwap's map): met, the model leaves (the engine's alone from there)
+        void LoadPal3Low() override {}
+        void WriteCram(uint8_t, uint16_t) override {}
+        uint8_t& Playback(int byte) override { return reinterpret_cast<uint8_t*>(&playback)[byte]; }
+        void ScreenShake() override { throw model_combat::Unmodelled("the AI's ScreenShake (128 frozen frames)"); }
+        void PlaybackInput(uint8_t sequence) override
+        {
+            throw model_combat::Unmodelled("the AI's PlaybackInput " + std::to_string(sequence));
+        }
+        void TileSwap(uint8_t swap) override { throw model_combat::Unmodelled("the AI's DoTileSwap " + std::to_string(swap)); }
+
+    private:
+        scenario::World& w;
+        // g_ControllerPlayback's bytes, big-endian, from the model's word (read only: the AI bank
+        // only tests it)
+        std::array<uint8_t, 2> playback{static_cast<uint8_t>(w.r.controllerPlayback >> 8), static_cast<uint8_t>(w.r.controllerPlayback)};
+    };
+
     // The release's DoCustomRoomActions for the model's room loads (tests/rooms/RoomActionOracle.h),
     // analysed once from its ROM (--rom)
     const room_action_oracle::Oracle& RoomActionsFor(const std::string& release)
@@ -165,11 +343,24 @@ namespace
     // The model's WaitForCondition ($36 EB_WaitForCondition, spritebehaviours.asm:1735-1742) on a
     // condition of the archive's that isn't Lua: the release's own handler (ProcessTriggerAction,
     // triggeractions.asm) run by the oracle on the model's RAM (its sprite table, g_Flags, the story's
-    // g_Inventory, and g_TriggerSprite2LastPos as $74's declared value), its writes (sprite fields,
-    // flags, the memory) put back and its sounds logged as the model's PlaySound logs them. Where the
-    // engine stops for what it doesn't keep (POLICY: its mask, a game state and declared values), the
-    // model stops too, decided by the reference evaluator over the same RAM (conditions/RamWorld.h:
-    // the condition file's terms in order, as the engine reads them), not by the engine's code.
+    // g_Inventory, g_ControllerPlayback, and g_TriggerSprite2LastPos as $74's declared value), its writes
+    // (sprite fields, flags, the memory) put back and its sounds logged as the model's PlaySound logs
+    // them. Where the engine stops for what it doesn't keep (POLICY: its mask, a game state, declared
+    // values and the playback), the model stops too, decided by the reference evaluator over the same
+    // RAM (conditions/RamWorld.h: the condition file's terms in order, as the engine reads them), not
+    // by the engine's code.
+    // What the model keeps of what a condition reads (the engine's EngineWorld::Available with a game
+    // state and the playback): the game state, the declared values, the playback, PrevAction (the
+    // model's UpdateSpriteFrame and :43 keep it), the chests opened (the story's) and an entity's
+    // health (CurrentHealth: the engine's enemy damage keeps it, CB7); and (M0) the action word's
+    // attack bits and take-damage bit, which the model's :31, :33 and :42 now write (ModelCombat.h,
+    // damage_model.h), as the engine's do
+    uint32_t ModelFeatures()
+    {
+        return world::GAME_STATE | world::MEMORY | world::PLAYBACK | world::PREV_ACTION | world::CHEST_INDEX | world::HEALTH |
+               world::ATTACK_BITS | world::DAMAGE_BIT;
+    }
+
     scenario::LuaResult ModelCondition(scenario::World& w, int slot, uint8_t id, const Cond::Condition& condition,
                                        const cond_oracle::Oracle* oracle)
     {
@@ -202,12 +393,19 @@ namespace
             state.ram.SetU8(ram::TRIGGER_SPRITE2_LAST_POS, static_cast<uint8_t>(x));
             state.ram.SetU8(ram::TRIGGER_SPRITE2_LAST_POS + 1, static_cast<uint8_t>(y));
         }
+        // g_ChestOpenFlags (the story's: the new game's)
+        for (std::size_t i = 0; i < w.story.chests.size() && i < static_cast<std::size_t>(ram::CHEST_BYTES); ++i)
+        {
+            state.ram.SetU8(ram::CHEST_OPEN_FLAGS + static_cast<uint32_t>(i), w.story.chests[i]);
+        }
+        // g_ControllerPlayback
+        state.SetPlayback(w.r.controllerPlayback);
         state.self_entity = slot - 1;
         // POLICY: where the engine stops
         try
         {
             RamState scratch = state;
-            ram_world::Run(condition, scratch, world::GAME_STATE | world::MEMORY);
+            ram_world::Run(condition, scratch, ModelFeatures());
         }
         catch (const world::Unsupported& unsupported)
         {
@@ -302,6 +500,17 @@ namespace
             throw std::runtime_error(path + ": " + assets->GetRoomActionsError());
         }
         source.data.room_actions = std::shared_ptr<const RoomAct::RoomActionList>(assets, &assets->GetRoomActions());
+        // The action button's values and the rooms' characters (PlayerActions: :31). The model runs
+        // the release's own action button (ModelCombat.h), but not the pick-up, chest, talk or sign
+        // it starts: a scenario that presses A or C at one of those is the engine's alone
+        if (!assets->GetActionRulesError().empty())
+        {
+            throw std::runtime_error(path + ": " + assets->GetActionRulesError());
+        }
+        source.data.actions = std::shared_ptr<const ActionRules>(assets, &assets->GetActionRules());
+        source.data.room_characters = [assets](uint16_t room) { return assets->GetRoomCharacters(room); };
+        source.data.room_shop = [assets](uint16_t room) { return assets->GetShopRecord(room); };
+        source.sound_bank = std::make_shared<const SoundBank>(assets->GetSoundBank());
         auto sheets = std::make_shared<std::map<uint8_t, std::shared_ptr<const SpriteSheet>>>();
         source.data.sheets = [assets, sheets](uint8_t id) -> std::shared_ptr<const SpriteSheet>
         {
@@ -398,6 +607,33 @@ namespace
                 Apply(room.entities.at(static_cast<std::size_t>(change.slot - 1)), change);
             }
         }
+        // The chests' indices and contents as AssetSource::GetRoom gives the room's own (and the
+        // model's archive, with the entities in the room's file, does: _chkChest), so that a chest
+        // injected or changed to one has them too: RoomChestOffsets' byte for the original room
+        // plus the chests before it
+        const AssetSource::ChestTable& chests = assets.GetChestTable();
+        if (room.info.original < chests.offsets.size())
+        {
+            const EntityTypes& types = assets.GetEntityTypes();
+            const EntitySpawnRules& rules = assets.GetEntitySpawnRules();
+            uint8_t set_up = 0;
+            for (RoomEntity& entity : room.entities)
+            {
+                const auto type = types.find(entity.type);
+                entity.chest_index.reset();
+                entity.chest_found.reset();
+                if (entity.type >= rules.first_item_type || type == types.end() || type->second.sprite != rules.chest_sprite)
+                {
+                    continue;
+                }
+                const auto chest = static_cast<uint8_t>(chests.offsets[room.info.original] + set_up++);
+                entity.chest_index = chest;
+                if (chest < chests.contents.size())
+                {
+                    entity.chest_found = chests.contents[chest];
+                }
+            }
+        }
         RoomMap& map = room.map;
         for (const scenario::CellChange& cell : s.cells)
         {
@@ -430,6 +666,9 @@ namespace
     // otherwise hang the test)
     constexpr int MAX_STATUE_TICKS = 300;
 
+    // g_PlayerStatus' ailments, the trace's status (STATUS_POISON to STATUS_NOHEAL, bits 0-4)
+    constexpr uint8_t STATUS_AILMENTS = (1 << (GameState::STATUS_NOHEAL + 1)) - 1;
+
     // Sound effects as RoomSession queues them (its ids)
     constexpr uint8_t SND_JUMP = 0x53;
     constexpr uint8_t SND_FALL = 0x54;
@@ -454,6 +693,208 @@ namespace
             const auto found = std::find(drawn.begin(), drawn.end(), id);
             t.watched["draw." + std::to_string(id)] = found == drawn.end() ? -1 : found - drawn.begin();
         }
+    }
+
+    // The action button's state after the frame (watch: action, the engine's alone)
+    void WatchAction(const RoomSession& session, const GameState& state, trace::Frame& t)
+    {
+        const SpritePose& pose = session.GetPlayer().GetPose();
+        t.watched["player.animation"] = static_cast<int64_t>(pose.animation);
+        t.watched["player.frame"] = static_cast<int64_t>(pose.frame);
+        t.watched["player.hflip"] = pose.hflip ? 1 : 0;
+        const PlayerActions& actions = session.GetActions();
+        t.watched["swing_frame"] = actions.SwingFrame();
+        t.watched["sword_mask"] = actions.SwordButtonMask();
+        t.watched["sword_charge"] = state.transient.sword_charge;
+        t.watched["charged_sword"] = state.transient.combat.charged_sword;
+        t.watched["golden_statue_timer"] = state.transient.combat.golden_statue_timer;
+        const std::vector<TextRequest>& texts = session.GetEvents().texts;
+        t.watched["texts"] = static_cast<int64_t>(texts.size());
+        t.watched["text.speaker"] = texts.empty() || !texts[0].speaker ? -1 : *texts[0].speaker;
+        t.watched["text.slot"] = texts.empty() ? -1 : texts[0].slot;
+        t.watched["text.sign"] = !texts.empty() && texts[0].kind == TextRequest::Kind::SIGN ? 1 : 0;
+        t.watched["text.string"] = texts.empty() || !texts[0].string_id ? -1 : *texts[0].string_id;
+        // A shop's placeholder (TextRequest::Kind::SHOP): its item and price; g_ShopItemId; the gold;
+        // the door's shop event checked (1 OnEnter, 2 OnLeave, 3 OnSteal; 0 none)
+        t.watched["text.shop"] = !texts.empty() && texts[0].kind == TextRequest::Kind::SHOP ? 1 : 0;
+        t.watched["text.item"] = texts.empty() || !texts[0].item ? -1 : *texts[0].item;
+        t.watched["text.number"] = texts.empty() || !texts[0].number ? -1 : static_cast<int64_t>(*texts[0].number);
+        t.watched["shop_item"] = actions.ShopItem();
+        t.watched["gold"] = state.gold;
+        const std::optional<std::string>& shop_event = session.GetEvents().shop_event;
+        t.watched["shop_event"] = !shop_event ? 0 : *shop_event == "OnEnter" ? 1 : *shop_event == "OnLeave" ? 2 : *shop_event == "OnSteal" ? 3 : -1;
+        t.watched["carry_phase"] = actions.CarryPhase();
+        t.watched["carried"] = actions.Carried() ? *actions.Carried() : -1;
+        // The dialogue scripts' set pieces: the room palette's colour 1 (line 0) as shown (the
+        // shops' NoMoneyDarken/Brighten) and the fades' darkness (0 none to 7 black)
+        t.watched["palette.1"] = session.GetPalette()[1];
+        t.watched["action.darkness"] = session.GetDarkness();
+        t.watched["throw_behaviour"] = actions.ThrowBehaviour();
+        const std::vector<uint8_t>& music = session.GetEvents().action_sounds;
+        t.watched["action_sound"] = music.empty() ? -1 : music[0];
+    }
+
+    // (M0) The sword's state after the frame (watch: sword, both sides)
+    void WatchSword(const RoomSession& session, const GameState& state, trace::Frame& t)
+    {
+        const PlayerActions& actions = session.GetActions();
+        t.watched["swing_frame"] = actions.SwingFrame();
+        t.watched["sword_mask"] = actions.SwordButtonMask();
+        t.watched["sword_charge"] = state.transient.sword_charge;
+        t.watched["charged_sword"] = state.transient.combat.charged_sword;
+        t.watched["gold"] = state.gold;
+    }
+
+    // (CB11) The quake and the effect tiles after the frame (watch: quake, the engine's alone)
+    void WatchQuake(const RoomSession& session, const GameState& state, trace::Frame& t)
+    {
+        const combat::QuakeDebris* debris = session.GetQuakeDebris();
+        t.watched["quake"] = session.QuakeRunning() ? 1 : 0;
+        int64_t pieces = 0;
+        if (debris)
+        {
+            for (const auto& piece : debris->GetPieces())
+            {
+                pieces += piece.tile != 0;
+            }
+        }
+        t.watched["quake.pieces"] = pieces;
+        t.watched["quake.first"] = debris ? static_cast<int64_t>(debris->GetFirstEntry()) : -1;
+        t.watched["quake.shake"] = session.GetPlaneShake();
+        t.watched["quake.waves"] = debris ? debris->GetWaves() : 0;
+        t.watched["vdp_entries"] = static_cast<int64_t>(session.GetVdpEntries());
+        t.watched["effect.f180"] = static_cast<int64_t>(state.transient.combat.effect_tiles.f180);
+        t.watched["effect.9880"] = static_cast<int64_t>(state.transient.combat.effect_tiles.x9880);
+        const auto& sword = state.equipped[GameState::SWORD];
+        t.watched["equipped_sword"] = sword ? *sword : 0;
+        for (const RoomSession::ShownSprite& sprite : session.GetSprites())
+        {
+            const int64_t n = sprite.entity ? static_cast<int64_t>(*sprite.entity) + 1 : 0;
+            t.watched["overlay." + std::to_string(n)] = sprite.burn_frame ? static_cast<int64_t>(*sprite.burn_frame) : -1;
+        }
+        const auto colours = session.GetPlayerPaletteFx(std::array<uint16_t, 16>{});
+        t.watched["palette2.13"] = colours && (*colours)[13] != 0 ? (*colours)[13] : -1;
+    }
+
+    // (CB12B) The bosses' set pieces after the frame (watch: boss, the engine's alone)
+    void WatchBoss(const RoomSession& session, trace::Frame& t)
+    {
+        t.watched["shake"] = session.ShakeRunning() ? 1 : 0;
+        t.watched["shake.offset"] = session.GetPlaneShake();
+        t.watched["cram.0"] = session.GetPalette()[0];
+        t.watched["cram.15"] = session.GetPalette()[15];
+        const auto& low = session.GetEntities().GetLine3Low();
+        t.watched["pal3.2"] = low ? static_cast<int64_t>((*low)[0]) : -1;
+    }
+
+    // (EB fix-up) Each entity's enemy AI side after the frame (watch: ai, the engine's alone): what it
+    // is drawn as (the room's lists), its SpriteType, and the AI's words the trace doesn't carry
+    void WatchAi(const RoomSession& session, trace::Frame& t)
+    {
+        const auto& drawn = session.GetEntities().GetEntities();
+        const auto& ai = session.GetBehaviours().GetEntities();
+        const SpriteList& bodies = session.GetBodies();
+        // The AI's own lists' lengths, the room's lists' aside (an undone spawn leaves none longer)
+        t.watched["ai.bodies"] = static_cast<int64_t>(bodies.size()) - 1;
+        t.watched["ai.entities"] = static_cast<int64_t>(ai.size());
+        for (std::size_t i = 0; i < drawn.size(); ++i)
+        {
+            const std::string at = "ai." + std::to_string(i + 1) + ".";
+            t.watched[at + "sprite"] = drawn[i].sprite;
+            t.watched[at + "drawable"] = drawn[i].drawable ? 1 : 0;
+            t.watched[at + "line"] = session.GetEntities().GetLine(i);
+            if (i + 1 < bodies.size())
+            {
+                t.watched[at + "type"] = bodies[i + 1].sprite_type;
+                t.watched[at + "anim_ctrl"] = bodies[i + 1].anim_ctrl;
+            }
+            if (i < ai.size())
+            {
+                t.watched[at + "frame_dirty"] = ai[i].ai_frame_dirty ? 1 : 0;
+                t.watched[at + "repeat_word"] = ai[i].ai_repeat_word;
+                t.watched[at + "tile_source"] = ai[i].ai_tile_source ? static_cast<int64_t>(*ai[i].ai_tile_source) : -1;
+            }
+        }
+    }
+
+    // The status effects after the frame (watch: status, both sides)
+    void WatchStatus(const RoomSession& session, const GameState& state, trace::Frame& t)
+    {
+        const GameState::Transient::Combat& combat = state.transient.combat;
+        t.watched["status.poison_steps"] = combat.poison_steps;
+        t.watched["status.poison_hits_left"] = combat.poison_hits_left;
+        t.watched["status.paralysis_timer"] = combat.paralysis_timer;
+        t.watched["status.boots_steps"] = combat.boots_steps;
+        t.watched["status.icon_counter"] = combat.status_icon_counter;
+        t.watched["status.icon"] = combat.effect_tiles.a280;
+        int64_t shown = -1;
+        for (const RoomSession::ShownSprite& sprite : session.GetSprites())
+        {
+            if (!sprite.entity && sprite.status_icon)
+            {
+                shown = static_cast<int64_t>(*sprite.status_icon);
+            }
+        }
+        t.watched["status.icon_shown"] = shown;
+        t.watched["status.palette0"] = session.GetPalette()[0];
+    }
+
+    // Friday's animation after the frame, and what its step did (watch: friday, the engine's alone)
+    void WatchFriday(const RoomSession& session, const GameState& state, trace::Frame& t)
+    {
+        const GameState::Transient::Friday& friday = state.transient.friday;
+        t.watched["friday.current"] = friday.current;
+        t.watched["friday.next"] = friday.next;
+        t.watched["friday.framecount"] = friday.framecount;
+        t.watched["friday.x"] = friday.x;
+        t.watched["friday.y"] = friday.y;
+        t.watched["friday.steps"] = friday.steps;
+        const friday::Frame& step = session.GetFridayFrame();
+        t.watched["friday.stepped"] = step.stepped ? 1 : 0;
+        t.watched["friday.tiles"] = static_cast<int64_t>(step.tiles.size());
+        t.watched["friday.frame"] = step.tiles.empty() ? -1 : step.tiles[0].frame;
+        t.watched["friday.sound"] = step.sounds.empty() ? -1 : step.sounds[0];
+        t.watched["friday.cram"] = static_cast<int64_t>(step.cram.size());
+        t.watched["friday.colour"] = step.cram.empty() ? -1 : step.cram[0].colour;
+        t.watched["blanked"] = session.IsScreenBlanked() ? 1 : 0;
+    }
+
+    // The collapse's end and what follows it, after the frame (watch: faint, the engine's alone):
+    // faint.collapse, the end's branch the frame ran (combat::CollapseOutcome::Kind: 0 none, 1 the
+    // count, 2 a pose, 3/4 the duel's, 5 the rescue, 6 the stall, 7 the revive, 8 game over; -1 the
+    // call not run); faint.revived, the health healed (-1 none); faint.busy, the frame not over
+    // (RoomSession::IsBusy); game_over; darkness (0 none to 7 black); the room shown; the player's pose
+    // and the sound commands played
+    void WatchFaint(const RoomSession& session, trace::Frame& t)
+    {
+        const RoomSession::Events& events = session.GetEvents();
+        t.watched["faint.collapse"] = events.collapse ? static_cast<int64_t>(*events.collapse) : -1;
+        t.watched["faint.revived"] = events.revived ? static_cast<int64_t>(*events.revived) : -1;
+        t.watched["faint.busy"] = session.IsBusy() ? 1 : 0;
+        t.watched["game_over"] = session.IsGameOver() ? 1 : 0;
+        t.watched["darkness"] = session.GetDarkness();
+        t.watched["room"] = session.GetRoomIndex();
+        const SpritePose& pose = session.GetPlayer().GetPose();
+        t.watched["player.animation"] = static_cast<int64_t>(pose.animation);
+        t.watched["player.frame"] = static_cast<int64_t>(pose.frame);
+        t.watched["player.hflip"] = pose.hflip ? 1 : 0;
+        const std::vector<uint8_t>& music = events.action_sounds;
+        t.watched["action_sound"] = music.empty() ? -1 : music[0];
+    }
+
+    // The cutscenes after the frame (watch: cutscene, the engine's alone)
+    void WatchCutscene(const RoomSession& session, const GameState& state, trace::Frame& t)
+    {
+        const RoomSession::Events& events = session.GetEvents();
+        const std::optional<uint16_t> running = session.GetCutsceneId();
+        t.watched["cutscene"] = running ? static_cast<int64_t>(*running) : -1;
+        t.watched["cutscene.started"] = events.cutscene_started ? static_cast<int64_t>(*events.cutscene_started) : -1;
+        t.watched["cutscene.ended"] = events.cutscene_ended ? static_cast<int64_t>(events.cutscene_ended->first) : -1;
+        t.watched["cutscene.abandoned"] = events.cutscene_ended && events.cutscene_ended->second ? 1 : 0;
+        t.watched["darkness"] = session.GetDarkness();
+        t.watched["blanked"] = session.IsScreenBlanked() ? 1 : 0;
+        t.watched["room"] = session.GetRoomIndex();
+        t.watched["original_room"] = state.original_room;
     }
 
     trace::Frame Capture(const RoomSession& session, const AssetSource& assets, int frame)
@@ -493,13 +934,27 @@ namespace
             slot.x = hooks::CellX(body);
             slot.y = hooks::CellY(body);
             slot.bhv = hooks::Behaviour(session, assets, k);
+            slot.health = body.health;
+            slot.combat = body.combat_flags;
+            slot.ai_state = body.ai_state;
+            slot.ai_counter = body.ai_counter;
             t.slots.push_back(slot);
         }
+        t.controls = hooks::Controls(session);
+        t.playback = hooks::Playback(session);
         const RoomSession::Events& events = session.GetEvents();
-        if (events.pending_hit)
+        // Pending after the frame (the player's copy is the state's once :42 has run)
+        if (const PendingHit& hit = player.GetPendingHit(); hit.pending)
         {
-            t.pending_hit = trace::Hit{events.pending_hit->strength, events.pending_hit->attacker,
-                                       hooks::HitCode(*events.pending_hit)};
+            t.pending_hit = trace::Hit{hit.strength, hit.attacker, hooks::HitCode(hit)};
+        }
+        // The hit :42 took, as it found it (RoomSession::Events::pending_hit)
+        if (events.player_damage && events.pending_hit &&
+            (events.player_damage->kind == combat::PlayerDamageOutcome::Kind::HIT ||
+             events.player_damage->kind == combat::PlayerDamageOutcome::Kind::DEATH))
+        {
+            t.hit_taken = trace::Hit{events.pending_hit->strength, events.pending_hit->attacker, events.pending_hit->code};
+            t.hit_damage = events.player_damage->damage;
         }
         bool fall_sound = false;
         for (std::size_t i = 0; i < events.sounds.size(); ++i)
@@ -566,6 +1021,22 @@ namespace
         // The player's walking speed as frame 0 starts (g_PlayerSpeed, which the game carries over
         // from the room before)
         int start_speed = 0;
+        // What the model's damage reads (lsdm::DamageRam): Player_Defence for the armour worn, the
+        // boots worn; and g_PlayerStatus
+        uint16_t defence = 0x100;
+        uint8_t boots = 0;
+        uint8_t status = 0;
+        // And the status effects' (the ring worn, the counts and the icon's as the load left them)
+        uint8_t ring = 0;
+        GameState::Transient::Combat counts;
+        // The room's entities as it loaded (what the controller read's H counts: ControllerEntropy)
+        std::size_t entities = 0;
+        // (M0) The sword's RAM as the load left it, for the model's action button and HandleAttack:
+        // g_EquippedSword, g_SwordChargeMeter, g_ChargedSwordW, g_GoldenStatueTimer and
+        // g_LockPlayerActions (bit 0 no pick-up, bit 1 no attack)
+        uint8_t sword = 0;
+        uint16_t sword_charge = 0, charged_sword = 0, golden_statue_timer = 0;
+        uint8_t lock_actions = 0;
     };
 
     // The engine's run, in a new game (MakeNewGame: the archive's, after the intro), as the engine
@@ -592,13 +1063,122 @@ namespace
         {
             state->inventory.SetQuantity(static_cast<uint16_t>(item), count);
         }
+        for (const int chest : s.chests)
+        {
+            for (std::size_t index = chest < 0 ? 0 : static_cast<std::size_t>(chest);
+                 index < (chest < 0 ? state->chests.Count() : static_cast<std::size_t>(chest) + 1); ++index)
+            {
+                state->chests.Set(static_cast<uint16_t>(index));
+            }
+        }
+        if (s.max_health)
+        {
+            state->max_health = static_cast<uint16_t>(*s.max_health);
+        }
         if (s.health)
         {
             state->health = static_cast<uint16_t>(*s.health);
         }
-        RoomSession session([assets](uint16_t index) { return assets->GetRoom(index); }, assets->GetPhysicsRules(),
+        if (s.status)
+        {
+            state->status = static_cast<uint8_t>(*s.status);
+        }
+        if (s.equip_sword)
+        {
+            state->equipped[GameState::SWORD] = static_cast<uint16_t>(*s.equip_sword);
+        }
+        if (s.equip_ring)
+        {
+            state->equipped[GameState::RING] = static_cast<uint16_t>(*s.equip_ring);
+        }
+        if (s.equip_boots)
+        {
+            state->equipped[GameState::BOOTS] = static_cast<uint16_t>(*s.equip_boots);
+        }
+        if (s.equip_armour)
+        {
+            state->equipped[GameState::ARMOUR] = static_cast<uint16_t>(*s.equip_armour);
+        }
+        if (s.sword_charge)
+        {
+            state->transient.sword_charge = static_cast<uint16_t>(*s.sword_charge);
+        }
+        if (s.golden_statue_timer)
+        {
+            state->transient.combat.golden_statue_timer = static_cast<uint16_t>(*s.golden_statue_timer);
+        }
+        if (s.gold)
+        {
+            state->gold = static_cast<uint16_t>(*s.gold);
+        }
+        state->transient.pickup_locked = s.lock_pickup;
+        state->transient.attack_locked = s.lock_attack;
+        RoomSession session([assets](uint16_t index) { return assets->GetRoom(index); }, assets->GetPhysicsRules(), assets->GetInputPlaybackRules(),
                             assets->GetRoomMusic(), source.data, state, assets->GetRoomTransitions());
+        // item_use: the archive's handlers (items/use/), as the game's menu runs them; and the
+        // revive's heal (the module's ekeeke_heal helper), whatever the scenario uses
+        std::shared_ptr<items::ItemUseProgram> item_program;
+        if (s.item_use || assets->GetItemUseError().empty())
+        {
+            item_program = std::make_shared<items::ItemUseProgram>();
+            item_program->data = std::make_shared<const Landstalker::ItemUse::ItemUseData>(assets->GetItemUse());
+            session.SetItemUse(item_program);
+        }
+        bool item_pending = s.item_use.has_value();
+        // The sound driver as the game waits on it (RestoreBGM): the engine's own clock, as main has
+        // it with sound or without (no text host: a text is a frame)
+        const std::unique_ptr<MusicClock> music_clock = MakeDriverClock(*given.sound_bank);
+        session.SetMusicClock(music_clock.get());
         session.SetViewSize(s.view_width, s.view_height);
+        // Friday's animation at each frame's end, by the archive's rules
+        session.SetFridayRules(&assets->GetFridayRules());
+        // The cutscene actions the entities' scripts start (cutscenes/), as main runs them (unless
+        // the scenario says none): the dialogue the placeholder's, a frame a box, its Yes/No the
+        // scenario's (No by default)
+        if (s.cutscenes && assets->GetCutscenesError().empty())
+        {
+            session.SetCutscenes(std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet>(assets, &assets->GetCutscenes()));
+            session.SetCutsceneAnswerYes(s.cutscene_answer_yes);
+        }
+        // The talks', signs' and shops' scripts (dialogue/), as main runs them (unless the scenario
+        // says none), printed in a headless TextPrinter of the archive's font
+        std::unique_ptr<dialogue::TextPrinter> script_text;
+        if (s.dialogue && assets->GetDialogueError().empty())
+        {
+            auto font = std::make_shared<TextFont>(16, 15);
+            assets->GetTextEncoding().MergeMainFont(*font, assets->GetTileImages("MainFont"));
+            script_text = std::make_unique<dialogue::TextPrinter>(assets, font, dialogue::TextLayout::DIALOGUE);
+            session.SetDialogue(std::shared_ptr<const Landstalker::Dialogue::DialogueData>(assets, &assets->GetDialogue()),
+                                dialogue::MakeGainItemRules(assets->GetActionRules().gain_item),
+                                [assets](uint16_t id) { return assets->GetTalkSoundEffect(id); });
+            session.SetScriptText(script_text.get());
+        }
+        // The player's damage at :42, health lost (the engine's "no player damage" off, as in every
+        // test), by the archive's rules
+        session.SetPlayerDamage(std::make_shared<const combat::PlayerDamageRules>(
+                                    combat::MakePlayerDamageRules(assets->GetCombatRules(), assets->GetInputPlaybackRules())),
+                                std::shared_ptr<const EquipmentRules>(assets, &assets->GetEquipmentRules()));
+        // The enemies' damage, deaths and drops (:33, :34, EB_Loot, EB_ThrownObject), by the
+        // archive's rules
+        session.SetEnemyDamage(std::make_shared<const combat::EnemyDamageRules>(
+            combat::MakeEnemyDamageRules(assets->GetCombatRules(), assets->GetActionRules())));
+        // The collapse after a death and what ends it (:45), by the archive's rules
+        session.SetFaintRules(std::make_shared<const combat::FaintRules>(
+            combat::MakeFaintRules(assets->GetCombatRules(), assets->GetInputPlaybackRules())));
+        // The status effects (:48, the icon, the pad's hold), by the archive's rules
+        session.SetStatusRules(std::make_shared<const combat::StatusRules>(combat::MakeStatusRules(assets->GetCombatRules())));
+        // (CB10) The enemy AI's spawns and teleports, the projectiles' colours and the fireballs' burn,
+        // by the archive's rules
+        session.SetSpawnRules(std::make_shared<const combat::SpawnRules>(
+            combat::MakeSpawnRules(assets->GetCombatRules(), assets->GetProjectilePalettes(), assets->GetProjectilePalette2())));
+        // (CB11) The Gaia Sword's quake, by the archive's rules
+        session.SetQuakeRules(std::make_shared<const combat::QuakeRules>(combat::MakeQuakeRules(assets->GetCombatRules())));
+        // The controller reads' entropy in g_RNG on the frames that read the pad, by the archive's
+        // rules (the model's: lsgm::ProcessControlScript's UpdateControllerInputs)
+        session.SetControllerEntropy(MakeControllerEntropy(assets->GetCombatRules()));
+        load.defence = GameRules::PlayerDefence(*state, assets->GetEquipmentRules());
+        load.boots = static_cast<uint8_t>(state->equipped[GameState::BOOTS].value_or(0));
+        load.status = state->status;
         // The room before, whose track g_BGM still holds as this one's actions run
         if (s.previous_room)
         {
@@ -639,6 +1219,33 @@ namespace
             load.loaded_flags.push_back(state->flags.Byte(i));
         }
         load.loaded_playback = session.GetPlayer().GetPlaybackWord();
+        // The status effects' counts the scenario gives, as the load left the rest
+        {
+            GameState::Transient::Combat& combat = state->transient.combat;
+            combat.poison_steps = static_cast<uint8_t>(s.poison_steps.value_or(combat.poison_steps));
+            combat.poison_hits_left = static_cast<uint8_t>(s.poison_hits_left.value_or(combat.poison_hits_left));
+            combat.paralysis_timer = static_cast<uint16_t>(s.paralysis_timer.value_or(combat.paralysis_timer));
+            combat.boots_steps = static_cast<uint8_t>(s.boots_steps.value_or(combat.boots_steps));
+            load.counts = combat;
+            load.ring = static_cast<uint8_t>(state->equipped[GameState::RING].value_or(0));
+            load.sword = static_cast<uint8_t>(state->equipped[GameState::SWORD].value_or(0));
+            load.sword_charge = state->transient.sword_charge;
+            load.charged_sword = combat.charged_sword;
+            load.golden_statue_timer = combat.golden_statue_timer;
+            load.lock_actions = static_cast<uint8_t>((state->transient.pickup_locked ? 1 : 0) | (state->transient.attack_locked ? 2 : 0));
+        }
+        // The scenario's controller playback, once the room has loaded (player.playback)
+        if (s.player_playback != Scenario::Playback::NONE)
+        {
+            const hooks::PlaybackSetUp setup = s.player_playback == Scenario::Playback::OFF    ? hooks::PlaybackSetUp::OFF
+                                               : s.player_playback == Scenario::Playback::LOCK ? hooks::PlaybackSetUp::LOCK
+                                                                                               : hooks::PlaybackSetUp::SEQUENCE;
+            if (!hooks::SetPlayback(session, setup, static_cast<std::size_t>(s.player_sequence)))
+            {
+                throw std::runtime_error("the engine can't set player.playback up (no hook 6, or no sequence " +
+                                         std::to_string(s.player_sequence) + ")");
+            }
+        }
         // The rest of the story a Lua condition reads, for the model (an input: the new game's)
         story = reference::Story{};
         story.flag_count = static_cast<uint32_t>(state->flags.Count());
@@ -652,11 +1259,17 @@ namespace
         {
             story.inventory[item / 2u] |= static_cast<uint8_t>(state->inventory.Stored(item) << ((item & 1) * 4));
         }
+        story.chests.assign((state->chests.Count() + 7) / 8, 0);
+        for (uint16_t chest = 0; chest < state->chests.Count(); ++chest)
+        {
+            story.chests[chest / 8u] |= static_cast<uint8_t>(state->chests.IsSet(chest) << (chest % 8));
+        }
         for (const world::Lifetime lifetime : {world::Lifetime::SAVED, world::Lifetime::SESSION, world::Lifetime::ROOM})
         {
             story.values[static_cast<int>(lifetime)] = DeclaredValues(*state, lifetime);
         }
         load.start_speed = session.GetPlayer().GetState().speed;
+        load.entities = session.GetEntities().GetEntities().size();
         trace::Frame hashes;
         HashMap(session.GetRoom()->map, hashes);
         session.SetFrameCounter(0);
@@ -715,12 +1328,25 @@ namespace
                     }
                 }
             }
+            for (const scenario::FridayEvent& event : s.friday_events)
+            {
+                if (event.frame == frame)
+                {
+                    friday::State& friday = state->transient.friday;
+                    friday::Start(friday, static_cast<uint8_t>(event.current.value_or(friday.current)),
+                                  static_cast<uint8_t>(event.next.value_or(friday.next)));
+                }
+            }
             const FlagSet before = state->flags;
             // A frame the game stops part-way through for a goddess statue's heal is the engine's
             // ticks until the rest of it has run (each a VBlank, the pad the same): what they played
             // and the heal's effect, in order, are the frame's. (A warp pad's effect, which starts
             // as the room change does, isn't: the trace ends there, and the model doesn't show it.)
-            const Joypad pad = ToJoypad(s.pads[static_cast<std::size_t>(frame)]);
+            Joypad pad = ToJoypad(s.pads[static_cast<std::size_t>(frame)]);
+            if (s.item_use && frame == s.item_use->frame)
+            {
+                pad.start = true;
+            }
             std::vector<std::string> early_sounds;
             std::vector<int> effects;
             bool effect_showing = session.GetTransition().Active();
@@ -732,7 +1358,23 @@ namespace
                 }
                 effect_showing = session.GetTransition().Active();
             };
-            session.OnTick(pad);
+            // (hold: the frame counted as main's text holds it)
+            const bool held = std::any_of(s.hold.begin(), s.hold.end(),
+                                          [frame](const std::pair<int, int>& range) { return frame >= range.first && frame <= range.second; });
+            // The last frame's RestorePalette0 VBlank (after a poison flash) is the game's, with no
+            // game code: the engine's tick before this frame's, as the model's frame counts it first
+            while (!held && session.IsRestoringPalette0())
+            {
+                session.OnTick(pad);
+            }
+            if (held)
+            {
+                session.Hold(pad);
+            }
+            else
+            {
+                session.OnTick(pad);
+            }
             note_effect();
             // (A pause that never ends is a failure, not a hang: the statue's is 3 ticks)
             int paused_ticks = 0;
@@ -753,6 +1395,14 @@ namespace
             t.sounds.insert(t.sounds.begin(), early_sounds.begin(), early_sounds.end());
             t.effects = effects;
             t.health = state->health;
+            t.hurt_timer = state->transient.combat.hurt_timer;
+            t.special_animation = state->transient.combat.special_animation;
+            t.status = state->status & STATUS_AILMENTS;
+            {
+                const GameState::Transient::Combat& combat = state->transient.combat;
+                t.player_flags = (combat.no_rotate ? 0x01 : 0) | (combat.hurt ? 0x02 : 0) | (combat.no_draw ? 0x40 : 0);
+                t.hit_effect = combat.hit_effect & 7; // (CB10)
+            }
             std::vector<uint16_t> set, cleared;
             for (uint16_t flag = 0; flag < state->flags.Count(); ++flag)
             {
@@ -782,8 +1432,86 @@ namespace
                     return DeclaredValues(*state, lifetime);
                 });
             }
+            for (const int item : s.watch_items)
+            {
+                t.watched["item." + std::to_string(item)] = state->inventory.Quantity(static_cast<uint16_t>(item));
+            }
+            if (s.item_use)
+            {
+                t.watched["item_being_used"] = state->transient.item_being_used;
+            }
             WatchDraw(s, session, t);
-            if (session.GetEvents().room_change)
+            if (s.watch_action)
+            {
+                WatchAction(session, *state, t);
+            }
+            if (s.watch_sword)
+            {
+                WatchSword(session, *state, t);
+            }
+            if (s.watch_friday)
+            {
+                WatchFriday(session, *state, t);
+            }
+            if (s.watch_faint)
+            {
+                WatchFaint(session, t);
+            }
+            if (s.watch_cutscene)
+            {
+                WatchCutscene(session, *state, t);
+            }
+            if (s.watch_status)
+            {
+                WatchStatus(session, *state, t);
+            }
+            if (s.watch_quake)
+            {
+                WatchQuake(session, *state, t);
+            }
+            if (s.watch_ai)
+            {
+                WatchAi(session, t);
+            }
+            if (s.watch_boss)
+            {
+                WatchBoss(session, t);
+            }
+            if (s.watch_pose)
+            {
+                const SpritePose& pose = session.GetPlayer().GetPose();
+                t.watched["player.animation"] = static_cast<int64_t>(pose.animation);
+                t.watched["player.frame"] = static_cast<int64_t>(pose.frame);
+                t.watched["player.hflip"] = pose.hflip ? 1 : 0;
+            }
+            // The menu shown: the item used as the menu does after its use string (each text
+            // answered as it shows, its frames the menu's own, which the trace doesn't show), then
+            // closed: the fade in, the sword's frame and any post-use pass are the next frames'
+            if (item_pending && session.InMenu())
+            {
+                item_pending = false;
+                items::ItemUseMenu use(item_program, static_cast<uint8_t>(s.item_use->item));
+                // (skip: B held as the extra text is answered; an item without one has nothing to skip)
+                use.Skip(s.item_use->skip && use.GetExtraText().has_value());
+                for (int guard = 0;; ++guard)
+                {
+                    if (guard > 10000)
+                    {
+                        throw std::runtime_error("item " + std::to_string(s.item_use->item) + "'s use didn't end");
+                    }
+                    const auto status = use.Tick(*state, session.GetItemWorld(), session.GetRandom());
+                    if (status == items::ItemUseMenu::Status::DONE)
+                    {
+                        break;
+                    }
+                    if (status == items::ItemUseMenu::Status::TEXT)
+                    {
+                        use.TextDone();
+                    }
+                }
+                session.CloseMenu(use.PostArmed());
+            }
+            if (session.GetEvents().room_change && !s.through_doors)
             {
                 break;
             }
@@ -916,9 +1644,51 @@ namespace
             loaded.flags.push_back(world.state.flagRam[i]);
         }
         loaded.playback = world.r.controllerPlayback;
+        // The scenario's controller playback, once the room has loaded (player.playback):
+        // ResetPlayback's clr.w, a cutscene's move.w #$FE, or PlaybackInput
+        switch (s.player_playback)
+        {
+        case Scenario::Playback::NONE: break;
+        case Scenario::Playback::OFF: world.r.controllerPlayback = 0; break;
+        case Scenario::Playback::LOCK: world.r.controllerPlayback = 0x00FE; break;
+        case Scenario::Playback::SEQUENCE: lsgm::PlaybackInput(world.r, static_cast<uint8_t>(s.player_sequence)); break;
+        }
         // The scenario's Lua conditions: the same host code as the engine's, a host of its own, on a
-        // view of the model's RAM; the engine's mask of what it keeps (a game state: GAME_STATE, MEMORY)
+        // view of the model's RAM; the engine's mask of what it keeps (a game state and the playback:
+        // GAME_STATE, MEMORY, PLAYBACK)
         world.story = story;
+        // A model standing in for a room it can't hold (model_snapshot, model_slots: the long
+        // archive's 20 entities) reads the pad with the engine's room's d6, as the game's code would
+        // leave it for that room (the table full past 15)
+        if (s.model_snapshot || !s.model_slots.empty())
+        {
+            world.read_slots = engine.entities;
+        }
+        world.damage.defence = engine.defence;
+        world.damage.equippedBoots = engine.boots;
+        world.damage.equippedRing = engine.ring;
+        world.damage.poisonStepCounter = engine.counts.poison_steps;
+        world.damage.poisonHitsLeft = engine.counts.poison_hits_left;
+        world.damage.paralysisTimer = engine.counts.paralysis_timer;
+        world.damage.paralysisCheckCount = engine.counts.paralysis_checks;
+        world.damage.stepCounter = engine.counts.boots_steps;
+        world.damage.statusAnimCounter = engine.counts.status_icon_counter;
+        world.damage.a280 = engine.counts.effect_tiles.a280;
+        world.r.playerStatus = static_cast<uint8_t>((world.r.playerStatus & ~STATUS_AILMENTS) | (engine.status & STATUS_AILMENTS));
+        // (M0) The sword's RAM, and the release's own :31, :33, :34 and EB_Loot on the model's RAM
+        world.sword.equippedSword = engine.sword;
+        world.sword.equippedRing = engine.ring;
+        world.sword.chargeMeter = engine.sword_charge;
+        world.sword.chargedSwordW = engine.charged_sword;
+        world.sword.goldenStatueTimer = engine.golden_statue_timer;
+        world.r.lockPlayerActions = engine.lock_actions;
+        if (model_combat::Machine* machine = CombatFor(release))
+        {
+            world.action_button = [machine](scenario::World& w) { machine->ActionButton(w); };
+            world.handle_attack = [machine](scenario::World& w) { machine->HandleAttack(w); };
+            world.process_dead_enemies = [machine](scenario::World& w) { machine->ProcessDeadEnemies(w); };
+            world.loot = [machine](scenario::World& w, int slot) { machine->Loot(w, slot); };
+        }
         std::unique_ptr<script::ScriptHost> host;
         if (!s.lua_conditions.empty() && assets.GetScripts())
         {
@@ -928,6 +1698,55 @@ namespace
         const int count = static_cast<int>(model_slots);
         const auto behaviour_data = assets.GetBehaviours();
         const cond_oracle::Oracle* oracle = OracleFor(release);
+        // The enemy AI: the release's own A and B routines for the types whose routine the engine
+        // runs (liblandstalker's ported routines: the archive's entities/enemy_ai/); the others
+        // stand, as the engine's (POLICY)
+        {
+            std::set<uint16_t> ported;
+            if (behaviour_data)
+            {
+                const auto& modules = Landstalker::EnemyAi::Modules();
+                for (std::size_t i = 0; i < behaviour_data->enemy_ai_types.size() && i < behaviour_data->enemy_ai_routines.size(); ++i)
+                {
+                    if (std::find(modules.begin(), modules.end(), behaviour_data->enemy_ai_routines[i]) != modules.end())
+                    {
+                        ported.insert(behaviour_data->enemy_ai_types[i]);
+                    }
+                }
+            }
+            ai_rom::Runner* runner = AiRunnerFor(release);
+            // (CB9) A parked hostile's RunEnemyAI: CheckRespawnGhost, the release's own
+            world.respawn_ai = [runner](scenario::World& w, int slot) {
+                if (runner)
+                {
+                    ModelAiMemory memory(w);
+                    runner->RunEnemyAi(memory, static_cast<uint32_t>(slot) * lsgm::SPRITE_SIZE);
+                }
+            };
+            world.run_ai = [runner, ported](scenario::World& w, int slot, bool b) -> bool {
+                if (!runner)
+                {
+                    return false;
+                }
+                const uint32_t a5 = static_cast<uint32_t>(slot) * lsgm::SPRITE_SIZE;
+                const uint16_t type = w.r.w(a5 + lsgm::off::Dialogue) & 0x03FF;
+                const std::vector<uint16_t> types = runner->Types();
+                if (std::find(types.begin(), types.end(), type) != types.end() && !ported.count(type))
+                {
+                    return false;
+                }
+                ModelAiMemory memory(w);
+                if (b)
+                {
+                    runner->RunB(memory, a5);
+                }
+                else
+                {
+                    runner->RunA(memory, a5);
+                }
+                return true;
+            };
+        }
         world.lua = [&host, count, behaviour_data, oracle](scenario::World& w, int slot, uint8_t id) -> scenario::LuaResult {
             const auto found = lua_test::Conditions().find(id);
             if (found == lua_test::Conditions().end())
@@ -953,8 +1772,9 @@ namespace
             {
                 return scenario::LuaResult::FAULT;
             }
+            w.story.playback = w.r.controllerPlayback;
             reference::RamWorld ram(std::span<uint8_t>(w.r.spr), count, std::span<uint8_t>(w.state.flagRam), w.story,
-                                    w.r.rng, w.r.log, world::GAME_STATE | world::MEMORY);
+                                    w.r.rng, w.r.log, ModelFeatures());
             using Kind = script::ScriptHost::Outcome::Kind;
             switch (host->CallCondition(function, ram, slot - 1).kind)
             {
@@ -1007,6 +1827,32 @@ namespace
                     return world.story.values[static_cast<int>(lifetime)];
                 });
             }
+            if (s.watch_status)
+            {
+                const lsdm::DamageRam& d = world.damage;
+                t.watched["status.poison_steps"] = d.poisonStepCounter;
+                t.watched["status.poison_hits_left"] = d.poisonHitsLeft;
+                t.watched["status.paralysis_timer"] = d.paralysisTimer;
+                t.watched["status.boots_steps"] = d.stepCounter;
+                t.watched["status.icon_counter"] = d.statusAnimCounter;
+                t.watched["status.icon"] = d.a280;
+                t.watched["status.icon_shown"] = d.iconShown;
+                t.watched["status.palette0"] = d.pal0Active0;
+            }
+            if (s.watch_sword)
+            {
+                t.watched["swing_frame"] = world.r.swordSwingFrame;
+                t.watched["sword_mask"] = world.r.swordButtonMask;
+                t.watched["sword_charge"] = world.sword.chargeMeter;
+                t.watched["charged_sword"] = world.sword.chargedSwordW & 0xFF;
+                t.watched["gold"] = world.story.gold;
+            }
+            if (s.watch_pose)
+            {
+                t.watched["player.animation"] = world.r.w(lsgm::kPlayer + lsgm::off::AnimationIndex) / 4;
+                t.watched["player.frame"] = world.r.w(lsgm::kPlayer + lsgm::off::AnimationFrame) / 4;
+                t.watched["player.hflip"] = (world.r.b(lsgm::kPlayer + lsgm::off::TileSource) >> lsbm::TS_HFLIP) & 1;
+            }
             if (out.floor.kind != lsgm::FloorTransition::None)
             {
                 break;
@@ -1048,6 +1894,10 @@ namespace
             if (f.pending_hit)
             {
                 f.pending_hit->slot = map(f.pending_hit->slot);
+            }
+            if (f.hit_taken)
+            {
+                f.hit_taken->slot = map(f.hit_taken->slot);
             }
             out.push_back(f);
         }
@@ -1154,7 +2004,8 @@ int main(int argc, char** argv)
                 }
                 // A scenario's own scripts: its archive changed for it alone
                 EngineSource own;
-                const bool overlaid = !s.scripts.empty() || !s.lua.empty() || !s.lua_conditions.empty();
+                const bool overlaid = !s.scripts.empty() || !s.lua.empty() || !s.lua_conditions.empty() || !s.files.empty() ||
+                                      !s.edits.empty();
                 if (overlaid)
                 {
                     own = OpenSource(archive_paths[archive], ScriptFiles(s, archive_paths[archive]));

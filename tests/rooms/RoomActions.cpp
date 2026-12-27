@@ -283,8 +283,9 @@ namespace
         room.records[0].combat = SpriteBody::CF_INVINCIBLE | SpriteBody::CF_WALK_BACKWARDS;
         room.records[0].size = 0x0C;
         room.Run(list);
-        // _initAmbush's move.b #$40,CombatFlags: none of the bits the record keeps
-        CHECK_EQ(room.records[0].combat, 0);
+        // _initAmbush's move.b #$10,AIState; move.b #$40,CombatFlags: CF_ALT_ANIM_BANK alone
+        CHECK_EQ(room.records[0].combat, SpriteBody::CF_ALT_ANIM_BANK);
+        CHECK_EQ(room.records[0].ai_state, SpriteBody::AI_STATE_AMBUSH);
         CHECK_EQ(room.records[0].facing, 0x80);
         CHECK_EQ(room.records[0].size, 0x0C);
         CHECK(room.records[0].pose_refresh);

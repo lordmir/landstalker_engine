@@ -32,6 +32,8 @@ struct EntityBehaviours::Context
     EntityBehaviours& owner;
 
     SpriteBody& Body() { return bodies[static_cast<std::size_t>(self)]; }
+    // The room's entities' scripts, in room order (bodies' index less 1): LoadSprites' (below)
+    std::vector<Entity>& Entities() { return owner.entities; }
     // Another body's Speed (SetEntitySpeed), kept for the tick's undo (see LOOP_VISITS)
     void SetSpeed(SpriteBody& other, uint8_t speed)
     {
@@ -42,6 +44,13 @@ struct EntityBehaviours::Context
     // what Lua runs on (EntityBehaviours::SetSession)
     TickJournal& Journal() { return owner.journal; }
     const Session& GetSession() const { return owner.session; }
+    // (CB12B) CheckZMoveCollision's passing type (combat.yaml's contact.z_pass_type), or -1 without
+    // the combat values
+    int ZPassType() const
+    {
+        const combat::SpawnRules* spawn = owner.GetSpawnRules();
+        return spawn ? spawn->z_pass_type : -1;
+    }
     const Data& GetData() const { return owner.data; }
     // The data's WaitForCondition conditions (BehaviourData::conditions), prepared once
     const cond::Table& Conditions() const { return *owner.conditions; }
@@ -57,6 +66,16 @@ struct EntityBehaviours::Context
     // The room's tile swap for trigger applied to its map now (EntityBehaviours::SetTileSwapper),
     // its cells kept for the tick's undo; false if the room has none
     bool TriggerTileSwap(uint8_t trigger) { return owner.TriggerTileSwap(trigger); }
+    // What the carry's commands ask of the player's actions (EntityBehaviours::SetCarryHost), or null
+    CarryHost* Host() const { return owner.carry_host; }
+    // A command started a sequence that stops the game: UpdateEntities stops after this entity
+    void StopForSequence() { owner.modal = true; }
+    // A command starts cutscene action id inside its tick, its record not done
+    // (EntityBehaviours::Suspended): return Flow::SUSPEND after it
+    void Suspend(uint16_t cutscene) { owner.suspend_request = cutscene; }
+    // A command prints main string id in the script textbox inside its tick (EB_PrintText), its
+    // 3-byte record not done (EntityBehaviours::Suspended, Kind::PRINT_TEXT): return Flow::SUSPEND
+    void SuspendForText(uint16_t id) { owner.suspend_text = id; }
 };
 
 // The helpers the handlers share (EntityBehaviours.cpp)
@@ -101,6 +120,17 @@ namespace behaviour
     const std::vector<Binding>& StateBindings();
     // BehaviourConditions.cpp's: WaitForCondition
     const std::vector<Binding>& ConditionBindings();
+    // BehaviourPlayback.cpp's: the controller playback's commands and RotatePlayer
+    const std::vector<Binding>& PlaybackBindings();
+    // BehaviourCarry.cpp's: the carried objects' commands (bound when the data has the action rules)
+    const std::vector<Binding>& CarryBindings();
+    // BehaviourCarry.cpp's too: the charged Ice Sword's projectile ($5A EB_ProjectileHitEnemies)
+    const std::vector<Binding>& CombatBindings();
+    // LoadSprites' effect on the room's sprites' dirty bits, run part-way through UpdateEntities
+    // (EB_RotatePlayer's jsr j_LoadSprites): each entity's pose reset this frame is dropped
+    // (AC_FRAME_DIRTY cleared, so UpdateFrames doesn't see it) but for one hidden with
+    // RF_LAYOUT_DIRTY set, and every RF_LAYOUT_DIRTY is cleared; kept for the tick's undo
+    void LoadSprites(Context& c);
 }
 
 #endif // _BEHAVIOUR_CONTEXT_H_

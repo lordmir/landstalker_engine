@@ -3,15 +3,25 @@
 
 #include "BehaviourProgram.h"
 #include "EntityTypes.h"
+#include "ActionRules.h"
+#include "DebugMenuData.h"
+#include "ShopRecord.h"
+#include "combat/CombatRules.h"
+#include "friday/FridayRules.h"
 #include "EquipmentRules.h"
 #include "GameText.h"
 #include "PhysicsRules.h"
+#include "InputPlaybackRules.h"
 #include "RoomGraphics.h"
 #include "RoomTransitions.h"
 #include "SpriteGraphics.h"
 #include "TextEncoding.h"
 #include "TileImages.h"
 #include "rooms/RoomActionData.h"
+
+#include <landstalker/items/ItemUse.h>
+#include <landstalker/cutscenes/Cutscenes.h>
+#include <landstalker/dialogue/Dialogue.h>
 #include "script/ScriptLibrary.h"
 #include "state/StateRules.h"
 
@@ -79,6 +89,8 @@ public:
 
     // A tileset or font, one image per tile
     TileImages GetTileImages(const std::string& name) const;
+    // An effect's tiles (graphics/effects/<name>: "status/PoisonAnimFrame1", ...), one image per tile
+    TileImages GetEffectTiles(const std::string& name) const;
     // Genesis-format (0BGR) colours
     std::vector<uint16_t> GetPalette(const std::string& name) const;
     TilemapData GetTextboxTilemap(const std::string& name) const;
@@ -122,6 +134,19 @@ public:
     // Throws std::out_of_range for a bad index, or std::runtime_error, naming the file, if the
     // room's data can't be read (its entities included)
     RoomGraphics GetRoom(uint16_t index) const;
+    // The room's characters (its characters list: RoomDialogueTable's runs, a dialogue slot each,
+    // which GetDialogueForRoom finds by room), or nullopt if the room has none (no entry in the
+    // table: the list's absent or empty). Read from the room's file each time. Throws as GetRoom.
+    std::optional<std::vector<uint16_t>> GetRoomCharacters(uint16_t index) const;
+    // The room's ShopScript record (FindShopForRoom's, which the shop routines look up by
+    // g_OriginalRoom): dialogue/shops.yaml's, or nullopt if it has none. Throws as GetRoom, or
+    // GetDialogue's error if the dialogue can't be read.
+    std::optional<ShopRecord> GetShopRecord(uint16_t index) const;
+    // The debug menu (state/debug_menu.yaml), read when the source is opened, on its own: without
+    // the file, or with one that isn't the format, there is none, GetDebugMenuError() says why,
+    // and GetDebugMenu throws std::runtime_error saying it.
+    const DebugMenuData& GetDebugMenu() const;
+    const std::string& GetDebugMenuError() const { return debug_menu_error; }
     // What the rooms play (sound/room_music.yaml), read with the rooms: throws std::runtime_error
     // saying why if they couldn't be read
     const RoomMusic& GetRoomMusic() const;
@@ -129,12 +154,43 @@ public:
     // their order, read with the rooms (at open: every room file), and empty without them. Each
     // flag is checked against the state's when it is read (GetGameStateError says so if one isn't).
     const RoomTransitions& GetRoomTransitions() const { return room_transitions; }
+    // The game's chests table, as liblandstalker writes it into the ROM from the rooms' chests lists
+    // (each room's chests, and its no_chests_flag), read with the rooms (at open): offsets, a byte a
+    // room (RoomChestOffsets: where its list starts in contents, as a byte; 0 for a room with
+    // no_chests_flag), and contents (ChestContents: the lists, in room order). GetRoom's chests
+    // take their index and contents from it (RoomEntity::chest_index, chest_found). Empty without
+    // the rooms.
+    struct ChestTable
+    {
+        std::vector<uint8_t> offsets;
+        std::vector<uint8_t> contents;
+    };
+    const ChestTable& GetChestTable() const { return chest_table; }
     // The room actions (rooms/room_actions.yaml: RoomActionFiles), read at open after the rooms and
     // the game state (their flags must be the state's). Throws std::runtime_error saying why if they
     // couldn't be read (no file, a raw: entry...): the rest reads, but no game is played from such an
     // archive (GameRoomActions).
     const RoomAct::RoomActionList& GetRoomActions() const;
     const std::string& GetRoomActionsError() const { return room_actions_error; }
+    // Item use (items/use/ItemNNN.yaml and items/item_use.yaml: ItemUseFiles), read at open after the
+    // rooms, the game state and the entities (their flags, rooms and items must be the archive's).
+    // Throws std::runtime_error saying why if it couldn't be read: the rest reads, but no game is
+    // played from such an archive (GameItemUse).
+    const Landstalker::ItemUse::ItemUseData& GetItemUse() const;
+    const std::string& GetItemUseError() const { return item_use_error; }
+    // The cutscenes (cutscenes/CutsceneNNN.yaml and cutscenes/helpers.yaml: CutsceneFiles), read at
+    // open after the item use (their rooms, flags and items must be the archive's), and the intro's
+    // end read from those new_game.yaml names (NewGameRules::IntroEnd; the new game can't be read
+    // without them). Throws std::runtime_error saying why if they couldn't be read (a missing file,
+    // Raw code, a call of a helper that isn't there...): the rest reads.
+    const Landstalker::Cutscenes::CutsceneSet& GetCutscenes() const;
+    const std::string& GetCutscenesError() const { return cutscenes_error; }
+    // The dialogue scripts (dialogue/*.yaml and strings/item_articles.yaml: DialogueFiles), read at
+    // open after the cutscenes (their rooms, flags and items must be the archive's). Throws
+    // std::runtime_error saying why if they couldn't be read (a missing file, Raw code, a Check
+    // refusal...): the rest reads.
+    const Landstalker::Dialogue::DialogueData& GetDialogue() const;
+    const std::string& GetDialogueError() const { return dialogue_error; }
 
     // Sprite id's graphics (0 is Nigel), with its size and animation flags. Throws
     // std::out_of_range for an id the source doesn't have, or std::runtime_error, naming the file,
@@ -149,6 +205,16 @@ public:
     const EntityTypes& GetEntityTypes() const;
     const EntitySpawnRules& GetEntitySpawnRules() const;
     const std::string& GetEntitiesError() const { return entities_error; }
+    // The combat values the game keeps in its code (entities/combat.yaml), read with the entities
+    // (whose enemy stats it decodes: EntitySpawnRules::enemy_stats): a source without them has no
+    // entities, GetEntitiesError() saying why, and this throws std::runtime_error saying it.
+    const CombatRules& GetCombatRules() const;
+    // Friday's overlay animation (entities/friday.yaml: friday/Friday.h runs it), read when the
+    // source is opened, with its own error: a source without it (the file missing or malformed)
+    // has none, the rest of it still works, GetFridayError() says why, and GetFridayRules throws
+    // std::runtime_error saying it.
+    const FridayRules& GetFridayRules() const;
+    const std::string& GetFridayError() const { return friday_error; }
     // How the game's collision and gravity code works (entities/physics.yaml), read when the source
     // is opened. A source whose rules can't be read (a damaged ROM, one whose sprites can't be read,
     // or with that file missing or malformed) has none: the rest of it still works, the entities
@@ -156,6 +222,21 @@ public:
     // std::runtime_error saying it.
     const PhysicsRules& GetPhysicsRules() const;
     const std::string& GetPhysicsError() const { return physics_error; }
+    // What the player's action button routines keep in their code (entities/player_actions.yaml),
+    // read when the source is opened, on its own: without the file, or with one that isn't the
+    // format (docs/assets_format.md), there are none, GetActionRulesError() says why, and
+    // GetActionRules throws std::runtime_error saying it.
+    const ActionRules& GetActionRules() const;
+    const std::string& GetActionRulesError() const { return actions_error; }
+    // The input playback (entities/input_playback.yaml): the sequences of scripted pad input and
+    // what the game's code plays from them, read when the source is opened, on its own. A source
+    // without the file, or with one that isn't the format (docs/assets_format.md: a key missing or
+    // unknown, a step with neither frames nor hold, frames outside 1-253, a step after a hold, an
+    // unknown button or START, a uses index past the sequences...) has none: GetInputPlaybackError()
+    // says why, naming the file (and the line), and GetInputPlaybackRules throws std::runtime_error
+    // saying it. There is no fallback.
+    const InputPlaybackRules& GetInputPlaybackRules() const;
+    const std::string& GetInputPlaybackError() const { return input_playback_error; }
     // What the sword and armour do (entities/equipment.yaml), read when the source is opened, on
     // its own: the player's colours need it even where the entities can't be read. A source whose
     // rules can't be read has none: GetEquipmentError() says why, and GetEquipmentRules and
@@ -181,6 +262,14 @@ public:
     // (the status bar's colours) in its slots, 10-14; the rest 0. Throws std::runtime_error, naming
     // the file, if they can't be read.
     std::array<uint16_t, 16> GetStatusBarPalette() const;
+    // The projectiles' glows (graphics/palettes/ProjectilePalette1_<n>.yaml, n from 0 while the
+    // files go on): LoadProjectilePalette's entries (d0 - 1), each the colour pair it writes to
+    // line 3's slots 8-9 and line 1's 13-14. Throws std::runtime_error, naming the file, if one
+    // can't be read.
+    std::vector<std::array<uint16_t, 2>> GetProjectilePalettes() const;
+    // (CB12B) LoadPal3Low's colours (graphics/palettes/ProjectilePalette2.yaml, slots 2-5: line 3's
+    // colours 2-5); none without the file
+    std::optional<std::array<uint16_t, 4>> GetProjectilePalette2() const;
     // The Nole warp's colours (graphics/palettes/KazaltWarpPalette.yaml), read with the rooms: the
     // steps it writes to the room's colours 13 and 14, a pair each, indexed 0-7
     // (NoleWarpKazaltFlash: (timer >> 2) & 7). Throws std::runtime_error saying why if the rooms
@@ -271,7 +360,10 @@ private:
     // Throws, naming the file and the entry, unless they give one table: each entry in both its
     // rooms' files alike (once if its room is its variant), each room's list in order, no two
     // entries with one order.
-    RoomTransitions ReadRoomTransitionTable() const;
+    // Every room's chests and no_chests_flag, laid out as the game's table (GetChestTable), read in
+    // the same pass. Throws, naming the file, unless they give one table: chests a list of bytes ([]
+    // for none), no_chests_flag a bool, and a room with no_chests_flag has no chests.
+    RoomTransitions ReadRoomTransitionTable(ChestTable& chests) const;
     // A room's entities and the flag tables that hide or change them, from its YAML
     std::vector<RoomEntity> ReadRoomEntities(const YAML::Node& room, const std::string& where) const;
     RoomEntityFlags ReadRoomEntityFlags(const YAML::Node& room, const std::string& where) const;
@@ -294,9 +386,16 @@ private:
     uint8_t FindSprite(const YAML::Node& name, const std::string& key, const std::string& where) const;
     // entities/spawn_rules.yaml, then entities/entities.yaml and the palettes it names
     EntitySpawnRules ReadEntitySpawnRules() const;
+    // entities/combat.yaml
+    CombatRules ReadCombatRules() const;
+    // entities/friday.yaml
+    FridayRules ReadFridayRules() const;
     EntityTypes ReadEntityTypes(const EntitySpawnRules& rules) const;
     // entities/physics.yaml
     PhysicsRules ReadPhysicsRules() const;
+    ActionRules ReadActionRules() const;
+    // entities/input_playback.yaml
+    InputPlaybackRules ReadInputPlaybackRules() const;
     // state/state.yaml, state/new_game.yaml and state/flag_names.yaml, into state_rules, new_game and
     // flag_names (after the rooms, whose names new_game.yaml uses)
     void ReadGameState();
@@ -325,6 +424,7 @@ private:
     std::map<uint16_t, RoomEffects> room_effects;
     std::optional<RoomMusic> room_music; // Read with the rooms
     RoomTransitions room_transitions;    // Likewise
+    ChestTable chest_table;              // Likewise
     std::vector<std::array<uint16_t, 2>> kazalt_warp_palette; // Likewise
     // From rooms/tile_swaps.yaml, likewise: the tree warp entries' gate flag and swap
     // (CheckTreeWarpFlags), and DoTileSwap's queue clear (GetTileSwapsClearPendingBlockCopies)
@@ -340,15 +440,34 @@ private:
     std::map<uint16_t, std::vector<RoomViewMask>> view_masks;
     std::optional<RoomAct::RoomActionList> room_actions; // nullopt if they can't be read
     std::string room_actions_error;                      // Why not
+    std::optional<Landstalker::ItemUse::ItemUseData> item_use; // nullopt if it can't be read
+    std::string item_use_error;                                // Why not
+    std::optional<Landstalker::Cutscenes::CutsceneSet> cutscenes; // nullopt if they can't be read
+    std::string cutscenes_error;                                  // Why not
+    std::optional<Landstalker::Dialogue::DialogueData> dialogue;  // nullopt if it can't be read
+    std::string dialogue_error;                                   // Why not
     std::string rooms_error;   // Why rooms.yaml couldn't be read
     std::string sprites_error; // Why sprites.yaml couldn't be read
     // From entities/: nullopt if they can't be read (entities_error says why)
     std::optional<EntityTypes> entity_types;
     std::optional<EntitySpawnRules> spawn_rules;
+    std::optional<CombatRules> combat_rules;
     std::string entities_error;
+    // From entities/friday.yaml: nullopt if it can't be read (friday_error says why)
+    std::optional<FridayRules> friday_rules;
+    std::string friday_error;
     // From entities/physics.yaml: nullopt if it can't be read (physics_error says why)
     std::optional<PhysicsRules> physics_rules;
     std::string physics_error;
+    // From entities/player_actions.yaml: nullopt if it can't be read (actions_error says why)
+    std::optional<ActionRules> action_rules;
+    std::string actions_error;
+    // From state/debug_menu.yaml: nullopt if it can't be read (debug_menu_error says why)
+    std::optional<DebugMenuData> debug_menu;
+    std::string debug_menu_error;
+    // From entities/input_playback.yaml: nullopt if it can't be read (input_playback_error says why)
+    std::optional<InputPlaybackRules> input_playback_rules;
+    std::string input_playback_error;
     // From entities/equipment.yaml: nullopt if it can't be read (equipment_error says why)
     std::optional<EquipmentRules> equipment_rules;
     std::string equipment_error;
@@ -374,5 +493,12 @@ std::shared_ptr<const AssetSource> OpenAssetSource(const std::filesystem::path& 
 // with rooms whose room actions can't be read (no rooms/room_actions.yaml, a raw: entry, anything the
 // reader refuses) is refused, throwing std::runtime_error, a message for the user saying why.
 std::shared_ptr<const RoomAct::RoomActionList> GameRoomActions(const std::shared_ptr<const AssetSource>& assets);
+// The item use a game played from assets runs, kept by assets; throws std::runtime_error (no game can
+// be played) if it can't be read
+std::shared_ptr<const Landstalker::ItemUse::ItemUseData> GameItemUse(const std::shared_ptr<const AssetSource>& assets);
+// The dialogue scripts a game played from assets runs (the talks', signs' and shops' scripts and
+// the shops' records), kept by assets; throws std::runtime_error (no game can be played) if they
+// can't be read
+std::shared_ptr<const Landstalker::Dialogue::DialogueData> GameDialogue(const std::shared_ptr<const AssetSource>& assets);
 
 #endif // _ASSET_SOURCE_H_

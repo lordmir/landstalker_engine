@@ -39,8 +39,9 @@ namespace
     constexpr int GAME_SPRITES_BOTTOM = 128;
 }
 
-RoomSession::RoomSession(RoomLoader loader, const PhysicsRules& physics, const RoomMusic& music, RoomEntities::Data entity_data,
-                         std::shared_ptr<GameState> state, RoomTransitions transitions)
+RoomSession::RoomSession(RoomLoader loader, const PhysicsRules& physics, const InputPlaybackRules& playback,
+                         const RoomMusic& music, RoomEntities::Data entity_data, std::shared_ptr<GameState> state,
+                         RoomTransitions transitions)
     : loader(std::move(loader))
     , music(music)
     , statue_effect(static_cast<VisualEffect::Id>(physics.statue_effect))
@@ -48,11 +49,19 @@ RoomSession::RoomSession(RoomLoader loader, const PhysicsRules& physics, const R
     , statue_sound(physics.statue_sound)
     , transitions(std::move(transitions))
     , state(std::move(state))
-    , player(physics)
+    , player(physics, playback)
     , entities(std::move(entity_data))
 {
     const RoomEntities::Data& data = entities.GetData();
-    behaviours = EntityBehaviours(EntityBehaviours::Data{data.behaviours, data.rules, data.types, data.log}, data.extra_bindings);
+    actions = PlayerActions(PlayerActions::Data{data.actions, data.room_characters, data.types, data.rules, data.room_shop});
+    if (data.actions)
+    {
+        const ActionRules::SwordPose& pose = data.actions->sword_pose;
+        player.SetAttackPose({pose.away, pose.towards, {0, pose.frames[0], pose.frames[1], pose.frames[2]}});
+    }
+    behaviours = EntityBehaviours(EntityBehaviours::Data{data.behaviours, data.rules, data.types, data.log, data.actions},
+                                  data.extra_bindings);
+    guard.SetLog(data.log);
     if (data.scripts)
     {
         scripts = std::make_unique<script::ScriptSession>(data.scripts, data.log, data.script_resources, data.script_options);
@@ -71,9 +80,19 @@ void RoomSession::RestartScripts()
     lua_entries_logged.clear();
 }
 
-EntityBehaviours::Session RoomSession::LuaSession() const
+EntityBehaviours::Session RoomSession::LuaSession()
 {
-    return EntityBehaviours::Session{state.get(), scripts.get(), room_index, room_serial, bgm.value_or(0)};
+    const bool damage = state && damage_rules && equipment_rules;
+    return EntityBehaviours::Session{state.get(), scripts.get(), room_index, room_serial, bgm.value_or(0),
+                                     &player.GetPlayback(), &player, damage,
+                                     damage ? GameRules::PlayerDefence(*state, *equipment_rules) : uint16_t{0}, &player.GetPendingHit(),
+                                     damage ? damage_rules.get() : nullptr, damage && status_rules ? status_rules.get() : nullptr,
+                                     state && enemy_rules, player_damage_off};
+}
+
+std::string RoomSession::RoomName() const
+{
+    return !room || room->info.name.empty() ? "Room " + std::to_string(room_index) : room->info.name;
 }
 
 void RoomSession::StartScripts(world::World& world)
@@ -135,6 +154,7 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
 {
     LoadRoomMap(new_room, mode);
     player.Enter(new_room, start);
+    actions.OnEnter();
     if (arrival)
     {
         // As Load has them arrive (LoadRoom_0: SetPlayerArrivalZ, then InitSprites)
@@ -146,17 +166,35 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
     room = std::move(new_room);
     transition = {};
     steps.clear();
+    gaia.reset();
+    shake.reset(); // (CB12B)
+    shake_swaps_shown = 0;
+    // (EB fix-up) A shake's VBlanks paid ahead and the entities owed after it go with it (a room
+    // change can't come while its frames run: IsBusy; kept consistent all the same)
+    shake_prepaid = 0;
+    resume_entities.reset();
+    sword_colours.reset();
+    DropCutscene();
+    DropScripts();
+    resume_text = false;
     step_frame = 0;
     pause = Pause::NONE;
     resume = Pause::NONE;
     menu_closed = false;
     darkness = 0;
+    blanked = false;
+    blank_after_frame = false;
+    window = false;
     load_beeps = 0;
     load_music.reset();
     events = Events{};
+    ClearStatusCounts();
     // The room's sprites, as the game loads the room (InitSprites, then LoadSprites)
     LoadRoomState(mode);
     ListSprites();
+    // The player's entry built by InitRoomSpriteGfx (always), then by LoadSprites (listed)
+    StepStatusIcon(true);
+    StepStatusIcon(player_listed);
     // A Life Stock's alarm, as LoadRoom_0 sounds it (but for a reload, which the game has no
     // such load for)
     if (mode != EnterMode::DEBUG_RELOAD && StartLifeStockAlarm())
@@ -212,11 +250,25 @@ void RoomSession::Leave()
     room.reset();
     transition = {};
     steps.clear();
+    gaia.reset();
+    shake.reset(); // (CB12B)
+    shake_swaps_shown = 0;
+    // (EB fix-up) A shake's VBlanks paid ahead and the entities owed after it go with it (a room
+    // change can't come while its frames run: IsBusy; kept consistent all the same)
+    shake_prepaid = 0;
+    resume_entities.reset();
+    sword_colours.reset();
+    DropCutscene();
+    DropScripts();
+    resume_text = false;
     step_frame = 0;
     pause = Pause::NONE;
     resume = Pause::NONE;
     menu_closed = false;
     darkness = 0;
+    blanked = false;
+    blank_after_frame = false;
+    window = false;
     load_beeps = 0;
     load_music.reset();
     events = Events{};
@@ -266,6 +318,10 @@ void RoomSession::LoadRoomState(EnterMode mode)
     // A new room's serial as its entities spawn: the handles room_spawn makes are the room's
     ++room_serial;
     ResetEntities(mode);
+    // A lock carried in that no entity here can release or take over (the room 751 clear, a room
+    // action, has run)
+    behaviours.SetSession(LuaSession());
+    guard.OnRoomLoad(player.GetPlayback(), behaviours, room_serial, EngineWorld::SessionFeatures(LuaSession()), RoomName());
     room_load_pending = true;
     // The room's track (RoomInfo::music, its music index's) as the flags change it; while the
     // silent flag is set nothing starts and g_BGM stays as it was. With no state, the room's track.
@@ -380,9 +436,12 @@ void RoomSession::RunRoomActions(EnterMode mode)
     // Kept only for a call's own rollback
     behaviours.GetJournal().Clear();
     events.sounds.insert(events.sounds.end(), lua_sounds.begin(), lua_sounds.end());
-    if (playback != load.playback)
+    // The word as the room actions and the spawn-time Lua left it, its owner the last of them
+    if (world.PlaybackWrittenBy() != RoomAct::SpawnWorld::PlaybackWriter::NONE)
     {
-        player.SetPlaybackWord(playback);
+        player.SetPlaybackWord(playback, world.PlaybackWrittenBy() == RoomAct::SpawnWorld::PlaybackWriter::LUA
+                                             ? ControllerPlayback::Owner::Kind::LUA
+                                             : ControllerPlayback::Owner::Kind::ROOM);
     }
     load.after = entities.GetRecords();
     if (!log)
@@ -499,6 +558,14 @@ void RoomSession::ResetEntities(EnterMode mode)
     // scripts loaded and their Init* fields saved; then CheckFlags (:655-663) changes them:
     // DoCustomRoomActions (the room actions), then the flag tables
     entities.Spawn(*room, state.get());
+    // The refill room's opened chests closed again (LookupSpriteGfxIndex's bclr)
+    if (state)
+    {
+        for (const uint8_t chest : entities.RefilledChests())
+        {
+            state->chests.Set(chest, false);
+        }
+    }
     RunRoomActions(mode);
     entities.ApplyFlagTables(*room, state ? &state->flags : nullptr);
     // Their bodies follow the player's, in room order, up to the end of the list (InitSpritePositions:
@@ -506,6 +573,8 @@ void RoomSession::ResetEntities(EnterMode mode)
     entities.Place(*room);
     SpriteList& bodies = player.GetSprites();
     bodies.resize(1);
+    // (CB10) Room for the spawn slots past the room's entities (EntityBehaviours::SPAWN_SLOTS)
+    bodies.reserve(1 + std::max(entities.GetEntities().size(), EntityBehaviours::SPAWN_SLOTS));
     const auto& spawn_rules = entities.GetData().rules;
     const auto parking = spawn_rules ? std::optional<uint8_t>(spawn_rules->overlap_parking_sprite) : std::nullopt;
     for (std::size_t i = 0; i < entities.GetEntities().size(); ++i)
@@ -551,11 +620,65 @@ void RoomSession::ListSprites()
     // entities are shown), in order
     std::vector<std::size_t> game_listed;
     const PixelPosition centre = player.GetAnchor();
-    game_listed.push_back(listed.size());
-    listed.push_back(ShownSprite{std::nullopt, player.GetPose(), SpritePaletteRef::Player(), centre, player.IsHighPriority()});
-    boxes.push_back(GetSpriteHitbox(player.GetPosition(), player.GetRules().player_size));
-    shown.push_back(true);
+    // The player's IF_NO_DRAW (the hurt flicker): ProjectSpriteToScreen skips them (_offScreen)
+    // unless their RF_LAYOUT_DIRTY lists them this frame
+    SyncPlayerCombat();
+    const bool player_hidden = (bodies[0].interact & SpriteBody::IF_NO_DRAW) != 0;
+    player_listed = !player_hidden || bodies[0].layout_dirty;
+    player_drawn = !player_hidden;
+    if (player_listed || show_hidden)
+    {
+        if (player_listed)
+        {
+            game_listed.push_back(listed.size());
+        }
+        listed.push_back(ShownSprite{std::nullopt, player.GetPose(), SpritePaletteRef::Player(), centre, player.IsHighPriority(), std::nullopt, std::nullopt});
+        boxes.push_back(GetSpriteHitbox(player.GetPosition(), player.GetRules().player_size));
+        shown.push_back(!player_hidden || show_hidden);
+    }
     const auto& all = entities.GetEntities();
+    // (CB11) ProjectAllSprites' ScreenX:ScreenY for every sprite, drawn or not: not 0 for one in
+    // the game's window, not hidden (SF_HIDDEN, IF_NO_DRAW, parked); _ScreenQuakeAttack reads it
+    // at the next frame's HandleAttack. And the sprite table entries LoadSpriteFrames fills from
+    // 16: each listed sprite but a hidden one (SF_HIDDEN) gives its frame's pieces (at most 8),
+    // or a hit overlay's two; the player's status icon one more.
+    on_screen.assign(bodies.size(), false);
+    on_screen[0] = !player_hidden;
+    vdp_entries = 0;
+    using EffectTiles = GameState::Transient::Combat::EffectTiles;
+    const EffectTiles f180 = state ? state->transient.combat.effect_tiles.f180 : EffectTiles::NONE;
+    const auto pieces_of = [](const SpriteSheet* sheet, const SpritePose& pose) -> std::size_t {
+        if (!sheet || pose.animation >= sheet->animations.size() || pose.frame >= sheet->animations[pose.animation].size())
+        {
+            return 0;
+        }
+        const std::size_t index = sheet->animations[pose.animation][pose.frame];
+        return index < sheet->pieces.size() ? std::min<std::size_t>(sheet->pieces[index], SpriteSheet::MAX_PIECES) : 0;
+    };
+    const auto overlaid = [](const SpriteBody& body) {
+        return (body.interact & SpriteBody::IF_HURT) != 0 && (body.hit_effect & SpriteBody::RF_HIT_EFFECT) != 0;
+    };
+    if (player_listed)
+    {
+        const GameState::Transient::Combat* combat = state ? &state->transient.combat : nullptr;
+        const bool burn = combat && combat->hurt && (combat->hit_effect & SpriteBody::RF_HIT_EFFECT) != 0;
+        const auto sheet = entities.GetData().sheets ? entities.GetData().sheets(0) : nullptr;
+        vdp_entries += burn ? 2 : pieces_of(sheet.get(), player.GetPose());
+        vdp_entries += state && (state->status & combat::STATUS_ICON_AILMENTS) != 0 ? 1 : 0;
+    }
+    for (std::size_t i = 0; i < all.size() && i + 1 < bodies.size(); ++i)
+    {
+        const RoomEntities::Entity& entity = all[i];
+        const bool sf_hidden = entity.hidden || entity.hidden_by_flags || entity.parked;
+        const bool hidden = sf_hidden || entity.no_draw;
+        const PixelPosition anchor = GetEntityAnchor(room->map, entity.position);
+        const bool in_window = !hidden && IsInGameWindow(anchor.x - centre.x, anchor.y - centre.y);
+        on_screen[i + 1] = in_window;
+        if ((in_window || bodies[i + 1].layout_dirty) && !sf_hidden)
+        {
+            vdp_entries += overlaid(bodies[i + 1]) ? 2 : pieces_of(entity.drawable ? entity.sheet.get() : nullptr, entity.pose);
+        }
+    }
     for (std::size_t i = 0; i < all.size(); ++i)
     {
         const RoomEntities::Entity& entity = all[i];
@@ -583,7 +706,13 @@ void RoomSession::ListSprites()
         {
             game_listed.push_back(listed.size());
         }
-        listed.push_back(ShownSprite{i, entity.pose, entity.palette, anchor, entity.high_priority});
+        listed.push_back(ShownSprite{i, entity.pose, entity.palette, anchor, entity.high_priority, std::nullopt, std::nullopt});
+        // (CB11) _chkHitOverlay for an entity: the tiles at $F180, this VBlank's half
+        if (i + 1 < bodies.size() && overlaid(bodies[i + 1]) && f180 != EffectTiles::NONE)
+        {
+            listed.back().burn_frame = static_cast<std::size_t>(frame_counter & 1);
+            listed.back().overlay_tiles = f180;
+        }
         shown.push_back(show);
         if (entity.parked && game_lists)
         {
@@ -645,22 +774,66 @@ void RoomSession::ListSprites()
     {
         sprites.push_back(std::move(listed[index]));
     }
+    ShowStatusIcon();
+}
+
+void RoomSession::StepStatusIcon(bool built)
+{
+    // _chkStatusIcon: the player's entry, an ailment the icon shows (andi.b #$0F); LoadStatusGfx
+    if (state && status_rules && damage_rules && built && (state->status & combat::STATUS_ICON_AILMENTS) != 0)
+    {
+        GameState::Transient::Combat& combat = state->transient.combat;
+        if (const auto frame = combat::StepStatusIcon(combat.status_icon_counter, state->status, *status_rules))
+        {
+            combat.effect_tiles.a280 = static_cast<uint8_t>(1 + combat::StatusIconSheetIndex(*frame, *status_rules));
+        }
+    }
+    ShowStatusIcon();
+}
+
+void RoomSession::ShowStatusIcon()
+{
+    std::optional<std::size_t> icon;
+    if (state && status_rules && damage_rules && player_drawn && (state->status & combat::STATUS_ICON_AILMENTS) != 0 &&
+        state->transient.combat.effect_tiles.a280 != 0)
+    {
+        icon = state->transient.combat.effect_tiles.a280 - 1u;
+    }
+    // (CB10) _chkHitOverlay (spriterender.asm:431-467): the player hurt (IF_HURT) with a hit
+    // effect bit (RF & 7) shows the burn's two pieces instead of their own, $18 tiles on in an odd
+    // VBlank
+    std::optional<std::size_t> burn;
+    if (state && player_drawn && state->transient.combat.hurt && (state->transient.combat.hit_effect & SpriteBody::RF_HIT_EFFECT) != 0 &&
+        state->transient.combat.effect_tiles.x9880 != GameState::Transient::Combat::EffectTiles::NONE)
+    {
+        burn = static_cast<std::size_t>(frame_counter & 1);
+    }
+    for (ShownSprite& sprite : sprites)
+    {
+        if (!sprite.entity)
+        {
+            sprite.status_icon = icon;
+            sprite.burn_frame = burn;
+            sprite.overlay_tiles = state ? state->transient.combat.effect_tiles.x9880 : GameState::Transient::Combat::EffectTiles::NONE;
+        }
+    }
+}
+
+void RoomSession::ClearStatusCounts()
+{
+    // InitPlayerForRoom: clr.b g_StatusAnimCounter; clr.b g_PoisonStepCounter
+    if (state)
+    {
+        state->transient.combat.status_icon_counter = 0;
+        state->transient.combat.poison_steps = 0;
+    }
 }
 
 void RoomSession::QueueSoundsOfTick()
 {
-    // As ProcessJumpAndFall plays them (playermovement.asm:820-823, playerjump.asm): the landing,
-    // then the jump, both on a frame when a jump starts on landing. Then a step up a ladder's, as
-    // the walk plays it, after them (_neLadderAnim, _nwLadderAnim), on this frame's count.
+    // A step up a ladder's, as the walk plays it (_neLadderAnim, _nwLadderAnim), after the jump's
+    // and the action button's (ContinueGameFrame), on this frame's count
     const auto& state = player.GetState();
-    if (state.landed)
-    {
-        events.sounds.push_back(SND_LAND);
-    }
-    if (state.jumped)
-    {
-        events.sounds.push_back(SND_JUMP);
-    }
     if (state.climbed && (frame_counter & CLIMB_SOUND_MASK) == 0)
     {
         events.sounds.push_back(SND_CLIMB);
@@ -671,7 +844,13 @@ void RoomSession::RunGameFrame(const Joypad& pad)
 {
     // GameLoop from :25 (gameloop.asm), without the action button (:31), debugging (:28-:29), and
     // what only behaviours, attacks or damage do (:34, :37, :40)
-    const Joypad& buttons = player.ReadControls(pad); // :25-:26, which clears the frame's hit
+    const Joypad& buttons = player.ReadControls(pad); // :25-:26
+    if (controller_entropy && player.ReadPad())
+    {
+        // UpdateControllerInputs' adds into g_RNG: the pad as it is, d6 as the last LoadSprites
+        // (ProjectAllSprites) left it, by the entities it projected (those before the list's end)
+        random.Add(ControllerEntropy::Add(controller_entropy->High(entities.GetEntities().size()), Player::PadBits(raw_pad), 0));
+    }
     // :27 CheckForMenuOpen: Start stops the game for the menu, the rest of the frame waiting for it
     if (buttons.start && start_pressed && CanOpenMenu())
     {
@@ -683,6 +862,7 @@ void RoomSession::RunGameFrame(const Joypad& pad)
         steps.push_back({Step::Kind::FADE_OUT, FADE_FRAMES});
         steps.push_back({Step::Kind::MENU, 0});
         steps.push_back({Step::Kind::FADE_IN, FADE_FRAMES});
+        steps.push_back({Step::Kind::SWORD_GFX, 1}); // (CloseMenu counts its frames)
         RunStep();
         return;
     }
@@ -691,13 +871,497 @@ void RoomSession::RunGameFrame(const Joypad& pad)
 
 void RoomSession::ContinueGameFrame()
 {
+    // HandleJump starts no jump while something is being picked up (0 < g_CarryPhase < held)
+    const RoomEntities::Data& entity_data = entities.GetData();
+    const uint8_t carry_phase = actions.CarryPhase();
+    player.SetJumpBlocked(entity_data.actions && carry_phase != 0 && carry_phase < entity_data.actions->carry.held);
     player.JumpOrFall();     // :30
-    player.RunMovement();    // :32
+    // As ProcessJumpAndFall plays them (playermovement.asm:820-823, playerjump.asm): the landing,
+    // then the jump, both on a frame when a jump starts on landing; then the action button's
+    const auto& jumped = player.GetState();
+    if (jumped.landed)
+    {
+        events.sounds.push_back(SND_LAND);
+    }
+    if (jumped.jumped)
+    {
+        events.sounds.push_back(SND_JUMP);
+    }
+    // :31 ProcessActionButton, on the frame's pad, which it may mask; or (the engine's key) the
+    // debug menu, as a talk would open it (PlayerTalk)
+    if (debug_menu_requested && OpenDebugMenu())
+    {
+        return;
+    }
+    actions.Run(ActionRoom());
+    events.sounds.insert(events.sounds.end(), actions.Sounds().begin(), actions.Sounds().end());
+    if (actions.Sequence().Empty())
+    {
+        StartQueuedCutscenes(); // (API 12: cutscene.start's, when no action of the button's runs)
+    }
+    if (!actions.Sequence().Empty())
+    {
+        events.action_started = true;
+        pause = Pause::ACTION;
+        step_frame = 0;
+        steps.push_back({Step::Kind::ACTION, 0});
+        if (StepAction())
+        {
+            return;
+        }
+        // (Nothing in it took a frame)
+        steps.clear();
+        pause = Pause::NONE;
+    }
+    ContinueFromMovement();
+}
+
+PlayerActions::Room RoomSession::ActionRoom()
+{
+    PlayerActions::Room action_room;
+    action_room.player = &player;
+    action_room.bodies = &player.GetSprites();
+    action_room.cells = [&map = room->map](int x, int y) { return map.GetHeightmapCell(x, y); };
+    action_room.entities = &entities;
+    action_room.graphics = &*room;
+    action_room.state = state.get();
+    action_room.room = room_index;
+    action_room.chest_room = OriginalRoom(transitions, room_index);
+    action_room.restore_music = [this]() {
+        // RestoreBGM: g_BGM to the driver again
+        if (bgm)
+        {
+            events.action_sounds.push_back(*bgm);
+            if (music_clock)
+            {
+                music_clock->Command(*bgm);
+            }
+        }
+    };
+    action_room.log = entities.GetData().log;
+    action_room.behaviours = &behaviours;
+    action_room.scripts = Scripts();
+    action_room.load_sprites = [this]() {
+        // LoadSprites: the sprites listed again, the status icon's step
+        ListSprites();
+        StepStatusIcon(player_listed);
+    };
+    return action_room;
+}
+
+void RoomSession::DebugLog(const std::string& message)
+{
+    if (const auto& log = entities.GetData().log)
+    {
+        log(message);
+    }
+}
+
+bool RoomSession::RequestDebugMenu()
+{
+    if (!debug_menu_data)
+    {
+        DebugLog("The debug menu: no menu (state/debug_menu.yaml) to open");
+        return false;
+    }
+    if (!room || !steps.empty() || pause != Pause::NONE || resume != Pause::NONE)
+    {
+        DebugLog("The debug menu: refused, the game is stopped (a room change, the menu, a text or an effect)");
+        return false;
+    }
+    debug_menu_requested = true;
+    return true;
+}
+
+bool RoomSession::OpenDebugMenu()
+{
+    debug_menu_requested = false;
+    // Where a talk could start (ProcessActionButton's way to CheckTalk): not climbing, no carry, no
+    // swing, the latch clear, not in the air; and no controller playback, no lock
+    std::string refused;
+    const uint16_t action = player.GetState().action;
+    if (action & PlayerAnimation::CLIMB)
+    {
+        refused = "climbing";
+    }
+    else if (actions.CarryPhase() != 0)
+    {
+        refused = "carrying";
+    }
+    else if (actions.SwingFrame() != 0)
+    {
+        refused = "mid-swing";
+    }
+    else if (actions.SwordButtonMask() != 0)
+    {
+        refused = "the action button's latch is set";
+    }
+    else if (action & (SpriteBody::ACT_FALL | SpriteBody::ACT_JUMP))
+    {
+        refused = "in the air";
+    }
+    else if (player.GetPlaybackWord() != 0)
+    {
+        refused = "the controller playback runs";
+    }
+    else if (state && (state->transient.menu_locked || state->transient.pickup_locked || state->transient.attack_locked))
+    {
+        refused = "the player's actions are locked";
+    }
+    if (!refused.empty())
+    {
+        DebugLog("The debug menu: refused, " + refused + " (it opens only where a talk could start)");
+        return false;
+    }
+    debug_menu.emplace(debug_menu_data);
+    debug_printing = false;
+    debug_warp.reset();
+    pause = Pause::DEBUG_MENU;
+    step_frame = 0;
+    steps.push_back({Step::Kind::DEBUG_MENU, 0});
+    events.action_started = true;
+    ApplyDebugMenu(debug_menu->Open());
+    return true;
+}
+
+bool RoomSession::StepDebugMenu()
+{
+    if (!debug_menu)
+    {
+        return false;
+    }
+    // Its text printing (DisplayText) takes the frames it takes
+    if (debug_printing)
+    {
+        if (text_host)
+        {
+            text_host->Tick(live_pad);
+        }
+        debug_printing = text_host && !text_host->Done();
+        return true;
+    }
+    // _pollInput: a frame (WaitUntilVBlank), then the pad (the live pad 1)
+    const Joypad& pad = live_pad;
+    ApplyDebugMenu(debug_menu->Poll(DebugMenu::PadBits(pad.up, pad.down, pad.left, pad.right, pad.b, pad.c, pad.a, pad.start)));
+    return !debug_menu->Closed();
+}
+
+void RoomSession::ApplyDebugMenu(const std::vector<DebugMenu::Effect>& effects)
+{
+    using Kind = DebugMenu::Effect::Kind;
+    for (const DebugMenu::Effect& effect : effects)
+    {
+        switch (effect.kind)
+        {
+        case Kind::DRAW:
+            // OpenTextbox, then each string (DisplayText)
+            if (text_host)
+            {
+                text_host->Reopen();
+            }
+            for (const DebugMenu::Text& text : effect.texts)
+            {
+                TextRequest request;
+                request.kind = TextRequest::Kind::DEBUG;
+                request.string_id = text.string_id;
+                request.number = text.number;
+                if (text_host)
+                {
+                    text_host->Print(request);
+                }
+                events.texts.push_back(request);
+            }
+            debug_printing = text_host != nullptr;
+            break;
+        case Kind::CLOSE_TEXT:
+            if (text_host)
+            {
+                text_host->Close();
+            }
+            debug_printing = false;
+            break;
+        case Kind::SOUND:
+            // trap #0 (SND_LoadFromD0): the driver's command
+            events.action_sounds.push_back(effect.sound);
+            if (music_clock)
+            {
+                music_clock->Command(effect.sound);
+            }
+            break;
+        case Kind::WARP:
+        {
+            // MapMenuEnter: Player_X and Y the map's cell, g_OriginalRoom its room, g_CurrentRoom
+            // its story variant (CheckForRoomTransition)
+            FloorEvent warp;
+            warp.kind = FloorEvent::Kind::DEBUG_WARP;
+            warp.original = effect.map.room;
+            warp.room = StoryRoom(transitions, effect.map.room, [this](uint16_t flag) { return state && state->flags.IsSet(flag); });
+            EntityPosition cell;
+            cell.x = effect.map.x;
+            cell.y = effect.map.y;
+            warp.arrival = cell;
+            if (state)
+            {
+                state->original_room = effect.map.room;
+            }
+            debug_warp = warp;
+            break;
+        }
+        case Kind::FLAGS:
+        {
+            // FlagMenuEnter: g_Flags' first bytes cleared, the option's flags set; the same room
+            // reloaded (CheckForRoomTransition's result unused), the player where they are
+            if (state)
+            {
+                for (std::size_t i = 0; i < effect.clear_bytes && i < state->flags.ByteCount(); ++i)
+                {
+                    state->flags.SetByte(i, 0);
+                }
+                for (const uint16_t flag : effect.set)
+                {
+                    if (flag < state->flags.Count())
+                    {
+                        state->flags.Set(flag);
+                    }
+                    else
+                    {
+                        DebugLog("The debug menu's flag " + std::to_string(flag) + " is past the game's flags: not set");
+                    }
+                }
+            }
+            FloorEvent reload;
+            reload.kind = FloorEvent::Kind::DEBUG_WARP;
+            reload.room = room_index;
+            debug_warp = reload;
+            break;
+        }
+        }
+    }
+}
+
+void RoomSession::StartDebugWarp()
+{
+    change = std::move(*debug_warp);
+    debug_warp.reset();
+    events.room_change = change;
+    pause = Pause::DEBUG_MENU;
+    step_frame = 0;
+    steps.push_back({Step::Kind::FADE_OUT, FADE_FRAMES});
+    steps.push_back({Step::Kind::LOAD, load_frames});
+    steps.push_back({Step::Kind::FADE_IN, FADE_FRAMES});
+    RunStep();
+}
+
+bool RoomSession::StartShopExit()
+{
+    const ActionRules* rules = entities.GetData().actions.get();
+    if (!rules || !room)
+    {
+        return false;
+    }
+    using Event = PlayerActions::ShopEvent;
+    std::optional<Event> event;
+    if (change.kind == FloorEvent::Kind::STAIRS && room_index == rules->shop.stairs_farewell_room)
+    {
+        // HandleFloorStairs: in the Wholesaler's room, RunShopFarewell, then DoorWarp; no facing or
+        // carry test
+        event = Event::LEAVE;
+    }
+    else if (change.kind == FloorEvent::Kind::DOOR && rules->shop.door_events && room->info.is_shop)
+    {
+        // CheckShopExit: (RotationAndSize + $40) & DIR_MASK at least DIR_SW (facing SE or SW), the
+        // room (g_CurrentRoom) in Shops; Player_Action's carry bits all set, the steal
+        const uint8_t facing = static_cast<uint8_t>((player.GetSprites()[0].facing + 0x40) & SpriteBody::FACING_MASK);
+        if (facing >= SpriteBody::FACING_SW)
+        {
+            const uint8_t action = static_cast<uint8_t>(player.GetState().action);
+            event = (action & rules->shop.steal_pose) == rules->shop.steal_pose ? Event::STEAL : Event::LEAVE;
+        }
+    }
+    if (!event)
+    {
+        return false;
+    }
+    events.shop_event = PlayerActions::ShopEventName(*event);
+    return actions.RunShopEvent(ActionRoom(), *event);
+}
+
+bool RoomSession::StartShopEnter()
+{
+    const ActionRules* rules = entities.GetData().actions.get();
+    if (!rules || !room || !rules->shop.door_events || change.kind != FloorEvent::Kind::DOOR || !room->info.is_shop)
+    {
+        return false;
+    }
+    // CheckShopEnter: (RotationAndSize + $40) & DIR_MASK below DIR_SW (facing NE or NW), the new
+    // room (g_CurrentRoom) in Shops
+    const uint8_t facing = static_cast<uint8_t>((player.GetSprites()[0].facing + 0x40) & SpriteBody::FACING_MASK);
+    if (facing >= SpriteBody::FACING_SW)
+    {
+        return false;
+    }
+    events.shop_event = PlayerActions::ShopEventName(PlayerActions::ShopEvent::ENTER);
+    if (!actions.RunShopEvent(ActionRoom(), PlayerActions::ShopEvent::ENTER))
+    {
+        return false;
+    }
+    step_frame = 0;
+    steps.push_back({Step::Kind::SHOP, 0});
+    return true;
+}
+
+bool RoomSession::StepAction()
+{
+    ActionSequence::Frame frame;
+    const bool taken = actions.Sequence().Step(text_host, music_clock, live_pad, frame);
+    events.action_sounds.insert(events.action_sounds.end(), frame.sounds.begin(), frame.sounds.end());
+    events.texts.insert(events.texts.end(), frame.texts.begin(), frame.texts.end());
+    return taken;
+}
+
+namespace
+{
+    // The sprite table's slots past the bodies, for HandleAttack's and ProcessDeadEnemies' writes
+    // outside UpdateEntities: the scripts (EntityBehaviours) and the drawing (RoomEntities)
+    class SessionSlots : public combat::EnemySlots
+    {
+    public:
+        SessionSlots(EntityBehaviours& behaviours, RoomEntities& entities, SpriteList& bodies)
+            : behaviours(behaviours), entities(entities), bodies(bodies)
+        {
+        }
+        uint8_t SpriteType(std::size_t slot) const override
+        {
+            return static_cast<uint8_t>(behaviours.GetEntities().at(slot - 1).type & 0xFF);
+        }
+        void SetDialogue(std::size_t slot, uint16_t dialogue) override
+        {
+            // move.w #dialogue,Dialogue(a5): the Dialogue byte and SpriteType, the type (Dialogue & $3FF)
+            behaviours.SetEntityType(slot - 1, static_cast<uint16_t>(dialogue & 0x3FF));
+            if (slot < bodies.size())
+            {
+                bodies[slot].sprite_type = static_cast<uint8_t>(dialogue & 0xFF); // (CB10) SpriteType
+            }
+        }
+        void SetInitHostile(std::size_t slot, bool hostile) override { behaviours.SetInitHostile(slot - 1, hostile); }
+        Load LoadBehaviour(std::size_t slot, uint16_t index) override { return behaviours.LoadBehaviourNow(slot - 1, index, bodies); }
+        void SetBehaviourWord(std::size_t slot, uint16_t word) override { behaviours.SetWord(slot - 1, word, bodies); }
+        void RunEnemyAiB(std::size_t slot) override
+        {
+            // (CB9) With the frame's parts (SetRun): the B routine and OnTick run (_MummyRevive's)
+            if (run)
+            {
+                behaviours.RunEnemyAiB(slot - 1, bodies, *run->heightmap, *run->random, *run->hit, *run->rules);
+                return;
+            }
+            behaviours.RunEnemyAiB(slot - 1, bodies);
+        }
+        struct Run
+        {
+            const HeightmapCells* heightmap = nullptr;
+            GameRandom* random = nullptr;
+            PendingHit* hit = nullptr;
+            const CollisionRules* rules = nullptr;
+        };
+        void SetRun(const Run& parts) { run = parts; }
+        std::optional<std::size_t> SpawnChargeProjectile(const ChargeProjectile& spawn) override
+        {
+            // (CB11) Outside the entities' run: HandleAttack's, with the frame's parts (SetRun)
+            if (!run)
+            {
+                return std::nullopt;
+            }
+            const std::optional<std::size_t> index = behaviours.SpawnChargeProjectile(spawn, bodies, *run->heightmap, *run->rules);
+            return index ? std::optional<std::size_t>(*index + 1) : std::nullopt;
+        }
+        void BecameLoot(std::size_t slot) override
+        {
+            behaviours.MarkLootFrameDirty(slot - 1);
+            behaviours.ClearScriptPosition(slot - 1); // _dropFinish's clr.l BehaviourLUTPtr
+            if (slot - 1 < entities.GetEntities().size())
+            {
+                entities.BecomeLoot(slot - 1, bodies[slot]);
+            }
+        }
+
+    private:
+        EntityBehaviours& behaviours;
+        RoomEntities& entities;
+        SpriteList& bodies;
+        std::optional<Run> run;
+    };
+}
+
+bool RoomSession::RunAttack(SpriteList& bodies)
+{
+    // :33 HandleAttack (after its clear of the actions), by the enemy damage rules on the state
+    // (SetEnemyDamage): none, nothing runs
+    if (!enemy_rules || !state || !room)
+    {
+        return false;
+    }
+    SessionSlots slots(behaviours, entities, bodies);
+    const HeightmapCells cells = [&map = room->map](int x, int y) { return map.GetHeightmapCell(x, y); };
+    slots.SetRun({&cells, &random, &player.GetPendingHit(), &player.GetRules()});
+    // (CB11) The charged Ice Sword's projectile is spawned here: the room's lists told of it
+    SetSpawnHooks();
+    GameState::Transient::Combat& combat = state->transient.combat;
+    combat::AttackRam ram;
+    ram.charged_sword = combat.charged_sword;
+    ram.gaia_attack_queued = combat.gaia_attack_queued;
+    ram.swing_frame = actions.SwingFrame();
+    ram.player_action = player.GetState().action;
+    ram.player_max_health = state->max_health;
+    ram.flags = &state->flags;
+    ram.room = room_index;
+    ram.on_screen = &on_screen;
+    events.attack = combat::HandleAttack(bodies, slots, *enemy_rules, ram, random);
+    combat.charged_sword = ram.charged_sword;
+    combat.gaia_attack_queued = ram.gaia_attack_queued;
+    events.sounds.insert(events.sounds.end(), events.attack->sounds.begin(), events.attack->sounds.end());
+    const auto& log = entities.GetData().log;
+    if (events.attack->kind == combat::AttackOutcome::Kind::PROJECTILE && events.attack->spawned)
+    {
+        events.sprites_changed = true;
+    }
+    if (events.attack->gaia_effect)
+    {
+        if (!quake_rules)
+        {
+            if (log && !logged_release)
+            {
+                logged_release = true;
+                log(RoomName() + ": the quake runs GaiaEffect, which needs combat.yaml's quake rules (SetQuakeRules): it doesn't run "
+                                 "(said once)");
+            }
+            return false;
+        }
+        StartQuake();
+        return true;
+    }
+    return false;
+}
+
+void RoomSession::ContinueAfterAttack()
+{
     SpriteList& bodies = player.GetSprites();
     PendingHit& hit = player.GetPendingHit();
     const auto cells = [&map = room->map](int x, int y) { return map.GetHeightmapCell(x, y); };
     const auto min_height = static_cast<uint8_t>(room->info.min_level * LEVEL_HEIGHT);
-    ClearSpriteActions(bodies);                                             // :33 HandleAttack's clear
+    // :34 ProcessDeadEnemies
+    if (enemy_rules && state)
+    {
+        SessionSlots slots(behaviours, entities, bodies);
+        const HeightmapCells heightmap = cells;
+        slots.SetRun({&heightmap, &random, &hit, &player.GetRules()});
+        combat::DeathRam death;
+        death.state = state.get();
+        death.sacred_trees = &room->entity_flags.sacred_trees;
+        death.heightmap = &heightmap;
+        death.collision = &player.GetRules();
+        events.deaths = combat::ProcessDeadEnemies(bodies, slots, *enemy_rules, death, random);
+        events.sounds.insert(events.sounds.end(), events.deaths->sounds.begin(), events.deaths->sounds.end());
+    }
     FindSpritesUnderneath(bodies, hit);                                     // :35
     ResetSpriteActions(bodies, cells, min_height, player.GetRules());       // :36 gravity
     // The scripts' flags are the state's, and their tile swaps change the room's map at once, for
@@ -738,8 +1402,316 @@ void RoomSession::ContinueGameFrame()
         }
         return swap != nullptr;
     });
-    behaviours.Run(bodies, cells, random, hit, player.GetRules(),           // :37 UpdateEntities
-                   static_cast<uint8_t>(frame_counter));
+    SetSpawnHooks();
+    RunEntitiesFrom(0);
+}
+
+void RoomSession::ContinueFromMovement()
+{
+    player.RunMovement();    // :32
+    SpriteList& bodies = player.GetSprites();
+    ClearSpriteActions(bodies);                                             // :33 HandleAttack's clear
+    if (RunAttack(bodies))                                                  // :33 HandleAttack
+    {
+        return; // GaiaEffect's waits first (QUAKE): the rest once it's over
+    }
+    ContinueAfterAttack();
+}
+
+void RoomSession::LoadSwordGfx()
+{
+    // LoadMagicSwordGfx (inventorymenu.asm:166-195): by g_EquippedSword, its graphics into VRAM
+    // $F180 (any other item's CoinFallGfx); none, nothing loaded (what was there stays)
+    if (!state || !spawn_rules)
+    {
+        return;
+    }
+    const uint16_t sword = state->equipped[GameState::SWORD].value_or(0) & 0xFF; // (a byte)
+    if (sword == 0)
+    {
+        return;
+    }
+    using Tiles = GameState::Transient::Combat::EffectTiles;
+    const auto& items = spawn_rules->gfx_items;
+    state->transient.combat.effect_tiles.f180 = sword == items[0] ? Tiles::MAGIC
+                                              : sword == items[1] ? Tiles::THUNDER
+                                              : sword == items[2] ? Tiles::GAIA
+                                              : sword == items[3] ? Tiles::ICE : Tiles::COIN_FALL;
+}
+
+void RoomSession::StartQuake()
+{
+    // GaiaEffect (combat.asm:1039-1065): the sword saved, the quake's equipped (its colours follow
+    // at UpdateEquipPal: the state's equipment), LoadMagicSwordGfx's first flush the frame's VBlank
+    gaia.emplace();
+    gaia->saved_sword = state->equipped[GameState::SWORD];
+    state->equipped[GameState::SWORD] = quake_rules->sword;
+    gaia->phase = quake_rules->sword != 0 ? GaiaRun::Phase::TILES : GaiaRun::Phase::START;
+    pause = Pause::QUAKE;
+    step_frame = 0;
+    steps.push_back({Step::Kind::QUAKE, 0});
+}
+
+bool RoomSession::StepQuake()
+{
+    using Phase = GaiaRun::Phase;
+    for (;;)
+    {
+        switch (gaia->phase)
+        {
+        case Phase::TILES:
+            // The graphics (DecompressAndQueueGfxCopy), the second flush
+            LoadSwordGfx();
+            gaia->phase = Phase::START;
+            return true;
+        case Phase::START:
+            // UpdateEquipPal and CopyBasePaletteToActivePalette (the room's own colours, the
+            // player's for the quake's sword), the VSRAM saved, the rumble, RunQuakeEffect
+            events.palette_changed = palettes.Restore() || events.palette_changed;
+            events.player_palette_changed = true;
+            sword_colours.reset(); // (UpdateEquipPal: a cutscene's sword colours gone)
+            events.sounds.push_back(quake_rules->rumble_sound);
+            if (gaia->debris.Start(vdp_entries, *quake_rules, random))
+            {
+                gaia->debris_shown = true;
+                gaia->debris.Frame(*quake_rules, random);
+                gaia->phase = Phase::LOOP;
+                return true; // FlushDMACopyQueue
+            }
+            gaia->phase = Phase::RESTORE;
+            continue;
+        case Phase::LOOP:
+            if (!gaia->debris.Done())
+            {
+                gaia->debris.Frame(*quake_rules, random);
+                return true;
+            }
+            gaia->debris_shown = false;
+            gaia->phase = Phase::RESTORE;
+            continue;
+        case Phase::RESTORE:
+            // The links and VSRAM put back, the sword back, LoadMagicSwordGfx's first flush
+            state->equipped[GameState::SWORD] = gaia->saved_sword;
+            gaia->phase = gaia->saved_sword.value_or(0) != 0 ? Phase::RESTORE_TILES : Phase::PALETTE;
+            return true;
+        case Phase::RESTORE_TILES:
+            LoadSwordGfx();
+            gaia->phase = Phase::PALETTE;
+            return true;
+        case Phase::PALETTE:
+            // UpdateEquipPal, CopyBasePaletteToActivePalette, then jmp FlushDMACopyQueue
+            events.palette_changed = palettes.Restore() || events.palette_changed;
+            events.player_palette_changed = true;
+            sword_colours.reset(); // (UpdateEquipPal: a cutscene's sword colours gone)
+            gaia->phase = Phase::DONE;
+            return true;
+        case Phase::DONE:
+            return false;
+        }
+    }
+}
+
+void RoomSession::SetSpawnHooks()
+{
+    // (CB10) What enemy AI's spawns ask of the room: the type's look, the room's lists (the
+    // entities' draw data and records) made to hold the spawned slot or put back (a failed AI
+    // call's undo, newest first), and LoadProjectilePalette's colours
+    EntityBehaviours::SpawnHooks hooks;
+    hooks.look = [this](uint16_t type) { return entities.LookUpSpawn(type); };
+    hooks.spawned = [this](std::size_t index, int line, bool undo) {
+        if (undo)
+        {
+            if (!spawn_undo.empty() && spawn_undo.back().first == index)
+            {
+                entities.Unspawn(index, spawn_undo.back().second);
+                spawn_undo.pop_back();
+            }
+            events.sprites_changed = true;
+            return;
+        }
+        spawn_undo.emplace_back(index, entities.GetSlot(index));
+        const SpriteList& bodies = player.GetSprites();
+        const uint16_t type = index < behaviours.GetEntities().size() ? behaviours.GetEntities()[index].type : 0;
+        if (room && index + 1 < bodies.size())
+        {
+            entities.Spawned(index, type, line, bodies[index + 1], *room);
+        }
+        events.sprites_changed = true;
+    };
+    // (EB fix-up) A ghost CheckRespawnGhost brought back into a slot a spawn took: drawn as the room
+    // placed it again
+    hooks.respawned = [this](std::size_t index) {
+        entities.Respawned(index);
+        events.sprites_changed = true;
+    };
+    hooks.projectile_palette = [this](uint8_t entry) {
+        std::optional<std::array<uint16_t, 2>> colours;
+        if (entry > 0 && spawn_rules && entry <= spawn_rules->projectile_palettes.size())
+        {
+            colours = spawn_rules->projectile_palettes[entry - 1u];
+        }
+        else if (entry > 0)
+        {
+            behaviours.LogOnce("LoadProjectilePalette's entry " + std::to_string(entry) + " is past the projectiles' palettes "
+                               "(graphics/palettes' ProjectilePalette1_<n>): the colours stay",
+                               "projectile palette " + std::to_string(entry));
+            return;
+        }
+        entities.SetProjectilePalette(colours);
+        events.sprites_changed = true;
+    };
+    // (CB12B) Gola's CRAM writes (line 0: the room's line as the screen shows it; other lines'
+    // aren't the engine's, said once), LoadPal3Low's colours, and the entities' palette lines
+    // (TileSource's)
+    hooks.cram = [this](uint8_t entry, uint16_t colour) -> uint16_t {
+        if (entry >= 16)
+        {
+            behaviours.LogOnce("Enemy AI writes CRAM entry " + std::to_string(entry) + " (line " + std::to_string(entry / 16) +
+                                   "): the engine shows only line 0's writes",
+                               "cram " + std::to_string(entry));
+            return colour;
+        }
+        const uint16_t was = palettes.WriteCram(entry, colour);
+        events.palette_changed = events.palette_changed || was != colour;
+        return was;
+    };
+    hooks.pal3_low = [this](bool loaded) {
+        entities.SetLine3Low(loaded && spawn_rules ? spawn_rules->pal3_low : std::nullopt);
+        events.sprites_changed = true;
+    };
+    hooks.line = [this](std::size_t index) { return entities.GetLine(index); };
+    hooks.set_line = [this](std::size_t index, int line) {
+        if (room)
+        {
+            entities.SetLine(index, line, *room);
+        }
+        events.sprites_changed = true;
+    };
+    behaviours.SetSpawnHooks(std::move(hooks));
+    spawn_undo.clear();
+    // (CB12A) Enemy AI's pose reads and SetSpriteRotationAnimFlags (Mir's, Zak's): the entities' poses
+    EntityBehaviours::PoseHooks poses;
+    poses.pose = [this](std::size_t index) {
+        EntityBehaviours::AiPose pose;
+        if (index < entities.GetEntities().size())
+        {
+            const SpritePose& now = entities.GetEntities()[index].pose;
+            pose.animation = static_cast<uint16_t>(now.animation * 4);
+            pose.frame = static_cast<uint16_t>(now.frame * 4);
+            pose.hflip = now.hflip;
+        }
+        return pose;
+    };
+    poses.rotation = [this](std::size_t index, uint8_t way, bool no_rotate, const EntityBehaviours::AiPose& from) {
+        if (index >= entities.GetEntities().size())
+        {
+            return std::pair<EntityBehaviours::AiPose, bool>{from, false};
+        }
+        const SpritePose start{static_cast<std::size_t>(from.animation / 4), static_cast<std::size_t>(from.frame / 4), from.hflip};
+        const auto [pose, ambush] = entities.RotationPoseFor(index, static_cast<Facing>(way & 3), no_rotate, start);
+        EntityBehaviours::AiPose words{static_cast<uint16_t>(pose.animation * 4), static_cast<uint16_t>(pose.frame * 4), pose.hflip};
+        return std::pair<EntityBehaviours::AiPose, bool>{words, ambush};
+    };
+    behaviours.SetPoseHooks(std::move(poses));
+}
+
+void RoomSession::SetSpawnRules(std::shared_ptr<const combat::SpawnRules> rules)
+{
+    spawn_rules = std::move(rules);
+    behaviours.SetSpawnRules(spawn_rules);
+}
+
+void RoomSession::StartShake(uint32_t frames, std::size_t next)
+{
+    // (CB12B) ScreenShake's VBlanks (their g_RNG steps taken in the AI's tick: EndFrame skips them),
+    // the first shown at this tick's end. The tile swaps the run applied so far show with it (the
+    // shake's flushes run the DMA queue): the rest of the run adds to them (AfterEntities)
+    shake = ShakeRun{frames, 0};
+    shake_prepaid += frames;
+    pause = Pause::SHAKE;
+    step_frame = 0;
+    resume_entities = next;
+    steps.push_back({Step::Kind::SHAKE, 0});
+    if (behaviours.GetTileSwaps().size() > shake_swaps_shown)
+    {
+        events.tile_swaps.assign(behaviours.GetTileSwaps().begin() + static_cast<std::ptrdiff_t>(shake_swaps_shown),
+                                 behaviours.GetTileSwaps().end());
+        events.map_changed = true;
+        player.SetMap(room->map);
+    }
+    shake_swaps_shown = behaviours.GetTileSwaps().size();
+}
+
+void RoomSession::RunEntitiesFrom(std::size_t first)
+{
+    SpriteList& bodies = player.GetSprites();
+    PendingHit& hit = player.GetPendingHit();
+    const auto cells = [&map = room->map](int x, int y) { return map.GetHeightmapCell(x, y); };
+    // :37 UpdateEntities; a lifted item's shop routines are the action button's (EB_Item), its
+    // cutscene actions the session's (RoomCutscenes.cpp)
+    behaviours.SetCarryHost(&actions);
+    BindCutscenes();
+    BindPrintText();
+    const std::optional<std::size_t> stopped = behaviours.Run(bodies, cells, random, hit, player.GetRules(),
+                                                              static_cast<uint8_t>(frame_counter), first);
+    if (stopped)
+    {
+        OnEntitiesStopped(*stopped);
+        return;
+    }
+    AfterEntities();
+}
+
+void RoomSession::OnEntitiesStopped(std::size_t stopped_at)
+{
+    const std::optional<std::size_t> stopped = stopped_at;
+    {
+        // The game stops inside UpdateEntities: the sounds of the entities that ran play on this
+        // frame; the frame then waits for the sequence (or the cutscene), and the rest of
+        // UpdateEntities, from the next entity, runs on the frame it ends in
+        const std::vector<uint8_t>& queued = behaviours.GetSounds();
+        events.sounds.insert(events.sounds.end(), queued.begin(), queued.end());
+        if (behaviours.GetSuspended())
+        {
+            if (behaviours.GetSuspended()->kind == EntityBehaviours::Suspended::Kind::PRINT_TEXT)
+            {
+                StartPrintText();
+                return;
+            }
+            StartCutscene(*stopped);
+            return;
+        }
+        // (CB12B) A boss's ScreenShake inside its AI's tick: its frames, then the entities after it
+        if (const uint32_t frames = behaviours.TakeScreenShake())
+        {
+            StartShake(frames, *stopped + 1);
+            return;
+        }
+        if (!actions.Sequence().Empty())
+        {
+            events.action_started = true;
+            pause = Pause::ACTION;
+            step_frame = 0;
+            resume_entities = *stopped + 1;
+            steps.push_back({Step::Kind::ACTION, 0});
+            if (StepAction())
+            {
+                return;
+            }
+            steps.clear();
+            pause = Pause::NONE;
+            resume_entities.reset();
+        }
+        RunEntitiesFrom(*stopped + 1);
+    }
+}
+
+void RoomSession::AfterEntities()
+{
+    SpriteList& bodies = player.GetSprites();
+    PendingHit& hit = player.GetPendingHit();
+    const auto cells = [&map = room->map](int x, int y) { return map.GetHeightmapCell(x, y); };
+    guard.AfterEntities(player.GetPlayback(), behaviours, room_serial, EngineWorld::SessionFeatures(LuaSession()), RoomName());
     // The frame hook after the entities, its sounds after theirs (below)
     std::vector<uint8_t> hook_sounds;
     if (scripts && scripts->Peek() && scripts->Peek()->HasHook("frame"))
@@ -749,20 +1721,31 @@ void RoomSession::ContinueGameFrame()
         hook_sounds.assign(events.sounds.begin() + static_cast<std::ptrdiff_t>(before), events.sounds.end());
         events.sounds.resize(before);
     }
-    if (!behaviours.GetTileSwaps().empty())
+    if (behaviours.GetTileSwaps().size() > shake_swaps_shown)
     {
-        events.tile_swaps = behaviours.GetTileSwaps();
+        // (CB12B) those a shake showed already left out
+        events.tile_swaps.assign(behaviours.GetTileSwaps().begin() + static_cast<std::ptrdiff_t>(shake_swaps_shown),
+                                 behaviours.GetTileSwaps().end());
         events.map_changed = true;
         player.SetMap(room->map);
     }
+    shake_swaps_shown = 0;
     ValidateSpritesUnderneath(bodies, hit);                                 // :38
     player.FollowSupportZ();                                                // :39 MoveWithPlatformZ
     player.FollowSupportXY();                                               // :40 MoveWithPlatform
-    MoveSpritesWithPlatforms(bodies, cells, hit, behaviours.GetPassesPlayerCommand()); // :41
-    if (hit.pending)                                                        // :42, recorded only
+    const RoomEntities::Data& entity_data = entities.GetData();
+    MoveSpritesWithPlatforms(bodies, cells, hit, behaviours.GetPassesPlayerCommand(),  // :41
+                             entity_data.actions ? entity_data.actions->carry.keeps_facing_graphic : -1,
+                             state && state->transient.combat.hurt_timer != 0);
+    // :42, its sounds after the scripts' and the hook's (below)
+    std::vector<uint8_t> damage_sounds;
+    ProcessPlayerDamage(damage_sounds);
+    // :43, the walk's animation reading g_CarryPhase
+    if (entity_data.actions)
     {
-        events.pending_hit = hit;
+        player.SetCarryPhase(actions.CarryPhase(), entity_data.actions->carry.hold);
     }
+    const SpritePose before_animate = player.GetPose();
     player.Animate(); // :43
     // The entities are drawn where their bodies are, posed for what they did (for :44)
     const auto& all = entities.GetEntities();
@@ -781,8 +1764,21 @@ void RoomSession::ContinueGameFrame()
         {
             entities.SetRotationPose(i);
         }
+        // EB_SpecialAnimation's AnimationIndex and AnimationFrame (a vase breaking)
+        if (const auto special = behaviours.TakeSpecialPose(i))
+        {
+            SpritePose pose = entities.GetEntities()[i].pose;
+            pose.animation = special->first;
+            pose.frame = special->second;
+            entities.SetPose(i, pose);
+        }
+        // (CB12A) Enemy AI's AnimationIndex, AnimationFrame and TS_HFLIP (Mir's)
+        if (const auto ai = behaviours.TakeAiPose(i))
+        {
+            entities.SetAiPose(i, SpritePose{static_cast<std::size_t>(ai->animation / 4), static_cast<std::size_t>(ai->frame / 4), ai->hflip});
+        }
     }
-    FinishGameFrame();
+    FinishGameFrame(before_animate);
     // The scripts' sounds (PlaySound) after the player's: the game queues those before
     // UpdateEntities (:30, :32), which QueueSoundsOfTick has queued by now
     const std::vector<uint8_t>& queued = behaviours.GetSounds();
@@ -790,17 +1786,582 @@ void RoomSession::ContinueGameFrame()
     events.script_sound_count = queued.size() + hook_sounds.size();
     events.sounds.insert(events.sounds.end(), queued.begin(), queued.end());
     events.sounds.insert(events.sounds.end(), hook_sounds.begin(), hook_sounds.end());
+    events.sounds.insert(events.sounds.end(), damage_sounds.begin(), damage_sounds.end());
+    // The hit, for the session's Lua (observe only)
+    if (events.player_damage && scripts && scripts->Peek() && scripts->Peek()->HasHook("player_hit"))
+    {
+        using Kind = combat::PlayerDamageOutcome::Kind;
+        const combat::PlayerDamageOutcome& taken = *events.player_damage;
+        if (taken.kind == Kind::HIT || taken.kind == Kind::DEATH)
+        {
+            const int64_t attacker = events.pending_hit ? events.pending_hit->attacker : -1;
+            DispatchHook("player_hit", {taken.damage, taken.strength, taken.code, attacker < 0 ? -1 : attacker - 1,
+                                        taken.kind == Kind::DEATH ? 1 : 0});
+        }
+    }
+    // (API 8) The collapse started at :45, and its end's branch, for the session's Lua (observe only)
+    if (collapse_started)
+    {
+        collapse_started = false;
+        DispatchHook("player_death", {static_cast<int64_t>(death_cause)});
+        death_cause = DeathCause::SCRIPT;
+    }
+    if (events.collapse)
+    {
+        using Kind = combat::CollapseOutcome::Kind;
+        const Kind kind = *events.collapse;
+        const int64_t branch = kind == Kind::DUEL_END ? 0 : kind == Kind::RESCUE ? 1 : kind == Kind::STALL ? 2
+                             : kind == Kind::REVIVE   ? 3 : kind == Kind::GAME_OVER ? 4 : -1;
+        if (branch >= 0)
+        {
+            DispatchHook("faint_end", {branch});
+        }
+    }
 }
 
-void RoomSession::FinishGameFrame()
+void RoomSession::SetEnemyDamage(std::shared_ptr<const combat::EnemyDamageRules> rules)
+{
+    enemy_rules = std::move(rules);
+    behaviours.SetEnemyDamage(enemy_rules);
+}
+
+void RoomSession::SetPlayerDamage(std::shared_ptr<const combat::PlayerDamageRules> rules, std::shared_ptr<const EquipmentRules> equipment)
+{
+    damage_rules = std::move(rules);
+    equipment_rules = std::move(equipment);
+    if (damage_rules)
+    {
+        player.SetDamagePose(damage_rules->pose_away, damage_rules->pose_towards);
+    }
+}
+
+void RoomSession::SyncPlayerCombat()
+{
+    if (!state)
+    {
+        return;
+    }
+    const GameState::Transient::Combat& combat = state->transient.combat;
+    player.SetCombatGates(combat.hurt_timer != 0, state->equipped[GameState::BOOTS].value_or(0));
+    player.SetCombatFlags(combat.hurt, combat.no_rotate, combat.no_draw);
+    player.SetInputLocked(combat.special_animation != 0);
+    // The ailments' hold on the pad, while the status effects run (RunStatusEffects' gates)
+    const bool status = status_rules && damage_rules;
+    player.SetStatusInput(status && (state->status & (1u << combat::STATUS_PARALYSIS)) != 0,
+                          status && (state->status & (1u << combat::STATUS_CONFUSION)) != 0 ? &status_rules->confusion : nullptr);
+}
+
+void RoomSession::ProcessPlayerDamage(std::vector<uint8_t>& sounds)
+{
+    PendingHit& hit = player.GetPendingHit();
+    if (hit.pending)
+    {
+        events.pending_hit = hit;
+    }
+    // (CB10) A fireball's step into the player set Player_RenderFlags' RF_HIT_MAGIC as it hit
+    // (ApplyContactDamage's bset, in UpdateEntities): the burn overlay's bit, which the hurt
+    // timer's stage $10 clears (combat::ProcessPlayerDamage)
+    if (state && hit.render_bits)
+    {
+        state->transient.combat.hit_effect = static_cast<uint8_t>(state->transient.combat.hit_effect | (hit.render_bits & 7));
+    }
+    hit.render_bits = 0;
+    if (!state || !damage_rules || !equipment_rules)
+    {
+        // (Recorded only: nothing takes the hit)
+        StorePendingHit();
+        return;
+    }
+    GameState::Transient::Combat& combat = state->transient.combat;
+    combat::PlayerDamageRam ram;
+    ram.special_animation = combat.special_animation;
+    ram.hurt_timer = combat.hurt_timer;
+    ram.pending_code = hit.pending ? hit.code : uint8_t{0};
+    ram.strength = hit.strength;
+    ram.health = state->health;
+    ram.defence = GameRules::PlayerDefence(*state, *equipment_rules);
+    ram.status = state->status;
+    ram.paralysis_checks = combat.paralysis_checks;
+    ram.facing = static_cast<uint8_t>(player.GetPosition().facing);
+    ram.action = player.GetState().action;
+    ram.hurt = combat.hurt;
+    ram.no_rotate = combat.no_rotate;
+    ram.no_draw = combat.no_draw;
+    ram.hit_effect = combat.hit_effect;
+    const uint16_t action = ram.action;
+    const uint8_t facing = ram.facing;
+    combat::PlayerDamageOutcome outcome = combat::ProcessPlayerDamage(ram, *damage_rules, random, !player_damage_off);
+    using Kind = combat::PlayerDamageOutcome::Kind;
+    if (outcome.kind == Kind::NONE || outcome.kind == Kind::HELD)
+    {
+        if (outcome.kind == Kind::HELD)
+        {
+            events.player_damage = std::move(outcome);
+        }
+        StorePendingHit();
+        return;
+    }
+    combat.special_animation = ram.special_animation;
+    combat.hurt_timer = ram.hurt_timer;
+    combat.paralysis_checks = ram.paralysis_checks;
+    combat.hurt = ram.hurt;
+    combat.no_rotate = ram.no_rotate;
+    combat.no_draw = ram.no_draw;
+    combat.hit_effect = ram.hit_effect;
+    state->health = ram.health;
+    state->status = ram.status;
+    // The hit taken or dropped: clr.b g_PlayerPendingHit (Player_AttackStrength stays)
+    if (ram.pending_code == 0)
+    {
+        hit.pending = false;
+        hit.code = 0;
+    }
+    if (ram.facing != facing)
+    {
+        player.SetFacing(static_cast<Facing>(ram.facing & 3));
+    }
+    if (ram.action != action)
+    {
+        player.AddAction(static_cast<uint16_t>(ram.action & ~action));
+    }
+    if (outcome.playback)
+    {
+        using Owner = ControllerPlayback::Owner;
+        player.GetPlayback().Start(*outcome.playback, Owner{outcome.kind == Kind::DEATH ? Owner::Kind::DEATH : Owner::Kind::RECOIL});
+    }
+    sounds.insert(sounds.end(), outcome.sounds.begin(), outcome.sounds.end());
+    const auto& log = entities.GetData().log;
+    if (outcome.kind == Kind::DEATH)
+    {
+        // clr.b g_PlayerStatus: the movement bits too
+        player.ClearMovementStatus();
+        death_cause = DeathCause::HIT;
+        if (log && !faint_rules && !logged_collapse)
+        {
+            logged_collapse = true;
+            log(RoomName() + ": the player died (PlayerDeath: g_PlayerAnimation 1, the death playback, sound $" +
+                [](uint8_t v) { char t[4]; std::snprintf(t, sizeof t, "%02X", v); return std::string(t); }(damage_rules->death_sound) +
+                "); the session has no faint rules (combat.yaml's faint), so the collapse and what follows "
+                "(LoadPlayerSpecialAnimation) aren't run: the player stands, their buttons locked");
+        }
+    }
+    if (outcome.paralysis_past_table && log && !logged_paralysis_past)
+    {
+        logged_paralysis_past = true;
+        log(RoomName() + ": a hit while paralysed read ParalysisClearChance at byte " + std::to_string(*outcome.paralysis_offset) +
+            ", past its three words (g_ParalysisCheckCount): the game reads its code's bytes as the chance there; the engine draws "
+            "the random number but doesn't clear the paralysis (said once)");
+    }
+    events.player_damage = std::move(outcome);
+    SyncPlayerCombat();
+    StorePendingHit();
+}
+
+void RoomSession::FinishGameFrame(const SpritePose& pose)
 {
     // UpdateFrames, LoadSprites, UpdateAnimTiles, then CheckAndDoLavaPaletteFx (gameloop.asm), on
-    // the count this frame sees
-    entities.OnTick(player.GetSprites());
-    ListSprites();
-    events.tiles_changed = tiles.OnTick();
-    events.palette_changed = palettes.OnTick(frame_counter);
+    // the count this frame sees. UpdateSpriteFrame's PrevAction = QueuedAction, for each entity
+    // not parked by its X (spriteanimation.asm:3-35), which EB_Item and the carry's commands read
+    // next frame (AnimAction1)
+    SpriteList& sprite_list = player.GetSprites();
+    // (PrevAction as it was, UpdateSpriteFrame's d2, which the pick-up pose reads: an enemy AI's write)
+    std::vector<uint16_t> previous_actions(sprite_list.size());
+    for (std::size_t i = 1; i < sprite_list.size(); ++i)
+    {
+        previous_actions[i] = sprite_list[i].prev_action;
+        if (sprite_list[i].parked == SpriteBody::Parked::NO)
+        {
+            sprite_list[i].prev_action = sprite_list[i].action;
+        }
+    }
+    entities.OnTick(player.GetSprites(), &previous_actions);
+    // (The frame's sounds are the game's trap #0 calls before :45, which may stop the frame there)
     QueueSoundsOfTick();
+    if (RunCollapse(pose)) // :45
+    {
+        FinishFromSprites();
+    }
+}
+
+void RoomSession::FinishFromSprites()
+{
+    ListSprites();                                          // :46 LoadSprites
+    StepStatusIcon(player_listed);
+    events.tiles_changed = tiles.OnTick();                  // :47 UpdateAnimTiles
+    const bool flash = RunStatusEffects();                  // :48 UpdatePlayerStatusEffects
+    events.palette_changed = palettes.OnTick(frame_counter); // :49 CheckAndDoLavaPaletteFx
+    // The flash's full palette DMA (QueueFullPaletteDMA) lands at the VBlank, after the lava's CRAM
+    // writes: the whole line as it left g_Pal0Active
+    if (flash)
+    {
+        events.palette_changed = palettes.Fill(status_rules->poison_flash_colour) || events.palette_changed;
+    }
+    // :58 RestorePalette0, after the frame's Sleep: g_Pal0Active's colour 0 not 0 (the flash; a
+    // room's own is 0, SetRoomPal) puts the line back and waits for a VBlank of its own, the next
+    // tick (PALETTE0)
+    // ((CB12B) g_Pal0Active's: a colour written to CRAM alone, Gola's backdrop, isn't tested)
+    for (int vblank = combat::RestorePalette0VBlanks(palettes.GetActive()[0]); vblank > 0; --vblank)
+    {
+        steps.push_back({Step::Kind::PALETTE0, 1});
+    }
+}
+
+bool RoomSession::RunStatusEffects()
+{
+    if (!state || !status_rules || !damage_rules)
+    {
+        if (state && (state->status & 0x1F) != 0 && !logged_status && entities.GetData().log)
+        {
+            logged_status = true;
+            char status[4];
+            std::snprintf(status, sizeof status, "%02X", state->status);
+            entities.GetData().log(RoomName() + ": the player has an ailment (g_PlayerStatus $" + status + ") but the session has no status rules (combat.yaml's status) or damage rules: "
+                                   "UpdatePlayerStatusEffects doesn't run (said once)");
+        }
+        return false;
+    }
+    GameState::Transient::Combat& combat = state->transient.combat;
+    combat::StatusRam ram;
+    ram.status = state->status;
+    ram.poison_steps = combat.poison_steps;
+    ram.poison_hits_left = combat.poison_hits_left;
+    ram.paralysis_timer = combat.paralysis_timer;
+    ram.paralysis_checks = combat.paralysis_checks;
+    ram.boots_steps = combat.boots_steps;
+    ram.health = state->health;
+    ram.max_health = state->max_health;
+    ram.action = player.GetState().action;
+    ram.speed = static_cast<uint16_t>(player.GetState().speed);
+    ram.ring = state->equipped[GameState::RING].value_or(0);
+    ram.boots = state->equipped[GameState::BOOTS].value_or(0);
+    // (Player_AnimCtrl 1, the transform, isn't kept: never)
+    const combat::StatusOutcome outcome = combat::UpdatePlayerStatusEffects(ram, *status_rules, !player_damage_off);
+    state->status = ram.status;
+    combat.poison_steps = ram.poison_steps;
+    combat.poison_hits_left = ram.poison_hits_left;
+    combat.paralysis_timer = ram.paralysis_timer;
+    combat.boots_steps = ram.boots_steps;
+    state->health = ram.health;
+    events.status = outcome;
+    if (outcome.died)
+    {
+        // beq.w PlayerDeath: as the hit's (ProcessPlayerDamage), its sound after the frame's
+        combat::PlayerDamageRam death;
+        death.special_animation = combat.special_animation;
+        death.hurt_timer = combat.hurt_timer;
+        death.pending_code = combat.pending_hit.code;
+        death.status = state->status;
+        combat::PlayerDamageOutcome dead;
+        combat::PlayerDeath(death, *damage_rules, dead);
+        combat.special_animation = death.special_animation;
+        combat.hurt_timer = death.hurt_timer;
+        combat.pending_hit.code = death.pending_code;
+        PendingHit& hit = player.GetPendingHit();
+        hit.pending = false;
+        hit.code = 0;
+        state->status = death.status;
+        player.GetPlayback().Start(*dead.playback, ControllerPlayback::Owner{ControllerPlayback::Owner::Kind::DEATH});
+        player.ClearMovementStatus();
+        events.sounds.insert(events.sounds.end(), dead.sounds.begin(), dead.sounds.end());
+        death_cause = DeathCause::POISON;
+    }
+    SyncPlayerCombat();
+    return outcome.flash;
+}
+
+std::optional<uint8_t> RoomSession::InflictStatus(uint8_t bit)
+{
+    const auto& log = entities.GetData().log;
+    if (!state || !status_rules || !damage_rules)
+    {
+        if (log)
+        {
+            log("No ailment inflicted: " + std::string(!state ? "no game state" : "no status rules or damage rules"));
+        }
+        return std::nullopt;
+    }
+    GameState::Transient::Combat& combat = state->transient.combat;
+    combat::StatusRam ram;
+    ram.status = state->status;
+    ram.poison_steps = combat.poison_steps;
+    ram.poison_hits_left = combat.poison_hits_left;
+    ram.paralysis_timer = combat.paralysis_timer;
+    ram.paralysis_checks = combat.paralysis_checks;
+    ram.ring = state->equipped[GameState::RING].value_or(0);
+    std::vector<uint8_t> sounds;
+    if (!combat::AddStatusEffect(bit, ram, *status_rules, sounds))
+    {
+        return std::nullopt;
+    }
+    state->status = ram.status;
+    combat.poison_steps = ram.poison_steps;
+    combat.poison_hits_left = ram.poison_hits_left;
+    combat.paralysis_timer = ram.paralysis_timer;
+    combat.paralysis_checks = ram.paralysis_checks;
+    SyncPlayerCombat();
+    ShowStatusIcon();
+    return sounds.front();
+}
+
+std::pair<std::string, std::optional<uint8_t>> RoomSession::CycleStatus()
+{
+    static const char* const NAMES[] = {"poison", "confusion", "paralysis", "curse"};
+    if (!room || !state || !status_rules || !damage_rules || IsBusy() || resume != Pause::NONE)
+    {
+        return {std::string("No ailment: ") + (!room ? "no room" : !state ? "no game state" : !status_rules || !damage_rules
+                                                                                    ? "no status rules or damage rules" : "the game is stopped"),
+                std::nullopt};
+    }
+    // The first ailment after the lowest one set (poison with none; none after the curse)
+    int next = 0;
+    for (int bit = combat::STATUS_CURSE; bit >= combat::STATUS_POISON; --bit)
+    {
+        if ((state->status & (1u << bit)) != 0)
+        {
+            next = bit + 1;
+        }
+    }
+    combat::StatusRam ram;
+    ram.status = state->status;
+    for (int bit = combat::STATUS_POISON; bit <= combat::STATUS_CURSE; ++bit)
+    {
+        combat::ClearPlayerStatus(static_cast<uint8_t>(bit), ram);
+    }
+    state->status = ram.status;
+    SyncPlayerCombat();
+    ShowStatusIcon();
+    if (next > combat::STATUS_CURSE)
+    {
+        return {"No ailment (ClearPlayerStatus)", std::nullopt};
+    }
+    const auto sound = InflictStatus(static_cast<uint8_t>(next));
+    return {sound ? std::string("Inflicted ") + NAMES[next] + " (AddStatusEffect)"
+                  : std::string("No ") + NAMES[next] + ": the ring worn wards it off (AddStatusEffect)",
+            sound};
+}
+
+bool RoomSession::RunCollapse(const SpritePose& pose)
+{
+    if (!state || !damage_rules || !faint_rules || state->transient.combat.special_animation == 0)
+    {
+        return true;
+    }
+    const combat::FaintRules& rules = *faint_rules;
+    GameState::Transient::Combat& combat = state->transient.combat;
+    const auto flag = [this](uint16_t id) { return id < state->flags.Count() && state->flags.IsSet(id); };
+    combat::CollapseRam ram;
+    ram.special_animation = combat.special_animation;
+    ram.no_rotate = combat.no_rotate;
+    ram.facing = static_cast<uint8_t>(player.GetPosition().facing);
+    ram.room = room_index;
+    ram.duel = flag(rules.duel_flag);
+    ram.rescue_done = flag(rules.rescue_done_flag);
+    ram.stall = flag(rules.stall_flag);
+    ram.revive_count = state->inventory.Quantity(rules.revive_item);
+    // PlayerDeath's 1: the collapse starts with this call (the player_death hook)
+    collapse_started = collapse_started || combat.special_animation == 1;
+    const combat::CollapseOutcome outcome = combat::LoadPlayerSpecialAnimation(ram, rules);
+    combat.special_animation = ram.special_animation;
+    combat.no_rotate = ram.no_rotate;
+    SyncPlayerCombat();
+    events.collapse = outcome.kind;
+    using Kind = combat::CollapseOutcome::Kind;
+    switch (outcome.kind)
+    {
+    case Kind::NONE:
+        return true;
+    case Kind::POSE:
+        player.SetSpecialPose(outcome.animation, outcome.frame);
+        return true;
+    case Kind::COUNT:
+    case Kind::STALL:
+    {
+        // AC_FRAME_DIRTY cleared and no pose written: what :43 did this frame (the stall's, whose
+        // :43 ran with IF_NO_ROTATE clear) isn't loaded; its flip shows (TileSource's TS_HFLIP)
+        const SpritePose& now = player.GetPose();
+        if (now.animation != pose.animation || now.frame != pose.frame)
+        {
+            player.SetSpecialPose(pose.animation, pose.frame);
+        }
+        return true;
+    }
+    case Kind::DUEL_COLLAPSE:
+    case Kind::DUEL_END:
+        // (CB13) The duel's actions: CSA_0032 at the last pose (Fahl back, the count set on), CSA_0033
+        // at the end (health back, Fahl's dialogue), the frame on at :46 once they return
+        if (outcome.kind == Kind::DUEL_COLLAPSE)
+        {
+            player.SetSpecialPose(outcome.animation, outcome.frame);
+        }
+        return StartCollapseCutscene(outcome.action);
+    case Kind::RESCUE:
+        StartRescue();
+        return false;
+    case Kind::REVIVE:
+        StartRevive();
+        return false;
+    case Kind::GAME_OVER:
+        StartGameOver();
+        return false;
+    }
+    return true;
+}
+
+void RoomSession::StartRevive()
+{
+    // CheckAndConsumeItem, then the code up to Sleep's first VBlank (Friday started)
+    state->inventory.Consume(faint_rules->revive_item);
+    revive.emplace(*faint_rules);
+    pause = Pause::REVIVE;
+    step_frame = 0;
+    steps.push_back({Step::Kind::REVIVE, 0});
+    if (!friday_rules && entities.GetData().log)
+    {
+        // (main sets them only when entities/friday.yaml reads: without, she never moves)
+        entities.GetData().log(RoomName() + ": the revive without Friday's animation (no rules for it): _waitFriday doesn't wait for her to perch");
+    }
+    revive->Run(state->transient.friday, friday_rules != nullptr);
+}
+
+void RoomSession::FinishRevive()
+{
+    const combat::FaintRules& rules = *faint_rules;
+    // bset #AC_FRAME_DIRTY; bset #RF_LAYOUT_DIRTY; SetPlayerIdlePose; LoadSprites; UpdateEkeEkeHUD
+    // (the HUD reads the state)
+    player.GetSprites()[0].layout_dirty = true;
+    player.SetIdlePose();
+    ListSprites();
+    StepStatusIcon(player_listed);
+    // EkeEkeHealthRecover: the item use module's helper (Item000's too)
+    const uint16_t before = state->health;
+    const items::IU::ItemUseData* data = item_use ? item_use->data.get() : nullptr;
+    const char* const HEAL = "ekeeke_heal";
+    if (data && data->module.helpers.count(HEAL))
+    {
+        items::IU::Pass pass;
+        pass.steps.resize(1);
+        pass.steps[0].kind = items::IU::Step::Kind::CALL;
+        pass.steps[0].name = HEAL;
+        items::ItemPass heal(pass, items::IU::Context::POST, data->module, rules.revive_item);
+        heal.SetLog(entities.GetData().log);
+        // (The game's helper takes no frame: a wait in an archive's would be run through here)
+        for (int guard = 0; heal.Run(*state, GetItemWorld(), random) != items::ItemPass::Status::DONE && guard < 0x10000; ++guard)
+        {
+        }
+    }
+    else if (const auto& log = entities.GetData().log; log && !logged_heal)
+    {
+        logged_heal = true;
+        log(RoomName() + ": the revive's heal (items/item_use.yaml's ekeeke_heal helper) isn't there: no health given (said once)");
+    }
+    // clr.b (g_PlayerAnimation); move.b #$10,(g_PlayerHurtTimer)
+    const combat::ReviveEnd end = combat::EndRevive(rules);
+    state->transient.combat.special_animation = end.special_animation;
+    state->transient.combat.hurt_timer = end.hurt_timer;
+    SyncPlayerCombat();
+    revive.reset();
+    const auto healed = static_cast<uint16_t>(state->health - before);
+    events.revived = healed;
+    DispatchHook("revive", {rules.revive_item, healed});
+}
+
+void RoomSession::StartRescue()
+{
+    // _massanRescue: FadeOutToDarkness, the writes and LoadRoom_0 (LOAD: PrepareRescueLoad,
+    // FinishRescueLoad), FadeInFromDarkness, then the rest of the frame (resume)
+    const combat::FaintRules& rules = *faint_rules;
+    FloorEvent rescue;
+    rescue.kind = FloorEvent::Kind::DEBUG_WARP; // (the cell written alone: the sub-positions kept)
+    rescue.room = rules.rescue_room;
+    rescue.original = rules.rescue_room;
+    EntityPosition cell;
+    cell.x = rules.rescue_x;
+    cell.y = rules.rescue_y;
+    rescue.arrival = cell;
+    change = rescue;
+    pause = Pause::RESCUE;
+    step_frame = 0;
+    steps.push_back({Step::Kind::FADE_OUT, FADE_FRAMES});
+    steps.push_back({Step::Kind::LOAD, load_frames});
+    steps.push_back({Step::Kind::FADE_IN, FADE_FRAMES});
+    RunStep();
+}
+
+void RoomSession::PrepareRescueLoad()
+{
+    // clr.b (g_PlayerAnimation); g_CurrentRoom and g_OriginalRoom; Player_X, Player_Y (change);
+    // bset #IF_NO_DRAW; the facing (andi.b #$3F; ori.b)
+    const combat::FaintRules& rules = *faint_rules;
+    state->transient.combat.special_animation = 0;
+    state->original_room = rules.rescue_room;
+    state->transient.combat.no_draw = true;
+    player.SetFacing(static_cast<Facing>(rules.rescue_facing & 3));
+    SyncPlayerCombat();
+}
+
+void RoomSession::FinishRescueLoad()
+{
+    // InitRoomDisplay done; Friday's states; PlaybackInput(rescue_lock)
+    const combat::FaintRules& rules = *faint_rules;
+    friday::Start(state->transient.friday, rules.rescue_friday_current, rules.rescue_friday_next);
+    player.GetPlayback().Start(rules.rescue_lock, ControllerPlayback::Owner{ControllerPlayback::Owner::Kind::DEATH});
+    if (const auto& log = entities.GetData().log; log && !logged_rescue)
+    {
+        logged_rescue = true;
+        log(RoomName() + ": the Massan rescue's lock (input_playback.yaml's uses.rescue_lock) holds until CSA_001D, which the room's "
+            "entity script starts, releases it (said once)");
+    }
+}
+
+void RoomSession::StartGameOver()
+{
+    // _death: GameLoop returns carry, and _mainLoop goes to GameOver: the sound command, FadeToBlack,
+    // Sleep(wait)
+    const combat::FaintRules& rules = *faint_rules;
+    events.action_sounds.push_back(rules.game_over_sound);
+    if (music_clock)
+    {
+        music_clock->Command(rules.game_over_sound);
+    }
+    pause = Pause::GAME_OVER;
+    step_frame = 0;
+    steps.push_back({Step::Kind::GAME_OVER_FADE, combat::FADE_TO_BLACK_STEPS * combat::FADE_TO_BLACK_STEP_FRAMES});
+    steps.push_back({Step::Kind::GAME_OVER_SLEEP, rules.game_over_wait + 1});
+    RunStep();
+}
+
+std::optional<uint8_t> RoomSession::Faint()
+{
+    const auto& log = entities.GetData().log;
+    if (!room || !state || !damage_rules || IsBusy() || resume != Pause::NONE)
+    {
+        if (log)
+        {
+            log("No faint: " + std::string(!room ? "no room" : !state ? "no game state" : !damage_rules ? "no damage rules"
+                                                                                                         : "the game is stopped"));
+        }
+        return std::nullopt;
+    }
+    GameState::Transient::Combat& combat = state->transient.combat;
+    combat::PlayerDamageRam ram;
+    ram.special_animation = combat.special_animation;
+    ram.hurt_timer = combat.hurt_timer;
+    ram.pending_code = combat.pending_hit.code;
+    ram.status = state->status;
+    combat::PlayerDamageOutcome outcome;
+    combat::PlayerDeath(ram, *damage_rules, outcome);
+    combat.special_animation = ram.special_animation;
+    combat.hurt_timer = ram.hurt_timer;
+    combat.pending_hit.code = ram.pending_code;
+    PendingHit& hit = player.GetPendingHit();
+    hit.pending = false;
+    hit.code = 0;
+    state->status = ram.status;
+    player.GetPlayback().Start(*outcome.playback, ControllerPlayback::Owner{ControllerPlayback::Owner::Kind::DEATH});
+    player.ClearMovementStatus();
+    death_cause = DeathCause::DEBUG;
+    SyncPlayerCombat();
+    return damage_rules->death_sound;
 }
 
 Joypad RoomSession::ReadButtons(const Joypad& pad)
@@ -808,6 +2369,7 @@ Joypad RoomSession::ReadButtons(const Joypad& pad)
     // The buttons held through the menu's close stay ignored until let go (see CloseMenu). While
     // the menu shows (its last tick included, which ends its step) the joypad is the menu's: the
     // buttons as the session saw them stay as they were, to be let go once it has closed.
+    raw_pad = pad;
     Joypad live = pad;
     if (!InMenu())
     {
@@ -819,6 +2381,7 @@ Joypad RoomSession::ReadButtons(const Joypad& pad)
         mask(pad.b, masked.b, live.b);
         mask(pad.c, masked.c, live.c);
         mask(pad.start, masked.start, live.start);
+        start_held_before = start_held;
         start_pressed = live.start && !start_held;
         start_held = live.start;
     }
@@ -839,19 +2402,80 @@ void RoomSession::Hold(const Joypad& pad)
 
 void RoomSession::EndFrame()
 {
+    // The frame waits for its VBlank: WaitUntilVBlank's UpdateFridayAnimation first (vdpcopy.asm),
+    // gated by the screen as the frame left it; a fade out's last wait blanks it only after
+    friday_frame = {};
+    if (state && friday_rules)
+    {
+        friday_frame = friday::Step(state->transient.friday, *friday_rules, {blanked, window});
+        TakeFridayPose();
+    }
+    if (blank_after_frame)
+    {
+        blanked = true;
+        blank_after_frame = false;
+    }
     // The frame is over: the VBlank interrupt counts it (VInt, interrupts.asm), however it went,
     // and moves the random numbers on
     ++frame_counter;
-    random.OnVBlank();
+    // (CB12B) A boss's ScreenShake took its VBlanks' steps in the AI's tick (EngineWorld::ScreenShake)
+    if (shake_prepaid > 0)
+    {
+        --shake_prepaid;
+    }
+    else
+    {
+        random.OnVBlank();
+    }
+    // The sound driver plays on through it
+    if (music_clock)
+    {
+        music_clock->Advance();
+    }
+}
+
+void RoomSession::LoadPendingHit()
+{
+    if (!state)
+    {
+        return;
+    }
+    PendingHit& hit = player.GetPendingHit();
+    const GameState::Transient::Combat::Hit& kept = state->transient.combat.pending_hit;
+    const bool pending = kept.code != 0;
+    if (hit.pending != pending || hit.code != kept.code || hit.strength != kept.strength)
+    {
+        hit = PendingHit{pending, kept.strength, -1, kept.code};
+    }
+}
+
+void RoomSession::StorePendingHit()
+{
+    if (!state)
+    {
+        return;
+    }
+    const PendingHit& hit = player.GetPendingHit();
+    state->transient.combat.pending_hit = {hit.pending ? hit.code : uint8_t{0}, hit.strength};
 }
 
 void RoomSession::Tick(const Joypad& pad)
 {
     events = Events{};
-    if (!room)
+    live_pad = pad;
+    if (!room || game_over)
     {
         return;
     }
+    LoadPendingHit();
+    SyncPlayerCombat();
+    // However the tick ends (a floor's hit queued at :24, then a menu or a room change), the hit
+    // queued so far is the state's
+    struct StoreHit
+    {
+        RoomSession& session;
+        ~StoreHit() { session.StorePendingHit(); }
+    } store_hit{*this};
     if (!steps.empty())
     {
         RunStep();
@@ -867,6 +2491,20 @@ void RoomSession::Tick(const Joypad& pad)
         // The rest of the frame that changed rooms, in the new room: a door's first step through
         resume = Pause::NONE;
         RunGameFrame(pad);
+        return;
+    }
+    if (resume == Pause::RESCUE)
+    {
+        // The rest of the frame the rescue stopped (FadeInFromDarkness returned: :46 on), in its room
+        resume = Pause::NONE;
+        FinishFromSprites();
+        return;
+    }
+    if (resume == Pause::DEBUG_MENU)
+    {
+        // The rest of the frame the debug menu stopped, in the room it warped to (from :32)
+        resume = Pause::NONE;
+        ContinueFromMovement();
         return;
     }
     if (resume == Pause::MENU)
@@ -899,6 +2537,10 @@ void RoomSession::Tick(const Joypad& pad)
     }
     // The floor starts a room change: the game does it all before the rest of this frame
     change = std::move(*floor);
+    // A shop's farewell or steal first (_doorEnter: CheckShopExit before DoorWarp; the stairs'
+    // RunShopFarewell), by the rooms as they are (its text is made now: a script that set flags
+    // would need its frames run before the room is resolved)
+    const bool shop_exit = StartShopExit();
     ResolveStoryRoom(change);
     events.room_change = change;
     step_frame = 0;
@@ -906,6 +2548,10 @@ void RoomSession::Tick(const Joypad& pad)
     if (change.opened_door)
     {
         steps.push_back({Step::Kind::OPEN_DOOR, DOOR_OPEN_FRAMES});
+    }
+    if (shop_exit)
+    {
+        steps.push_back({Step::Kind::SHOP, 0});
     }
     // HandleFloorWarpPad selects both halves in the departure room, before looking up the exit: the
     // Nole warp in its room (cmpi.w #ROOM_NOLE_WARP,(g_CurrentRoom)), else the tree warp while its
@@ -979,6 +2625,150 @@ void RoomSession::RunStep()
 {
     const Step step = steps.front();
     const bool first_frame = step_frame == 0;
+    if (step.kind == Step::Kind::PALETTE0)
+    {
+        // The last frame's RestorePalette0: g_Pal0Base's line back (QueueFullPaletteDMA), its DMA
+        // landing at this VBlank (FlushDMACopyQueue), no game code run. (The game reads the pad
+        // held, CheckForMenuOpen's tst.b: Start pressed now is still a press for the next frame.)
+        steps.pop_front();
+        events.palette_changed = palettes.Restore();
+        start_held = start_held_before;
+        return;
+    }
+    if (step.kind == Step::Kind::ACTION)
+    {
+        // The action's next frame; once it's over, the rest of the frame it's over in, from :32
+        // (the game's code runs on from its last VBlank wait)
+        ++step_frame;
+        if (!StepAction())
+        {
+            steps.pop_front();
+            step_frame = 0;
+            pause = Pause::NONE;
+            // PrintText's frames over: the entity's tick goes on past its record
+            if (std::exchange(resume_text, false))
+            {
+                ResumeAfterText();
+                return;
+            }
+            // A command's stop resumes UpdateEntities at the next entity (RunEntitiesFrom)
+            if (const std::optional<std::size_t> resume = std::exchange(resume_entities, std::nullopt))
+            {
+                RunEntitiesFrom(*resume);
+                return;
+            }
+            ContinueFromMovement();
+        }
+        return;
+    }
+    if (step.kind == Step::Kind::CUTSCENE)
+    {
+        // A cutscene's next frame; once it returns, the rest of the frame it returns in
+        ++step_frame;
+        StepCutscene();
+        return;
+    }
+    if (step.kind == Step::Kind::REVIVE)
+    {
+        // A VBlank of the revive's wait; once over, the revive's end and the rest of the frame (:46
+        // on), in the tick it's over in (the game's code runs on from its last VBlank wait)
+        ++step_frame;
+        darkness = 0;
+        if (revive->Run(state->transient.friday, friday_rules != nullptr))
+        {
+            return;
+        }
+        steps.pop_front();
+        step_frame = 0;
+        pause = Pause::NONE;
+        FinishRevive();
+        FinishFromSprites();
+        return;
+    }
+    if (step.kind == Step::Kind::QUAKE)
+    {
+        // (CB11) A VBlank of GaiaEffect's; once it has returned, the rest of the frame (:34 on), in
+        // the tick it returns in (the game's code runs on from its last VBlank wait)
+        ++step_frame;
+        darkness = 0;
+        if (StepQuake())
+        {
+            return;
+        }
+        steps.pop_front();
+        step_frame = 0;
+        pause = Pause::NONE;
+        gaia.reset();
+        ContinueAfterAttack();
+        return;
+    }
+    if (step.kind == Step::Kind::SHAKE)
+    {
+        // (CB12B) A VBlank of ScreenShake's, frozen but for its nudge; once its last has shown, the
+        // entities after the one that shook, then the rest of the frame (:38 on), in this tick (the
+        // game's code runs on from its last VBlank wait)
+        ++step_frame;
+        darkness = 0;
+        if (++shake->frame < shake->frames)
+        {
+            return;
+        }
+        steps.pop_front();
+        step_frame = 0;
+        pause = Pause::NONE;
+        shake.reset();
+        if (const std::optional<std::size_t> resume = std::exchange(resume_entities, std::nullopt))
+        {
+            RunEntitiesFrom(*resume);
+            return;
+        }
+        AfterEntities();
+        return;
+    }
+    if (step.kind == Step::Kind::DEBUG_MENU)
+    {
+        ++step_frame;
+        if (StepDebugMenu())
+        {
+            return;
+        }
+        steps.pop_front();
+        step_frame = 0;
+        debug_menu.reset();
+        if (debug_warp)
+        {
+            // MapMenuEnter, FlagMenuEnter: the fade out, LoadRoom_0, the fade in, then the rest of
+            // the frame the menu stopped (from :32)
+            StartDebugWarp();
+            return;
+        }
+        pause = Pause::NONE;
+        ContinueFromMovement();
+        return;
+    }
+    if (step.kind == Step::Kind::SHOP)
+    {
+        // The shop's text over the room (before the fade out, or after the fade in)
+        darkness = 0;
+        ++step_frame;
+        if (StepAction())
+        {
+            return;
+        }
+        steps.pop_front();
+        step_frame = 0;
+        if (!steps.empty())
+        {
+            // DoorWarp goes on in the frame the text closed in: the fade out's first
+            RunStep();
+            return;
+        }
+        // The welcome over: the rest of the frame (as the room change's resume)
+        pause = Pause::NONE;
+        resume = Pause::NONE;
+        RunGameFrame(live_pad);
+        return;
+    }
     switch (step.kind)
     {
     case Step::Kind::OPEN_DOOR:
@@ -1051,26 +2841,74 @@ void RoomSession::RunStep()
                 transition = {};
                 darkness = BLACK;
             }
+            if (pause == Pause::RESCUE)
+            {
+                PrepareRescueLoad();
+            }
             Load();
             if (!room)
             {
                 return; // Couldn't: the change is over
             }
+            if (pause == Pause::RESCUE)
+            {
+                FinishRescueLoad();
+            }
         }
         // A Life Stock with no sold flag, in the game's debug mode: a beep a frame, then the room's music
         SoundLifeStockAlarm();
+        break;
+    case Step::Kind::ACTION: // (Above)
+    case Step::Kind::CUTSCENE:
+    case Step::Kind::SHOP:
+    case Step::Kind::DEBUG_MENU:
+    case Step::Kind::REVIVE:
+    case Step::Kind::QUAKE:
+    case Step::Kind::SHAKE: // (CB12B, above)
+    case Step::Kind::PALETTE0:
+        break;
+    case Step::Kind::GAME_OVER_FADE:
+        // FadeToBlack: DarkenActivePalette, then Sleep(1), seven times (from the room's own colours)
+        if (first_frame)
+        {
+            events.palette_changed = palettes.Restore();
+        }
+        darkness = std::min(step_frame / combat::FADE_TO_BLACK_STEP_FRAMES + 1, BLACK);
+        break;
+    case Step::Kind::GAME_OVER_SLEEP:
+        darkness = BLACK;
         break;
     case Step::Kind::ALARM:
         darkness = BLACK;
         SoundLifeStockAlarm();
         break;
     case Step::Kind::FADE_IN:
+        // FadeInFromDarkness: the screen unblanked as it starts ($8AB8), before its first wait
+        if (first_frame)
+        {
+            blanked = false;
+            blank_after_frame = false;
+        }
         // A step lighter every 3 frames, from 6 to as it was (FadeInFromDarkness)
         darkness = std::max(BLACK - 1 - step_frame / FRAMES_PER_FADE_STEP, 0);
         break;
     case Step::Kind::MENU:
-        // The room stays dark under the menu
+        // The room stays dark under the menu, its window over the screen (InitInvDisplay: $921C)
         darkness = BLACK;
+        window = true;
+        break;
+    case Step::Kind::SWORD_GFX:
+        // LoadMagicSwordGfx: the room shown, its frames waited; with a sword, its graphics at
+        // $F180 after the first (CB11)
+        darkness = 0;
+        if (step_frame == 1)
+        {
+            LoadSwordGfx();
+        }
+        break;
+    case Step::Kind::ITEM_POST_USE:
+        darkness = 0;
+        RunItemPostUse();
         break;
     case Step::Kind::RESTORE:
         if (first_frame)
@@ -1083,16 +2921,43 @@ void RoomSession::RunStep()
     }
     ++step_frame;
     // (The load's own count: Load may have made it longer. A step of no frames lasts one.)
-    if (step.kind == Step::Kind::MENU ? menu_closed : step_frame >= steps.front().frames)
+    if (step.kind == Step::Kind::MENU ? menu_closed : step.kind == Step::Kind::ITEM_POST_USE ? post_done : step_frame >= steps.front().frames)
     {
         if (step.kind == Step::Kind::MENU)
         {
-            // The menu's close reloads the room (_cmReload, inventorymenu.asm:148-157: LoadRoom)
+            // The menu's close reloads the room (_cmReload, inventorymenu.asm:148-157: LoadRoom),
+            // which blanks the screen ($8A18) until the fade in
             ReloadRoomMap();
+            window = false;
+            blanked = true;
+            // LoadRoom's InitRoomSpriteGfx (the player's entry built always), then its LoadSprites
+            // (as the player is listed: not IF_NO_DRAW, or RF_LAYOUT_DIRTY)
+            const SpriteBody& body = player.GetSprites()[0];
+            StepStatusIcon(true);
+            StepStatusIcon((body.interact & SpriteBody::IF_NO_DRAW) == 0 || body.layout_dirty);
+        }
+        else if (step.kind == Step::Kind::FADE_OUT)
+        {
+            // FadeOutToDarkness blanks it after its last wait
+            blank_after_frame = true;
         }
         steps.pop_front();
         step_frame = 0;
         menu_closed = false;
+        if (step.kind == Step::Kind::GAME_OVER_SLEEP)
+        {
+            // GameOver's wait is over: what follows (the RAM cleared, RestartFromSave) is the owner's
+            game_over = true;
+            events.game_over = true;
+            DispatchHook("game_over", {});
+            return;
+        }
+        // The door's CheckShopEnter, after DoorWarp's fade in (and CheckBell)
+        if (steps.empty() && step.kind == Step::Kind::FADE_IN && pause == Pause::ROOM_CHANGE && StartShopEnter())
+        {
+            darkness = 0;
+            return;
+        }
         if (steps.empty())
         {
             darkness = 0;
@@ -1105,8 +2970,388 @@ void RoomSession::RunStep()
                 resume = pause;
             }
             pause = Pause::NONE;
+            if (step.kind == Step::Kind::ITEM_POST_USE)
+            {
+                // RunItemPostUse returns and the frame goes on (GL:28 on), in the frame the pass
+                // ended in, with no buttons
+                post_pass.reset();
+                resume = Pause::NONE;
+                player.ClearControls();
+                ContinueGameFrame();
+            }
         }
     }
+}
+
+void RoomSession::RunItemPostUse()
+{
+    // RunItemPostUse: g_ItemBeingUsed (bit 7 armed) against the post-use entries ($80|id)
+    if (!post_pass)
+    {
+        const uint8_t used = state ? state->transient.item_being_used : 0;
+        const auto* entry = item_use && (used & 0x80) ? item_use->Find(static_cast<uint8_t>(used & 0x7F)) : nullptr;
+        if (!entry || !entry->post || !item_use->data)
+        {
+            post_done = true;
+            return;
+        }
+        post_pass = std::make_unique<items::ItemPass>(*entry->post, Landstalker::ItemUse::Context::POST, item_use->data->module,
+                                                      static_cast<uint8_t>(used & 0x7F), MakeItemLua());
+        post_pass->SetLog(item_use->log);
+    }
+    // Its waits are frames; nothing else moves meanwhile
+    if (post_pass->Run(*state, GetItemWorld(), random) == items::ItemPass::Status::DONE)
+    {
+        post_done = true;
+        const auto item = static_cast<uint8_t>(state->transient.item_being_used & 0x7F);
+        item_use->Log(items::DescribeUse(item, "Post", post_pass->GetResult(), false));
+        if (post_pass->GetResult() == items::UseResult::FAULT)
+        {
+            item_use->disabled[item] = true;
+        }
+        DispatchHook("item_post_use", {item});
+    }
+}
+
+void RoomSession::DispatchItemUse(uint8_t item, items::UseResult result)
+{
+    DispatchHook("item_use", {item, static_cast<int64_t>(result)});
+}
+
+namespace {
+// An item's Lua pass, on the session's host, run as a coroutine (API 12: ScriptHost::StartBody): each
+// segment (to a cutscene.wait or the end) one call, then what its item.* calls asked for, in order
+// (ConsumeItem's frames, the texts), then the wait's frames (limits.item_frames in all), then the
+// next segment
+class SessionItemLua : public items::ItemLuaPass
+{
+public:
+    // The session's part: the host (null: error says why), the body's function, and the world the
+    // segments run on (a segment's sounds to play)
+    struct Host
+    {
+        std::function<script::ScriptHost*(std::string& error, script::ScriptHost::FunctionRef& fn)> open;
+        std::function<script::ScriptHost::Outcome(script::ScriptHost&, int body, script::ScriptHost::BodyCall&, std::vector<uint8_t>& sounds)>
+            resume;
+    };
+    SessionItemLua(Host host_in, uint8_t item, bool pre, std::function<void(const std::string&)> log)
+        : host(std::move(host_in)), log(std::move(log))
+    {
+        item_call.item = item;
+        item_call.pre = pre;
+    }
+    ~SessionItemLua() override { Close(); }
+    Status Resume(GameState&, items::ItemWorld& world, GameRandom&) override
+    {
+        text.reset();
+        literal.clear();
+        while (true)
+        {
+            if (wait > 0 && --wait > 0)
+            {
+                return Status::FRAME;
+            }
+            while (!pending.empty())
+            {
+                const auto effect = pending.front();
+                pending.erase(pending.begin());
+                switch (effect.kind)
+                {
+                case script::ScriptHost::ItemCall::Effect::Kind::CONSUME:
+                    wait = items::ItemPass::CONSUME_FRAMES;
+                    return Status::FRAME;
+                case script::ScriptHost::ItemCall::Effect::Kind::MESSAGE:
+                    text = static_cast<uint16_t>(effect.value);
+                    return Status::TEXT;
+                case script::ScriptHost::ItemCall::Effect::Kind::SAY:
+                    literal = effect.text;
+                    return Status::TEXT;
+                }
+            }
+            if (waiting > 0)
+            {
+                // The body's cutscene.wait, after its effects
+                wait = waiting + 1;
+                waiting = 0;
+                continue;
+            }
+            if (ended)
+            {
+                return Status::DONE;
+            }
+            if (!Segment(world))
+            {
+                return Status::DONE;
+            }
+        }
+    }
+    const std::optional<uint16_t>& GetTextString() const override { return text; }
+    const std::string& GetTextLiteral() const override { return literal; }
+    items::UseResult GetResult() const override { return result; }
+
+private:
+    // The body's next segment: false once it failed (the pass faults)
+    bool Segment(items::ItemWorld& world)
+    {
+        std::string error;
+        if (!running)
+        {
+            script::ScriptHost::FunctionRef fn;
+            running = host.open(error, fn);
+            if (running)
+            {
+                script::ScriptHost::BodyInfo info;
+                info.kind = script::ScriptHost::BodyKind::ITEM;
+                info.id = item_call.item;
+                info.item = &item_call;
+                body = running->StartBody(fn, info);
+                if (body == 0)
+                {
+                    error = "the Lua VM has no room for its coroutine";
+                }
+            }
+            if (!running || body == 0)
+            {
+                return Fault(error);
+            }
+        }
+        std::vector<uint8_t> sounds;
+        script::ScriptHost::BodyCall call;
+        item_call.effects.clear();
+        const script::ScriptHost::Outcome outcome = host.resume(*running, body, call, sounds);
+        for (const uint8_t sound : sounds)
+        {
+            world.PlaySound(sound);
+        }
+        if (outcome.kind != script::ScriptHost::Outcome::Kind::MET)
+        {
+            return Fault(outcome.message);
+        }
+        pending.assign(item_call.effects.begin(), item_call.effects.end());
+        using Request = script::ScriptHost::BodyCall::Request;
+        if (call.request.kind == Request::Kind::WAIT)
+        {
+            frames += static_cast<uint64_t>(call.request.value);
+            if (const script::Limit cap = running->BodyFrames(script::ScriptHost::BodyKind::ITEM); cap && frames > *cap)
+            {
+                return Fault("waited past limits.item_frames (" + std::to_string(*cap) + " frames)");
+            }
+            waiting = static_cast<int>(call.request.value);
+            return true;
+        }
+        if (call.request.kind != Request::Kind::END)
+        {
+            return Fault("an item's Lua pass can only wait (cutscene.wait, wait_until)");
+        }
+        ended = true;
+        Close();
+        result = !item_call.pre                                                   ? items::UseResult::SUCCESS
+                 : item_call.exit == script::ScriptHost::ItemCall::Exit::FAIL ? items::UseResult::FAILURE
+                 : item_call.exit == script::ScriptHost::ItemCall::Exit::POST ? items::UseResult::POST
+                                                                                : items::UseResult::SUCCESS;
+        if (result == items::UseResult::FAILURE)
+        {
+            // item.fail(): Nothing happened, after its texts
+            pending.push_back({script::ScriptHost::ItemCall::Effect::Kind::MESSAGE, 0x16, {}});
+        }
+        return true;
+    }
+    bool Fault(const std::string& why)
+    {
+        Close();
+        ended = true;
+        pending.clear();
+        result = items::UseResult::FAULT;
+        if (log)
+        {
+            log("Item " + std::to_string(item_call.item) + "'s Lua pass failed (disabled for the session): " + why);
+        }
+        return false;
+    }
+    void Close()
+    {
+        if (running && body != 0)
+        {
+            running->EndBody(body);
+        }
+        body = 0;
+    }
+
+    Host host;
+    std::function<void(const std::string&)> log;
+    script::ScriptHost::ItemCall item_call;
+    std::vector<script::ScriptHost::ItemCall::Effect> pending;
+    script::ScriptHost* running = nullptr;
+    int body = 0;
+    bool ended = false;
+    int wait = 0;
+    int waiting = 0;
+    uint64_t frames = 0;
+    std::optional<uint16_t> text;
+    std::string literal;
+    items::UseResult result = items::UseResult::SUCCESS;
+};
+} // namespace
+
+items::ItemLuaFactory RoomSession::MakeItemLua()
+{
+    return [this](const Landstalker::ItemUse::Pass& pass, Landstalker::ItemUse::Context context, uint8_t item) -> std::unique_ptr<items::ItemLuaPass>
+    {
+        const bool pre = context == Landstalker::ItemUse::Context::PRE;
+        const std::string where = "items/use/" + Landstalker::ItemUse::GetFileName(item) + (pre ? " Pre" : " Post");
+        SessionItemLua::Host host;
+        host.open = [this, &pass, where](std::string& error, script::ScriptHost::FunctionRef& fn) -> script::ScriptHost*
+        {
+            script::ScriptHost* lua = scripts ? scripts->Get() : nullptr;
+            if (!lua || !pass.lua)
+            {
+                error = scripts && !scripts->Error().empty() ? scripts->Error() : "the archive has no Lua host";
+                return nullptr;
+            }
+            try
+            {
+                fn = lua->ItemPass(where, *pass.lua);
+                return lua;
+            }
+            catch (const std::exception& e)
+            {
+                error = e.what();
+                return nullptr;
+            }
+        };
+        host.resume = [this](script::ScriptHost& lua, int body, script::ScriptHost::BodyCall& call, std::vector<uint8_t>& sounds)
+        {
+            behaviours.SetSession(LuaSession());
+            script::ScriptHost::Outcome outcome;
+            {
+                EngineWorld world(EngineWorld::Parts{behaviours, player.GetSprites(), sounds, random});
+                outcome = lua.ResumeBody(body, world, call);
+            }
+            behaviours.GetJournal().Clear();
+            return outcome;
+        };
+        return std::make_unique<SessionItemLua>(std::move(host), item, pre, item_use ? item_use->log : nullptr);
+    };
+}
+
+bool RoomSession::InItemPostUse() const
+{
+    return !steps.empty() && steps.front().kind == Step::Kind::ITEM_POST_USE;
+}
+
+std::string RoomSession::DescribeItemUse() const
+{
+    if (!post_pass || !state)
+    {
+        return {};
+    }
+    const unsigned item = state->transient.item_being_used & 0x7Fu;
+    return "Item" + std::string(item < 100 ? (item < 10 ? "00" : "0") : "") + std::to_string(item) + " Post " + post_pass->Describe();
+}
+
+uint16_t RoomSession::RoomItemWorld::GetRoom() const
+{
+    return session->GetRoomIndex();
+}
+
+int64_t RoomSession::RoomItemWorld::GetPlayer(Landstalker::ItemUse::PlayerField field) const
+{
+    using F = Landstalker::ItemUse::PlayerField;
+    const SpriteBody& body = session->player.GetSprites().front();
+    switch (field)
+    {
+    case F::X: return body.cell_x;           // Player_X
+    case F::Y: return body.cell_y;           // Player_Y
+    case F::FLOOR: return session->player.GetState().floor; // Player_FloorHeight
+    case F::GROUND_TYPE: return session->player.GetFloorType(); // Player_GroundType & $3F
+    case F::STATUS: return session->state ? session->state->status : 0;
+    }
+    return 0;
+}
+
+bool RoomSession::RoomItemWorld::LifeStockNearby(uint8_t item, int slots) const
+{
+    // CheckForLifestock (itemuse2.asm): the first slots sprites after the player's, to the list's
+    // end; one parked ($7F) passed over; an item sprite of item, or a chest of it (its contents as
+    // LookupChestContents gives them at load, opened or not)
+    const auto& rules = session->entities.GetData().rules;
+    const auto& records = session->entities.GetRecords();
+    const SpriteList& bodies = session->player.GetSprites();
+    if (!rules || !session->room)
+    {
+        return false;
+    }
+    for (std::size_t k = 0; k < records.size() && k < static_cast<std::size_t>(slots) && k + 1 < bodies.size(); ++k)
+    {
+        if (records[k].ends_list)
+        {
+            break;
+        }
+        const SpriteBody& body = bodies[k + 1];
+        if (body.parked != SpriteBody::Parked::NO)
+        {
+            continue;
+        }
+        if (body.graphic == rules->item_sprite)
+        {
+            if (body.gold == item)
+            {
+                return true;
+            }
+            continue;
+        }
+        // A chest: what it holds as it was set up (GoldOrChestContents: its original room's, $FF once
+        // opened), not its room's own list
+        if (body.graphic == rules->chest_sprite && body.gold == item)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void RoomSession::RoomItemWorld::PlaySound(uint8_t sound)
+{
+    session->events.sounds.push_back(sound);
+}
+
+bool RoomSession::RoomItemWorld::AnyHostileEnemies() const
+{
+    // (CB11) The Statue of Gaia's test (ItemUseGaiaStatue's AnyHostileEnemies), over the room's bodies
+    return session->player.IsInRoom() && combat::AnyHostileEnemies(session->player.GetSprites());
+}
+
+bool RoomSession::RoomItemWorld::Inflict(uint8_t bit)
+{
+    if (!session->state || !session->status_rules || !session->damage_rules)
+    {
+        return false;
+    }
+    // (A ring's ward: applied all the same, as the game's silent rts)
+    if (const auto sound = session->InflictStatus(bit))
+    {
+        session->events.sounds.push_back(*sound);
+    }
+    return true;
+}
+
+bool RoomSession::RoomItemWorld::TileSwap(uint8_t trigger)
+{
+    // DoTileSwap: the room's swap, at once
+    if (!session->room)
+    {
+        return false;
+    }
+    const RoomTileSwap* swap = FindTileSwap(session->room->tile_swaps, trigger);
+    if (!swap)
+    {
+        return false;
+    }
+    ApplyTileSwap(session->room->map, *swap);
+    session->events.tile_swaps.push_back(trigger);
+    session->events.map_changed = true;
+    session->player.SetMap(session->room->map);
+    return true;
 }
 
 void RoomSession::ResolveStoryRoom(FloorEvent& event)
@@ -1119,9 +3364,9 @@ void RoomSession::ResolveStoryRoom(FloorEvent& event)
     // the frame that started the change (nothing between changes them: the fades and effects only
     // wait). The variant is then loaded, and its own visit flag set (SetRoomVisited(g_CurrentRoom)),
     // after the flags were read, as LoadRoom_0 does.
-    // (Not yet: a door first runs CheckShopExit, shopentry.asm:34-58, and the Mercator wholesaler's
-    // stairs RunShopFarewell, floortypes.asm:167-170, whose scripts could set flags. When the
-    // shops' dialogue runs here, it must come before this.)
+    // (A door's CheckShopExit, shopentry.asm:34-58, and the Mercator wholesaler's stairs'
+    // RunShopFarewell, floortypes.asm:167-170, come first: StartShopExit, whose placeholders set
+    // no flags. When the shops' scripts run, their frames must come before this.)
     const bool kind_always = event.kind == FloorEvent::Kind::FALL || event.kind == FloorEvent::Kind::CLIMB ||
                              event.kind == FloorEvent::Kind::ELEVATOR;
     if (!kind_always && !event.arrival)
@@ -1149,14 +3394,25 @@ void RoomSession::Load()
         RoomGraphics next = loader(change.room);
         LoadRoomMap(next, EnterMode::GAME);
         player.Arrive(next, change);
+        actions.OnRoomLoad();
         // The new room's animations start afresh (LoadAnimTiles, in LoadRoom_0)
         tiles.Reset(next);
         palettes.Reset(next);
         room_index = next.info.index;
         room = std::move(next);
         events.room_changed = true;
+        if (sword_colours)
+        {
+            // (CB11) The room's load puts the player's colours back (UpdateEquipPal)
+            sword_colours.reset();
+            events.player_palette_changed = true;
+        }
+        ClearStatusCounts();
         LoadRoomState(EnterMode::GAME);
         ListSprites();
+        // The player's entry built by InitRoomSpriteGfx (always), then by LoadSprites (listed)
+        StepStatusIcon(true);
+        StepStatusIcon(player_listed);
         // Only in the game's debug mode (RoomEntities::LifeStockAlarms): each such Life Stock's beeps
         if (StartLifeStockAlarm())
         {
@@ -1233,12 +3489,16 @@ int RoomSession::GetDarkness() const
 
 bool RoomSession::IsBusy() const
 {
-    return !steps.empty();
+    return !steps.empty() || game_over;
 }
 
 bool RoomSession::CanOpenMenu() const
 {
-    return room && player.IsInRoom() && steps.empty() && !(state && state->transient.menu_locked);
+    // (bne on g_SwordSwingFrame; g_CarryPhase 0 or held)
+    const RoomEntities::Data& data = entities.GetData();
+    const uint8_t held = data.actions ? data.actions->carry.held : 0;
+    return room && player.IsInRoom() && steps.empty() && !game_over && !(state && state->transient.menu_locked) &&
+           actions.SwingFrame() == 0 && (actions.CarryPhase() == 0 || actions.CarryPhase() == held);
 }
 
 bool RoomSession::InMenu() const
@@ -1246,13 +3506,28 @@ bool RoomSession::InMenu() const
     return !steps.empty() && steps.front().kind == Step::Kind::MENU;
 }
 
-void RoomSession::CloseMenu()
+void RoomSession::CloseMenu(bool post_use)
 {
     if (!InMenu())
     {
         return;
     }
     menu_closed = true;
+    post_done = false;
+    post_pass.reset();
+    for (auto it = steps.begin(); it != steps.end(); ++it)
+    {
+        if (it->kind == Step::Kind::SWORD_GFX)
+        {
+            // LoadMagicSwordGfx: a flush, and with a sword its graphics and another flush
+            it->frames = state && state->equipped[GameState::SWORD] ? 2 : 1;
+            if (post_use && item_use)
+            {
+                steps.insert(it + 1, {Step::Kind::ITEM_POST_USE, 0});
+            }
+            break;
+        }
+    }
     masked = Joypad{};
     masked.a = masked.b = masked.c = masked.start = true;
 }

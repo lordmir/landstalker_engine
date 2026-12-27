@@ -7,6 +7,7 @@ name: "Room 593 with the mayor awake: nothing changes"
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 593
 player: {x: 312, y: 328, z: 0, facing: NE}
+cutscenes: false  # its slot 2 starts Cutscene028 (the mayor's hut's dialogue) on frame 0, which the model doesn't run
 frames: 4
 input:
   - {frames: 4, buttons: []}

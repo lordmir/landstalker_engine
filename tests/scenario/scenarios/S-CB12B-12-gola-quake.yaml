@@ -1,0 +1,63 @@
+# CB12B: Gola's tail quake as a set piece (the tile swaps, ScreenShake and the stun, then the dive and
+# the breath in the player's face), the engine's alone. As S-CB12B-11 (the player stands still), until
+# at the top again on the north edge (X 496, Y 352) she chooses the quake (state $21, frame 752). Her
+# count's 1 (frame 753): the thud ($6E) and j_DoTileSwap 8, the tail raised (the room's tile swap 0:
+# the map changes, not the heightmap). Her count's $10 (frame 768): the player on the floor and not
+# hurt, so PlaybackInput 8 (the stun, playback.word 129), the thud and j_DoTileSwap $10 (tile swap 1,
+# the tail down, shown with the shake's first frame), then ScreenShake inside her tick: 128 frames
+# (768-895) shown frozen, shake.offset 9, 0, 9, 0... to 2, 0; g_RNG's 128 VBlanks counted once (46367
+# throughout). Frame 896 is the rest of frame 768; her count's $11 (frame 897): the stun landed, so
+# she dives beside the player (state $26: X 496, Y 400, Z 209 down to 95) and breathes fire in his
+# face (state $22, frame 954, $71; the pulse from 955), burning him on frame 960 ($1400 from slot 3).
+# The same in every release.
+id: S-CB12B-12-gola-quake
+name: Gola's tail quake swaps the tail tiles, shakes the screen for 128 frozen frames, stuns the player and she dives to breathe
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 112
+seed: 1
+player: {x: 464, y: 456, z: 64, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+model: false
+frames: 970
+input:
+  - {frames: 970, buttons: []}
+watch: {boss: true}
+expect:
+  - {field: frames, equals: 970}
+  - {field: slot2.ai_state, from: 751, values: [0x10, 0x21]}
+  - {field: slot2.cy, from: 752, equals: 352}
+  - {field: tile_swaps, from: 0, to: 752, equals: ""}
+  - {field: sounds, from: 753, equals: "$6E"}
+  - {field: tile_swaps, from: 753, values: ["0", ""]}
+  - {field: map_hash, from: 752, values: [1266558216, 2984463597]}
+  - {field: heightmap_hash, from: 752, to: 969, equals: 992204865}
+  - {field: slot2.ai_counter, from: 767, values: [15, 16]}
+  - {field: playback.word, from: 767, values: [0, 129]}
+  - {field: playback.word, from: 768, to: 896, equals: 129}
+  - {field: playback.word, from: 897, values: [128, 127]}
+  - {field: sounds, from: 768, equals: "$6E"}
+  - {field: tile_swaps, from: 768, values: ["1", ""]}
+  - {field: tile_swaps, from: 769, to: 969, equals: ""}
+  - {field: map_hash, from: 767, values: [2984463597, 4159382833]}
+  - {field: shake, from: 767, values: [0, 1]}
+  - {field: shake, from: 768, to: 895, equals: 1}
+  - {field: shake, from: 896, to: 969, equals: 0}
+  - {field: shake.offset, from: 768, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0]}
+  - {field: shake.offset, from: 896, equals: 0}
+  - {field: rng, from: 768, to: 895, equals: 46367}
+  - {field: rng, from: 896, equals: 46368}
+  - {field: slot2.ai_counter, from: 768, to: 896, equals: 16}
+  - {field: controls, from: 768, to: 959, equals: 0}
+  - {field: slot2.ai_state, from: 896, values: [0x21, 0x26]}
+  - {field: slot2.cx, from: 897, equals: 496}
+  - {field: slot2.cy, from: 897, equals: 400}
+  - {field: slot2.z, from: 897, values: [209, 207]}
+  - {field: slot2.z, from: 953, values: [97, 95]}
+  - {field: slot2.ai_state, from: 954, equals: 0x22}
+  - {field: sounds, from: 954, equals: "$71"}
+  - {field: cram.0, from: 954, values: [0, 14, 0, 0, 14]}
+  - {field: hit_taken, from: 0, to: 420, equals: none}
+  - {field: hit_taken, from: 421, equals: 5120/3}
+  - {field: hit_taken, from: 422, to: 959, equals: none}
+  - {field: hit_taken, from: 960, equals: 5120/3}

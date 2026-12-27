@@ -31,7 +31,7 @@ unsigned int VirtualPad::TakeButtons()
 
 void VirtualPad::PushCommand(int command)
 {
-    if (command < static_cast<int>(Command::PREVIOUS_ROOM) || command > static_cast<int>(Command::NEXT_ROOM) ||
+    if (command < static_cast<int>(Command::PREVIOUS_ROOM) || command > static_cast<int>(Command::DEBUG_MENU) ||
         commands.size() >= MAX_COMMANDS)
     {
         return;

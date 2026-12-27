@@ -1,0 +1,26 @@
+# A hold outlives the script that played it: Room108's Mercator twin (slot 5, b425: PlaybackInput
+# 38, Pause 12, StartLoCutscene 173, ...). Frame 0's tick starts sequence 38 (W $0609: down-left for
+# 9 frames), played from frame 1; the fetch on frame 9 loads the hold (W $00FE). The script stops at
+# StartLoCutscene on frame 12, which the scenario's engine doesn't run (cutscenes: false, as the model); nothing releases the hold (the
+# softlock guard is off in the tests: in play it releases it there).
+id: S-PB4
+name: A played sequence's hold outlives its script
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 108
+player: {x: 264, y: 296, z: 0, facing: SE}
+cutscenes: false  # Room108's lock owner reaches Cutscene173 (CSA_00AD), which the model doesn't run
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+expect:
+  - {field: slot5.script, from: 0, to: 199, equals: 425}
+  - {field: playback.word, from: 0, values: [0x0609, 0x0608, 0x0607, 0x0606, 0x0605, 0x0604, 0x0603, 0x0602, 0x0601]}
+  - {field: playback.word, from: 9, to: 199, equals: 0x00FE}
+  - {field: controls, from: 0, values: [0]}
+  - {field: controls, from: 1, to: 9, equals: 6}
+  - {field: controls, from: 10, to: 199, equals: 0}
+  - {field: player.cy, from: 0, values: [296, 298, 300]}
+  - {field: player.cy, from: 9, to: 199, equals: 314}
+  - {field: player.facing, from: 1, to: 199, equals: 128}
+  - {field: slot5.stop, from: 0, to: 11, equals: none}
+  - {field: slot5.stop, from: 12, to: 199, equals: unsupported}

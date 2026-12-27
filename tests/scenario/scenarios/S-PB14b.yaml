@@ -1,0 +1,23 @@
+# The jump latch under a played B, with S-PB14a: the same, but the script locks first: [Pause 37,
+# LockPlayerInput, Pause 3, PlaybackInput 19, Pause 0]. The lock (frames 38-40: controls 0) lets B go,
+# so sequence 19's B on frame 41 is a new press: the player jumps (landing on 65).
+id: S-PB14b
+name: A played B after a lock jumps
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [{Pause: {Ticks: 37}}, LockPlayerInput, {Pause: {Ticks: 3}}, {PlaybackInput: {InputScript: 19}}, {Pause: {Ticks: 0}}]
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 120
+input:
+  - {frames: 120, buttons: [b]}
+expect:
+  - {field: playback.word, from: 36, values: [0, 0x00FE, 0x00FE, 0x00FE, 0x1001, 0x0941]}
+  - {field: controls, from: 0, to: 37, equals: 16}
+  - {field: controls, from: 38, to: 40, equals: 0}
+  - {field: controls, from: 41, values: [16, 9]}
+  - {field: controls, from: 42, to: 105, equals: 9}
+  - {field: sounds, from: 0, values: [jump]}
+  - {field: sounds, from: 41, values: [jump]}
+  - {field: sounds, from: 65, values: [land]}
+  - {field: player.action, from: 41, values: [32, 33]}

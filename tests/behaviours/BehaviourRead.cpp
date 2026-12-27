@@ -596,9 +596,10 @@ namespace
         CHECK_MSG(renamed->GetBehaviours() && renamed->GetBehaviours()->program.GetDisplayName(5).rfind("Renamed ", 0) == 0,
                   "a renamed script is taken (" + renamed->GetBehavioursError() + ")");
         // The engine's own changes: a shorter enemy table, a different stagger
-        const auto changed = ArchiveOverlay::Open(zip, {{"entities/enemy_ai.yaml", std::string("types: [4, 200]\n")},
+        const auto changed = ArchiveOverlay::Open(zip, {{"entities/enemy_ai.yaml", std::string("types: [4, 200]\nroutines: [Orc1, Gola]\n")},
                                                        {"entities/spawn_rules.yaml", Replace(spawn, "step: 3", "step: 8")}});
         CHECK_MSG(changed->GetBehaviours() && changed->GetBehaviours()->enemy_ai_types == std::vector<uint8_t>({4, 200}) &&
+                      changed->GetBehaviours()->enemy_ai_routines == std::vector<std::string>({"Orc1", "Gola"}) &&
                       changed->GetBehaviours()->spawn.stagger_step == 8,
                   "changed enemy AI types and stagger are taken (" + changed->GetBehavioursError() + ")");
     }

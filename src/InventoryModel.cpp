@@ -122,6 +122,7 @@ void InventoryModel::Open(const MenuState& state)
     dpad_pressed = vertical_pressed = horizontal_pressed = 0;
     used_item.reset();
     message_done = false;
+    post_use = item_used = false;
 }
 
 void InventoryModel::SetUseGrid(int new_columns, int new_rows)
@@ -160,6 +161,32 @@ void InventoryModel::FinishMessage()
     {
         message_done = true;
     }
+}
+
+void InventoryModel::FinishExtraText(bool exit_held)
+{
+    if (phase != Phase::EXTRA_TEXT)
+    {
+        return;
+    }
+    if (exit_held)
+    {
+        // _useItem: d1 non-zero, straight to _closeMenu
+        Close();
+        return;
+    }
+    phase = Phase::USE;
+}
+
+void InventoryModel::FinishUse(bool armed)
+{
+    if (phase != Phase::USE)
+    {
+        return;
+    }
+    item_used = true;
+    post_use = armed;
+    Close();
 }
 
 bool InventoryModel::IsCursorShown() const
@@ -223,6 +250,8 @@ void InventoryModel::StepFade()
         }
     }
     done.used_item = used_item;
+    done.post_use = post_use;
+    done.item_used = item_used;
     result = done;
 }
 
@@ -329,11 +358,16 @@ std::vector<int> InventoryModel::Tick(const Joypad& pad)
         return sounds;
     case Phase::MESSAGE:
         // The message prints and waits for its prompt, then the buttons are let go
-        // (ItemMenuSelect's WaitMenuButtonsRelease), then the menu closes (_useItem, _closeMenu)
+        // (ItemMenuSelect's WaitMenuButtonsRelease), then the item's extra text (if it has one) and
+        // its handler (_useItem's UseItem), then the menu closes (_closeMenu)
         if (message_done && !WaitingForRelease(pad))
         {
-            Close();
+            phase = Phase::EXTRA_TEXT;
         }
+        return sounds;
+    case Phase::EXTRA_TEXT:
+    case Phase::USE:
+        // The menu's owner runs them (InventoryMenu, ItemUseMenu)
         return sounds;
     case Phase::GRID:
         break;

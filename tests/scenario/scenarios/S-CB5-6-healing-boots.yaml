@@ -1,0 +1,25 @@
+# CB5: the Healing Boots (item 7 worn, NOHEAL clear): _chkHealBoots (combat.asm:992-1008) counts
+# g_StepCounter on walking ticks, and as it wraps to 0 AddHealth($100), capped at the maximum.
+# Room001, health $200 of $3FF, the count $FD. Standing (frames 0-4) counts nothing; walking from
+# frame 5: $FE, $FF, then 0 on frame 7: $300. Both sides.
+id: S-CB5-6-healing-boots
+name: The Healing Boots give a heart every 256 steps walked
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+player: {x: 392, y: 392, z: 32, facing: SW}
+health: 0x200
+max_health: 0x3FF
+equip: {boots: 7}
+status_counts: {boots_steps: 0xFD}
+watch:
+  status: true
+frames: 20
+input:
+  - {frames: 5, buttons: []}
+  - {frames: 15, buttons: [down, left]}
+expect:
+  - {field: status.boots_steps, from: 0, to: 4, equals: 0xFD}
+  - {field: status.boots_steps, from: 5, values: [0xFE, 0xFF, 0, 1]}
+  - {field: health, from: 0, to: 6, equals: 0x200}
+  - {field: health, from: 7, to: 19, equals: 0x300}

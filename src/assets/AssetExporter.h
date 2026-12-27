@@ -87,6 +87,12 @@ private:
     void ExportRoomEffects(const FileSink& sink) const;
     // rooms/room_actions.yaml (ScriptData::GetRoomActionsYaml)
     void ExportRoomActions(const FileSink& sink) const;
+    // items/use/ItemNNN.yaml and items/item_use.yaml (ScriptData::GetItemUseYaml)
+    void ExportItemUse(const FileSink& sink) const;
+    // cutscenes/CutsceneNNN.yaml and cutscenes/helpers.yaml (ScriptData::GetCutsceneData)
+    void ExportCutscenes(const FileSink& sink) const;
+    // dialogue/*.yaml and (FR, DE) strings/item_articles.yaml (ScriptData::GetDialogueYaml)
+    void ExportDialogue(const FileSink& sink) const;
     // rooms/view_masks.yaml: the blocks a view bigger than the game's screen leaves out, not the
     // game's data: liblandstalker's list for the game's rooms (ViewMasks::ForGame)
     void ExportViewMasks(const FileSink& sink) const;
@@ -115,6 +121,9 @@ private:
     // entities/physics.yaml: how the game's collision and gravity code works, which it keeps as its
     // code's operands, a table in its code and build-time code variants (SpriteData::GetPhysicsRulesYaml)
     void ExportPhysicsRules(const FileSink& sink) const;
+    // entities/input_playback.yaml: the input playback table's sequences, and what the game's code
+    // plays from it and tests of it (SpriteData::GetInputPlaybackYaml)
+    void ExportInputPlayback(const FileSink& sink) const;
     // sound/room_music.yaml: the sound command LoadRoomMusic plays for each room music index, and
     // the track during which warp pads play the tree warp, which the game keeps as a table in its
     // code and an operand (RoomData::GetRoomMusicYaml)
@@ -140,6 +149,22 @@ private:
     // entities/enemy_ai.yaml: the entity types with enemy AI, which the game keeps as a table in its
     // code (SpriteData::GetEnemyAiTypesYaml)
     void ExportEnemyAiTypes(const FileSink& sink) const;
+    // entities/enemy_ai/<Module>.yaml and .lua (API 10): the ported enemy AI's values, read from the
+    // code by liblandstalker's templates, and its canonical Lua bodies
+    void ExportEnemyAiBodies(const FileSink& sink) const;
+    // entities/combat.yaml: the combat values the game keeps in its code (SpriteData::GetCombatRulesYaml)
+    void ExportCombatRules(const FileSink& sink) const;
+    // entities/friday.yaml: Friday's overlay animation (SpriteData::GetFridayRulesYaml)
+    void ExportFridayRules(const FileSink& sink) const;
+    // entities/player_actions.yaml: what the player's action button routines keep in their code
+    // (SpriteData::GetPlayerActionRulesYaml)
+    void ExportPlayerActionRules(const FileSink& sink) const;
+    // state/debug_menu.yaml: the debug menu's strings, lists and buttons (SpriteData::GetDebugMenuYaml)
+    void ExportDebugMenu(const FileSink& sink) const;
+    // graphics/effects/sword/ and graphics/effects/status/: the charged swords' and coin fall's
+    // tiles (GraphicsData::GetSwordEffects) and the ailments' icon frames (GetStatusEffects), each
+    // a bitmap and its layout
+    void ExportEffectGraphics(const FileSink& sink) const;
     // entities/behaviour_rules.yaml: what the behaviour commands' handlers keep as their code's
     // operands, the switch's sound (SpriteData::GetBehaviourCodeRulesYaml)
     void ExportBehaviourCodeRules(const FileSink& sink) const;

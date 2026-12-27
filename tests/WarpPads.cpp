@@ -2,6 +2,7 @@
 // takes, their steps and sounds; and the effects PlayEffect shows on their own, which stop the game
 // (its physics too) while the frame counter and the random numbers go on. Needs no ROM or archive.
 #include "Check.h"
+#include "PlaybackFixture.h"
 #include "RoomSession.h"
 #include "SoundIds.h"
 
@@ -65,6 +66,7 @@ namespace
         stats.attack = 4;
         (*types)[CRATE_TYPE] = EntityType{"Crate", CRATE_SPRITE, {}, {}, 0, {}, stats};
         auto rules = std::make_shared<EntitySpawnRules>();
+        rules->enemy_stats = {0xFF, 7, 0x7F, 8}; // combat.yaml's enemy_stats: GetEnemyStats' decode
         rules->first_item_type = 0xC0;
         auto sheet = std::make_shared<SpriteSheet>();
         sheet->frame_width = sheet->frame_height = 16;
@@ -90,7 +92,7 @@ namespace
         RoomSession session([&](uint16_t destination) {
             CHECK_EQ(destination, DESTINATION);
             return MakeRoom(destination, music == TREE_TRACK ? OTHER_TRACK : TREE_TRACK, !nole_warp_pad);
-        }, MakePhysics(), MUSIC);
+        }, MakePhysics(), MakeInputPlayback(), MUSIC);
         session.Enter(MakeRoom(index, music, nole_warp_pad), EntityPosition{16, 16});
         Joypad pad;
         pad.right = true;
@@ -148,7 +150,7 @@ namespace
     // numbers go on. Then the game goes on where it was.
     void CheckPlayEffect(Id id, int frames)
     {
-        RoomSession session([](uint16_t destination) { return MakeRoom(destination, OTHER_TRACK); }, MakePhysics(), MUSIC,
+        RoomSession session([](uint16_t destination) { return MakeRoom(destination, OTHER_TRACK); }, MakePhysics(), MakeInputPlayback(), MUSIC,
             MakeEntityData());
         RoomGraphics room = MakeRoom(100, OTHER_TRACK);
         RoomEntity crate;

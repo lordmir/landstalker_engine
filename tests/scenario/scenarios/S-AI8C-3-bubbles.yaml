@@ -1,0 +1,52 @@
+# CB8C, the enemy AI's Bubbles: Room004's Bubble1s (type 60, slots 1-4) and Bubble2s (type 61, slots
+# 5 and 6) run the game's EnemyAI_Bubble1 and EnemyAI_Bubble2 (code/gamelogic/ai/enemies/), and two
+# injected bubbles Bubble3's (type 62, SPR_BUBBLE3, slot 9; type 130, SPR_BUBBLE5, slot 10: the
+# table gives Bubble4-6 Bubble3's routine), on both sides: the engine's Lua bodies (entities/
+# enemy_ai/Bubble1.lua, Bubble2.lua and Bubble3.lua with their values) and the model's 68000 run of
+# the release's own AI bank. Idle (AIState 0) with its script stopped (the BehavParam word 0: its
+# BehavParam and BehavCmd), each bubble rolls random(1000)'s low byte each frame: below move_below
+# (1) it moves (Bubble1: script 32, BHVS_RANDOM_STEP; slot 1 on frame 38), below wobble_below (2) it
+# wobbles (AIState $10: the count from 0, its action the wobble's pose $300, $400 each 4 counts;
+# slot 2 from 68), which ends at the count's $40 (frame 132: its action 0, its PrevAction $FFFF, idle
+# again). A Bubble2 hops instead (random(100) at least its split: script 34, BHVS_HOP_CHASE, slot 5
+# on frame 95), its pose the rise's $100 and the fall's $200 by its airborne bits. A Bubble3 hops
+# without the idle roll while the player is in its detection box (slots 9 and 10 from frame 0: 34 or
+# the brief 33). Slot 10 lands on the player on frame 100 (its touch: 1792, the code $80). The
+# player's health is the most (99 hearts) so that no hit kills (the collapse's end isn't modelled).
+# Every frame's slots, hits and sounds must agree; the same in every release.
+id: S-AI8C-3-bubbles
+name: Room004's bubbles move, wobble and hop, and two Bubble3s hop at the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 4
+entities:
+  - {inject: {type: 62, x: 360, y: 440, z: 32, facing: NE, speed: 1, behaviour: 0, flags: {hostile: true, no_pickup: true}}}
+  - {inject: {type: 130, x: 470, y: 400, z: 32, facing: SW, speed: 1, behaviour: 0, flags: {hostile: true, no_pickup: true}}}
+player: {x: 416, y: 416, z: 32, facing: NE}
+max_health: 0x6300
+health: 0x6300
+frames: 200
+input:
+  - {frames: 100, buttons: []}
+  - {frames: 30, buttons: [up]}
+  - {frames: 60, buttons: []}
+  - {frames: 10, buttons: [down]}
+expect:
+  - {field: slot1.script, from: 37, values: [0, 32]}
+  - {field: slot1.action, from: 37, values: [0, 1]}
+  - {field: slot2.ai_state, from: 67, values: [0, 0x10]}
+  - {field: slot2.action, from: 68, values: [0, 0x300, 0x300, 0x300, 0x400]}
+  - {field: slot2.phase, from: 68, values: [0, 1, 2]}
+  - {field: slot2.animation, from: 68, values: [0, 2]}
+  - {field: slot2.ai_state, from: 131, values: [0x10, 0]}
+  - {field: slot2.action, from: 131, values: [0x400, 0]}
+  - {field: slot2.phase, from: 131, values: [63, 64]}
+  - {field: slot5.script, from: 94, values: [0, 34]}
+  - {field: slot5.action, from: 95, values: [2, 0x100]}
+  - {field: slot5.action, from: 107, values: [0x100, 0x200]}
+  - {field: slot9.script, from: 0, values: [34]}
+  - {field: slot9.script, from: 31, values: [34, 33]}
+  - {field: slot9.action, from: 0, values: [1, 0x100]}
+  - {field: slot10.script, from: 0, values: [33]}
+  - {field: slot10.script, from: 31, values: [33, 34]}
+  - {field: hit_taken, from: 99, values: [none, 1792/10, none]}
+  - {field: health, from: 99, values: [25344, 23391]}

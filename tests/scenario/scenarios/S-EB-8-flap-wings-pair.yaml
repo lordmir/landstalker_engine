@@ -1,0 +1,34 @@
+# EB fix-up (review F-A): ZakFlapWings runs on the pair's first (a5), not on the cutscene's self.
+# S-EB-2's edited helper (each second flap, sound $78), with Cutscene178's pair moved (edits:) from
+# self (Zak, slot 1, and Lara) to two injected entities, slots 3 and 4 (index 2): the flight moves
+# them, and the helper's flaps (AnimationIndex $14, AnimPhase, AnimationFrame1, the beat) are slot 3's,
+# while Zak, whose script started the cutscene, keeps his pose. The engine's alone.
+id: S-EB-8-flap-wings-pair
+name: Cutscene 178's wing flaps are the pair's first's
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 35
+model: false
+edits:
+  - {file: cutscenes/helpers.yaml, replace: "sound: 0x77", with: "sound: 0x78"}
+  - {file: cutscenes/helpers.yaml, replace: "{local: d0, and: 0x03}", with: "{local: d0, and: 0x01}"}
+  - {file: cutscenes/Cutscene178.yaml, replace: "pair: self", with: "pair: 2"}
+entities:
+  - {inject: {type: 22, x: 456, y: 536, z: 192, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 472, y: 536, z: 192, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 488, y: 520, z: 192, facing: NE}
+frames: 240
+input:
+  - {frames: 240, buttons: []}
+watch: {cutscene: true, faint: true}
+expect:
+  - {field: frames, equals: 240}
+  - {field: cutscene, from: 12, to: 232, equals: 178}
+  - {field: slot3.phase, from: 13, values: [0, 1, 2, 3, 4, 5]}
+  - {field: slot3.frame, from: 13, values: [0, 0, 1, 1, 2, 2, 3]}
+  - {field: slot3.animation, from: 14, to: 239, equals: 5}
+  - {field: action_sound, from: 13, values: [-1, -1, 120, -1, 120, -1, 120]}
+  - {field: slot3.z, from: 13, values: [192, 193, 194]}
+  - {field: slot1.animation, from: 0, to: 239, equals: 3}
+  - {field: slot1.frame, from: 0, to: 239, equals: 0}
+  - {field: slot1.phase, from: 0, to: 239, equals: 0}
+  - {field: slot1.z, from: 0, to: 239, equals: 192}

@@ -20,15 +20,15 @@ namespace world
             {"sub_y", Field::SUB_Y, Kind::INT, P, E, false, 0},
             {"fine_x", Field::FINE_X, Kind::INT, P, E, false, 0},
             {"fine_y", Field::FINE_Y, Kind::INT, P, E, false, 0},
-            {"z", Field::Z, Kind::INT, P, E, false, 0},
+            {"z", Field::Z, Kind::INT, P, E, false, 0, false, true, 0xFFFF},
             {"z_low", Field::Z_LOW, Kind::INT, P, E, false, 0},
             {"floor", Field::FLOOR, Kind::INT, P, E, false, 0},
             {"on_floor", Field::ON_FLOOR, Kind::BOOL, P, E, false, 0},
             {"facing", Field::FACING, Kind::FACING, P, E, false, 0, false, true},
-            {"action", Field::ACTION, Kind::INT, P, E, false, 0},
-            {"previous_action", Field::PREVIOUS_ACTION, Kind::INT, P, E, false, PREV_ACTION},
+            {"action", Field::ACTION, Kind::INT, P, E, false, 0, false, true, 0xFFFF},
+            {"previous_action", Field::PREVIOUS_ACTION, Kind::INT, P, E, false, PREV_ACTION, false, true, 0xFFFF},
             {"fall_jump_rate", Field::FALL_JUMP_RATE, Kind::INT, P, N, false, 0},
-            {"hurt_timer", Field::HURT_TIMER, Kind::INT, P, N, false, PLAYER_STATUS},
+            {"hurt_timer", Field::HURT_TIMER, Kind::INT, P, N, false, PLAYER_STATUS, false, true},
             {"special_animation", Field::SPECIAL_ANIMATION, Kind::INT, P, N, false, PLAYER_STATUS},
             {"standing_on", Field::STANDING_ON, Kind::BODY, P, E, false, 0},
             {"hostile", Field::HOSTILE, Kind::BOOL, N, E, false, 0, false, true},
@@ -40,7 +40,7 @@ namespace world
             {"hitbox_z_end_low", Field::HITBOX_Z_END_LOW, Kind::INT, N, E, false, 0},
             {"chest_opened", Field::CHEST_OPENED, Kind::BOOL, N, E, false, CHEST_INDEX},
             {"not_solid", Field::NOT_SOLID, Kind::BOOL, N, E, true, 0},
-            {"walk_backwards", Field::WALK_BACKWARDS, Kind::BOOL, P, N, true, 0},
+            {"walk_backwards", Field::WALK_BACKWARDS, Kind::BOOL, P, E, true, 0},
             {"type", Field::TYPE, Kind::INT, N, E, false, 0, true},
             {"speed", Field::SPEED, Kind::INT, P, E, false, LUA_STATE, true, true},
             {"size", Field::SIZE, Kind::INT, P, E, false, LUA_STATE, true},
@@ -51,12 +51,34 @@ namespace world
             {"liftable", Field::LIFTABLE, Kind::BOOL, N, E, false, LUA_STATE, true, true},
             {"no_rotate", Field::NO_ROTATE, Kind::BOOL, N, E, false, LUA_STATE, true, true},
             {"frictionless", Field::FRICTIONLESS, Kind::BOOL, N, E, false, LUA_STATE, true, true},
-            {"no_draw", Field::NO_DRAW, Kind::BOOL, N, E, false, LUA_STATE, true, true},
+            {"no_draw", Field::NO_DRAW, Kind::BOOL, P, E, false, LUA_STATE, true, true},
+            {"ai_state", Field::AI_STATE, Kind::INT, P, E, false, ENEMY_AI, true, true},
+            {"ai_counter", Field::AI_COUNTER, Kind::INT, N, E, false, ENEMY_AI, true, true},
+            {"anim_phase", Field::ANIM_PHASE, Kind::INT, P, E, false, ENEMY_AI, true, true},
+            {"hurt", Field::HURT, Kind::BOOL, P, E, false, ENEMY_AI, true, true},
+            {"centre_x", Field::CENTRE_X, Kind::INT, P, E, false, ENEMY_AI, true, false, 0xFFFF},
+            {"centre_y", Field::CENTRE_Y, Kind::INT, P, E, false, ENEMY_AI, true, false, 0xFFFF},
+            {"behaviour_param", Field::BEHAVIOUR_PARAM, Kind::INT, N, E, false, ENEMY_AI, true},
+            {"invulnerable", Field::INVULNERABLE, Kind::BOOL, N, E, false, ENEMY_AI, true, true},
+            {"behaviour_command", Field::BEHAVIOUR_COMMAND, Kind::INT, N, E, false, ENEMY_AI, true},
+            {"z_end", Field::Z_END, Kind::INT, P, E, false, ENEMY_AI, true, true, 0xFFFF},
+            {"alt_anim_bank", Field::ALT_ANIM_BANK, Kind::BOOL, N, E, false, ENEMY_AI, true, true},
+            {"frame_dirty", Field::FRAME_DIRTY, Kind::BOOL, N, E, false, ENEMY_AI, true},
+            // (API 14, CB12A)
+            {"animation", Field::ANIMATION, Kind::INT, N, E, false, ENEMY_AI, true, true, 0xFFFF},
+            {"animation_frame", Field::ANIMATION_FRAME, Kind::INT, N, E, false, ENEMY_AI, true, true, 0xFFFF},
+            {"anim_ctrl", Field::ANIM_CTRL, Kind::INT, N, E, false, ENEMY_AI, true, true},
+            {"fall_rate", Field::FALL_RATE, Kind::INT, N, E, false, ENEMY_AI, true, true},
+            {"repeat_word", Field::REPEAT_WORD, Kind::INT, N, E, false, ENEMY_AI, true, true, 0xFFFF},
+            {"layout_dirty", Field::LAYOUT_DIRTY, Kind::BOOL, N, E, false, ENEMY_AI, true, true},
+            // (API 14, CB12B)
+            {"tile_source", Field::TILE_SOURCE, Kind::INT, N, E, false, ENEMY_AI, true, true, 0xFFFF},
+            {"hflip", Field::HFLIP, Kind::BOOL, N, E, false, ENEMY_AI, true, true},
         }};
 
-        constexpr std::array<std::string_view, 9> FEATURES = {
+        constexpr std::array<std::string_view, 11> FEATURES = {
             "game_state", "health", "chest_index", "previous_action", "player_status", "playback", "attack_bits",
-            "memory", "lua_state"};
+            "memory", "lua_state", "damage_bit", "enemy_ai"};
 
         constexpr bool InOrder()
         {

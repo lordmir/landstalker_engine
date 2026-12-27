@@ -206,7 +206,7 @@ namespace rom_oracle
             Expect(a.clear_game_data,
                    "33fc ???? 00ff 543e 33fc ???? 00ff 547e 33fc 0100 00ff 547c 4279 00ff 1bf0 4279 00ff 0fde 4279 00ff 0fe0 "
                    "4279 00ff 0fe2 41f9 00ff 1080 3e3c 003f 4218 51cf fffc 33fc ???? 00ff 1204 13fc 00?? 00ff 5400 "
-                   "13fc 00?? 00ff 5401 13fc 00?? 00ff 5439 33fc ???? 00ff 5412 33fc 00fe 00ff 12de 4e75",
+                   "13fc 00?? 00ff 5401 13fc 00?? 00ff 5439 33fc ???? 00ff 5412 33fc ???? 00ff 12de 4e75",
                    "ClearGameData");
             v.new_game.health = W(a.clear_game_data + 2);
             v.new_game.max_health = W(a.clear_game_data + 10);
@@ -214,6 +214,8 @@ namespace rom_oracle
             v.new_game.location.position.x = B(a.clear_game_data + 75);
             v.new_game.location.position.y = B(a.clear_game_data + 83);
             v.new_game.location.position.z = W(a.clear_game_data + 98);
+            // move.w #$00FE,(g_ControllerPlayback).l: the lock (else 0, no playback)
+            v.new_game.controls_locked = W(a.clear_game_data + 106) == 0x00FE;
             // InitLoadGameState (mapload.asm), before every slot loads: move.b #n,(Player_SubX).l and
             // SubY, then move.w #$0000,(Player_AnimCtrl).l; rts. ClearGameData doesn't write them.
             Expect(a.init_load_game_sub, "13fc 00?? 00ff 5402 13fc 00?? 00ff 5403 33fc 0000 00ff 540a 4e75", "InitLoadGameState");
@@ -221,6 +223,9 @@ namespace rom_oracle
             v.new_game.location.position.sub_y = B(a.init_load_game_sub + 11);
             // No code sets the facing: the blank save slot's RotationAndSize, 0 (data, not code)
             v.new_game.location.position.facing = Facing::NORTH_EAST;
+            // The intro's end: the archive names CSA_0112 and CSA_0113 and reads the rest from their
+            // steps (cutscenes/); the oracle reads their code
+            v.new_game.intro_end.cutscenes = {0x112, 0x113};
             // CSA_0112: move.b #item,d0; jsr j_CheckAndConsumeItem
             Expect(a.csa_0112_consume, "103c 00?? 4eb9 ???? ????", "CSA_0112");
             v.new_game.intro_end.consume_item = B(a.csa_0112_consume + 3);

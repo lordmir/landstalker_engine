@@ -1,0 +1,55 @@
+# CB9: Room012's gate opened with the sword, by the room's own enemies (S-CB7-2 put Mummy 1s in the
+# mushrooms' place while Mushroom1 had no body). The four are moved round the player (entities:,
+# their types and flags the room's): its two Orc 1s (slots 4 and 5, standing, Behaviour000) NE of
+# them, its two Mushroom 1s (type 54, slots 6 and 7, their own behaviour) SW. The maximum health is
+# $6000: one hit kills. A on frame 2 (facing NE) kills both Orcs (frames 6 and 7, $66 each, as
+# S-CB7-2). A buried Mushroom 1 stands as height 1 (its ZEnd its Z, 16) and HandleAttack's Z test
+# (d6 >= ZEnd) misses it; the player in its box ahead ($50) wakes it: slot 7 on frame 9 (AIState
+# $20, the rise: ZEnd 47 from frame 10), it chases from frame 26. Down on frame 28 turns the
+# player SW; A every 10 frames from frame 30: the swing on 30 kills slot 7 on frame 34 ($66; it
+# drops nothing: $6A and off screen on frame 42). Slot 6 wakes on frame 54 (ZEnd 47 on 55) and
+# the swing on 50 strikes it on frame 56 ($66): the last live enemy gone, the same frame's
+# UpdateEntities finds condition 2 met: the gate (slot 3, Behaviour166) sets flag 87 and despawns
+# (x 127). The mushrooms don't reach the player (health $3FF throughout).
+# Both sides (M0: the model runs the ROM's :31, :33, :34 and the AI bank's EnemyAI_Mushroom1).
+id: S-CB9-5-room012-real-gate
+name: Room012's gate opens when its own enemies are killed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 12
+entities:
+  - {slot: 4, x: 360, y: 480, z: 16, behaviour: 0}
+  - {slot: 5, x: 376, y: 480, z: 16, behaviour: 0}
+  - {slot: 6, x: 360, y: 536, z: 16, facing: NE}
+  - {slot: 7, x: 376, y: 536, z: 16, facing: NE}
+player: {x: 368, y: 504, z: 16, facing: NE}
+max_health: 0x6000
+frames: 70
+input:
+  - {frames: 2, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 25, buttons: []}
+  - {frames: 1, buttons: [down]}
+  - {frames: 1, buttons: []}
+  - {frames: 40, buttons: [a], every: 10}
+watch: {sword: true, flags: [87]}
+expect:
+  - {field: frames, equals: 70}
+  - {field: slot4.health, from: 5, values: [1024, 0]}
+  - {field: slot5.health, from: 6, values: [1024, 0]}
+  - {field: sounds, from: 6, values: ["$66", "$66"]}
+  - {field: slot7.z_end, from: 0, to: 9, equals: 16}
+  - {field: slot7.ai_state, from: 8, values: [0x10, 0x20]}
+  - {field: slot7.z_end, from: 10, values: [47]}
+  - {field: slot7.ai_state, from: 25, values: [0x20, 0x10]}
+  - {field: slot7.health, from: 33, values: [768, 0]}
+  - {field: sounds, from: 34, values: ["$66"]}
+  - {field: sounds, from: 42, values: ["$6A"]}
+  - {field: slot7.x, from: 41, values: [23, 127]}
+  - {field: slot6.z_end, from: 0, to: 54, equals: 16}
+  - {field: slot6.ai_state, from: 53, values: [0x10, 0x20]}
+  - {field: slot6.health, from: 55, values: [768, 0]}
+  - {field: sounds, from: 56, values: ["$66"]}
+  - {field: flag.87, from: 0, to: 55, equals: 0}
+  - {field: flag.87, from: 56, to: 69, equals: 1}
+  - {field: slot3.x, from: 55, values: [30, 127]}
+  - {field: health, from: 0, to: 69, equals: 1023}

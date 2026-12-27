@@ -1,0 +1,20 @@
+# WaitForCondition 9 (PlayerRow30NoPlayback: the player's Y $30 and g_ControllerPlayback 0) in
+# Room592 (Massan), its first villager on B121 (WaitForCondition 9, LockPlayerInput, MoveNoClip 48,
+# ...: the Gumi rites' walk, which the room's own B121 entity runs once it is shown), the player on
+# row $30. The playback locked from the load (playback: lock): never met.
+id: S-PB20b
+name: A script waits for the player on a row, the playback locked
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+entities:
+  - {slot: 1, behaviour: 121}
+player: {x: 520, y: 776, z: 0, facing: NW, playback: lock}
+frames: 150
+input:
+  - {frames: 150, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 149, equals: 121}
+  - {field: player.cy, from: 0, to: 149, equals: 776}
+  - {field: playback.word, from: 0, to: 149, equals: 0x00FE}
+  - {field: slot1.offset, from: 0, to: 149, equals: 0}
+  - {field: slot1.stop, from: 0, to: 149, equals: none}

@@ -23,9 +23,20 @@
 //   room_spawn, then the flag tables; the spawn-time writes, refused elsewhere; a failure undone
 //   whole and not run again; the VM made as the first room spawns (with modules) or at the first
 //   lua: entry; the budgets (limits.hooks.room_spawn, one dispatch total for the load's Lua);
-// - a Lua write of an entity's facing marks its layout dirty (RF_LAYOUT_DIRTY).
+// - a Lua write of an entity's facing marks its layout dirty (RF_LAYOUT_DIRTY);
+// - API 4, the controller playback from a hook: the word, sequence, step and owner read during a
+//   door's walk; game.play_input(k) from the frame hook, played from the next frame's :26 (owner
+//   Lua); an index past the archive's raises; game.playback = $00FE locks with the offset kept;
+//   game.lock_player_input() plays the lock's sequence (uses.lock) and clears the player's action;
+//   the owner read is the last writer (Lua's, a behaviour's slot, a stop's); a failed call's writes
+//   are undone, lock_player_input's clear of the action too; as a room's entities spawn the owner
+//   is the last writer there (a room action's set: room; Lua: lua), and the word is written with
+//   the playback alone (no game state);
+// - the behaviours' RotatePlayer and LockPlayerInput as the frame hook reads the player's body
+//   after the entities: the facing turned; a tick undone as a loop puts the action back.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
+#include "../collision/PlaybackFixture.h"
 #include "../lua/LuaConditionBinding.h"
 
 #include "EngineWorld.h"
@@ -57,6 +68,7 @@ namespace
     using Stop = BehaviourState::Stop;
 
     constexpr uint16_t TYPE = 1;
+    constexpr uint8_t HOSTILE_HEALTH = 5; // TYPE's enemy stats' health
     constexpr uint8_t SPRITE = 1;
 
     // Command bytes (WaitForCondition's the game's, the others made up: bindings go by name)
@@ -67,6 +79,8 @@ namespace
         PLAY_SOUND = 0x02,
         WAIT = 0x36,
         NO_HANDLER = 0x37,
+        LOCK_INPUT = 0x38,
+        ROTATE = 0x39,
     };
     BehaviourProgram::Commands MakeCommands()
     {
@@ -76,14 +90,19 @@ namespace
         c[PLAY_SOUND] = BehaviourProgram::Command{"PlaySound", 2, 0};
         c[WAIT] = BehaviourProgram::Command{"WaitForCondition", 2, 0};
         c[NO_HANDLER] = BehaviourProgram::Command{"NoSuchCommand", 2, 0};
+        c[LOCK_INPUT] = BehaviourProgram::Command{"LockPlayerInput", 1, 0};
+        c[ROTATE] = BehaviourProgram::Command{"RotatePlayer", 2, 0};
         return c;
     }
 
     // Script n: WaitForCondition n, PlaySound $41 + n, Pause 0 (n < 100); LOOP_SCRIPT: WaitForCondition
-    // LOOP_ID, GoToInstruction 0; HALT: Pause 0; MISSING: NoSuchCommand 0, Pause 0
-    constexpr uint16_t SCRIPTS = 102;
+    // LOOP_ID, GoToInstruction 0; HALT: Pause 0; MISSING: NoSuchCommand 0, Pause 0; LOCK_LOOP:
+    // LockPlayerInput, GoToInstruction 0 (a loop in a tick); ROTATE_SE: RotatePlayer 1, Pause 0
+    constexpr uint16_t SCRIPTS = 104;
     constexpr uint16_t LOOP_SCRIPT = 100;
     constexpr uint16_t HALT = 101;
+    constexpr uint16_t LOCK_LOOP = 102;
+    constexpr uint16_t ROTATE_SE = 103;
     constexpr uint8_t LOOP_ID = 100;
     std::shared_ptr<BehaviourData> MakeBehaviours()
     {
@@ -99,6 +118,14 @@ namespace
             else if (n == HALT)
             {
                 s = {PAUSE, 0};
+            }
+            else if (n == LOCK_LOOP)
+            {
+                s = {LOCK_INPUT, GOTO, static_cast<uint8_t>(-1)};
+            }
+            else if (n == ROTATE_SE)
+            {
+                s = {ROTATE, 1, PAUSE, 0};
             }
             else
             {
@@ -155,7 +182,10 @@ namespace
     {
         auto types = std::make_shared<EntityTypes>();
         (*types)[TYPE] = EntityType{"Crate", SPRITE, {}, {}, 0, {}, {}};
+        // Its enemy stats, which entity.hostile = true loads (GetEnemyStats): health 5
+        (*types)[TYPE].enemy_stats = EntityType::EnemyStats{HOSTILE_HEALTH, 0, 0, 0, 0, 0};
         auto rules = std::make_shared<EntitySpawnRules>();
+        rules->enemy_stats = {0xFF, 7, 0x7F, 8}; // combat.yaml's enemy_stats: GetEnemyStats' decode
         rules->first_item_type = 0xC0;
         rules->item_sprite = SPRITE;
         rules->speeds = {0, 1, 2, 4, 8, 0, 0, 0};
@@ -249,12 +279,12 @@ namespace
         RoomSession session;
         explicit Session(RoomGraphics room, std::shared_ptr<GameState> state_in = MakeState(), bool scripts = true,
                          std::shared_ptr<const script::ScriptLibrary> library = nullptr, script::ScriptResources resources = {},
-                         std::shared_ptr<const RoomAct::RoomActionList> actions = nullptr)
+                         std::shared_ptr<const RoomAct::RoomActionList> actions = nullptr, EntityPosition player = PLAYER)
             : state(std::move(state_in)),
-              session([](uint16_t) { return MakeRoom(); }, MakePhysics(), RoomMusic{},
+              session([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{},
                       MakeEntityData(scripts, std::move(library), std::move(resources), std::move(actions)), state)
         {
-            session.Enter(std::move(room), PLAYER);
+            session.Enter(std::move(room), player);
         }
         const BehaviourState& State(std::size_t k) const { return session.GetBehaviours().GetEntities().at(k).state; }
         const SpriteBody& Body(std::size_t k) const { return session.GetBodies().at(k + 1); }
@@ -620,8 +650,9 @@ namespace
         CHECK(logs.empty());
     }
 
-    // entity.hostile written from Lua (T-HOSTILE): as MakeHostile, the body's interact flags and the
-    // entity's spawn record (InitInteractFlags); a call that fails puts both back
+    // entity.hostile written from Lua (T-HOSTILE): as MakeHostile, the body's interact flags, its
+    // enemy stats (CurrentHealth, not MaxHealth) and the entity's spawn record (InitInteractFlags); a
+    // call that fails puts them back
     void CheckHostile()
     {
         Reset();
@@ -632,12 +663,15 @@ namespace
             s.Tick();
             CHECK(s.State(1).stopped == Stop::FAULT);
             CHECK(!(s.Body(0).interact & SpriteBody::IF_HOSTILE));
+            CHECK_EQ(s.Body(0).health, 0);
             CHECK(!(s.session.GetBehaviours().GetEntities().at(0).spawn.interact & SpriteBody::IF_HOSTILE));
         }
         Session s(MakeRoomWith({HALT, 20}));
         s.Tick();
         CHECK(s.State(1).stopped == Stop::NONE);
         CHECK(s.Body(0).interact & SpriteBody::IF_HOSTILE);
+        CHECK_EQ(s.Body(0).health, HOSTILE_HEALTH << 8);
+        CHECK_EQ(s.Body(0).max_health, 0);
         CHECK(s.session.GetBehaviours().GetEntities().at(0).spawn.interact & SpriteBody::IF_HOSTILE);
     }
 
@@ -690,7 +724,7 @@ namespace
         reference::Story story;
         uint16_t rng = 0;
         std::vector<std::string> model_log;
-        reference::RamWorld ram(sprites, 1, flags, story, rng, model_log, world::GAME_STATE | world::MEMORY);
+        reference::RamWorld ram(sprites, 1, flags, story, rng, model_log, world::GAME_STATE | world::MEMORY | world::PLAYBACK | world::HEALTH);
         int compared = 0;
         for (const world::FieldInfo& info : world::Fields())
         {
@@ -927,11 +961,11 @@ namespace
         const auto library = MakeModuleLibrary(
             "events.on('room_spawn', function() kept = entity(1) log('spawn ' .. entity(0).x .. ' ' .. entity(0).y .. ' ' ..\n"
             "  entity(0).z .. ' ' .. tostring(entity(1).hidden) .. ' ' .. tostring(entity(2).parked) .. ' ' .. entity(3).facing ..\n"
-            "  ' ' .. game.playback) entity(4):end_list() end)\n"
+            "  ' ' .. game.playback .. ' ' .. game.playback_owner) entity(4):end_list() end)\n"
             "events.on('room_load', function() log('same ' .. tostring(kept == entity(1)) .. ' ' .. tostring(rawequal(kept, entity(1)))) end)\n"
             "return {}\n");
         Session s(SpawnRoom(), StateFrom(1), true, library, {}, actions);
-        CHECK(logs == std::vector<std::string>{"Lua: spawn 20 21 48 true x NW 510"});
+        CHECK(logs == std::vector<std::string>{"Lua: spawn 20 21 48 true x NW 510 lua"});
         const std::vector<SpawnRecord>& after = After(s);
         CHECK(after.size() == 5);
         if (after.size() == 5)
@@ -947,6 +981,7 @@ namespace
         CHECK_EQ(s.session.GetEntities().GetEntities().size(), 4u);
         CHECK(s.Body(0).cell_x == 20 && s.Body(0).cell_y == 21);
         CHECK_EQ(s.session.GetPlayer().GetPlaybackWord(), 0x01FE);
+        CHECK(s.session.GetPlayback().GetOwner().kind == ControllerPlayback::Owner::Kind::LUA);
         // The behaviour word is what its script starts with (the behaviours' reset takes the record's)
         CHECK(s.State(3).param == 0x05 && s.State(3).cmd == PAUSE);
         s.Tick();
@@ -974,6 +1009,8 @@ namespace
         CHECK_EQ(s.state->gold, 100);
         CHECK(!s.state->inventory.HasCarried(3));
         CHECK_EQ(s.session.GetPlayer().GetPlaybackWord(), 0);
+        // (Not written, so not owned by Lua: the undone write's owner undone too)
+        CHECK(s.session.GetPlayback().GetOwner().kind == ControllerPlayback::Owner::Kind::NONE);
         CHECK_EQ(ValueOf(s.state->transient.room_values, "lua.r"), int64_t{-1});
         // The chain went on past it (continue): the stock hide ran
         CHECK(s.session.GetEntities().GetEntities().at(1).hidden_by_flags);
@@ -1013,7 +1050,7 @@ namespace
             "  ok, e = pcall(function() player.facing = 'NE' end) log('facing ' .. tostring(ok) .. ' ' .. e)\n"
             "end)\n"
             "events.on('room_load', function() log('placed floor ' .. entity(0).floor) entity(0).x = 3 end)\n"
-            "events.on('frame', function() game.playback = 1 end)\n"
+            "events.on('frame', function() game.playback = 0 end)\n"
             "return {}\n");
         // (Each error raised costs 1000 instructions: room for the hook's seven)
         auto roomy = std::make_shared<script::ScriptLibrary>(*library);
@@ -1033,7 +1070,8 @@ namespace
         CHECK_EQ(CountLogs("Lua: placed floor 0"), 1u);
         CHECK_EQ(CountLogs("the room_load hook"), 1u);
         CHECK_EQ(CountLogs("entity.x is set only as the room's entities spawn (room_spawn, or a room action's lua:)"), 1u);
-        CHECK_EQ(CountLogs("game.playback is set only as the room's entities spawn"), 1u);
+        // (API 4: the playback word is written any time)
+        CHECK_EQ(CountLogs("game.playback"), 0u);
         CHECK(s.State(0).stopped == Stop::FAULT && s.State(1).stopped == Stop::FAULT);
         CHECK_EQ(CountLogs("entity.z is set only as the room's entities spawn"), 1u);
         CHECK_EQ(CountLogs("entity:end_list is set only as the room's entities spawn"), 1u);
@@ -1277,6 +1315,154 @@ namespace
     }
 }
 
+namespace
+{
+    void CheckPlaybackApi()
+    {
+        Reset();
+        const auto library = MakeModuleLibrary(
+            "n = 0\n"
+            "events.on('frame', function()\n"
+            "  n = n + 1\n"
+            "  if n == 1 then log(string.format('door %04X %s %d %s', game.playback, tostring(game.playback_sequence),\n"
+            "    game.playback_step, game.playback_owner)) end\n"
+            "  if n == 2 then game.play_input(10) log('seq ' .. game.playback_sequence .. ' ' .. game.playback_owner ..\n"
+            "    ' ' .. #game.playback_sequences .. ' ' .. game.playback_sequences[11][1].timer) end\n"
+            "  if n == 3 then local ok, e = pcall(game.play_input, #game.playback_sequences) log('range ' .. tostring(ok) .. ' ' .. e) end\n"
+            "  if n == 4 then local off = game.playback_offset game.playback = 0x00FE\n"
+            "    log('lock ' .. game.playback .. ' ' .. tostring(game.playback_offset == off) .. ' ' .. game.playback_owner) end\n"
+            "  if n == 5 then local ok, e = pcall(function() game.playback_step = 1 end) log('step ' .. e) end\n"
+            "  if n == 8 then game.playback = 0 log('stopped ' .. game.playback_owner) end\n"
+            "  if n == 9 then log('owner ' .. game.playback_owner) end\n"
+            "end)\n"
+            "events.on('frame', function() if n == 6 then game.lock_player_input() end end)\n"
+            "events.on('frame', function() if n == 7 then game.playback = 0 error('boom') end end)\n"
+            "return {}\n");
+        Session s(MakeRoom(), MakeState(), true, library);
+        const InputPlaybackRules rules = MakeInputPlayback();
+        using Owner = ControllerPlayback::Owner;
+        // A door's walk (sequence 0: down-right, 18 frames), read from the frame hook
+        s.session.GetPlayback().Start(0, Owner{Owner::Kind::DOOR});
+        s.Tick();
+        CHECK_EQ(CountLogs("Lua: door 0A11 0 0 door"), 1u);
+        s.session.GetPlayback().Stop();
+        // play_input(10) after the frame's entities: played from the next frame's :26
+        s.Tick();
+        CHECK_EQ(CountLogs("Lua: seq 10 lua " + std::to_string(rules.sequences.size()) + " 81"), 1u);
+        const InputPlaybackRules::Step first = rules.sequences[10].steps[0];
+        CHECK_EQ(s.session.GetPlayback().Word(), static_cast<uint16_t>(first.buttons << 8 | first.timer));
+        CHECK(s.session.GetPlayback().GetOwner().kind == Owner::Kind::LUA);
+        s.Tick();
+        CHECK_EQ(s.session.GetPlayer().GetControls(), first.buttons);
+        CHECK_EQ(CountLogs("Lua: range false"), 1u);
+        CHECK_EQ(CountLogs("is past the archive's"), 1u);
+        const uint32_t offset = s.session.GetPlayback().Offset();
+        s.Tick();
+        CHECK_EQ(CountLogs("Lua: lock 254 true lua"), 1u);
+        CHECK(s.session.GetPlayback().GetOwner().kind == Owner::Kind::LUA);
+        CHECK_EQ(s.session.GetPlayback().Word(), ControllerPlayback::LOCK_WORD);
+        CHECK_EQ(s.session.GetPlayback().Offset(), offset);
+        s.Tick();
+        CHECK_EQ(CountLogs("game.playback_step can't be set"), 1u);
+        s.session.GetPlayback().Stop();
+        s.Tick();
+        // The behaviours' LockPlayerInput: PlaybackInput of uses.lock's sequence (its hold), not a
+        // raw lock over where the offset was (in sequence 10)
+        CHECK_EQ(s.session.GetPlayback().Word(), ControllerPlayback::LOCK_WORD);
+        CHECK(s.session.GetPlayback().Sequence() == std::optional<std::size_t>(rules.lock));
+        CHECK_EQ(s.session.GetPlayback().Step(), 0u);
+        CHECK(s.session.GetPlayback().GetOwner().kind == Owner::Kind::LUA);
+        // A failed call's write undone: the lock stays
+        s.Tick();
+        CHECK_EQ(CountLogs("boom"), 1u);
+        CHECK_EQ(s.session.GetPlayback().Word(), ControllerPlayback::LOCK_WORD);
+        // A stop's owner is who stopped it
+        s.Tick();
+        CHECK_EQ(CountLogs("Lua: stopped lua"), 1u);
+        CHECK_EQ(s.session.GetPlayback().Word(), 0);
+        // A behaviour's: its room slot (not its script)
+        s.session.GetPlayback().Start(0, Owner{Owner::Kind::BEHAVIOUR, 2, 7, 1});
+        s.Tick();
+        CHECK_EQ(CountLogs("Lua: owner behaviour:2"), 1u);
+        // lock_player_input() clears the player's action (a fall's, here), as LockPlayerInput does
+        Reset();
+        const auto locks = MakeModuleLibrary("events.on('frame', function()\n"
+                                             "  local before = player.action game.lock_player_input()\n"
+                                             "  log('action ' .. tostring(before ~= 0) .. ' ' .. player.action .. ' ' .. game.playback_owner)\n"
+                                             "end)\n"
+                                             "return {}\n");
+        Session falling(MakeRoom(), MakeState(), true, locks, {}, nullptr, EntityPosition{60, 60, 8, 8, 48, Facing::SOUTH_WEST});
+        falling.Tick();
+        CHECK_EQ(CountLogs("Lua: action true 0 lua"), 1u);
+        CHECK_EQ(falling.session.GetPlayback().Word(), ControllerPlayback::LOCK_WORD);
+        CHECK_EQ(falling.session.GetPlayer().GetState().action, 0);
+        CHECK_EQ(falling.session.GetBodies().at(0).action, 0);
+        // A call that fails after it: the lock and the action's clear undone, the player's and their
+        // body's
+        Reset();
+        const auto fails = MakeModuleLibrary("events.on('frame', function() game.lock_player_input() error('boom') end)\n"
+                                             "return {}\n");
+        Session undone(MakeRoom(), MakeState(), true, fails, {}, nullptr, EntityPosition{60, 60, 8, 8, 48, Facing::SOUTH_WEST});
+        undone.Tick();
+        CHECK_EQ(CountLogs("boom"), 1u);
+        CHECK_EQ(undone.session.GetPlayback().Word(), 0);
+        CHECK(undone.session.GetPlayer().GetState().action != 0);
+        CHECK(undone.session.GetBodies().at(0).action != 0);
+    }
+
+    // The playback written as a room's entities spawn: its owner the last writer there (a room
+    // action's set: "room"; Lua's: "lua"), read there too; and written with the playback alone,
+    // without a game state (lua_state), as at API 3
+    void CheckSpawnPlaybackOwner()
+    {
+        using Owner = ControllerPlayback::Owner;
+        Reset();
+        RoomAct::Entry lock;
+        lock.room = 1;
+        lock.continues = true;
+        Cond::Action write;
+        write.kind = Cond::Action::Kind::SET;
+        write.target = Cond::Action::Target::PLAYBACK;
+        write.playback = {{Cond::PlaybackField::WORD, ControllerPlayback::LOCK_WORD}};
+        lock.body = {write};
+        const auto reads = MakeModuleLibrary(
+            "events.on('room_spawn', function() log('owner ' .. game.playback_owner .. ' ' .. game.playback) end)\nreturn {}\n");
+        Session s(SpawnRoom(), StateFrom(1), true, reads, {}, MakeActions({lock}));
+        CHECK_EQ(CountLogs("Lua: owner room 254"), 1u);
+        CHECK_EQ(s.session.GetPlayback().Word(), ControllerPlayback::LOCK_WORD);
+        CHECK(s.session.GetPlayback().GetOwner().kind == Owner::Kind::ROOM);
+        Reset();
+        const auto writes = MakeModuleLibrary(
+            "events.on('room_spawn', function() game.playback = 0x01FE log('owner ' .. game.playback_owner) end)\nreturn {}\n");
+        Session none(SpawnRoom(), nullptr, true, writes);
+        CHECK_EQ(CountLogs("Lua: owner lua"), 1u);
+        CHECK_EQ(CountLogs("doesn't keep"), 0u);
+        CHECK_EQ(none.session.GetPlayback().Word(), 0x01FE);
+        CHECK(none.session.GetPlayback().GetOwner().kind == Owner::Kind::LUA);
+    }
+
+    // The behaviours' RotatePlayer and LockPlayerInput, as the frame hook (after the frame's
+    // entities, before the player's body is synced again) reads the player's body: the facing
+    // turned (RotationAndSize); a tick undone as a loop (LOOP_VISITS) puts the action
+    // LockPlayerInput cleared back on the body too
+    void CheckPlayerCommandsSeen()
+    {
+        Reset();
+        const auto library = MakeModuleLibrary(
+            "events.on('frame', function() log('player ' .. player.facing .. ' ' .. tostring(player.action ~= 0) .. ' ' ..\n"
+            "  game.playback) end)\nreturn {}\n");
+        Session turned(MakeRoomWith({ROTATE_SE}), MakeState(), true, library);
+        turned.Tick();
+        CHECK_EQ(CountLogs("Lua: player SE false 0"), 1u);
+        Reset();
+        Session looped(MakeRoomWith({LOCK_LOOP}), MakeState(), true, library, {}, nullptr,
+                       EntityPosition{60, 60, 8, 8, 48, Facing::SOUTH_WEST});
+        looped.Tick();
+        CHECK(looped.State(0).stopped == Stop::LOOP);
+        CHECK_EQ(CountLogs("Lua: player SW true 0"), 1u);
+    }
+}
+
 int main()
 {
     CheckClearedSlot();
@@ -1306,6 +1492,9 @@ int main()
     CheckLateSessionStart();
     CheckRoomSpawnTotalLogs();
     CheckFacingLayoutDirty();
+    CheckPlaybackApi();
+    CheckSpawnPlaybackOwner();
+    CheckPlayerCommandsSeen();
     std::printf("lua_conditions_test: %d passed, %d failed\n", check::passed, check::failed);
     for (const std::string& message : logs)
     {

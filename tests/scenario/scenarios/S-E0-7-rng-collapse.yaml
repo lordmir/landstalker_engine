@@ -1,0 +1,18 @@
+# E0: the collapse's frames read no pad. Room021's spikes kill the player on frame 0 (S-CB4-1: the
+# read of up at :26 first, then the hit's draw and PlayerDeath's playback of sequence 8); frames
+# 1-128 play it (no read: the VBlank's 1 a frame), and frame 129, where it ends (playback word 0),
+# falls into _liveInput, whose lock (g_PlayerAnimation set: gameloop.asm:94-95, :104-106) skips the
+# read too, as it does every frame after: g_RNG one a frame throughout.
+id: S-E0-7-rng-collapse
+name: The collapse's frames don't step g_RNG, the playback's end included
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 432, z: 16, facing: NE}
+health: 0x80
+frames: 134
+input:
+  - {frames: 134, buttons: [up]}
+expect:
+  - {field: playback.word, from: 127, values: [0x02, 0x01, 0, 0, 0]}
+  - {field: rng, from: 1, values: [4309, 4310, 4311]}
+  - {field: rng, from: 127, values: [4435, 4436, 4437, 4438, 4439, 4440, 4441]}

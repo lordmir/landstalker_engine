@@ -1,0 +1,40 @@
+# Button actions step 4: the sword's swing (SwordSwing, _swingAdvance, playeractions.asm:335-414), on
+# Room001's open ground (level 2 all round: no clink). Up and A pressed on frame 1: the swing's
+# sound ($51), g_SwordSwingFrame 1 and ACT_ATTACK1; the pad's A and C only (andi.b #CTRLBF_AC, and
+# _swingTail's every frame on the ground), so up doesn't walk; held, the latch ($40) starts nothing
+# more. The poses (PlayerAttack): the away animation (14) facing NE, frame 0 for frames 1-4, 1 from
+# 5 (ACT_ATTACK2), 2 from $A, 3 from $F; over at $14 (frame 20: the attack bits cleared, standing).
+# The meter, full (0x3200) with the Ice Sword equipped, is spent at the press ($6400: less than it,
+# so 0) and primes the Ice Sword (g_ChargedSword 2); no fill while it swings. Let go on 20, pressed
+# on 21 (S+20): the next swing, primed with nothing (the meter empty). Engine alone (the model runs
+# no :31).
+id: S-BA4-1-swing
+name: The sword's swing on open ground
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+player: {x: 392, y: 392, z: 32, facing: NE}
+equip: {sword: 2}
+sword_charge: 0x3200
+frames: 23
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 19, buttons: [up, a]}
+  - {frames: 1, buttons: []}
+  - {frames: 2, buttons: [a]}
+watch: {action: true}
+expect:
+  - {field: sounds, from: 0, values: ["", "$51", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "$51", ""]}
+  - {field: swing_frame, from: 0, values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 0, 1, 2]}
+  - {field: player.action, mask: 0x0700, from: 0, values: [0, 0x100, 0x100, 0x100, 0x100, 0x200, 0x200, 0x200, 0x200, 0x200, 0x300, 0x300, 0x300, 0x300, 0x300, 0x400, 0x400, 0x400, 0x400, 0x400, 0, 0x100, 0x100]}
+  - {field: player.animation, from: 1, to: 19, equals: 14}
+  - {field: player.frame, from: 0, values: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0]}
+  - {field: player.hflip, from: 0, to: 22, equals: 0}
+  - {field: player.animation, from: 20, equals: 0}
+  - {field: controls, from: 1, to: 19, equals: 0x40}
+  - {field: player.cy, from: 0, to: 22, equals: 392}
+  - {field: sword_mask, from: 1, values: [0x60, 0x40]}
+  - {field: sword_charge, from: 0, values: [0x3200, 0]}
+  - {field: sword_charge, from: 1, to: 22, equals: 0}
+  - {field: charged_sword, from: 1, to: 20, equals: 2}
+  - {field: charged_sword, from: 21, equals: 0}

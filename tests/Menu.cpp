@@ -4,6 +4,7 @@
 // game's frame (RoomSession): the room's fades round it, the frame it opened on finished with no
 // buttons, the buttons held as it closed ignored until let go. Needs no ROM or archive.
 #include "Check.h"
+#include "PlaybackFixture.h"
 #include "InventoryModel.h"
 #include "RoomSession.h"
 #include "SoundIds.h"
@@ -242,11 +243,40 @@ namespace
         menu.FinishMessage();
         Run(menu, A, 3);
         CHECK(menu.GetPhase() == Phase::MESSAGE);
+        // Let go: the item's extra text (ItemMenuSelect's MenuText), then its handler (UseItem), the
+        // menu shown for each until its owner says it's done; then the close
         Run(menu, NONE, 2);
+        CHECK(menu.GetPhase() == Phase::EXTRA_TEXT);
+        CHECK(Run(menu, NONE, 20).empty() && menu.GetPhase() == Phase::EXTRA_TEXT);
+        menu.FinishUse(true);
+        CHECK(menu.GetPhase() == Phase::EXTRA_TEXT);
+        menu.FinishExtraText(false);
+        CHECK(menu.GetPhase() == Phase::USE);
+        CHECK(Run(menu, NONE, 20).empty() && menu.GetPhase() == Phase::USE);
+        menu.FinishUse(true);
         CHECK(menu.GetPhase() == Phase::CLOSING);
         Run(menu, NONE, FADE);
         const auto result = menu.TakeResult();
-        CHECK(result && result->used_item == uint16_t{1});
+        CHECK(result && result->used_item == uint16_t{1} && result->item_used && result->post_use);
+        // The B-skip: B or Start held as the extra text is answered closes it with no UseItem
+        {
+            InventoryModel skip(MakeTables());
+            OpenToPrompt(skip, MakeState());
+            EnterUse(skip);
+            for (int i = 0; i < 40 && skip.GetPhase() != Phase::MESSAGE; ++i)
+            {
+                Run(skip, i == 20 ? C : NONE, 1);
+            }
+            CHECK(skip.GetPhase() == Phase::MESSAGE);
+            skip.FinishMessage();
+            Run(skip, NONE, 2);
+            CHECK(skip.GetPhase() == Phase::EXTRA_TEXT);
+            skip.FinishExtraText(true);
+            CHECK(skip.GetPhase() == Phase::CLOSING);
+            Run(skip, NONE, FADE);
+            const auto skipped = skip.TakeResult();
+            CHECK(skipped && skipped->used_item && !skipped->item_used && !skipped->post_use);
+        }
 
         // The cursor stays where it was for the next visit
         OpenToPrompt(menu, MakeState());
@@ -465,7 +495,7 @@ namespace
 
     void CheckSession()
     {
-        RoomSession session([](uint16_t) { return MakeRoom(); }, MakePhysics(), RoomMusic{});
+        RoomSession session([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{});
         session.Enter(MakeRoom(), EntityPosition{16, 16});
         session.OnTick(NONE);
         CHECK(session.CanOpenMenu() && !session.InMenu());
@@ -501,6 +531,10 @@ namespace
             session.OnTick(held);
             CHECK_EQ(session.GetDarkness(), std::max(6 - i / 3, 0));
         }
+        // LoadMagicSwordGfx: a frame with no sword (FlushDMACopyQueue)
+        CHECK(session.IsBusy());
+        session.OnTick(held);
+        CHECK_EQ(session.GetDarkness(), 0);
         CHECK(!session.IsBusy());
         for (int i = 0; i < 30; ++i)
         {
@@ -516,7 +550,7 @@ namespace
         CHECK(session.GetEvents().menu_requested);
         // As main runs it: the menu's last tick closes it, the session's tick with no buttons (the
         // joypad was the menu's); B held through that, and through the fade in, still doesn't jump
-        RoomSession again([](uint16_t) { return MakeRoom(); }, MakePhysics(), RoomMusic{});
+        RoomSession again([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{});
         again.Enter(MakeRoom(), EntityPosition{16, 16});
         again.OnTick(NONE);
         again.OnTick(START);
@@ -542,7 +576,7 @@ namespace
         // no buttons: B pressed then doesn't jump
         for (const bool effect : {false, true})
         {
-            RoomSession later([](uint16_t) { return MakeRoom(); }, MakePhysics(), RoomMusic{});
+            RoomSession later([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{});
             later.Enter(MakeRoom(), EntityPosition{16, 16});
             later.OnTick(NONE);
             later.OnTick(START);
@@ -572,7 +606,7 @@ namespace
             CHECK(later.GetPlayer().GetState().jumped);
         }
         // CloseMenu outside the menu does nothing
-        RoomSession idle([](uint16_t) { return MakeRoom(); }, MakePhysics(), RoomMusic{});
+        RoomSession idle([](uint16_t) { return MakeRoom(); }, MakePhysics(), MakeInputPlayback(), RoomMusic{});
         idle.Enter(MakeRoom(), EntityPosition{16, 16});
         idle.CloseMenu();
         idle.OnTick(START);

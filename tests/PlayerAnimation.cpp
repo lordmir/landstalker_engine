@@ -5,8 +5,12 @@
 // opposite one walking backwards: eori.b #DIR_FLIP). And through Player, in a hand-made room: the
 // player's body's CombatFlags (which a behaviour script's or a condition's walk_backwards sets)
 // turn the walk backwards, and a room's load clears them (InitPlayerForRoom, mapload.asm:398).
-// Needs no ROM or archive.
+// The sword's swing against PlayerAttack (playeranim.asm:255-292) on random mixes of attacks
+// (ACT_ATTACK1-4 and the other values of $0700), walks and jumps: the attack outranks the jump and
+// the walk, each part's frame, the facings' animations and mirroring, and the walk stepping on from
+// the attack's frame. Needs no ROM or archive (the attack poses are the US archive's).
 #include "Check.h"
+#include "PlaybackFixture.h"
 
 #include "Player.h"
 #include "PlayerAnimation.h"
@@ -81,6 +85,16 @@ namespace
         }
     }
 
+    // PlayerAttack (playeranim.asm:255-292): d1 the action's attack bits; AnimationFrame a word (the
+    // frame * 4, its high bits cleared too), AnimationIndex $38 away from the camera, $3C towards
+    void PlayerAttack(GameSprite& s, uint16_t d1, uint8_t rotation)
+    {
+        s.animation_frame1 = d1 == 0x100 ? 0 : d1 == 0x200 ? 4 : d1 == 0x300 ? 8 : 0x0C;
+        const uint8_t facing = rotation & 0xC0;
+        s.animation_index = facing == 0 || facing > 0x80 ? 0x38 : 0x3C;
+        s.hflip = facing == 0x40 || facing == 0xC0;
+    }
+
     uint8_t RotationOf(Facing facing)
     {
         return static_cast<uint8_t>(static_cast<int>(facing) << 6);
@@ -130,6 +144,68 @@ namespace
         }
     }
 
+    // Swings among walks: random attack values (every $0700 combination, with a walk's bits or a
+    // jump's too, as in the air), and walks between them stepping the cycle on from the attack's frame
+    void TestAttackAgainstGame()
+    {
+        std::mt19937 random(5200);
+        for (int run = 0; run < 200; ++run)
+        {
+            PlayerAnimation engine;
+            engine.SetAttackPose({14, 15, {0, 1, 2, 3}});
+            Facing facing = static_cast<Facing>(random() % 4);
+            engine.Reset(facing);
+            GameSprite game;
+            uint16_t previous = 0;
+            int checked_attacks = 0;
+            for (int tick = 0; tick < 100; ++tick)
+            {
+                if (random() % 8 == 0)
+                {
+                    facing = static_cast<Facing>(random() % 4);
+                }
+                uint16_t action = PlayerAnimation::GetWalkAction(facing);
+                const bool attack = random() % 3 == 0;
+                if (attack)
+                {
+                    action = static_cast<uint16_t>((random() % 7 + 1) << 8);
+                    if (random() % 2 == 0)
+                    {
+                        action |= PlayerAnimation::GetWalkAction(facing);
+                    }
+                    if (random() % 4 == 0)
+                    {
+                        action |= PlayerAnimation::JUMP;
+                    }
+                }
+                engine.OnTick(action, 2, facing, false);
+                if (attack)
+                {
+                    PlayerAttack(game, action & 0x0700, RotationOf(facing));
+                    ++checked_attacks;
+                }
+                else
+                {
+                    PlayerMove(game, static_cast<uint8_t>(action & 0x0F), previous, 2, RotationOf(facing), false);
+                }
+                previous = action;
+                const SpritePose& pose = engine.GetPose();
+                const bool same = pose.animation == game.animation_index / 4u && pose.frame == (game.animation_frame1 & 0x1Cu) / 4u &&
+                                  pose.hflip == game.hflip;
+                CHECK_MSG(same, "attack run " + std::to_string(run) + ", tick " + std::to_string(tick) + " (action " +
+                                    std::to_string(action) + "): engine " + std::to_string(pose.animation) + "/" +
+                                    std::to_string(pose.frame) + "/" + std::to_string(pose.hflip) + ", game " +
+                                    std::to_string(game.animation_index / 4) + "/" + std::to_string((game.animation_frame1 & 0x1C) / 4) +
+                                    "/" + std::to_string(game.hflip));
+                if (!same)
+                {
+                    return;
+                }
+            }
+            CHECK(checked_attacks > 0);
+        }
+    }
+
     PhysicsRules MakePhysics()
     {
         PhysicsRules physics;
@@ -154,7 +230,7 @@ namespace
 
     void TestThroughPlayer()
     {
-        Player player(MakePhysics());
+        Player player(MakePhysics(), MakeInputPlayback());
         const RoomGraphics room = MakeRoom();
         player.Enter(room, EntityPosition{16, 16, 8, 8, 0, Facing::SOUTH_EAST});
         Joypad south_east;
@@ -186,6 +262,7 @@ namespace
 int main()
 {
     TestAgainstGame();
+    TestAttackAgainstGame();
     TestThroughPlayer();
     std::printf("%d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;

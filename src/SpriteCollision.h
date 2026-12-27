@@ -59,9 +59,15 @@ struct SpriteBody
     // hands, :2364)
     static constexpr uint8_t SF_HIDDEN = 0x01;
     static constexpr uint8_t SF_CARRIED = 0x40;
+    // SF_GRABBED: being picked up, before it's lifted (rides what the player stands on,
+    // UpdateCarriedSpritePos); SF_SHOP_LIFTED: an item's lift has fired (EB_Item, once a lift)
+    static constexpr uint8_t SF_GRABBED = 0x20;
+    static constexpr uint8_t SF_SHOP_LIFTED = 0x08;
     // InteractFlags bits: IF_NO_ROTATE keeps it to one orientation (the turns don't reset its pose,
     // and a step doesn't walk it); IF_FRICTIONLESS isn't carried along by what it stands on
     static constexpr uint8_t IF_NO_ROTATE = 0x01;
+    // IF_HURT: in hitstun (StartEnemyHitstun sets it), so out of every hit until enemy AI clears it
+    static constexpr uint8_t IF_HURT = 0x02;
     static constexpr uint8_t IF_FRICTIONLESS = 0x04;
     static constexpr uint8_t IF_LIFTABLE = 0x20;
     // IF_NO_DRAW: not drawn (ProjectSpriteToScreen); a vertical move that takes z through 0 or
@@ -73,6 +79,23 @@ struct SpriteBody
     // the facing turned round (LoadWalkAnimFrame, GetRotatedAnimIdx), though it moves the way it faces
     static constexpr uint8_t CF_INVINCIBLE = 0x01;
     static constexpr uint8_t CF_WALK_BACKWARDS = 0x02;
+    // CF_DIED: killed this frame (MarkEnemyDead), for ProcessDeadEnemies; CF_ALT_ANIM_BANK: the
+    // animations 8 on (an ambush's disguise, _initAmbush's move.b #$40,CombatFlags: RoomEntities
+    // draws it by its alt_bank)
+    static constexpr uint8_t CF_DIED = 0x04;
+    static constexpr uint8_t CF_ALT_ANIM_BANK = 0x40;
+    // CF_SHOP_PUTDOWN: an item's put-down on a counter has fired (EB_Item, once a put-down)
+    static constexpr uint8_t CF_SHOP_PUTDOWN = 0x80;
+    // AIState as _initAmbush leaves it (move.b #$10,AIState): the Mimic and Mushroom AI's disguised
+    // state, set with CF_ALT_ANIM_BANK (a state code: structure, as the AI's own; combat_state_test
+    // checks each release's ROM holds it)
+    static constexpr uint8_t AI_STATE_AMBUSH = 0x10;
+    // RenderFlags' hit effect bits (RFBF_HIT_EFFECT): the charged sword whose hit it shows
+    // (StartEnemyHitstun), drawn as its overlay while IF_HURT
+    static constexpr uint8_t RF_HIT_MAGIC = 0x01;
+    static constexpr uint8_t RF_HIT_ICE = 0x02;
+    static constexpr uint8_t RF_HIT_THUNDER = 0x04;
+    static constexpr uint8_t RF_HIT_EFFECT = 0x07;
     // QueuedAction bits (actions.inc; the same as PlayerAnimation's): the walk bits (Action1 bits
     // 0-3, also MovedDirFlags' bits) for a step north-east, south-west, north-west and south-east;
     // falling, jumping; and ACTBH_RIDING, set while a sprite is carried by what it stands on (its
@@ -109,6 +132,9 @@ struct SpriteBody
         XY,
     };
     Parked parked = Parked::NO;
+    // A cutscene wrote its X with bit 7 set (not $7F): the game's sprite tables end at it (their
+    // scans stop at a negative X word, e.g. GetSpriteDialogue's bmi); parked otherwise (logged)
+    bool list_end = false;
     uint16_t centre_x = 0; // CentreX: cell * 16 + sub
     uint16_t centre_y = 0;
     // X and Y, the cell bytes: CalcSpriteHitbox's, then moved by one whenever a step takes the centre
@@ -128,7 +154,7 @@ struct SpriteBody
     uint8_t graphic = 0; // SpriteGraphic
     uint8_t state_flags = 0;
     uint8_t interact = 0;    // InteractFlags
-    uint8_t combat_flags = 0; // CombatFlags: CF_INVINCIBLE and CF_WALK_BACKWARDS (the others are RoomEntities')
+    uint8_t combat_flags = 0; // CombatFlags (CF_*)
     uint8_t facing = 0;      // RotationAndSize & $C0 (FACING_*)
     // Speed: a step moves speed & $0F sixteenths (MoveSpriteForward); the whole byte paces the walk
     // and idle cycles. The player's is 0: g_PlayerSpeed is theirs.
@@ -145,10 +171,33 @@ struct SpriteBody
     // (EntityBehaviours); FindSpritesUnderneath reads it.
     uint16_t behaviour_param = 0;
     uint16_t action = 0;          // QueuedAction (the player's is Player_Action)
+    // PrevAction: the action UpdateSpriteFrame last saw (UpdatePlayerSprite's Player_PrevAction for
+    // the player), whose low byte (AnimAction1) EB_Item, EB_ThrownObject and EB_PutDownObject read
+    uint16_t prev_action = 0;
     uint16_t attack_strength = 0; // AttackStrength: what touching it costs the player
     // ItemDropProbability (the drop chance, 1 in that many) is 1 and GoldOrChestContents 0: a
     // hostile that CollisionDetectNonHostile still finds with FIX_COLL_1
     bool permanent = false;
+    // The combat fields (entity.inc), each kept as the game keeps it, though nothing fights yet: a
+    // hostile's from its type's enemy stats (GetEnemyStats: ApplyEnemyStats), as it spawns and as
+    // MakeHostile makes it one. CurrentHealth with CurrentSubHealth below it (the stats' byte in the
+    // high byte); MaxHealth, which InitialiseSprites copies from it for every sprite as the room
+    // loads (_saveInitState) and nothing else sets (not MakeHostile), and ResetToInitParams puts
+    // back; Defence; GoldOrChestContents (a hostile's gold, an item's id; a chest's contents aren't
+    // kept yet); ItemDrop, and ItemDropProbability (1 in that many, 0 never); AIState and AICounter,
+    // enemy AI's; and RenderFlags' hit effect bits (RF_HIT_EFFECT)
+    uint16_t health = 0;
+    uint16_t max_health = 0;
+    uint16_t defence = 0;
+    uint8_t gold = 0;
+    uint8_t item_drop = 0;
+    uint16_t drop_chance = 0;
+    uint8_t ai_state = 0;
+    uint8_t ai_counter = 0;
+    // AnimPhase: the idle and walk cycles' count (UpdateSpriteFrame: RoomEntities::OnTick), which
+    // enemy AI uses as its own count too (Orc1's club swing: clr.b, addq.b): one byte, both theirs
+    uint8_t anim_phase = 0;
+    uint8_t hit_effect = 0;
     // A reviving Mummy3 (SpriteType SPR_MUMMY3 with AICounter non-zero): ResetSpriteActions keeps its
     // attack bits. Only enemy AI sets AICounter.
     bool keep_attack_actions = false;
@@ -165,12 +214,21 @@ struct SpriteBody
     // (CheckPermanentSwitchFlags, roomspriteflags.asm:217; ContinueTreeWarpCheck,
     // customroomactions2.asm:69-72).
     bool layout_dirty = false;
+    // (CB10) SpriteType ($3B): the low byte of its entity type (Dialogue & $3FF), which
+    // ApplyContactDamage compares (a fireball's burn, Gola's fireballs passing each other): set as
+    // it spawns (RoomEntities::GetBody, InitSpawnedSprite's move.b d2,SpriteType(a1)) and retyped
+    uint8_t sprite_type = 0;
+    // (CB12A) AnimCtrl's low 7 bits (its bit 7, AC_FRAME_DIRTY, is the entities' frame marks): 1 as
+    // every sprite spawns (loadroomsprites.asm:106, InitSpawnedSprite's spritebehaviours.asm:2539,
+    // ResetToInitParams' InitAnimCtrl), 0 holding its pose as written (UpdateSpriteFrame's _clrForce:
+    // Mir's hover, clr.b AnimCtrl(a5))
+    uint8_t anim_ctrl = 1;
 };
 
 using SpriteList = std::vector<SpriteBody>;
 
-// The player's contact hit this frame (g_PlayerPendingHit, Player_AttackStrength): reset it at the
-// start of each frame
+// The player's pending contact hit (g_PlayerPendingHit, Player_AttackStrength): the game keeps it
+// until ProcessPlayerDamage takes it (see Player::GetPendingHit)
 struct PendingHit
 {
     // A hit was queued: by touching or standing on a hostile sprite with non-zero strength
@@ -182,6 +240,10 @@ struct PendingHit
     // g_PlayerPendingHit: $80 from QueueContactDamage, $40 | facing >> 6 from a hostile sprite's step
     // (the direction it came from)
     uint8_t code = 0;
+    // (CB10) The player's RenderFlags bits the hit set (ApplyContactDamage's bset #RF_HIT_MAGIC,
+    // (Player_RenderFlags) for a fireball's step, at once in the game): RoomSession ORs them into
+    // the player's hit effect bits (GameState's combat.hit_effect) before :42 and clears them
+    uint8_t render_bits = 0;
 };
 
 // The heightmap word at cell (x, y) of the room's map space (RoomMap::GetHeightmapCell): bits 8-11
@@ -199,6 +261,12 @@ void MoveSpriteOffscreen(SpriteBody& body);
 // Parks a sprite as the room's flag tables hide it (HideSprite, enemyaicommon.asm:20-22): SF_HIDDEN,
 // then MoveSpriteOffscreen
 void HideSprite(SpriteBody& body);
+// A sprite the player carries or is picking up follows them (UpdateCarriedSpritePos,
+// spritebehaviours.asm:2471-2504): carried (SF_CARRIED), its box's top at the player's head and its
+// z under it, facing as they do (unless its graphic is keeps_facing_graphic: -1 for none), at their
+// cell, centre and box along x and y, on their ground, standing on them (SpriteUnderneath 0);
+// grabbed (SF_GRABBED), on what they stand on
+void UpdateCarriedSpritePos(SpriteList& list, int self, int keeps_facing_graphic);
 // The fields InitPlayerForRoom (mapload.asm:355-395) sets that these routines read: the player's size
 // and height, no state flags, nothing underneath. Then CalcSpriteHitbox with their position.
 void InitPlayerBody(SpriteBody& player, const CollisionRules& rules);
@@ -282,15 +350,17 @@ int MoveWithPlatformZ(SpriteList& list, const HeightmapCells& heightmap);
 // :41, z half alone: each sprite standing on a jumping sprite rises with it (MoveSpritesWithPlatforms'
 // MoveSpriteWithPlatformZ, spritebehaviours.asm:2338-2361, :2407-2422); for tests of it
 void MoveSpritesWithPlatformsZ(SpriteList& list);
-// :41 Each sprite but the player, in list order, carried by what it stands on (MoveSpritesWithPlatforms,
-// spritebehaviours.asm:2338-2422): a step the way the sprite under it walked this frame (its walk
+// :41 Each sprite but the player, in list order, first put back in the player's hands if they carry
+// it (UpdateCarriedSpritePos: keeps_facing_graphic as there), then carried by what it stands on
+// (MoveSpritesWithPlatforms, spritebehaviours.asm:2338-2422): a step the way the sprite under it walked this frame (its walk
 // bits), at its speed & $0F, as MoveSprite takes it (walls and sprites may stop it; riding, it walks
 // nowhere), unless it is frictionless or that speed is 0; then up with it if it is jumping, unless
 // carried. passes_player_command: MoveToTargetPosition's command byte, if the program has it: a rider
 // that isn't hostile and whose script is on it (its behaviour_param's low byte, the live BehavCmd)
-// passes the player, as any step of it does (ApplyContactDamage, :232-238)
+// passes the player, as any step of it does (ApplyContactDamage, :232-238). player_hurt:
+// g_PlayerHurtTimer is running (SpriteStepOptions::player_hurt)
 void MoveSpritesWithPlatforms(SpriteList& list, const HeightmapCells& heightmap, PendingHit& hit,
-                              int passes_player_command = -1);
+                              int passes_player_command = -1, int keeps_facing_graphic = -1, bool player_hurt = false);
 
 // A room's sprites' steps (spritebehaviours.asm), which their behaviour scripts take
 // How a step may go (MoveSpriteForward's flags)
@@ -299,6 +369,12 @@ struct SpriteStepOptions
     bool no_clip = false;       // RF_NOCLIP (MoveSpriteForwardNoClip): through walls and sprites
     bool passes_player = false; // Its command is MoveToTargetPosition: a sprite that isn't hostile passes the player
     bool player_hurt = false;   // g_PlayerHurtTimer is running: a hostile sprite is stopped by the player, but doesn't hit
+    // (CB10) ApplyContactDamage's types (combat.yaml's contact section): a hostile mover of one of
+    // burn_types that hits the player sets their RenderFlags bit burn_bit (PendingHit::render_bits);
+    // a mover of pass_type passes another of it. None given: no burn, no pass.
+    const std::vector<uint8_t>* burn_types = nullptr;
+    uint8_t burn_bit = 0;
+    int pass_type = -1;
 };
 // What stopped a step, if anything (MoveSpriteForward's carry, d7 and a0)
 struct SpriteStep
@@ -347,14 +423,14 @@ bool DespawnSpriteInPit(SpriteList& list, int self);
 // Whether self's box, just moved up or down, is blocked by another sprite (CheckZMoveCollision,
 // :1582-1605): the first CollisionDetect finds (solid, not standing on self). A hostile mover that
 // meets the player crushes them, whatever its strength: g_PlayerPendingHit $80 and its strength.
-// (Not done yet, as in ApplyContactDamage: Gola's fireballs passing each other, which needs the
-// entity type the game's code names; only enemy AI spawns them.)
-bool CheckZMoveCollision(const SpriteList& list, int self, PendingHit& hit);
+// (CB12B) A hostile sprite of pass_type meeting another of it passes (_zcFireball: Gola's fireballs,
+// combat.yaml's contact.z_pass_type; -1: none passes).
+bool CheckZMoveCollision(const SpriteList& list, int self, PendingHit& hit, int pass_type = -1);
 // A step of self's Speed byte down, towards the floor (MoveSpriteDownToFloor, :1688-1713): undone
 // if it takes z below 0, if a sprite blocks it, or if it goes below the highest heightmap floor under
 // the box (as high as z before the step); else the fall bit is set. Whether it landed (the step
 // undone): z then stays where it was, a step above the floor unless the step is 1 or fits exactly.
-bool MoveSpriteDownToFloor(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit);
+bool MoveSpriteDownToFloor(SpriteList& list, int self, const HeightmapCells& heightmap, PendingHit& hit, int pass_type = -1);
 // Whether self may be where its box is (ValidateSpritePosition, gravity.asm:241-265): no solid sprite
 // overlaps it (CheckForCollision), no cell under it is a barrier to it, and no floor under it is above
 // its z. The floor's threshold (d7's low byte from ROM $FF, its high byte CheckForCollision's slot

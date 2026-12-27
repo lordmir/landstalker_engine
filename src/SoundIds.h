@@ -19,7 +19,8 @@ namespace SoundIds
     // The landing: the disassembly calls it SND_LadderClimb, the names of $5D and $5E being the
     // wrong way round (climbing a ladder plays $5D, playermovement.asm:269-270)
     constexpr uint8_t SND_LAND = 0x5E;
-    constexpr uint8_t SND_CLIMB = 0x5D;         // SND_JumpLand, likewise: a step up a ladder
+    constexpr uint8_t SND_CLIMB = 0x5D;         // SND_JumpLand, likewise: a step up a ladder (and the
+                                                // grab's, _puGrab: the same sound, so traces say "climb")
     constexpr uint8_t SND_MENU_OPEN = 0x68;     // SND_MenuOpen
     constexpr uint8_t SND_KAZALT_WARP = 0x6B;   // SND_KazaltWarp
 }

@@ -1,0 +1,44 @@
+# CB12A: Zak throws his boomerang. Room492 as S-CB12A-2 (Zak on both sides, his intro skipped), seed
+# 2, the player in armour 0x0B running SE (right) from frame 60 along the ridge, Zak chasing. On frame
+# 374, the player $40-$80 ahead of him in the box's lane and random(1000) under 16, he winds up
+# (AIState $25: QueuedAction $200, the counter up 1 a frame); at its throw frame ($F, frame 389):
+# QueuedAction $300, SND $78, SpawnSmallProjectile (kind 3, strength $1400) in a new slot 5 (the
+# list's end: the room has 4), then the thrown sprite's TileSource $44C0, Speed 4 and behaviour 874
+# (the boomerang's script: out 4 a frame, back). The recover holds to $3C (frame 434), when he chases
+# again ($10); the boomerang goes back past him and parks ($7F, frame 453). Every frame's slots
+# (the boomerang's too), poses, hits and sounds must agree with the model; the same in every release.
+id: S-CB12A-3-zak-boomerang
+name: Zak winds up and throws his boomerang, which flies out and back
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 492
+seed: 2
+flags: [343]
+scripts:
+  629: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+  630: [{WaitForCondition: {Condition: 110}}, {Pause: {Ticks: 0}}]
+player: {x: 520, y: 456, z: 160, facing: NE}
+equip: {armour: 0x0B}
+max_health: 0x6300
+health: 0x6300
+frames: 460
+input:
+  - {frames: 60, buttons: []}
+  - {frames: 400, buttons: [right]}
+expect:
+  - {field: frames, equals: 460}
+  - {field: slot4.ai_state, from: 373, values: [16, 0x25, 0x25]}
+  - {field: slot4.ai_counter, from: 374, values: [0, 1, 2, 3]}
+  - {field: slot4.action, from: 374, values: [0, 512]}
+  - {field: slot4.action, from: 388, values: [512, 768]}
+  - {field: slots, from: 0, to: 388, equals: 4}
+  - {field: slots, from: 389, to: 459, equals: 5}
+  - {field: sounds, from: 389, equals: "$78"}
+  - {field: slot5.script, from: 389, to: 459, equals: 874}
+  - {field: slot5.speed, from: 389, equals: 4}
+  - {field: slot5.combat, from: 389, equals: 1}
+  - {field: slot5.interact, from: 389, equals: 0x80}
+  - {field: slot5.z, from: 389, equals: 160}
+  - {field: slot5.cx, from: 389, values: [615, 619, 623]}
+  - {field: slot5.cx, from: 418, values: [731, 735, 735, 731, 727]}
+  - {field: slot5.x, from: 453, to: 459, equals: 127}
+  - {field: slot4.ai_state, from: 433, values: [0x25, 16]}

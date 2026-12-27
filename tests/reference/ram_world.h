@@ -41,6 +41,18 @@ namespace reference
 
         int64_t Read(int body, world::Field field) const override
         {
+            if (field == world::Field::CHEST_OPENED)
+            {
+                // Its ChestIndex byte (AIState's, $37) against g_ChestOpenFlags; a slot past the
+                // room's entities, a cleared slot's: chest 0's
+                if (!(available & world::CHEST_INDEX))
+                {
+                    throw world::Unsupported{world::CHEST_INDEX};
+                }
+                const uint8_t index = body >= 0 && body >= count ? 0 : sprites[Address(body) + lsgm::off::AIState];
+                const std::size_t at = index >> 3;
+                return at < story.chests.size() ? (story.chests[at] >> (index & 7)) & 1 : 0;
+            }
             if (body >= 0 && body >= count)
             {
                 // World::Read: a slot past the room's entities reads as a cleared slot (zeros,
@@ -73,6 +85,7 @@ namespace reference
             case Field::ON_FLOOR: return b(off::Z + 1) == b(off::FloorHeight) ? 1 : 0;
             case Field::FACING: return b(off::RotationAndSize) >> 6;
             case Field::ACTION: return w(off::QueuedAction);
+            case Field::PREVIOUS_ACTION: return w(off::PrevAction);
             case Field::FALL_JUMP_RATE: return w(off::FallRate);
             case Field::STANDING_ON:
             {
@@ -93,6 +106,25 @@ namespace reference
             case Field::NOT_SOLID: return (b(off::StateFlags) & 0x10) ? 1 : 0;
             case Field::WALK_BACKWARDS: return (b(off::CombatFlags) & 0x02) ? 1 : 0;
             case Field::TYPE: return w(off::Dialogue) & 0x03FF;
+            // (API 10) The enemy AI's fields
+            case Field::AI_STATE: return b(off::AIState);
+            case Field::AI_COUNTER: return b(off::AICounter);
+            case Field::ANIM_PHASE: return b(off::AnimPhase);
+            case Field::HURT: return (b(off::InteractFlags) & 0x02) ? 1 : 0;
+            case Field::CENTRE_X: return w(off::CentreX);
+            case Field::CENTRE_Y: return w(off::CentreY);
+            // (API 11) BehavParam, and CombatFlags' CF_INVINCIBLE
+            case Field::BEHAVIOUR_PARAM: return b(off::BehavParam);
+            case Field::INVULNERABLE: return (b(off::CombatFlags) & 0x01) ? 1 : 0;
+            // (CB7) CurrentHealth's high byte, $FF invincible (the condition handlers' cmpi.b #$FF)
+            case Field::INVINCIBLE: return b(off::CurrentHealth) == 0xFF ? 1 : 0;
+            case Field::HEALTH: return b(off::CurrentHealth);
+            // (API 13, CB9) HitBoxZEnd, CombatFlags' CF_ALT_ANIM_BANK
+            case Field::Z_END: return w(off::HitBoxZEnd);
+            case Field::ALT_ANIM_BANK: return (b(off::CombatFlags) & 0x40) ? 1 : 0;
+            // (API 14, CB12A) FallRate's byte, RenderFlags' RF_LAYOUT_DIRTY (bit 7)
+            case Field::FALL_RATE: return b(off::FallRate);
+            case Field::LAYOUT_DIRTY: return (b(off::RenderFlags) & 0x80) ? 1 : 0;
             default: break;
             }
             throw world::Unsupported{world::GetField(field).needs};
@@ -153,7 +185,12 @@ namespace reference
             case world::Story::GOLD: return story.gold;
             case world::Story::HEALTH: return story.health;
             case world::Story::MAX_HEALTH: return story.max_health;
-            case world::Story::PLAYBACK: throw world::Unsupported{world::PLAYBACK};
+            case world::Story::PLAYBACK:
+                if (!(available & world::PLAYBACK))
+                {
+                    throw world::Unsupported{world::PLAYBACK};
+                }
+                return story.playback;
             case world::Story::ROOM: return story.room;
             default: break;
             }

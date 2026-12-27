@@ -7,6 +7,7 @@ name: "Room 186 entered with Y 0x24: slot 8 hidden"
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 186
 player: {x: 856, y: 584, z: 0, facing: NE}
+cutscenes: false  # its slot 5 starts Cutscene027 (a tile swap) on frame 0, which the model doesn't run
 frames: 4
 input:
   - {frames: 4, buttons: []}

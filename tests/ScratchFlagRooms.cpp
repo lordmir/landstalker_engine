@@ -23,6 +23,10 @@
 //   exactly as when the game enters it (GAME: GameRules::OnRoomLoad) with the same byte set, frame
 //   by frame for TICKS frames. It counts the rooms where some entity's script starts by waiting on
 //   a scratch flag (WaitForFlagSet or WaitForFlagClear): those the carried flags changed.
+// And, through the same sessions, that a chest is what it holds as the game set it up
+// (GoldOrChestContents), not its room's own list: CheckForLifestock's scan (the item use's
+// LifeStockNearby) finds Room712's chest holding Room711's Thunder Sword (3, its original's), not
+// the 63 its own list gives.
 #include "Check.h"
 
 #include "AssetSource.h"
@@ -65,7 +69,7 @@ namespace
                             std::shared_ptr<GameState> state)
     {
         const auto loader = [assets](uint16_t index) { return assets->GetRoom(index); };
-        return RoomSession(loader, assets->GetPhysicsRules(), assets->GetRoomMusic(), data, std::move(state),
+        return RoomSession(loader, assets->GetPhysicsRules(), assets->GetInputPlaybackRules(), assets->GetRoomMusic(), data, std::move(state),
                            assets->GetRoomTransitions());
     }
 
@@ -259,6 +263,19 @@ namespace
     }
 }
 
+namespace
+{
+    void CheckChestHeld(const std::shared_ptr<const AssetSource>& assets, const RoomEntities::Data& data, const std::string& name)
+    {
+        auto state = MakeNewGame(*assets);
+        RoomSession session = MakeSession(assets, data, state);
+        session.Enter(assets->GetRoom(712), RoomSession::EnterMode::DEBUG);
+        items::ItemWorld& world = session.GetItemWorld();
+        CHECK_MSG(world.LifeStockNearby(3, 15) && !world.LifeStockNearby(63, 15),
+                  name + ": Room712's chest holds its original's Thunder Sword, not its own list's 63");
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2)
@@ -275,6 +292,7 @@ int main(int argc, char** argv)
             const RoomEntities::Data data = EntityData(assets);
             CheckRooms21And22(assets, data, argv[i]);
             CheckEveryRoom(assets, data, argv[i]);
+            CheckChestHeld(assets, data, argv[i]);
         }
         catch (const std::exception& e)
         {

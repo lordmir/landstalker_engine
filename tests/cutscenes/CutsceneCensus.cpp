@@ -1,0 +1,110 @@
+// tests/cutscenes/CutsceneCensus.cpp: which of an archive's cutscenes the engine refuses in play,
+// and why (RoomSession::CutsceneMissing: the capability check, a step or form the session doesn't
+// run), against a golden file: every release's list must be the golden's. A cutscene that stops
+// being refused (or starts) shows here, so the list of what runs and what stops is kept true.
+//
+// Usage: cutscene_census_test --golden FILE ARCHIVE.zip... | --print ARCHIVE.zip
+// (the archives are the user's: not run by ctest; the data checks run it)
+#include "AssetSource.h"
+#include "RoomSession.h"
+#include "../collision/Check.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace
+{
+    // "NNN reason" for each cutscene refused, in order
+    std::vector<std::string> Census(const std::string& archive)
+    {
+        const auto assets = OpenAssetSource(archive);
+        if (!assets->GetCutscenesError().empty())
+        {
+            throw std::runtime_error(archive + ": the cutscenes don't read: " + assets->GetCutscenesError());
+        }
+        RoomEntities::Data entity_data;
+        entity_data.behaviours = assets->GetBehaviours();
+        auto state = std::make_shared<GameState>(std::make_shared<const GameStateRules>(assets->GetGameStateRules()),
+                                                 [](uint16_t) -> uint8_t { return 9; });
+        RoomSession session([](uint16_t) -> RoomGraphics { throw std::runtime_error("no rooms"); }, assets->GetPhysicsRules(),
+                            assets->GetInputPlaybackRules(), assets->GetRoomMusic(), entity_data, state);
+        session.SetCutscenes(std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet>(assets, &assets->GetCutscenes()));
+        std::vector<std::string> out;
+        const std::size_t count = assets->GetCutscenes().cutscenes.size();
+        for (std::size_t id = 0; id < count; ++id)
+        {
+            const std::string why = session.CutsceneMissing(static_cast<uint16_t>(id));
+            if (!why.empty())
+            {
+                char line[32];
+                std::snprintf(line, sizeof line, "%03zu ", id);
+                out.push_back(line + why);
+            }
+        }
+        out.push_back("refused " + std::to_string(out.size()) + " of " + std::to_string(count));
+        return out;
+    }
+} // namespace
+
+int main(int argc, char** argv)
+{
+    const std::vector<std::string> args(argv + 1, argv + argc);
+    if (args.size() == 2 && args[0] == "--print")
+    {
+        for (const std::string& line : Census(args[1]))
+        {
+            std::printf("%s\n", line.c_str());
+        }
+        return 0;
+    }
+    if (args.size() < 3 || args[0] != "--golden")
+    {
+        std::fprintf(stderr, "usage: %s --golden FILE ARCHIVE.zip... | --print ARCHIVE.zip\n", argv[0]);
+        return 2;
+    }
+    std::vector<std::string> golden;
+    {
+        std::ifstream in(args[1]);
+        CHECK_MSG(static_cast<bool>(in), "the golden file " + args[1] + " opens");
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (!line.empty() && line[0] != '#')
+            {
+                golden.push_back(line);
+            }
+        }
+    }
+    for (std::size_t i = 2; i < args.size(); ++i)
+    {
+        std::vector<std::string> found;
+        try
+        {
+            found = Census(args[i]);
+        }
+        catch (const std::exception& e)
+        {
+            CHECK_MSG(false, e.what());
+            continue;
+        }
+        std::size_t differ = 0;
+        for (std::size_t k = 0; k < std::max(found.size(), golden.size()); ++k)
+        {
+            const std::string a = k < found.size() ? found[k] : "(none)";
+            const std::string b = k < golden.size() ? golden[k] : "(none)";
+            if (a != b && differ++ < 10)
+            {
+                std::printf("  %s: engine %s, golden %s\n", args[i].c_str(), a.c_str(), b.c_str());
+            }
+        }
+        CHECK_MSG(differ == 0, args[i] + ": the refused cutscenes are the golden's (" + std::to_string(differ) + " lines differ)");
+        std::printf("%s: %s\n", args[i].c_str(), found.empty() ? "" : found.back().c_str());
+    }
+    std::printf("cutscene_census_test: %d passed, %d failed\n", check::passed, check::failed);
+    return check::failed ? 1 : 0;
+}

@@ -34,6 +34,9 @@ public:
     // always sent. CUBE_STOP for none.
     void PlayRoomMusic(uint8_t track);
     void PlayEffect(uint8_t id);
+    // A sound command as the game's trap #0 sends it: a track as PlayRoomMusic, an effect as
+    // PlayEffect (an action's jingle, RestoreBGM)
+    void PlayCommand(uint8_t command);
     // Once a game frame (60 a second): send the next queued sound on to the driver
     void OnTick();
 

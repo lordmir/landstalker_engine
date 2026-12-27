@@ -1,15 +1,18 @@
 // unrun_floors_test: the floors whose handler the game's ProcessFloorType runs (FloorTypeDispatch,
-// floortypes.asm:11-59) and the engine's Player::BeginTick doesn't yet - spikes, swamp, lava (the
-// damage floors, whose hit only the game's ProcessPlayerDamage would apply) and ice - are logged by
+// floortypes.asm:11-59) and the engine's Player::BeginTick doesn't yet - ice - are logged by
 // RoomSession as the player stands in such a cell, once per floor type in a session, rather than
-// doing nothing unsaid. (Room021's grey platform, over a spike floor, lets the player down onto it:
-// the game hurts them there, the engine logs that it doesn't.) And the two it does run, as the
+// doing nothing unsaid. The damage floors (spikes, swamp, lava: HandleFloorSpikes, HandleFloorSwamp,
+// HandleLava, floortypes.asm:372-392) it runs as physics.yaml has them: standing on the floor itself
+// with no hurt timer running, unless the boots worn block it, a contact hit of the floor's strength
+// at :24, which stays the state's until :42 takes it (a menu opened that frame stops it at :27, the
+// hit kept). And the two others it runs, as the
 // physics rules say: the Nole staircase (HandleNoleStaircase, floortypes.asm:400-454) moves the
 // player at once, facing its way at its sub-position; the goddess statue (HandleGoddessStatue,
 // :504-530) stops the game for its effect and a frame of the room's colours, then heals and plays
 // its sound, once a visit, standing on it, below full health. On hand-made rooms: needs no ROM or
 // archive.
 #include "Check.h"
+#include "PlaybackFixture.h"
 
 #include "Player.h"
 #include "RoomSession.h"
@@ -29,8 +32,8 @@ namespace
     constexpr uint16_t OTHER_ROOM = 2;
     const RoomMusic MUSIC{{0x25}, 0x1D};
 
-    // floors.inc's types FloorTypeDispatch sends to a handler of their own that BeginTick doesn't run,
-    // and two it does run (the staircase and the statue)
+    // floors.inc's types FloorTypeDispatch sends to a handler of their own: the damage floors, ice
+    // (which BeginTick doesn't run), the staircase and the statue
     constexpr uint8_t FLOOR_SPIKES = 0x10;
     constexpr uint8_t FLOOR_SWAMP = 0x19;
     constexpr uint8_t FLOOR_NOLE_STAIRCASE = 0x28;
@@ -58,6 +61,9 @@ namespace
         physics.statue_effect = static_cast<uint8_t>(VisualEffect::Id::WHITE);
         physics.statue_health = 0xFFFF;
         physics.statue_sound = 0x5A;
+        physics.spikes_damage = {FLOOR_SPIKES, 0x100, 6};
+        physics.swamp_damage = {FLOOR_SWAMP, 0x100, 0};
+        physics.lava_damage = {FLOOR_LAVA, 0x500, 5};
         return physics;
     }
 
@@ -101,29 +107,25 @@ namespace
     void TestHandlers()
     {
         // Exactly the types FloorTypeDispatch gives a handler of their own, past those BeginTick runs
-        // (the doors, stairs, pit, warp pad, exits, ladders, elevator, locked doors, the Nole
-        // staircase and the goddess statue)
+        // (the doors, stairs, pit, warp pad, exits, ladders, elevator, spikes, swamp, locked doors,
+        // the Nole staircase, lava and the goddess statue): ice
         for (int type = 0; type < 64; ++type)
         {
-            const bool unrun = type == FLOOR_SPIKES || type == FLOOR_SWAMP || (type >= FLOOR_LAVA && type <= FLOOR_ICE_NW);
+            const bool unrun = type >= FLOOR_ICE_NE && type <= FLOOR_ICE_NW;
             const char* handler = Player::GetUnrunFloorHandler(static_cast<uint8_t>(type));
             CHECK_MSG((handler != nullptr) == unrun, "floor type " + std::to_string(type));
         }
-        CHECK(HandlerSays(FLOOR_SPIKES, "HandleFloorSpikes"));
-        CHECK(HandlerSays(FLOOR_SPIKES, "Iron Boots"));
-        CHECK(HandlerSays(FLOOR_SWAMP, "HandleFloorSwamp"));
-        CHECK(HandlerSays(FLOOR_LAVA, "HandleLava"));
-        CHECK(HandlerSays(FLOOR_LAVA, "Fireproof Boots"));
+        CHECK(HandlerSays(FLOOR_ICE_NE, "HandleIce"));
         CHECK(HandlerSays(FLOOR_ICE_NW, "HandleIce"));
     }
 
-    void TestSpikesLoggedOnce()
+    void TestIceLoggedOnce()
     {
-        // Standing on a spike floor: said as the first frame runs ProcessFloorType, and not again
+        // Standing on an ice floor: said as the first frame runs ProcessFloorType, and not again
         Logged logged;
-        RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, MakePhysics(), MUSIC,
+        RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, MakePhysics(), MakeInputPlayback(), MUSIC,
                             logged.Data());
-        session.Enter(MakeRoom(ROOM, FLOOR_SPIKES), ON_CELL);
+        session.Enter(MakeRoom(ROOM, FLOOR_ICE_NE), ON_CELL);
         CHECK(logged.messages->empty());
         session.OnTick({});
         CHECK_EQ(logged.messages->size(), std::size_t{1});
@@ -131,8 +133,8 @@ namespace
         {
             const std::string& message = logged.messages->front();
             CHECK_MSG(Contains(message, "Room1:"), message);
-            CHECK_MSG(Contains(message, "floor type $10"), message);
-            CHECK_MSG(Contains(message, "HandleFloorSpikes"), message);
+            CHECK_MSG(Contains(message, "floor type $2A"), message);
+            CHECK_MSG(Contains(message, "HandleIce"), message);
             CHECK_MSG(Contains(message, "doesn't run it yet"), message);
         }
         for (int i = 0; i < 30; ++i)
@@ -141,28 +143,27 @@ namespace
         }
         CHECK_EQ(logged.messages->size(), std::size_t{1});
         // Nor in another room of the session with the same floor; a floor type not seen yet is said
-        session.Enter(MakeRoom(OTHER_ROOM, FLOOR_SPIKES), ON_CELL);
+        session.Enter(MakeRoom(OTHER_ROOM, FLOOR_ICE_NE), ON_CELL);
         session.OnTick({});
         CHECK_EQ(logged.messages->size(), std::size_t{1});
-        session.Enter(MakeRoom(OTHER_ROOM, FLOOR_LAVA), ON_CELL);
+        session.Enter(MakeRoom(OTHER_ROOM, FLOOR_ICE_NW), ON_CELL);
         session.OnTick({});
         session.OnTick({});
         CHECK_EQ(logged.messages->size(), std::size_t{2});
         if (logged.messages->size() == 2)
         {
-            CHECK_MSG(Contains(logged.messages->back(), "Room2: the player is on floor type $29"), logged.messages->back());
-            CHECK_MSG(Contains(logged.messages->back(), "HandleLava"), logged.messages->back());
+            CHECK_MSG(Contains(logged.messages->back(), "Room2: the player is on floor type $2D"), logged.messages->back());
         }
     }
 
     void TestEachUnrunFloor()
     {
         // Each in a session of its own: one message, naming the type and its handler
-        const uint8_t types[] = {FLOOR_SPIKES, FLOOR_SWAMP, FLOOR_LAVA, FLOOR_ICE_NE, 0x2B, 0x2C, FLOOR_ICE_NW};
+        const uint8_t types[] = {FLOOR_ICE_NE, 0x2B, 0x2C, FLOOR_ICE_NW};
         for (const uint8_t type : types)
         {
             Logged logged;
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, MakePhysics(), MUSIC,
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, MakePhysics(), MakeInputPlayback(), MUSIC,
                                 logged.Data());
             session.Enter(MakeRoom(ROOM, type), ON_CELL);
             session.OnTick({});
@@ -182,10 +183,11 @@ namespace
     {
         // Normal floor, a shop counter, a sign: the game's _floorDone, nothing to say; nor the floors
         // the engine runs the game's handler for
-        for (const uint8_t type : {FLOOR_NORMAL, FLOOR_COUNTER, FLOOR_SIGN_NW1, FLOOR_NOLE_STAIRCASE, FLOOR_GODDESS_STATUE})
+        for (const uint8_t type : {FLOOR_NORMAL, FLOOR_COUNTER, FLOOR_SIGN_NW1, FLOOR_NOLE_STAIRCASE, FLOOR_GODDESS_STATUE, FLOOR_SPIKES,
+                                   FLOOR_SWAMP, FLOOR_LAVA})
         {
             Logged logged;
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, MakePhysics(), MUSIC,
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, MakePhysics(), MakeInputPlayback(), MUSIC,
                                 logged.Data());
             session.Enter(MakeRoom(ROOM, type), ON_CELL);
             for (int i = 0; i < 10; ++i)
@@ -194,11 +196,11 @@ namespace
             }
             CHECK_MSG(logged.messages->empty(), "floor type " + std::to_string(type));
         }
-        // And without a log, a spike floor is just stood on
-        RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, MakePhysics(), MUSIC);
-        session.Enter(MakeRoom(ROOM, FLOOR_SPIKES), ON_CELL);
+        // And without a log, an ice floor is just stood on
+        RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, MakePhysics(), MakeInputPlayback(), MUSIC);
+        session.Enter(MakeRoom(ROOM, FLOOR_ICE_NE), ON_CELL);
         session.OnTick({});
-        CHECK_EQ(session.GetPlayer().GetFloorType(), FLOOR_SPIKES);
+        CHECK_EQ(session.GetPlayer().GetFloorType(), FLOOR_ICE_NE);
     }
 
     // A flat room as MakeRoom's, with the given cells' heightmap words
@@ -233,7 +235,7 @@ namespace
         physics.staircase_down = {6, 3, 2, 16, 0, 0};
         const RoomGraphics room = MakeRoomWith({{16, 16, FLOOR_NOLE_STAIRCASE}, {19, 14, 0x0100 | FLOOR_NOLE_STAIRCASE}});
         {
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC);
             session.Enter(room, EntityPosition{16, 16, 8, 9, 0, Facing::SOUTH_WEST});
             const uint16_t head = session.GetPlayer().GetState().head;
             session.OnTick({});
@@ -248,7 +250,7 @@ namespace
         }
         {
             // Down from there, at sub-position 7
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC);
             session.Enter(room, EntityPosition{19, 14, 8, 7, 16, Facing::NORTH_EAST});
             session.OnTick({});
             const EntityPosition& p = session.GetPlayer().GetPosition();
@@ -262,7 +264,7 @@ namespace
         for (const auto& [facing, sub_y] : {std::pair{Facing::SOUTH_EAST, 8}, std::pair{Facing::NORTH_WEST, 8},
                                             std::pair{Facing::SOUTH_WEST, 6}, std::pair{Facing::NORTH_EAST, 8}})
         {
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC);
             session.Enter(room, EntityPosition{16, 16, 8, sub_y, 0, facing});
             session.OnTick({});
             const EntityPosition& p = session.GetPlayer().GetPosition();
@@ -302,7 +304,7 @@ namespace
         pad.right = pad.down = true;
         {
             auto state = MakeState(0x100, 0x400);
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC, {}, state);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC, {}, state);
             session.Enter(room, EntityPosition{15, 16, 8, 8, 0, Facing::SOUTH_EAST});
             CHECK(WalkTo(session, 16) > 0);
             // The tick that crossed into the cell ran the whole frame: the floor is seen next tick
@@ -336,7 +338,7 @@ namespace
         {
             // Capped at the maximum (the game's 0xFFFF, all of it)
             auto state = MakeState(0x3C0, 0x400);
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC, {}, state);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC, {}, state);
             session.Enter(room, EntityPosition{15, 16, 8, 8, 0, Facing::SOUTH_EAST});
             WalkTo(session, 16);
             for (int tick = 0; tick < 3; ++tick)
@@ -349,7 +351,7 @@ namespace
             // Above the maximum (a lowered maximum): not full health (beq only on equal), so the heal
             // runs, and AddHealth's cap brings it down to the maximum
             auto state = MakeState(0x480, 0x400);
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC, {}, state);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC, {}, state);
             session.Enter(room, EntityPosition{15, 16, 8, 8, 0, Facing::SOUTH_EAST});
             WalkTo(session, 16);
             session.OnTick(pad);
@@ -363,7 +365,7 @@ namespace
         {
             // At full health: the game goes on (no effect, no sound)
             auto state = MakeState(0x400, 0x400);
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC, {}, state);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC, {}, state);
             session.Enter(room, EntityPosition{15, 16, 8, 8, 0, Facing::SOUTH_EAST});
             WalkTo(session, 16);
             session.OnTick(pad);
@@ -372,7 +374,7 @@ namespace
         {
             // Starting on it: as if they'd arrived there, so nothing until they leave and come back
             auto state = MakeState(0x100, 0x400);
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC, {}, state);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC, {}, state);
             session.Enter(room, EntityPosition{16, 16, 8, 8, 0, Facing::SOUTH_EAST});
             session.OnTick({});
             CHECK(!session.IsBusy());
@@ -389,7 +391,7 @@ namespace
         }
         {
             // Without a game state: nothing to heal
-            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MUSIC);
+            RoomSession session([](uint16_t index) { return MakeRoom(index, FLOOR_NORMAL); }, physics, MakeInputPlayback(), MUSIC);
             session.Enter(room, EntityPosition{15, 16, 8, 8, 0, Facing::SOUTH_EAST});
             WalkTo(session, 16);
             session.OnTick(pad);
@@ -401,7 +403,7 @@ namespace
 int main()
 {
     TestHandlers();
-    TestSpikesLoggedOnce();
+    TestIceLoggedOnce();
     TestEachUnrunFloor();
     TestFloorsTheGameDoesNothingOn();
     TestStaircase();

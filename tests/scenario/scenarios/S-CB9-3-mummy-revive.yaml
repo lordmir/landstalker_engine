@@ -1,0 +1,47 @@
+# CB9: a Mummy 3 (type 37, SPR_MUMMY3) gets up again (_MummyRevive). Room387's four Mummy 3s chase
+# the player (health $6000 of $6000: the sword's damage is its share of the maximum), who swings
+# (A every 20 frames from frame 4, facing SE). Slot 3 is hit on frame 8 ($67) and dies on frame 42
+# ($66): MarkEnemyDead's roll (random(100) below 50) leaves its AICounter 0, so it dies for good.
+# Slot 5 is hit on frame 69 and killed on frame 88: its roll is 50 or more, so AICounter is 1 and
+# InitInteractFlags' IF_HOSTILE cleared; ProcessDeadEnemies (:34) then runs _MummyRevive each frame
+# instead of _HandleEnemyDeath: AICounter steps (2 on frame 88), QueuedAction ACT_ATTACK3, 4, 5,
+# 4, 3 and 2 as it passes $08, $10, $20, $28 and $30, CF_DIED set again each step, until $38:
+# IF_HOSTILE set again (and in InitInteractFlags), CurrentHealth MaxHealth again, and RunEnemyAI_B
+# (its B routine, StartEnemyChase: AIState $10, the chase script 6, then OnTick) on frame 142. Both
+# sides: the model runs the release's own ProcessDeadEnemies and EnemyAI_Mummy3 (the engine's
+# RunEnemyAiB with the frame's parts).
+id: S-CB9-3-mummy-revive
+name: A Mummy 3 gets up again
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 387
+player: {x: 488, y: 344, z: 16, facing: SE}
+health: 0x6000
+max_health: 0x6000
+frames: 150
+input:
+  - {frames: 4, buttons: []}
+  - {frames: 146, buttons: [a], every: 20}
+watch: {sword: true}
+expect:
+  - {field: frames, equals: 150}
+  - {field: slot3.health, from: 41, values: [656, 0]}
+  - {field: sounds, from: 42, values: ["$66"]}
+  - {field: slot3.ai_counter, from: 42, to: 60, equals: 0}
+  - {field: slot5.health, from: 0, to: 68, equals: 2560}
+  - {field: sounds, from: 69, values: ["$67"]}
+  - {field: slot5.ai_counter, from: 0, to: 87, equals: 0}
+  - {field: slot5.ai_counter, from: 88, values: [2, 3, 4, 5]}
+  - {field: slot5.combat, from: 88, to: 141, equals: 4}
+  - {field: slot5.interact, from: 88, to: 141, equals: 0}
+  - {field: slot5.action, from: 88, to: 93, equals: 0x300}
+  - {field: slot5.action, from: 94, to: 101, equals: 0x400}
+  - {field: slot5.action, from: 102, to: 117, equals: 0x500}
+  - {field: slot5.action, from: 118, to: 125, equals: 0x400}
+  - {field: slot5.action, from: 126, to: 133, equals: 0x300}
+  - {field: slot5.action, from: 134, to: 141, equals: 0x200}
+  - {field: slot5.ai_counter, from: 141, values: [55, 56, 56]}
+  - {field: slot5.health, from: 141, values: [64090, 2560, 2560]}
+  - {field: slot5.interact, from: 142, values: [0x80]}
+  - {field: slot5.combat, from: 142, values: [0]}
+  - {field: slot5.ai_state, from: 142, values: [0x10]}
+  - {field: slot5.script, from: 142, values: [6]}

@@ -91,6 +91,16 @@ public:
     bool TakeItem(uint16_t item) override;
     std::optional<uint16_t> Equipped(int slot) const override;
     std::string TypeName(int type) const override;
+    // API 4's playback: where it stands and the sequences, the session's (as the load found it:
+    // the word is this world's, Read and Write(Story::PLAYBACK), and so is the owner once it is
+    // written, PlaybackWrittenBy); its commands aren't run here (std::invalid_argument: in a frame,
+    // room_load or later)
+    PlaybackView ReadPlayback() const override;
+    // API 6's Friday: the session's (GAME_STATE)
+    FridayView ReadFriday() const override;
+    std::vector<std::vector<PlaybackStep>> PlaybackSequences() const override;
+    void PlayInput(uint32_t sequence) override;
+    void LockPlayerInput() override;
     // API 3's spawn-time writes (World::Spawning), each one of the writes below: X and Y a cell
     // byte (MoveTo with the other byte as the record has it; an X of $7F ParkX, one with bit 7 the
     // end of the list with Y kept; a Y keeps the record parked by X or ending the list), Z SetZ,
@@ -124,9 +134,13 @@ public:
     //   raw (no pose refresh), TileSource's palette select set (ori.b #TSBF_PALETTE: palette 3) and
     //   RF_LAYOUT_DIRTY; nothing worked out from the old type at spawn is redone
     void Retype(int slot, const Cond::Retype& retype);
-    // - SetPlayback: g_ControllerPlayback's word (needs PLAYBACK)
+    // - SetPlayback: g_ControllerPlayback's word (needs PLAYBACK), a room action's (Lua's is
+    //   Write(Story::PLAYBACK))
     void SetPlayback(uint16_t word);
     uint16_t Playback() const;
+    // Who wrote the word last as they spawned, the playback's owner from then (ReadPlayback's too)
+    enum class PlaybackWriter : uint8_t { NONE, ROOM, LUA };
+    PlaybackWriter PlaybackWrittenBy() const { return playback_writer; }
 
     const std::vector<SpawnRecord>& Records() const { return parts.records; }
 
@@ -145,12 +159,16 @@ private:
         uint16_t flag = 0;
         bool was_set = false;
         uint16_t playback = 0;
+        PlaybackWriter writer = PlaybackWriter::NONE;
     };
 
     // The story world's (Parts::story) rest, or "not here" for what it alone has
     world::World& Story() const;
 
+    void WritePlayback(uint16_t word, PlaybackWriter by);
+
     Parts parts;
+    PlaybackWriter playback_writer = PlaybackWriter::NONE;
     std::vector<Undo> journal;
     // Mark's: where the journal and the story world's stood
     struct Marked
