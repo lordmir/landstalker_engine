@@ -206,7 +206,9 @@ public:
         std::optional<combat::AttackOutcome> attack;
         std::optional<combat::DeathOutcome> deaths;
         // (CB10) The entities' sheets or palettes changed this tick (enemy AI spawned a sprite,
-        // or loaded a projectile's colours): give the view GetEntities()' sheets and palettes again
+        // or loaded a projectile's colours; a killed enemy became a money bag or an item box, CB7;
+        // a cutscene's retype_enemy, CB13): give the view GetEntities()' sheets and palettes again
+        // (SessionSprites.h's RefreshChangedSprites)
         bool sprites_changed = false;
     };
     const Events& GetEvents() const;

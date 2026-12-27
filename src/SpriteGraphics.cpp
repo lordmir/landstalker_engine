@@ -11,6 +11,19 @@ std::optional<SheetFrame> ChooseSheetFrame(const SpriteSheet& sheet, const Sprit
         {
             return SheetFrame{animation[pose.frame], true};
         }
+        // Past its end the game reads on into the frame lists after it, the sheet's next
+        // animations' (SpriteAnimationFrames: each sprite's lists one after another, in its
+        // animations' order)
+        std::size_t past = pose.frame;
+        for (std::size_t next = pose.animation; next + 1 < animations.size() && past >= animations[next].size(); ++next)
+        {
+            past -= animations[next].size();
+            if (past < animations[next + 1].size() && valid(animations[next + 1][past]))
+            {
+                return SheetFrame{animations[next + 1][past], true};
+            }
+        }
+        // Past the sheet's last (the next sprite's lists): a stand-in
         if (pose.frame >= animation.size() && valid(animation[pose.frame % animation.size()]))
         {
             return SheetFrame{animation[pose.frame % animation.size()], false};

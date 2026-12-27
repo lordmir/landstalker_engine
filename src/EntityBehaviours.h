@@ -547,6 +547,10 @@ public:
         // (CB9) The player takes no damage (RoomSession::SetPlayerDamageOff, play's default): the
         // drains' RemoveHealth (World::RemoveHealth) takes none either
         bool player_damage_off = false;
+        // LoadSprites inside UpdateEntities (EB_RotatePlayer's jsr j_LoadSprites): the sprites
+        // listed again as they are now, which a cutscene or text the same tick then shows; none,
+        // only the dirty bits are cleared (behaviour::LoadSprites)
+        std::function<void()> load_sprites;
     };
     void SetSession(const Session& session) { this->session = session; }
     const Session& GetSession() const { return session; }

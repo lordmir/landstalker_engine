@@ -83,11 +83,29 @@ void RoomSession::RestartScripts()
 EntityBehaviours::Session RoomSession::LuaSession()
 {
     const bool damage = state && damage_rules && equipment_rules;
-    return EntityBehaviours::Session{state.get(), scripts.get(), room_index, room_serial, bgm.value_or(0),
-                                     &player.GetPlayback(), &player, damage,
-                                     damage ? GameRules::PlayerDefence(*state, *equipment_rules) : uint16_t{0}, &player.GetPendingHit(),
-                                     damage ? damage_rules.get() : nullptr, damage && status_rules ? status_rules.get() : nullptr,
-                                     state && enemy_rules, player_damage_off};
+    EntityBehaviours::Session session{state.get(), scripts.get(), room_index, room_serial, bgm.value_or(0),
+                                      &player.GetPlayback(), &player, damage,
+                                      damage ? GameRules::PlayerDefence(*state, *equipment_rules) : uint16_t{0}, &player.GetPendingHit(),
+                                      damage ? damage_rules.get() : nullptr, damage && status_rules ? status_rules.get() : nullptr,
+                                      state && enemy_rules, player_damage_off, {}};
+    session.load_sprites = [this]() {
+        // ProjectAllSprites from the sprite table as UpdateEntities has left it so far: each entity
+        // where its body is now (its pose as last drawn: UpdateFrames hasn't run), the player as
+        // EB_RotatePlayer turned them; then the status icon's step (LoadSprites)
+        if (!room)
+        {
+            return;
+        }
+        const SpriteList& bodies = player.GetSprites();
+        const std::size_t count = entities.GetEntities().size();
+        for (std::size_t i = 0; i < count && i + 1 < bodies.size(); ++i)
+        {
+            entities.Sync(i, bodies[i + 1], room->map, false);
+        }
+        ListSprites();
+        StepStatusIcon(player_listed);
+    };
+    return session;
 }
 
 std::string RoomSession::RoomName() const
@@ -946,6 +964,10 @@ PlayerActions::Room RoomSession::ActionRoom()
         ListSprites();
         StepStatusIcon(player_listed);
     };
+    action_room.update_anim_tiles = [this]() {
+        // UpdateAnimTiles: the tile animations a step on
+        events.tiles_changed = tiles.OnTick() || events.tiles_changed;
+    };
     return action_room;
 }
 
@@ -1226,8 +1248,9 @@ namespace
     class SessionSlots : public combat::EnemySlots
     {
     public:
-        SessionSlots(EntityBehaviours& behaviours, RoomEntities& entities, SpriteList& bodies)
-            : behaviours(behaviours), entities(entities), bodies(bodies)
+        // sprites_changed: the tick's Events::sprites_changed, which a drop's new graphic sets
+        SessionSlots(EntityBehaviours& behaviours, RoomEntities& entities, SpriteList& bodies, bool& sprites_changed)
+            : behaviours(behaviours), entities(entities), bodies(bodies), sprites_changed(sprites_changed)
         {
         }
         uint8_t SpriteType(std::size_t slot) const override
@@ -1281,6 +1304,9 @@ namespace
             if (slot - 1 < entities.GetEntities().size())
             {
                 entities.BecomeLoot(slot - 1, bodies[slot]);
+                // _dropItemBox's or _dropMoney's SpriteGraphic, which LoadSprites reads that frame
+                // (LoadSpriteFrame, spriterender.asm): a sheet the view may not have yet
+                sprites_changed = true;
             }
         }
 
@@ -1288,6 +1314,7 @@ namespace
         EntityBehaviours& behaviours;
         RoomEntities& entities;
         SpriteList& bodies;
+        bool& sprites_changed;
         std::optional<Run> run;
     };
 }
@@ -1300,7 +1327,7 @@ bool RoomSession::RunAttack(SpriteList& bodies)
     {
         return false;
     }
-    SessionSlots slots(behaviours, entities, bodies);
+    SessionSlots slots(behaviours, entities, bodies, events.sprites_changed);
     const HeightmapCells cells = [&map = room->map](int x, int y) { return map.GetHeightmapCell(x, y); };
     slots.SetRun({&cells, &random, &player.GetPendingHit(), &player.GetRules()});
     // (CB11) The charged Ice Sword's projectile is spawned here: the room's lists told of it
@@ -1351,7 +1378,7 @@ void RoomSession::ContinueAfterAttack()
     // :34 ProcessDeadEnemies
     if (enemy_rules && state)
     {
-        SessionSlots slots(behaviours, entities, bodies);
+        SessionSlots slots(behaviours, entities, bodies, events.sprites_changed);
         const HeightmapCells heightmap = cells;
         slots.SetRun({&heightmap, &random, &hit, &player.GetRules()});
         combat::DeathRam death;
@@ -1987,7 +2014,7 @@ void RoomSession::FinishFromSprites()
 {
     ListSprites();                                          // :46 LoadSprites
     StepStatusIcon(player_listed);
-    events.tiles_changed = tiles.OnTick();                  // :47 UpdateAnimTiles
+    events.tiles_changed = tiles.OnTick() || events.tiles_changed; // :47 UpdateAnimTiles
     const bool flash = RunStatusEffects();                  // :48 UpdatePlayerStatusEffects
     events.palette_changed = palettes.OnTick(frame_counter); // :49 CheckAndDoLavaPaletteFx
     // The flash's full palette DMA (QueueFullPaletteDMA) lands at the VBlank, after the lava's CRAM

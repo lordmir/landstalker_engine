@@ -225,6 +225,16 @@
 //                                     # is drawn among these, 0 in front of the others; -1 not drawn
 //                                     # (RoomSession::GetSprites). The engine's alone (model: false):
 //                                     # the model doesn't project or sort sprites
+//     drawn: [0, 8]                   # What the engine DRAWS of sprite N (0 the player, else the
+//                                     # 1-based slot) after the frame (tests/SessionDraw.h: a RoomView
+//                                     # rendered headless, given the session's sprites by main.cpp's
+//                                     # glue, src/SessionSprites.h, and read back at the place and in
+//                                     # the colours the session has for it): drawn.<N> (1 if at least
+//                                     # half of a frame of its sheet shows there in its colours),
+//                                     # drawn.<N>.frame (that frame, its sheet's index; -1 none) and
+//                                     # drawn.<N>.posed (1 if it's the frame its pose has now). The
+//                                     # engine's alone (model: false). scenario_test --draw-shots DIR
+//                                     # saves each such frame's render (<id>_<release>_<frame>.bmp)
 //   view: {width: 640, height: 360}   # optional: the view the sprites are listed for (default the
 //                                     # game's screen, 320x224: RoomSession::SetViewSize)
 //   model: true                       # false: the engine alone
@@ -263,7 +273,7 @@
 // tile_swaps (space-separated), heightmap_hash, map_hash, hurt_timer, special_animation, status, player_flags, hit_effect (CB10), hit_taken (none or strength/slot),
 // hit_taken.code, hit_taken.damage, controls (the pad
 // after :26), playback.word, playback.offset, and the watched flag.<id>,
-// var.<name>, draw.<N> and item.<id> (and item_being_used, with item_use:; friday.* and blanked, with
+// var.<name>, draw.<N>, drawn.<N>(.frame, .posed) and item.<id> (and item_being_used, with item_use:; friday.* and blanked, with
 // watch: friday). Numbers compare as
 // numbers (0x0200 equals 512).
 // A field from an engine hook the engine hasn't (Trace.h) reads trace::HOOK_MISSING; stop's "" reads
@@ -394,6 +404,7 @@ namespace scenario
         std::optional<ItemUse> item_use;
         std::vector<std::string> watch_vars;
         std::vector<int> watch_draw;              // 0 the player, else 1-based slots
+        std::vector<int> watch_drawn;             // likewise (what the engine draws: SessionDraw.h)
         std::vector<FridayEvent> friday_events;
         bool watch_friday = false;
         bool watch_faint = false;                 // the collapse's end, the revive, game over (CB4)
@@ -784,6 +795,10 @@ namespace scenario
         {
             s.watch_draw.push_back(sprite.as<int>());
         }
+        for (const auto& sprite : watch["drawn"])
+        {
+            s.watch_drawn.push_back(sprite.as<int>());
+        }
         s.watch_action = watch["action"].as<bool>(false);
         s.watch_sword = watch["sword"].as<bool>(false);
         s.watch_friday = watch["friday"].as<bool>(false);
@@ -884,6 +899,10 @@ namespace scenario
         {
             throw std::runtime_error(path + ": watch: friday, friday_events and hold need model: false (the model has no Friday "
                                             "and runs every frame)");
+        }
+        if (s.model && !s.watch_drawn.empty())
+        {
+            throw std::runtime_error(path + ": watch: drawn needs model: false (the model doesn't draw)");
         }
         if (s.model && !s.watch_draw.empty())
         {

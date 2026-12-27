@@ -2,6 +2,13 @@ cmake_minimum_required(VERSION 3.28)
 project(dds520)
 set(CMAKE_CXX_STANDARD 20)
 
+# The sources are UTF-8 (the fonts' kana and symbols, liblandstalker's charsets): MSVC would
+# otherwise read them in the system code page, refusing char32_t literals such as U'゛' (C2015)
+# and silently garbling string literals. Set before any target or subdirectory so all inherit it.
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
 option(LANDSTALKER_BUILD_SHARED "Build liblandstalker as a shared library" OFF)
 option(INSTALL_DEPS "Automatically download and build dependencies" ON)
 

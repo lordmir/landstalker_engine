@@ -91,6 +91,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Utils.cpp
     RoomLayers.cpp
     RoomView.cpp
+    SessionSprites.cpp
     VirtualPad.cpp
     DefaultAssets.cpp
     DialogueBox.cpp

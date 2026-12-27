@@ -1571,6 +1571,9 @@ void RoomSession::CutsceneWorld::RetypeEnemy(const Value& operand)
         body.combat_flags = SpriteBody::CF_ALT_ANIM_BANK;
     }
     session->entities.Retyped(index, type, body, *session->room);
+    // Its new SpriteGraphic (LoadSprites reads it: Redraw, below) and maybe a palette of its own
+    // (InitSpritePalettes): the view's sheets and palettes again
+    session->events.sprites_changed = true;
     // _fahlApplySprite's sound: CSA_0031's (CSA_0032 calls the same code)
     const Value* sound = Key(operand, "sound");
     if (!sound && session->cutscene_set)

@@ -1281,15 +1281,25 @@ bool PlayerActions::CheckOpenChest(const Room& room)
     RoomEntities* entities = room.entities;
     const auto& lid = rules.chest_lid;
     const int step_frames = lid.step_wait + 1; // Sleep(n): n + 1 VBlanks
-    const auto pose = [this, entities, &bodies, index](uint8_t frame) {
-        sequence.Apply([entities, &bodies, index, frame]() {
+    // The lid's frame (AnimationFrame, AC_FRAME_DIRTY), then LoadSprites and UpdateAnimTiles
+    // (_chestAnimStep, playeractions.asm:1018-1027; _chOpenAnim, :952-957): the new frame shows from
+    // the next VBlank, inside the Sleep or the flush, and the room's tiles step once each time
+    const auto pose = [this, entities, index, load_sprites = room.load_sprites, update_anim_tiles = room.update_anim_tiles](uint8_t frame) {
+        sequence.Apply([entities, index, frame, load_sprites, update_anim_tiles]() {
             if (entities && index - 1 < entities->GetEntities().size())
             {
                 SpritePose pose = entities->GetEntities()[index - 1].pose;
                 pose.frame = frame;
                 entities->SetPose(index - 1, pose);
             }
-            (void)bodies;
+            if (load_sprites)
+            {
+                load_sprites();
+            }
+            if (update_anim_tiles)
+            {
+                update_anim_tiles();
+            }
         }, "lid");
     };
     const auto step = [&](uint8_t frame) {

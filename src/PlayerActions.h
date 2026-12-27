@@ -112,9 +112,12 @@ public:
         EntityBehaviours* behaviours = nullptr;
         // The dialogue scripts; none, the talks and shops show placeholder texts
         ActionScripts* scripts = nullptr;
-        // LoadSprites outside the frame's own (the talk's turn and turn back): the sprites listed
-        // again and the status icon's step
+        // LoadSprites outside the frame's own (the talk's turn and turn back, the chest's lid): the
+        // sprites listed again and the status icon's step
         std::function<void()> load_sprites;
+        // UpdateAnimTiles outside the frame's own (the chest's lid steps, _chestAnimStep and
+        // _chOpenAnim): the room's tile animations stepped once
+        std::function<void()> update_anim_tiles;
     };
 
     PlayerActions() = default;

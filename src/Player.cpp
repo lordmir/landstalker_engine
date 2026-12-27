@@ -307,8 +307,8 @@ void Player::AddAction(uint16_t bits)
 void Player::Rotate(uint8_t facing)
 {
     // EB_RotatePlayer: the facing bits of Player_RotationAndSize (andi.b #~DIR_MASK; or.b), then
-    // SetPlayerIdlePose. (Its AC_FRAME_DIRTY and LoadSprites only draw the pose now: the engine
-    // draws each frame's.)
+    // SetPlayerIdlePose. (Its AC_FRAME_DIRTY and LoadSprites draw the pose at once: the session's
+    // EntityBehaviours::Session::load_sprites.)
     position.facing = static_cast<Facing>(facing & 3);
     animation.SetIdlePose(position.facing);
 }

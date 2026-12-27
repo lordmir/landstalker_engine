@@ -47,6 +47,7 @@
 #include "RoomMusic.h"
 #include "RoomView.h"
 #include "ScriptResources.h"
+#include "SessionSprites.h"
 #include "TileSwaps.h"
 #include "StateMenu.h"
 #include "VirtualPad.h"
@@ -106,15 +107,15 @@ struct PlayerState
     std::set<int> frames_substituted;
 };
 std::optional<PlayerState> player;
-constexpr uint8_t PLAYER_SPRITE = 0; // Nigel
+constexpr uint8_t PLAYER_SPRITE = session_sprites::PLAYER_SPRITE; // Nigel
 // The status icon's frames (graphics/effects/status), under a key no sprite id takes
-constexpr int STATUS_ICON_SPRITE = 0x100;
+constexpr int STATUS_ICON_SPRITE = session_sprites::STATUS_ICON_SPRITE;
 // Friday's overlay sprite (her animation's tiles: RoomSession::GetFridayPose), likewise
-constexpr int FRIDAY_SPRITE = 0x101;
+constexpr int FRIDAY_SPRITE = session_sprites::FRIDAY_SPRITE;
 // (CB10) The player's burn overlay (_chkHitOverlay: the sword effect tiles VRAM's $9880 holds),
 // likewise; (CB11) the others' (VRAM $F180's), and the quake's debris (RunQuakeEffect's pieces of
 // $F180's tiles)
-constexpr int BURN_SPRITE = 0x102;
+constexpr int BURN_SPRITE = session_sprites::BURN_SPRITE;
 constexpr int OVERLAY_SPRITE_FIRST = 0x110; // + EffectTiles
 constexpr int DEBRIS_SPRITE = 0x120;
 
@@ -349,27 +350,7 @@ static RoomEntities::Data LoadEntityData(const std::shared_ptr<const AssetSource
 
 // Give the view the sprite sheets and palettes of the room the session has just entered or loaded,
 // and forget those it no longer needs. Throws if a palette can't be made.
-static void SetRoomSprites(RoomView& view, const RoomSession& session)
-{
-    std::set<int> sheets{PLAYER_SPRITE, STATUS_ICON_SPRITE, FRIDAY_SPRITE, BURN_SPRITE};
-    for (const RoomEntities::Entity& entity : session.GetEntities().GetEntities())
-    {
-        if (entity.drawable)
-        {
-            view.SetSpriteSheet(entity.sprite, entity.sheet);
-            sheets.insert(entity.sprite);
-        }
-    }
-    view.KeepSpriteSheets(sheets);
-    std::set<int> palettes;
-    const auto& own = session.GetEntities().GetPalettes();
-    for (std::size_t key = 0; key < own.size(); ++key)
-    {
-        view.SetSpritePalette(static_cast<int>(key), own[key].colours, own[key].undarkened);
-        palettes.insert(static_cast<int>(key));
-    }
-    view.KeepSpritePalettes(palettes);
-}
+using session_sprites::SetRoomSprites;
 
 // Draw the player and the room's entities as the session lists them, in the frames the game would
 // show, and keep the camera on the player: as in the game, it follows their feet exactly, with no
@@ -384,7 +365,6 @@ static void ShowSprites(RoomView& view, PlayerState& state)
     {
         return;
     }
-    const auto& entities = session.GetEntities().GetEntities();
     std::vector<RoomView::SpriteDraw> shown;
     // Friday's overlay sprite (gVDPSprFriday, the sprite table's entry 7, before the room's
     // sprites: in front of them; the textbox's masking sprites 3-6 come before her, so the game
@@ -474,61 +454,47 @@ static void ShowSprites(RoomView& view, PlayerState& state)
         }
     }
     view.SetPlaneShake(session.GetPlaneShake());
-    for (const RoomSession::ShownSprite& sprite : session.GetSprites())
-    {
-        const int key = sprite.entity ? entities[*sprite.entity].sprite : PLAYER_SPRITE;
-        const SpriteSheet& sheet = sprite.entity ? *entities[*sprite.entity].sheet : *state.graphics.sheet;
-        // LoadPlayer checked the player always has a frame to show; an entity's sheet may lack
-        // any frame it goes on to, its spawn pose's included
-        const auto frame = ChooseSheetFrame(sheet, sprite.pose);
-        if (!frame)
+    // (CB10) The player's burn: its two pieces instead of theirs, in line 1's colours; (CB11) an
+    // entity's, of $F180's tiles, in line 2's (the player's)
+    const auto overlay = [&view, &session](const RoomSession::ShownSprite& sprite) -> std::optional<RoomView::SpriteDraw> {
+        if (!game_state || !game_assets)
         {
-            continue;
+            return std::nullopt;
         }
-        if (!frame->exact && state.frames_substituted.insert(key).second)
+        static std::map<GameState::Transient::Combat::EffectTiles, std::shared_ptr<const SpriteSheet>> burn_sheets;
+        static std::set<GameState::Transient::Combat::EffectTiles> unshown;
+        const auto tiles = sprite.overlay_tiles;
+        auto& burn = burn_sheets[tiles];
+        if (!burn && !unshown.count(tiles))
+        {
+            try
+            {
+                burn = MakeBurnSheet(*game_assets, tiles, session.GetSpawnRules());
+            }
+            catch (const std::exception& e)
+            {
+                unshown.insert(tiles);
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No hit overlay: %s (the sprite shows its own frame)", e.what());
+            }
+        }
+        if (!burn)
+        {
+            return std::nullopt;
+        }
+        const int key = OVERLAY_SPRITE_FIRST + static_cast<int>(tiles);
+        view.SetSpriteSheet(key, burn);
+        return RoomView::SpriteDraw{key, *sprite.burn_frame, sprite.entity ? SpritePaletteRef::Player() : session.GetEntities().GetBurnPalette(),
+                                    sprite.anchor, false, sprite.high_priority};
+    };
+    const auto substituted = [&state](int key, const RoomSession::ShownSprite& sprite, const SheetFrame& frame) {
+        if (state.frames_substituted.insert(key).second)
         {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s has no frame %zu in animation %zu: showing sheet frame %zu instead "
                 "(and so on for any others missing)", sprite.entity ? ("Sprite " + std::to_string(key)).c_str() : "The player's sprite",
-                sprite.pose.frame, sprite.pose.animation, frame->index);
+                sprite.pose.frame, sprite.pose.animation, frame.index);
         }
-        // The player's status icon: its piece before theirs (in front), in their palette and priority
-        if (sprite.status_icon)
-        {
-            shown.push_back(RoomView::SpriteDraw{STATUS_ICON_SPRITE, *sprite.status_icon, SpritePaletteRef::Player(), sprite.anchor, false,
-                                                 sprite.high_priority});
-        }
-        // (CB10) The player's burn: its two pieces instead of theirs, in line 1's colours; (CB11) an
-        // entity's, of $F180's tiles, in line 2's (the player's)
-        if (sprite.burn_frame && game_state && game_assets)
-        {
-            static std::map<GameState::Transient::Combat::EffectTiles, std::shared_ptr<const SpriteSheet>> burn_sheets;
-            static std::set<GameState::Transient::Combat::EffectTiles> unshown;
-            const auto tiles = sprite.overlay_tiles;
-            auto& burn = burn_sheets[tiles];
-            if (!burn && !unshown.count(tiles))
-            {
-                try
-                {
-                    burn = MakeBurnSheet(*game_assets, tiles, session.GetSpawnRules());
-                }
-                catch (const std::exception& e)
-                {
-                    unshown.insert(tiles);
-                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No hit overlay: %s (the sprite shows its own frame)", e.what());
-                }
-            }
-            if (burn)
-            {
-                const int key = OVERLAY_SPRITE_FIRST + static_cast<int>(tiles);
-                view.SetSpriteSheet(key, burn);
-                shown.push_back(RoomView::SpriteDraw{key, *sprite.burn_frame,
-                                                     sprite.entity ? SpritePaletteRef::Player() : session.GetEntities().GetBurnPalette(),
-                                                     sprite.anchor, false, sprite.high_priority});
-                continue;
-            }
-        }
-        shown.push_back(RoomView::SpriteDraw{key, frame->index, sprite.palette, sprite.anchor, sprite.pose.hflip, sprite.high_priority});
-    }
+    };
+    session_sprites::AppendListedSprites(shown, session, *state.graphics.sheet, overlay, substituted);
     view.ShowSprites(std::move(shown));
     const PixelPosition anchor = walker.GetAnchor();
     view.CentreOn(anchor.x, anchor.y);
@@ -827,18 +793,15 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
             return;
         }
     }
-    // (CB10) A sprite enemy AI spawned, or the projectiles' colours: the entities' sheets and
-    // palettes again
-    if (events.sprites_changed && !events.room_changed && session.GetRoom())
+    // (CB10) A sprite enemy AI spawned, or the projectiles' colours; (CB7) a drop's money bag or
+    // item box; (CB13) a cutscene's retype: the entities' sheets and palettes again
+    try
     {
-        try
-        {
-            SetRoomSprites(view, session);
-        }
-        catch (const std::exception& e)
-        {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A spawned sprite's colours can't be shown: %s", e.what());
-        }
+        session_sprites::RefreshChangedSprites(view, session);
+    }
+    catch (const std::exception& e)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A changed sprite's colours can't be shown: %s", e.what());
     }
     // The room's animated tiles, as they are now: also after the room is set again for a door,
     // which draws them as they first were (cheap when they haven't changed)
@@ -912,6 +875,16 @@ static void ChangeRoom(int step)
     if (!player && game_state)
     {
         GameRules::ClearRoomScratch(*game_state);
+    }
+    // The room stepped to is the room asked for, as the game's debug map menu has it (MapMenuEnter,
+    // debugmenu.asm:272: g_OriginalRoom the room chosen), here the room it stands in for
+    // (GetOriginalRoomNum) since a step can land on a variant: the room's speakers
+    // (RoomDialogueTable by g_OriginalRoom), shop prices and original_room room actions are then
+    // its own. (The game's room-stepping cheat, debugcheats.asm:55-79, leaves g_OriginalRoom as it
+    // was, so its talk finds the last room entered's speakers: not kept for this debug key.)
+    if (game_state)
+    {
+        game_state->original_room = OriginalRoom(game_assets->GetRoomTransitions(), current_room);
     }
     ShowRoom(*room_view, *game_assets, player, current_room, audio.get(), game_state.get(), RoomSession::EnterMode::DEBUG);
 }

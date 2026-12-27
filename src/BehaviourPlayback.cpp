@@ -100,6 +100,12 @@ namespace
         player->Rotate(facing);
         c.bodies[0].facing = static_cast<uint8_t>(facing << 6);
         LoadSprites(c);
+        // (Drawn now: a cutscene or text this tick shows the player turned, its frame stopped
+        // before :46's LoadSprites)
+        if (c.GetSession().load_sprites)
+        {
+            c.GetSession().load_sprites();
+        }
         return Next(c, 2);
     }
 }
@@ -116,7 +122,7 @@ namespace behaviour
         // keeps AC_FRAME_DIRTY as a pose reset for UpdateFrames (BehaviourState::refresh_pose),
         // standing for the pose RefreshSpriteFacing set at once (SetSpriteRotationAnimFlags): with
         // the bit cleared, that pose stays and UpdateFrames goes its usual way (rotation_pose, after
-        // the frame's Sync). The player's own only draws (the engine draws each frame's pose).
+        // the frame's Sync). The player's own only draws (RotatePlayer's Session::load_sprites).
         std::vector<EntityBehaviours::Entity>& entities = c.Entities();
         for (std::size_t i = 0; i < c.bodies.size(); ++i)
         {

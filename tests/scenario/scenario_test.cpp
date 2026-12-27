@@ -38,6 +38,7 @@
 
 #include "ArchiveOverlay.h"
 #include "AssetSource.h"
+#include "SessionDraw.h"
 #include "DriverClock.h"
 #include "NewGame.h"
 #include "RoomSession.h"
@@ -675,6 +676,30 @@ namespace
     constexpr uint8_t SND_CLIMB = 0x5D;
     constexpr uint8_t SND_LAND = 0x5E;
 
+    // (watch: drawn) Where each frame's render goes (--draw-shots), and the run's name in it
+    std::string draw_shots_dir;
+    std::string draw_shots_label;
+
+    // What the engine draws of the watched sprites (watch: drawn): SessionDraw::Look
+    void WatchDrawn(const scenario::Scenario& s, const RoomSession& session, SessionDraw& draw, int frame, trace::Frame& t)
+    {
+        draw.Show(session);
+        for (const int id : s.watch_drawn)
+        {
+            const SessionDraw::Seen seen = draw.Look(session, id);
+            const std::string name = "drawn." + std::to_string(id);
+            t.watched[name] = seen.shown ? 1 : 0;
+            t.watched[name + ".frame"] = seen.frame;
+            t.watched[name + ".posed"] = seen.posed ? 1 : 0;
+        }
+        if (!draw_shots_dir.empty())
+        {
+            char name[32];
+            std::snprintf(name, sizeof name, "_%04d.bmp", frame);
+            draw.SaveBmp(draw_shots_dir + "/" + draw_shots_label + name);
+        }
+    }
+
     // The watched sprites' places in the drawn list, among themselves (watch: draw): 0 the one in
     // front of the others, -1 one not drawn
     void WatchDraw(const scenario::Scenario& s, const RoomSession& session, trace::Frame& t)
@@ -1307,6 +1332,20 @@ namespace
                 break;
             }
         }
+        // (watch: drawn) The view main.cpp would show it in, the room as it has loaded
+        std::unique_ptr<SessionDraw> draw;
+        if (!s.watch_drawn.empty())
+        {
+            draw = std::make_unique<SessionDraw>(*assets, state.get(), s.view_width, s.view_height);
+            draw->Enter(session);
+        }
+        const auto tick = [&session, &draw](const Joypad& pad) {
+            session.OnTick(pad);
+            if (draw)
+            {
+                draw->ApplyEvents(session);
+            }
+        };
         std::vector<trace::Frame> frames;
         for (int frame = 0; frame < s.frames; ++frame)
         {
@@ -1365,7 +1404,7 @@ namespace
             // game code: the engine's tick before this frame's, as the model's frame counts it first
             while (!held && session.IsRestoringPalette0())
             {
-                session.OnTick(pad);
+                tick(pad);
             }
             if (held)
             {
@@ -1373,7 +1412,7 @@ namespace
             }
             else
             {
-                session.OnTick(pad);
+                tick(pad);
             }
             note_effect();
             // (A pause that never ends is a failure, not a hang: the statue's is 3 ticks)
@@ -1387,7 +1426,7 @@ namespace
                 }
                 const std::vector<std::string> sounds = Capture(session, *assets, frame).sounds;
                 early_sounds.insert(early_sounds.end(), sounds.begin(), sounds.end());
-                session.OnTick(pad);
+                tick(pad);
                 note_effect();
             }
             frames.push_back(Capture(session, *assets, frame));
@@ -1441,6 +1480,10 @@ namespace
                 t.watched["item_being_used"] = state->transient.item_being_used;
             }
             WatchDraw(s, session, t);
+            if (draw)
+            {
+                WatchDrawn(s, session, *draw, frame, t);
+            }
             if (s.watch_action)
             {
                 WatchAction(session, *state, t);
@@ -1917,7 +1960,7 @@ namespace
     {
         std::fprintf(stderr,
                      "usage: %s --archive NAME=ARCHIVE.zip... [--rom RELEASE=ROM...] --snapshots DIR [--traces DIR] "
-                     "[--model-frozen] [--lua-gc-stress] SCENARIO.yaml...\n",
+                     "[--model-frozen] [--lua-gc-stress] [--draw-shots DIR] SCENARIO.yaml...\n",
                      program);
         return 2;
     }
@@ -1940,6 +1983,10 @@ int main(int argc, char** argv)
         else if (arg == "--lua-gc-stress")
         {
             lua_gc_stress = true;
+        }
+        else if (arg == "--draw-shots" && i + 1 < argc)
+        {
+            draw_shots_dir = argv[++i];
         }
         else if ((arg == "--archive" || arg == "--rom" || arg == "--snapshots" || arg == "--traces") && i + 1 < argc)
         {
@@ -2021,6 +2068,7 @@ int main(int argc, char** argv)
                     throw std::runtime_error(source.assets->GetScriptsError());
                 }
                 EngineLoad engine_load;
+                draw_shots_label = s.id + "_" + release;
                 const std::vector<trace::Frame> engine = RunEngine(s, source, engine_load);
                 engine_frames = engine.size();
                 for (const std::string& failure : scenario::CheckExpectations(s, release, engine, "engine"))

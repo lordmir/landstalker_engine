@@ -81,12 +81,15 @@ struct SheetFrame
     std::size_t index = 0;
     bool exact = true;
 };
-// The frame of sheet to show for pose. The game assumes every frame it asks for is there
-// (LoadSpriteFrame doesn't check, spriterender.asm), so for a sheet without it (an edited assets
-// archive) this picks the nearest it has: the same frame of a shorter animation (counting round
-// it), or else the first frame of the standing animation facing the same way (the game's
-// animations come in pairs, facing away then towards the camera), or else of either standing
-// animation. Nothing if the sheet hasn't even that.
+// The frame of sheet to show for pose. The game doesn't check the frame it asks for is there
+// (LoadSpriteFrame, spriterender.asm:222-236): past an animation's end it reads on into the frame
+// lists after it, which are the sheet's next animations' (each sprite's lists lie one after
+// another in its animations' order, SpriteAnimationFrames), so that frame is the game's (exact).
+// Past the sheet's last animation (the next sprite's lists), or for a sheet without the frame (an
+// edited assets archive), this picks the nearest it has: the same frame of a shorter animation
+// (counting round it), or else the first frame of the standing animation facing the same way (the
+// game's animations come in pairs, facing away then towards the camera), or else of either
+// standing animation (not exact). Nothing if the sheet hasn't even that.
 std::optional<SheetFrame> ChooseSheetFrame(const SpriteSheet& sheet, const SpritePose& pose);
 
 #endif // _SPRITE_GRAPHICS_H_

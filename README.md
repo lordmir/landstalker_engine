@@ -51,7 +51,7 @@ In the web build the driver runs in an AudioWorklet, on the browser's audio thre
 |---|---|
 | Arrow keys | Walk. As on the Mega Drive's pad, two keys together walk diagonally (Up+Right goes up-right on screen); one key keeps to the way Nigel faces, or turns him round |
 | X | Jump (the pad's B button). Let go to jump again |
-| Page Up / Page Down | Previous / next room (the window title names the room). The buttons played for Nigel (a door's walk, a lock) stop, as a new game or a loaded game starts them: the game's own debug map warp keeps them |
+| Page Up / Page Down | Previous / next room (the window title names the room). The room stepped to becomes the story's original room (as the game's debug map menu sets it), so its people say their own lines and its shops charge their own prices. The buttons played for Nigel (a door's walk, a lock) stop, as a new game or a loaded game starts them: the game's own debug map warp keeps them |
 | Shift + 0 / 1 | Preview the warp-pad sweep (the game's effects 0 and 1) |
 | Shift + 2 / 3 | Preview the tree warp out / in |
 | Shift + 4 / 5 / 6 | Preview the greyscale, inverted greyscale or red flash (eight frames each) |

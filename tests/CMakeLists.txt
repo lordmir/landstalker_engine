@@ -78,13 +78,38 @@ add_test(NAME reference_behaviour_commands COMMAND reference_behaviour_commands_
 add_executable(model_trace scenario/model_trace.cpp)
 target_include_directories(model_trace PRIVATE reference)
 
+# What the engine draws of a RoomSession, headless (SessionDraw.h): the engine's drawing sources
+# (RoomView and what it draws with) and its glue between the session and the view
+# (src/SessionSprites.cpp, main.cpp's), in a window of SDL's dummy video driver. For the tests that
+# check what is drawn, not only the state (scenario_test's watch: drawn, chest_lid_drawn_test).
+add_library(dds520_session_draw STATIC
+    SessionDraw.cpp
+    ${CMAKE_SOURCE_DIR}/src/SessionSprites.cpp
+    ${CMAKE_SOURCE_DIR}/src/Bitmap.cpp
+    ${CMAKE_SOURCE_DIR}/src/Font.cpp
+    ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
+    ${CMAKE_SOURCE_DIR}/src/Palette.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
+    ${CMAKE_SOURCE_DIR}/src/Texture.cpp
+    ${CMAKE_SOURCE_DIR}/src/Tileset.cpp
+    ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
+target_include_directories(dds520_session_draw PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(dds520_session_draw PUBLIC dds520_core SDL3::SDL3)
+# (The engine's drawing sources aren't built with -Wall: only these two, without -Wextra for
+# Drawable.h's unused parameters)
+if(NOT MSVC)
+    set_source_files_properties(SessionDraw.cpp ${CMAKE_SOURCE_DIR}/src/SessionSprites.cpp TARGET_DIRECTORY dds520_session_draw
+                                PROPERTIES COMPILE_OPTIONS "-Wall")
+endif()
+
 # Step 1's scenarios (scenario/scenarios/*.yaml) on the engine, through RoomSession, and on the
-# reference model, their traces compared frame by frame. The archives and the model's snapshots of
-# them (scenario/snapshot.py) are the user's, given as arguments (scenario/run_scenarios.sh): not run
-# by ctest.
+# reference model, their traces compared frame by frame (and, for watch: drawn, what the engine
+# draws: SessionDraw.h). The archives and the model's snapshots of them (scenario/snapshot.py) are
+# the user's, given as arguments (scenario/run_scenarios.sh): not run by ctest.
 add_executable(scenario_test scenario/scenario_test.cpp)
 target_include_directories(scenario_test PRIVATE reference ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/conditions)
-target_link_libraries(scenario_test PRIVATE dds520_core dds520_clock)
+target_link_libraries(scenario_test PRIVATE dds520_core dds520_clock dds520_session_draw)
 
 # liblandstalker's read of the physics rules (entities/physics.yaml) from each release's ROM and the
 # disassembly, its refusals and its write back (design_v3 §4.6, §9.7), and the engine's read of an

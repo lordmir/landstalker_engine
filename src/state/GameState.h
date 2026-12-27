@@ -58,9 +58,9 @@ struct GameState
     // scriptfuncs_speaker.asm:157-160), and its shop prices and island map place. Saved
     // (SaveGameRamPtrs). Written only where the game writes it: RoomSession, as a warp whose
     // WarpTbl entry matched (LookupWarpDestination, roomwarps.asm:231), a pit, a platform or a
-    // ladder (floortypes.asm:295, :320, :341) changes rooms; and main's debug flag toggle (as the
-    // debug map menu, debugmenu.asm:272). A reload with no entry, a room entered from outside the
-    // game, the menu's reload and a new game leave it as it was. Not RoomInfo::original, which
+    // ladder (floortypes.asm:295, :320, :341) changes rooms; and main's debug flag toggle and room
+    // keys (as the debug map menu, debugmenu.asm:272). A reload with no entry, a room entered from
+    // outside the game, the menu's reload and a new game leave it as it was. Not RoomInfo::original, which
     // the table fixes per room (GetOriginalRoomNum): they differ where a warp leads into a variant
     // directly (187 to 186), or at the 660/661 cycle.
     uint16_t original_room = 0;
