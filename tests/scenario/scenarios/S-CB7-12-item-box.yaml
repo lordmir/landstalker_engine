@@ -8,6 +8,9 @@
 # release's code shape; DE: GetItemFoundString's, its index plus ItemFoundStringOffsets' word: $13 too) with
 # the item's name, A held answers it; the box goes off screen as the text closes (frame 72; the
 # game's MoveSpriteOffscreen follows SetUpTextDisplay, after the text). Engine alone.
+# Drawn (watch: drawn): the item box from the kill's frame, in its first frame, in the player's
+# colours (_dropFinish's TS_PAL_HI: line 2), through the Found
+# text (no LoadSprites there, as in the game) until it's gone (72).
 id: S-CB7-12-item-box
 name: A dead enemy's item box is taken with the Found text
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -25,7 +28,7 @@ input:
   - {frames: 60, buttons: []}
   - {frames: 8, buttons: [up]}
   - {frames: 10, buttons: [a]}
-watch: {action: true, items: [0]}
+watch: {action: true, items: [0], drawn: [8]}
 expect:
   - {field: frames, equals: 80}
   - {field: sounds, from: 5, equals: "$66"}
@@ -44,3 +47,8 @@ expect:
   - {release: DE, field: text.string, from: 69, equals: 19}
   - {field: slot8.x, from: 0, to: 71, equals: 24}
   - {field: slot8.x, from: 72, to: 79, equals: 127}
+  - {field: drawn.8, from: 5, to: 71, equals: 1}
+  - {field: drawn.8.posed, from: 5, to: 71, equals: 1}
+  - {field: drawn.8.frame, from: 5, to: 71, equals: 0}
+  - {field: drawn.8.palette, from: 5, to: 71, equals: 1}
+  - {field: drawn.8, from: 72, to: 79, equals: 0}

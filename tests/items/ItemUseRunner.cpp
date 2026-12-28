@@ -4,12 +4,15 @@
 // What each pass does against the game's own code is the oracle's (ItemUseOracle.cpp); here the
 // runner's own rules: the frames its waits and ConsumeItem take, the texts and their answers, the
 // default (no handler), the placeholder (an item needing what isn't built, refused whole, nothing
-// done), the B-skip, and the post-use pass's frames. Needs no ROM or archive.
+// done), the B-skip, and the post-use pass's frames; and the menu's world (items::MenuWorld), which
+// forwards every call to the room's but plays the sounds as the menu's, an ailment's included.
+// Needs no ROM or archive.
 #include "collision/Check.h"
 #include "collision/PlaybackFixture.h"
 
 #include "RoomSession.h"
 #include "items/ItemUseRunner.h"
+#include "items/MenuWorld.h"
 #include "script/ScriptLibrary.h"
 
 #include <algorithm>
@@ -68,24 +71,28 @@ public:
     int64_t x = 0, y = 0;
     std::vector<int> sounds, swaps, inflicted;
     bool no_status = false; // Inflict's false: the world runs no status effects
+    bool hostile = false, life_stock = false;
     uint16_t GetRoom() const override { return room; }
     int64_t GetPlayer(IU::PlayerField field) const override { return field == IU::PlayerField::X ? x : field == IU::PlayerField::Y ? y : 0; }
-    bool LifeStockNearby(uint8_t, int) const override { return false; }
+    bool AnyHostileEnemies() const override { return hostile; }
+    bool LifeStockNearby(uint8_t, int) const override { return life_stock; }
     void PlaySound(uint8_t sound) override { sounds.push_back(sound); }
     bool TileSwap(uint8_t trigger) override
     {
         swaps.push_back(trigger);
         return true;
     }
-    bool Inflict(uint8_t bit) override
+    std::optional<uint8_t> inflict_sound; // Inflict's sound (none: a ring's ward)
+    bool Inflict(uint8_t bit, std::optional<uint8_t>& sound) override
     {
         inflicted.push_back(bit);
+        sound = inflict_sound;
         return !no_status;
     }
 };
 
 // Runs a menu use to its end, the texts answered at once: the frames it took, and the texts
-int RunMenu(ItemUseMenu& use, GameState& state, FakeWorld& world, std::vector<std::string>* texts = nullptr)
+int RunMenu(ItemUseMenu& use, GameState& state, items::ItemWorld& world, std::vector<std::string>* texts = nullptr)
 {
     GameRandom random;
     int frames = 0;
@@ -558,10 +565,64 @@ void CheckInflict()
     }
 }
 
+// The menu's world (InventoryMenu::TickUse's): every ItemWorld call forwarded to the room's world,
+// the sounds the menu's. The Death Statue's roll (an inflict of a local masked) from the menu
+// reaches the room's status effects, and its sound is the menu's, none the room's; a ring's ward
+// (no sound) plays none.
+void CheckMenuWorld()
+{
+    FakeWorld room;
+    room.room = 77;
+    room.x = 12;
+    room.y = 34;
+    std::vector<int> menu_sounds;
+    items::MenuWorld world(room, menu_sounds);
+    CHECK_EQ(world.GetRoom(), 77);
+    CHECK_EQ(world.GetPlayer(IU::PlayerField::X), 12);
+    CHECK_EQ(world.GetPlayer(IU::PlayerField::Y), 34);
+    CHECK(!world.AnyHostileEnemies() && !world.LifeStockNearby(62, 15));
+    room.hostile = room.life_stock = true;
+    CHECK(world.AnyHostileEnemies() && world.LifeStockNearby(62, 15));
+    CHECK(world.TileSwap(3) && room.swaps == std::vector<int>{3});
+    world.PlaySound(0x58);
+    CHECK(menu_sounds == std::vector<int>{0x58} && room.sounds.empty());
+    menu_sounds.clear();
+
+    const auto program = MakeProgram({
+        {"Item044.yaml", "Index: 44\nPre:\n  Do:\n    - let: {roll: 6}\n    - if: {local: roll, max: 7}\n      then:\n"
+                         "        - inflict: {local: roll, mask: 3}\n    - consume\n    - succeed\n"},
+    });
+    {
+        auto state = MakeState();
+        state->inventory.SetQuantity(44, 1);
+        room.inflict_sound = 0x7A;
+        ItemUseMenu use(program, 44);
+        RunMenu(use, *state, world);
+        CHECK(use.GetResult() == UseResult::SUCCESS);
+        CHECK(room.inflicted == std::vector<int>{2}); // 6 & 3: paralysis
+        CHECK(menu_sounds == std::vector<int>{0x7A});
+        CHECK(room.sounds.empty());
+        CHECK_EQ(state->inventory.Quantity(44), 0);
+    }
+    {
+        // Warded off by the ring worn: the inflict runs, no sound
+        auto state = MakeState();
+        state->inventory.SetQuantity(44, 1);
+        room.inflicted.clear();
+        room.inflict_sound.reset();
+        menu_sounds.clear();
+        ItemUseMenu use(program, 44);
+        RunMenu(use, *state, world);
+        CHECK(room.inflicted == std::vector<int>{2});
+        CHECK(menu_sounds.empty() && room.sounds.empty());
+    }
+}
+
 int main()
 {
     CheckMenuUses();
     CheckInflict();
+    CheckMenuWorld();
     CheckPostUse();
     CheckLua();
     std::printf("%d checks passed, %d failed\n", check::passed, check::failed);

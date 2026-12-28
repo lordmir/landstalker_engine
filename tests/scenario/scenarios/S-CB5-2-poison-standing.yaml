@@ -14,6 +14,7 @@ max_health: 0x1000
 status: 1
 status_counts: {poison_steps: 0x80, poison_hits_left: 8}
 watch:
+  screen: true
   status: true
 frames: 60
 input:
@@ -26,3 +27,14 @@ expect:
   - {field: health, from: 30, to: 59, equals: 0xF00}
   - {field: status.poison_hits_left, from: 29, values: [8, 7]}
   - {field: status.poison_steps, from: 37, to: 59, equals: 0x88}
+  # What is drawn (watch: screen): the hit's flash (S-CB5-1) whitens the whole play area for its frame, the HUD's colours kept
+  - {field: drawn.backdrop, from: 0, to: 29, equals: 0x000}
+  - {field: drawn.flat, from: 0, to: 29, equals: 0}
+  - {field: drawn.backdrop, from: 30, to: 30, equals: 0xEEE}
+  - {field: drawn.flat, from: 30, to: 30, equals: 1}
+  - {field: drawn.backdrop, from: 31, to: 59, equals: 0x000}
+  - {field: drawn.flat, from: 31, to: 59, equals: 0}
+  - {field: drawn.hud.brightest, from: 0, to: 59, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 59, equals: 0x000}
+  # Every sprite drawn has its sheet and colours in the view, the poison's status icon's too
+  - {field: drawn.missing, from: 0, to: 59, equals: 0}

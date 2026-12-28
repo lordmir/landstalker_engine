@@ -528,8 +528,6 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
     const std::string region = source && source.IsMap() ? GetString(source, "region") : std::string{};
     const std::string source_type = source && source.IsMap() ? GetString(source, "type") : std::string{};
     const std::string build_date = source && source.IsMap() ? GetString(source, "build_date") : std::string{};
-    // The demo's string ids are the US release's, which the UK release shares
-    english = language == "en" && (region == "USA" || region == "UK");
     description = "Assets archive (" + (region.empty() ? std::string("unknown") : region) + " release";
     if (source_type == "rom" && !build_date.empty())
     {

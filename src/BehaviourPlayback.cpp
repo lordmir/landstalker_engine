@@ -99,13 +99,9 @@ namespace
         c.Journal().Body(c.bodies, 0);
         player->Rotate(facing);
         c.bodies[0].facing = static_cast<uint8_t>(facing << 6);
-        LoadSprites(c);
         // (Drawn now: a cutscene or text this tick shows the player turned, its frame stopped
         // before :46's LoadSprites)
-        if (c.GetSession().load_sprites)
-        {
-            c.GetSession().load_sprites();
-        }
+        LoadSprites(c);
         return Next(c, 2);
     }
 }
@@ -122,18 +118,31 @@ namespace behaviour
         // keeps AC_FRAME_DIRTY as a pose reset for UpdateFrames (BehaviourState::refresh_pose),
         // standing for the pose RefreshSpriteFacing set at once (SetSpriteRotationAnimFlags): with
         // the bit cleared, that pose stays and UpdateFrames goes its usual way (rotation_pose, after
-        // the frame's Sync). The player's own only draws (RotatePlayer's Session::load_sprites).
+        // the frame's Sync). The player's own only draws.
+        // The drawing (Session::load_sprites: ProjectAllSprites, LoadSpriteFrames and the status
+        // icon's step) reads each RF_LAYOUT_DIRTY in the same pass that clears it: one culled or
+        // IF_NO_DRAW that had it is listed (_offScreen, :177-182), one shown reloads its tiles
+        // (_frameLoadSprite, :337-341). So it runs with the bits as they are (each body that has
+        // one kept for the tick's undo first), and they're cleared after.
         std::vector<EntityBehaviours::Entity>& entities = c.Entities();
+        std::vector<bool> kept(c.bodies.size(), false);
         for (std::size_t i = 0; i < c.bodies.size(); ++i)
         {
-            SpriteBody& body = c.bodies[i];
-            const bool kept = body.layout_dirty && (body.state_flags & SpriteBody::SF_HIDDEN);
+            const SpriteBody& body = c.bodies[i];
+            kept[i] = body.layout_dirty && (body.state_flags & SpriteBody::SF_HIDDEN);
             if (body.layout_dirty)
             {
                 c.Journal().Body(c.bodies, i);
-                body.layout_dirty = false;
             }
-            if (i > 0 && i - 1 < entities.size() && !kept && entities[i - 1].state.refresh_pose)
+        }
+        if (c.GetSession().load_sprites)
+        {
+            c.GetSession().load_sprites();
+        }
+        for (std::size_t i = 0; i < c.bodies.size(); ++i)
+        {
+            c.bodies[i].layout_dirty = false;
+            if (i > 0 && i - 1 < entities.size() && !kept[i] && entities[i - 1].state.refresh_pose)
             {
                 BehaviourState& state = entities[i - 1].state;
                 // (The ticking entity's own state is the tick's to undo whole)

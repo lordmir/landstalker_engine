@@ -24,13 +24,18 @@
 //   caller's rotation, a handover, a room load; from a sign, an abandon;
 // - the world's fields and values: another entity's behaviour_word (BehavParam, BehavCmd) its
 //   script's; an X with bit 7 set parks the entity (logged); g_OriginalRoom read as the state's;
-//   restore_bgm waits for the driver (WaitUntilZ80Ready) before it goes on.
+//   restore_bgm waits for the driver (WaitUntilZ80Ready) before it goes on;
+// - the script textbox's driving (an EB_PrintText run, over a stub textbox): held from the run's
+//   first frame (running(true)), let go at its end (running(false)), each once; a run cut off by a
+//   room entered from outside the game (Enter) lets go too, and aborts the box (nothing left to
+//   print in the next room).
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
 #include "../collision/PlaybackFixture.h"
 #include "../actions/HeadlessText.h"
 
 #include "RoomSession.h"
+#include "dialogue/TextPrinter.h"
 #include "script/ScriptLibrary.h"
 #include "state/GameState.h"
 
@@ -61,6 +66,7 @@ enum Cmd : uint8_t
     WAIT_SET = 0x42,
     CUTSCENE = 0x4E,
     GOTO = 0x12,
+    PRINT = 0x59,
 };
 // The cutscenes (their index the StartLoCutscene's param)
 enum Index : uint8_t
@@ -107,6 +113,7 @@ enum Script : uint16_t
     LUA_START_CALLER, // StartLoCutscene LUA_STARTER, Pause 0
     FIELDER,     // StartLoCutscene FIELDS, Pause 0
     RESTORER,    // StartLoCutscene RESTORE, Pause 0
+    PRINTER,     // PrintText $0005, SetFlag 3.2 (26), Pause 0
     SCRIPT_COUNT,
 };
 std::shared_ptr<BehaviourData> MakeBehaviours()
@@ -117,6 +124,7 @@ std::shared_ptr<BehaviourData> MakeBehaviours()
     c[WAIT_SET] = BehaviourProgram::Command{"WaitForFlagSet", 3, 0};
     c[CUTSCENE] = BehaviourProgram::Command{"StartLoCutscene", 2, 0};
     c[GOTO] = BehaviourProgram::Command{"GoToInstruction", 2, 0};
+    c[PRINT] = BehaviourProgram::Command{"PrintText", 3, 0};
     std::vector<std::vector<uint8_t>> s(SCRIPT_COUNT);
     s[HALT] = {PAUSE, 0};
     s[WAITER] = {CUTSCENE, WAIT_THEN_FLAG, WAIT_SET, 1, 0, SET_FLAG, 1, 1, PAUSE, 0};
@@ -135,6 +143,7 @@ std::shared_ptr<BehaviourData> MakeBehaviours()
     s[LUA_START_CALLER] = {CUTSCENE, LUA_STARTER, PAUSE, 0};
     s[FIELDER] = {CUTSCENE, FIELDS, PAUSE, 0};
     s[RESTORER] = {CUTSCENE, RESTORE, PAUSE, 0};
+    s[PRINTER] = {PRINT, 0x00, 0x05, SET_FLAG, 3, 2, PAUSE, 0};
     std::vector<std::size_t> lengths;
     std::vector<uint8_t> bytes;
     for (const auto& script : s)
@@ -603,6 +612,90 @@ void RestoreBgm()
     CHECK(t.Flag(0x20));
 }
 
+// The script textbox as EB_PrintText's run drives it: a stub that prints at once and then takes
+// `frames` frames
+struct StubText : dialogue::ScriptText
+{
+    int frames = 4;
+    int pending = 0;
+    int printed = 0;
+    int aborted = 0;
+    void SetTextItem(unsigned int, uint16_t) override {}
+    void SetNumber(uint32_t) override {}
+    void SetTalkSound(uint8_t) override {}
+    uint16_t GetTextItem(unsigned int) const override { return 0; }
+    uint32_t GetNumber() const override { return 0; }
+    uint8_t GetTalkSound() const override { return 0; }
+    void OpenTextbox() override {}
+    void ClearTextbox() override {}
+    void DisplayText(uint16_t) override {}
+    void Wait(int) override {}
+    void YesNo() override {}
+    std::optional<bool> TakeAnswer() override { return std::nullopt; }
+    bool Busy() const override { return pending > 0; }
+    bool Step(const dialogue::TextPad&) override
+    {
+        if (pending == 0)
+        {
+            return false;
+        }
+        --pending;
+        return true;
+    }
+    bool PrintTextInstantly(uint16_t) override
+    {
+        ++printed;
+        pending = frames;
+        return true;
+    }
+    bool PrintsInstantly() const override { return true; }
+    void SetUpTextbox() override {}
+    void SetUpTextDisplay() override {}
+    void SetNumberNow(uint32_t) override {}
+    void ResetTextboxState() override {}
+    void Abort() override
+    {
+        ++aborted;
+        pending = 0;
+    }
+    std::optional<dialogue::TextPad> LastPad() const override { return std::nullopt; }
+    void ForgetPad() override {}
+};
+
+// The printer held for EB_PrintText's run and let go at its end, each once; a run cut off by a
+// room entered from outside the game lets go of it and aborts the box
+void PrintTextBox()
+{
+    for (const bool cut : {false, true})
+    {
+        Session s({PRINTER});
+        StubText text;
+        std::vector<bool> running;
+        s.session.SetScriptText(&text, [&running](bool on) { running.push_back(on); });
+        s.Tick();
+        CHECK_EQ(text.printed, 1);
+        CHECK(running == std::vector<bool>{true});
+        if (!cut)
+        {
+            s.Tick(text.frames);
+            CHECK(running == (std::vector<bool>{true, false}));
+            CHECK(s.Flag(26) && text.aborted == 0);
+            // Dropped with nothing running: the box is left alone
+            s.session.Enter(MakeRoom(ROOM), PLAYER);
+            CHECK(running == (std::vector<bool>{true, false}) && text.aborted == 0);
+            continue;
+        }
+        s.Tick(2);
+        CHECK(text.Busy() && !s.Flag(26));
+        s.session.Enter(MakeRoom(OTHER_ROOM), PLAYER);
+        CHECK(running == (std::vector<bool>{true, false}));
+        CHECK_EQ(text.aborted, 1);
+        CHECK(!text.Busy());
+        s.Tick(3);
+        CHECK(running == (std::vector<bool>{true, false}) && text.aborted == 1 && text.printed == 1);
+    }
+}
+
 // The hitbox and centre words: written to the caller's body
 void WriteBox()
 {
@@ -716,6 +809,7 @@ int main()
     TalkRefusals();
     WorldFields();
     RestoreBgm();
+    PrintTextBox();
     std::printf("cutscene_session_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

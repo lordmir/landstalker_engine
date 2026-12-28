@@ -550,7 +550,7 @@ public:
         // LoadSprites inside UpdateEntities (EB_RotatePlayer's jsr j_LoadSprites): the sprites
         // listed again as they are now, which a cutscene or text the same tick then shows; none,
         // only the dirty bits are cleared (behaviour::LoadSprites)
-        std::function<void()> load_sprites;
+        std::function<void()> load_sprites = nullptr;
     };
     void SetSession(const Session& session) { this->session = session; }
     const Session& GetSession() const { return session; }

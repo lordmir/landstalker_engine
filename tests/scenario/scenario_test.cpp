@@ -690,13 +690,36 @@ namespace
             const std::string name = "drawn." + std::to_string(id);
             t.watched[name] = seen.shown ? 1 : 0;
             t.watched[name + ".frame"] = seen.frame;
+            t.watched[name + ".hflip"] = seen.hflip ? 1 : 0;
+            t.watched[name + ".dx"] = seen.dx;
+            t.watched[name + ".dy"] = seen.dy;
             t.watched[name + ".posed"] = seen.posed ? 1 : 0;
+            t.watched[name + ".palette"] = seen.palette;
         }
+        t.watched["drawn.missing"] = static_cast<int64_t>(draw.CountMissing());
         if (!draw_shots_dir.empty())
         {
             char name[32];
             std::snprintf(name, sizeof name, "_%04d.bmp", frame);
             draw.SaveBmp(draw_shots_dir + "/" + draw_shots_label + name);
+        }
+        // (watch: screen) The frame in its colours, the HUD over it: SessionDraw::LookAtScreen
+        if (s.watch_screen)
+        {
+            std::string shot;
+            if (!draw_shots_dir.empty())
+            {
+                char name[40];
+                std::snprintf(name, sizeof name, "_%04d_screen.bmp", frame);
+                shot = draw_shots_dir + "/" + draw_shots_label + name;
+            }
+            const SessionDraw::Screen screen = draw.LookAtScreen(session, shot);
+            t.watched["drawn.backdrop"] = screen.backdrop;
+            t.watched["drawn.flat"] = screen.backdrop >= 0 && screen.unflashed == 0 ? 1 : 0;
+            t.watched["drawn.black"] = screen.black > 0 ? 1 : 0;
+            t.watched["drawn.sprites.brightest"] = screen.sprite_brightest;
+            t.watched["drawn.hud.brightest"] = screen.hud_brightest;
+            t.watched["drawn.hud.darkest"] = screen.hud_darkest;
         }
     }
 
@@ -881,6 +904,8 @@ namespace
         t.watched["friday.sound"] = step.sounds.empty() ? -1 : step.sounds[0];
         t.watched["friday.cram"] = static_cast<int64_t>(step.cram.size());
         t.watched["friday.colour"] = step.cram.empty() ? -1 : step.cram[0].colour;
+        t.watched["friday.line0.0"] = session.GetPalette()[0];
+        t.watched["friday.line0.15"] = session.GetPalette()[15];
         t.watched["blanked"] = session.IsScreenBlanked() ? 1 : 0;
     }
 
@@ -1042,6 +1067,9 @@ namespace
         uint16_t loaded_playback = 0; // g_ControllerPlayback as the load left it
         // The sprite (1-based) the flag tables' multiple hides ended the list at, if they did
         std::optional<int> tables_end;
+        // The room's permanent switches (flags.permanent_switches: a flag and the sprite, 1-based),
+        // which the model's CheckPermanentSwitchFlags tests against its own flags
+        std::vector<std::pair<uint16_t, int>> permanent_switches;
         reference::Story story;
         // The player's walking speed as frame 0 starts (g_PlayerSpeed, which the game carries over
         // from the room before)
@@ -1332,9 +1360,13 @@ namespace
                 break;
             }
         }
+        for (const RoomEntityFlags::FlagEntity& entry : session.GetRoom()->entity_flags.permanent_switches)
+        {
+            load.permanent_switches.emplace_back(entry.flag, entry.entity + 1);
+        }
         // (watch: drawn) The view main.cpp would show it in, the room as it has loaded
         std::unique_ptr<SessionDraw> draw;
-        if (!s.watch_drawn.empty())
+        if (!s.watch_drawn.empty() || s.watch_screen)
         {
             draw = std::make_unique<SessionDraw>(*assets, state.get(), s.view_width, s.view_height);
             draw->Enter(session);
@@ -1409,6 +1441,10 @@ namespace
             if (held)
             {
                 session.Hold(pad);
+                if (draw)
+                {
+                    draw->ApplyHeld(session); // main.cpp's held frames: the room's colours still go to the view
+                }
             }
             else
             {
@@ -1679,6 +1715,14 @@ namespace
             if (to >= 1)
             {
                 load.tables_end = to;
+            }
+        }
+        for (const auto& [flag, slot] : engine.permanent_switches)
+        {
+            const int to = ToModelSlot(slot, s.model_slots, model_slots);
+            if (to >= 1)
+            {
+                load.permanent_switches.emplace_back(flag, to);
             }
         }
         scenario::Make(world, ConfigFor(release), start, hidden, s.seed, to_model(engine_parked), flags, load);

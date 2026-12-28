@@ -532,6 +532,11 @@ namespace trace
             }
             for (const auto& [name, value] : e.watched)
             {
+                // (What the engine draws, watch: drawn: the model draws nothing)
+                if (name.rfind("drawn.", 0) == 0)
+                {
+                    continue;
+                }
                 const auto found = m.watched.find(name);
                 if (found == m.watched.end() || found->second != value)
                 {

@@ -429,6 +429,10 @@ std::string CheckVocabulary(const Value& body, std::optional<int> dialogues)
                     }
                 }
                 id = v.Find("id");
+                if (const Value* hold = v.Find("hold"); why.empty() && hold && hold->IsInt() && hold->number < 1)
+                {
+                    why = "dialogue hold " + Cs::FlowText(*hold) + " isn't Sleep's d1 + 1 (at least 1)";
+                }
             }
             if (why.empty() && dialogues && id && id->IsInt() && (id->number < 0 || id->number >= *dialogues))
             {
@@ -569,7 +573,6 @@ std::optional<Runner::Status> Runner::StepLua()
         request = DialogueRequest{};
         request.cutscene = static_cast<uint16_t>(index);
         request.id = static_cast<uint16_t>(segment.value);
-        request.answer_tested = segment.kind == Kind::DIALOGUE;
         if (segment.kind == Kind::SAY)
         {
             request.text = segment.text;
@@ -984,21 +987,37 @@ Runner::Status Runner::Step(const Joypad& pad)
     }
     if (phase == Phase::BOX)
     {
-        if (dialogue.Tick(pad))
+        if (!dialogue.Tick(pad))
         {
-            phase = Phase::NONE;
-            const DialogueResult result = dialogue.Result();
-            if (result.yes_no)
-            {
-                world.WriteVar("g_YesNoPromptResult", 1, *result.yes_no);
-            }
-            pending = request.hold ? static_cast<int>(*request.hold) : 0;
-            if (!stack.empty() && stack.back().kind == Frame::Kind::LUA)
-            {
-                lua_answer = world.ReadVar("g_YesNoPromptResult", 1) != 0;
-            }
+            return Status::FRAME;
         }
-        return Status::FRAME;
+        // Over, with no frame taken: the cutscene goes on in this Step
+        phase = Phase::NONE;
+        const DialogueResult result = dialogue.Result();
+        if (!result.error.empty())
+        {
+            Fail(result.error);
+            return Status::FAULT;
+        }
+        if (result.yes_no)
+        {
+            world.WriteVar("g_YesNoPromptResult", 1, *result.yes_no);
+        }
+        if (!stack.empty() && stack.back().kind == Frame::Kind::LUA)
+        {
+            lua_answer = world.ReadVar("g_YesNoPromptResult", 1) != 0;
+        }
+        if (request.hold)
+        {
+            // ShowCutsceneDialogueAndWait's Sleep(d1): d1 + 1 frames, the first this one
+            if (*request.hold < 1)
+            {
+                Fail("dialogue hold 0 isn't Sleep's d1 + 1 (at least 1)");
+                return Status::FAULT;
+            }
+            pending = static_cast<int>(*request.hold) - 1;
+            return Status::FRAME;
+        }
     }
     if (polling)
     {
@@ -2080,48 +2099,6 @@ bool Runner::Test(const Value& t)
     return true;
 }
 
-bool Runner::AnswerTested() const
-{
-    // The steps after the dialogue, to the next dialogue: the rest of each list on the stack, the
-    // innermost first, looking into ifs and loops (not calls)
-    bool tested = false;
-    bool stop = false;
-    for (auto it = stack.rbegin(); it != stack.rend() && !stop && !tested; ++it)
-    {
-        if (it->kind == Frame::Kind::LUA)
-        {
-            break; // (a Lua body reads its answer)
-        }
-        for (std::size_t k = it->pc; k < it->list->items.size() && !stop && !tested; ++k)
-        {
-            Cs::ForEachStep(Value::List({it->list->items[k]}), "", [&](const Value& s, const std::string&)
-            {
-                if (stop || tested)
-                {
-                    return;
-                }
-                if (s.Op() == "dialogue")
-                {
-                    stop = true;
-                    return;
-                }
-                if ((s.Op() == "if" || s.Op() == "wait_until") && s.IsMap() && Cs::FlowText(s.fields[0].second).find("yes_no") != std::string::npos)
-                {
-                    tested = true;
-                }
-                if (s.Op() == "repeat" && s.IsMap())
-                {
-                    if (const Value* until = s.fields[0].second.Find("until"))
-                    {
-                        tested = tested || Cs::FlowText(*until).find("yes_no") != std::string::npos;
-                    }
-                }
-            });
-        }
-    }
-    return tested;
-}
-
 void Runner::Dialogue(const Value& operand)
 {
     request = DialogueRequest{};
@@ -2138,7 +2115,6 @@ void Runner::Dialogue(const Value& operand)
     {
         request.id = static_cast<uint16_t>(Resolve(operand));
     }
-    request.answer_tested = AnswerTested();
     // LoadCutsceneDialogue's FlushDMACopyQueue: a frame before the box
     phase = Phase::FLUSHED;
     pending = 1;

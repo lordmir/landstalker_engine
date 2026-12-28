@@ -40,6 +40,7 @@ add_library(dds520_core STATIC
     ControllerPlayback.cpp
     EntityPlacement.cpp
     friday/Friday.cpp
+    GameStart.cpp
     InventoryModel.cpp
     items/ItemUseRunner.cpp
     PaletteAnimator.cpp

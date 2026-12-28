@@ -21,7 +21,8 @@ namespace StateDebug
 
     // The flags a room's load reads, once each, in order: room_action_flags, those its room actions
     // test or write (RoomAct::FlagsRead: CheckFlags runs them first), its entity tables that the engine applies
-    // (RoomEntityFlags::visibility, one_time_events), its Life Stock's sold flag, the music's
+    // (RoomEntityFlags::visibility, one_time_events; the first entry of multiple_entity_hides and of
+    // locked_doors, as FindNextRoomFlagMatch reads them; permanent_switches), its Life Stock's sold flag, the music's
     // (RoomMusic: the silent flag, and each swap's flag that track, or the track the swap before
     // left, reaches), and its tile swaps' (RoomTileSwapFlags, as CheckRoomGfxFlags tests them:
     // normal's and locked_doors' flags, then the tree warp's gate flag, flag and flag + 1); then

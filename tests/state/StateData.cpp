@@ -63,6 +63,13 @@ namespace
         v.new_game.intro_end.consume_item = 29;
         v.new_game.intro_end.location = {148, {0x20, 0x26, 8, 8, 0x90, Facing::SOUTH_WEST}};
         v.new_game.intro_end.flags_cleared = {0x13B};
+        // CSA_0112: ROOM_INTRO_5 (143) at $2119, sub $0808, facing SW; g_OriginalRoom the same;
+        // FRIDAY_PERCH twice; the lock, $00FE
+        v.new_game.intro_end.left = StateLocation{143, {0x21, 0x19, 8, 8, 0, Facing::SOUTH_WEST}};
+        v.new_game.intro_end.original_room = 143;
+        v.new_game.intro_end.friday_current = 0x21;
+        v.new_game.intro_end.friday_next = 0x21;
+        v.new_game.intro_end.playback_word = 0x00FE;
         v.hides = {62, 0x62FF, 421};
         v.life_stock_alarm_beeps = 30;     // move.w #29,d7; dbf
         v.life_stock_alarm_sound = 0x52;   // SND_SwordHit
@@ -310,6 +317,9 @@ namespace
         CHECK_MSG(state.location.room == 148 && at.x == 0x20 && at.y == 0x26 && at.sub_x == 8 && at.sub_y == 8 &&
                       at.z == 0x90 && at.facing == Facing::SOUTH_WEST,
                   name + "the place after the intro");
+        // CSA_0112's g_OriginalRoom (ROOM_INTRO_5) and Friday (FRIDAY_PERCH, twice)
+        CHECK_MSG(state.original_room == 143 && state.transient.friday.current == 0x21 && state.transient.friday.next == 0x21,
+                  name + "g_OriginalRoom and Friday after the intro");
         CHECK_MSG(state.gold == 0 && (state.equipped == std::array<std::optional<uint16_t>, 4>{}), name + "nothing else");
 
         // T12

@@ -216,8 +216,9 @@ public:
         return true;
     }
     // AddStatusEffect as the session's world runs it (RoomSession::InflictStatus): the engine's
-    // combat::AddStatusEffect on the state's status and counters, the ring from the state
-    bool Inflict(uint8_t bit) override
+    // combat::AddStatusEffect on the state's status and counters, the ring from the state; its sound
+    // the runner's to play (PlaySound)
+    bool Inflict(uint8_t bit, std::optional<uint8_t>& sound) override
     {
         if (!state || !rules)
         {
@@ -242,7 +243,11 @@ public:
             combat.paralysis_timer = ram.paralysis_timer;
             combat.paralysis_checks = ram.paralysis_checks;
         }
-        out.sounds.insert(out.sounds.end(), sounds.begin(), sounds.end());
+        if (sounds.size() > 1)
+        {
+            throw std::logic_error("AddStatusEffect made more than one sound");
+        }
+        sound = sounds.empty() ? std::nullopt : std::optional<uint8_t>(sounds.front());
         return true;
     }
     Outcome out;

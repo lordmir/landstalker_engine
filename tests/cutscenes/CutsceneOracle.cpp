@@ -13,7 +13,8 @@
 //   must give: tests/cutscenes/RamWorld.h's names);
 // - both sides share the stubs: WaitUntilVBlank and FlushDMACopyQueue count a frame and do the
 //   VBlank side (g_RNG + 1); LoadCutsceneDialogue records the id, writes the latch (clr.b, or st
-//   under the Yes switch) and counts 1 + K frames (the placeholder's); the routines that drive the
+//   under the Yes switch) and counts 1 + K frames (the engine's side: the tests' double,
+//   FixedCutsceneDialogue.h, its K frames then over with no frame); the routines that drive the
 //   VDP, DMA, sound driver or room loading record their call (name, d0 where it is the argument,
 //   frame) and count a fixed number of frames; trap #0 records its sound. RAM-only routines
 //   (HideSprite, AddGold, CheckAndConsumeItem, GenerateRandomNumber, SetSpriteRotationAnimFlags,
@@ -31,6 +32,7 @@
 // Usage: cutscene_oracle_test [--cases N] [--quick] (ARCHIVE --rom ROM | --rom ROM)...
 // Exits 1 if a check fails.
 #include "conditions/m68k/Cpu.h"
+#include "cutscenes/FixedCutsceneDialogue.h"
 #include "cutscenes/RamWorld.h"
 
 #include "assets/AssetSource.h"
@@ -781,7 +783,7 @@ public:
 class RecordingDialogue : public cutscene::CutsceneDialogue
 {
 public:
-    RecordingDialogue(cutscene::PlaceholderCutsceneDialogue& box_in, std::vector<Call>& calls_in, const int& frame_in)
+    RecordingDialogue(cutscene_test::FixedCutsceneDialogue& box_in, std::vector<Call>& calls_in, const int& frame_in)
         : box(box_in), calls(calls_in), frame(frame_in) {}
     void Begin(const cutscene::DialogueRequest& r) override
     {
@@ -792,7 +794,7 @@ public:
     cutscene::DialogueResult Result() const override { return box.Result(); }
 
 private:
-    cutscene::PlaceholderCutsceneDialogue& box;
+    cutscene_test::FixedCutsceneDialogue& box;
     std::vector<Call>& calls;
     const int& frame;
 };
@@ -963,7 +965,7 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
         {
             RamWorld probe_world;
             OracleWorld refusing(r);
-            cutscene::PlaceholderCutsceneDialogue box;
+            cutscene_test::FixedCutsceneDialogue box;
             const Runner probe_runner(set, refusing, box);
             const std::string missing = probe_runner.Missing(id);
             if (!missing.empty())
@@ -1048,8 +1050,8 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
             Machine em(bytes, program, world.ram);
             setup(em);
             world.m = &em;
-            cutscene::PlaceholderCutsceneDialogue box(nullptr, box_frames);
-            box.SetAnswerYes(yes);
+            cutscene_test::FixedCutsceneDialogue box(box_frames);
+            box.AnswerYes(yes);
             int frame = 0;
             RecordingDialogue spy(box, em.calls, frame);
             Runner runner(set, world, spy);
@@ -1246,8 +1248,8 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
             Machine em(bytes, program, world.ram);
             setup(em);
             world.m = &em;
-            cutscene::PlaceholderCutsceneDialogue box(nullptr, box_frames);
-            box.SetAnswerYes(yes);
+            cutscene_test::FixedCutsceneDialogue box(box_frames);
+            box.AnswerYes(yes);
             int frame = 0;
             RecordingDialogue spy(box, em.calls, frame);
             Runner runner(set, world, spy);

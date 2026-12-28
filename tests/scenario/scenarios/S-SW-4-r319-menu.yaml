@@ -1,0 +1,35 @@
+# Room319 entered with flag 135 set (all seven switches shown pressed, S-SW-2), then the menu: its
+# close reloads the room (_cmReload, inventorymenu.asm:148-157: LoadRoom, mapload.asm:283-296), whose
+# InitRoomSpriteGfx loads every sprite's frame again in slot order, the copies' unpressed frame last
+# into the master's tiles, and nothing is marked for its LoadSprites: all seven show unpressed, the
+# master too, though it stays pressed (SW, animation 1), until the room is entered again. The game's
+# own quirk, kept. Engine alone (model: false: the menu).
+id: S-SW-4-r319-menu
+name: Room319's pressed switches all show unpressed after the menu closes
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 319
+model: false
+flags: [135]
+items: {18: 1}
+player: {x: 360, y: 440, z: 64, facing: NE}
+item_use: {frame: 2, item: 18}
+frames: 60
+input:
+  - {frames: 60, buttons: []}
+watch:
+  flags: [135]
+  drawn: [1, 4, 5, 7, 8, 9]
+expect:
+  - {field: flag.135, from: 0, to: 59, equals: 1}
+  - {field: item_being_used, from: 23, equals: 18}
+  - {field: slot1.facing, from: 0, to: 59, equals: 0x80}
+  - {field: slot1.animation, from: 0, to: 59, equals: 1}
+  - {field: drawn.1.frame, from: 0, to: 1, equals: 1}
+  - {field: drawn.4.frame, from: 0, to: 1, equals: 1}
+  - {field: drawn.9.frame, from: 0, to: 1, equals: 1}
+  - {field: drawn.1.frame, from: 46, to: 59, equals: 0}
+  - {field: drawn.4.frame, from: 46, to: 59, equals: 0}
+  - {field: drawn.5.frame, from: 46, to: 59, equals: 0}
+  - {field: drawn.7.frame, from: 46, to: 59, equals: 0}
+  - {field: drawn.8.frame, from: 46, to: 59, equals: 0}
+  - {field: drawn.9.frame, from: 46, to: 59, equals: 0}

@@ -8,6 +8,7 @@
 // GameState and its rules. File and line are cited at each routine.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -430,6 +431,77 @@ namespace asm_model
             a1.graphic = SPRITE_B_ITEM; // _setItemAnim: move.b #SpriteB_Item,SpriteGraphic(a1)
         }
         return beeps;
+    }
+
+    // The locked doors' tables (roomspriteflags.asm's LockedDoorSpriteFlags, mapflagchanges.asm's
+    // LockedDoorGfxSwapFlags): 4-byte entries {room.w, flag byte.b, b3.b}, ended by a negative room
+    // word. LockedDoorSpriteFlags' b3: the flag bit (top 3 bits) | the sprite index (low 5 bits);
+    // LockedDoorGfxSwapFlags': the swap id (bits 3-6) | the flag bit (low 3 bits), a negative flag
+    // byte "always".
+    struct FlagTableEntry
+    {
+        uint16_t room = 0;
+        uint8_t flag_byte = 0;
+        uint8_t b3 = 0;
+    };
+    // FindNextRoomFlagMatch (roomspriteflags.asm:263-290) from entry start: carry and the entry's
+    // index (d0 = the flag bit, d1 = the flag byte, d2 = the sprite's offset), or nullopt
+    struct FlagMatch
+    {
+        std::size_t index = 0;
+        uint8_t bit = 0;           // d0: move.b 3(a0),d0; lsr.b #5,d0
+        uint16_t byte = 0;         // d1: clr.w d1; move.b 2(a0),d1
+        uint16_t sprite_offset = 0; // d2: andi.w #$001F,d2; lsl.w #7,d2
+    };
+    inline std::optional<FlagMatch> FindNextRoomFlagMatch(const std::vector<FlagTableEntry>& table, uint16_t current_room,
+                                                          std::size_t start = 0)
+    {
+        for (std::size_t i = start; i < table.size(); ++i)
+        {
+            const FlagTableEntry& e = table[i];
+            if (e.room & 0x8000) // move.w (a0),d1; bmi.s _fnNoMatch
+            {
+                return std::nullopt;
+            }
+            if (e.room == current_room) // cmp.w d0,d1; bne.s _fnNext
+            {
+                return FlagMatch{i, static_cast<uint8_t>(e.b3 >> 5), e.flag_byte, static_cast<uint16_t>((e.b3 & 0x1F) << 7)};
+            }
+        }
+        return std::nullopt;
+    }
+    // A flag of the model's RAM by byte and bit, the bytes past g_AdditionalFlags read as clear (the
+    // tests keep the tables' flags inside it)
+    inline bool TestFlagByte(const Ram& ram, uint16_t byte, uint8_t bit)
+    {
+        return byte < ram.flags.size() && ((ram.flags[byte] >> (bit & 7)) & 1);
+    }
+    // CheckUnlockDoor (:230-241): the carry
+    inline bool CheckUnlockDoor(const Ram& ram, const std::vector<FlagTableEntry>& table, uint16_t current_room)
+    {
+        const auto match = FindNextRoomFlagMatch(table, current_room); // bcc.s _cudNotLocked
+        return match && !TestFlagByte(ram, match->byte, match->bit);  // btst d0,(a1,d1.w); bne.s _cudNotLocked
+    }
+    // UnlockDoorTileSwap's scan (mapflagchanges.asm:250-266) with d2 PostUseKey's (ground type & $3F,
+    // subi.b #FLOOR_LOCKED_DOOR): the entry it sets the flag of and swaps, or nullopt (_ldDone)
+    inline std::optional<std::size_t> UnlockDoorTileSwapEntry(const std::vector<FlagTableEntry>& table, uint16_t current_room,
+                                                              uint8_t d2)
+    {
+        d2 = static_cast<uint8_t>(d2 << 3); // lsl.b #3,d2
+        d2 = static_cast<uint8_t>(d2 + 8);  // addq.b #8,d2
+        for (std::size_t i = 0; i < table.size(); ++i)
+        {
+            const FlagTableEntry& e = table[i];
+            if (e.room & 0x8000) // bmi.s _ldDone
+            {
+                return std::nullopt;
+            }
+            if (e.room == current_room && static_cast<uint8_t>(e.b3 & 0x78) == d2) // andi.b #$78,d0; cmp.b d0,d2
+            {
+                return i;
+            }
+        }
+        return std::nullopt;
     }
 }
 

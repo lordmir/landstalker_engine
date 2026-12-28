@@ -6,6 +6,7 @@
 #include "state/GameState.h"
 #include <algorithm>
 #include <memory>
+#include <vector>
 
 // How many digits the HUD shows each number in: a number that needs more shows as all nines, as the
 // game's do (GameRules::SaturateDigits). The defaults are the game's (RefreshGoldHUD,
@@ -18,6 +19,13 @@ struct HudOptions
     unsigned int heart_digits = 2;
     unsigned int ekeeke_digits = 1;
 };
+
+// The status bar's palette (StatusBarPal: palette line 3, which the HUD and the textbox, the window
+// plane's, are drawn in) as the screen shows it: its colours under an effect (VisualEffect::Line::
+// STATUS_BAR: the Nole warp's whitening) and a fade of all 64 colours (level: see
+// RoomView::SetColourState; FadeToBlack's and the white fades', RoomSession::GetStatusBarDarkness:
+// the room fades' 58 leave line 3's 10-15 as they are). Colour 0 stays transparent.
+std::vector<SDL_Color> StatusBarColours(const Palette& palette, const VisualEffect& effect, int level);
 
 // The status bar along the top of the screen: the sword's charge, the hearts (current and maximum,
 // as a gauge and in digits), the EkeEke carried (the count of the state's GameStateRules::hud_item,
@@ -38,9 +46,9 @@ public:
     static constexpr unsigned int HP_PER_SMALL_HEART = 1;
     static constexpr unsigned int HP_PER_MEDIUM_HEART = 10;
     static constexpr unsigned int HP_PER_LARGE_HEART = 50;
-    // Show its colours as an effect has them (the Nole warp's whitening covers the status bar too:
-    // see VisualEffect::Line::STATUS_BAR)
-    void ShowEffect(const VisualEffect& effect);
+    // Show its colours as an effect and a fade have them (StatusBarColours), on its tiles (which the
+    // textbox's frame, the FPS box and the menus are drawn from too)
+    void ShowEffect(const VisualEffect& effect, int level = 0);
     // The narrowest the HUD can be and still fit everything (all its digits), without the gaps between
     // its parts: it widens itself to this. (It fits the narrowest view, the Mega Drive's 320 pixels.)
     unsigned int GetMinimumInternalWidthTiles() const;

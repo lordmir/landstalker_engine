@@ -26,6 +26,7 @@ max_health: 0x1000
 status: 1
 status_counts: {poison_steps: 0x7F, poison_hits_left: 8}
 watch:
+  screen: true
   status: true
 frames: 1080
 input:
@@ -85,3 +86,45 @@ expect:
   - {field: status.icon_shown, from: 905, values: [1, -1]}
   - {field: status.icon_shown, from: 906, to: 1079, equals: -1}
   - {field: status.icon_counter, from: 905, to: 1079, equals: 140}
+  # What is drawn (watch: screen). Each hit's flash fills all 16 colours of g_Pal0Active's line 0
+  # with $EEE, colour 0 included (UpdatePlayerStatusEffects, combat.asm:972-981), and uploads the
+  # palette: the room's tiles are all on line 0 and colour 0 is the backdrop (VDP register 7 $00,
+  # startup.asm), so for that frame the whole play area is white (drawn.flat: every pixel no sprite
+  # draws in the backdrop's colour). The HUD is the window plane's, on line 3 (LoadHUDTiles), which
+  # the flash leaves: its colours stay. RestorePalette0 (gameloop.asm:58) puts line 0 back the frame after.
+  - {field: drawn.hud.brightest, from: 0, to: 1079, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 1079, equals: 0x000}
+  - {field: drawn.backdrop, from: 0, to: 0, equals: 0x000}
+  - {field: drawn.flat, from: 0, to: 0, equals: 0}
+  - {field: drawn.backdrop, from: 1, to: 1, equals: 0xEEE}
+  - {field: drawn.flat, from: 1, to: 1, equals: 1}
+  - {field: drawn.backdrop, from: 2, to: 136, equals: 0x000}
+  - {field: drawn.flat, from: 2, to: 136, equals: 0}
+  - {field: drawn.backdrop, from: 137, to: 137, equals: 0xEEE}
+  - {field: drawn.flat, from: 137, to: 137, equals: 1}
+  - {field: drawn.backdrop, from: 138, to: 264, equals: 0x000}
+  - {field: drawn.flat, from: 138, to: 264, equals: 0}
+  - {field: drawn.backdrop, from: 265, to: 265, equals: 0xEEE}
+  - {field: drawn.flat, from: 265, to: 265, equals: 1}
+  - {field: drawn.backdrop, from: 266, to: 392, equals: 0x000}
+  - {field: drawn.flat, from: 266, to: 392, equals: 0}
+  - {field: drawn.backdrop, from: 393, to: 393, equals: 0xEEE}
+  - {field: drawn.flat, from: 393, to: 393, equals: 1}
+  - {field: drawn.backdrop, from: 394, to: 520, equals: 0x000}
+  - {field: drawn.flat, from: 394, to: 520, equals: 0}
+  - {field: drawn.backdrop, from: 521, to: 521, equals: 0xEEE}
+  - {field: drawn.flat, from: 521, to: 521, equals: 1}
+  - {field: drawn.backdrop, from: 522, to: 648, equals: 0x000}
+  - {field: drawn.flat, from: 522, to: 648, equals: 0}
+  - {field: drawn.backdrop, from: 649, to: 649, equals: 0xEEE}
+  - {field: drawn.flat, from: 649, to: 649, equals: 1}
+  - {field: drawn.backdrop, from: 650, to: 776, equals: 0x000}
+  - {field: drawn.flat, from: 650, to: 776, equals: 0}
+  - {field: drawn.backdrop, from: 777, to: 777, equals: 0xEEE}
+  - {field: drawn.flat, from: 777, to: 777, equals: 1}
+  - {field: drawn.backdrop, from: 778, to: 904, equals: 0x000}
+  - {field: drawn.flat, from: 778, to: 904, equals: 0}
+  - {field: drawn.backdrop, from: 905, to: 905, equals: 0xEEE}
+  - {field: drawn.flat, from: 905, to: 905, equals: 1}
+  - {field: drawn.backdrop, from: 906, to: 1079, equals: 0x000}
+  - {field: drawn.flat, from: 906, to: 1079, equals: 0}

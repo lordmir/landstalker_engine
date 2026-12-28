@@ -3,6 +3,7 @@
 
 #include "EquipmentRules.h"
 #include "GameState.h"
+#include "RoomGraphics.h"
 
 #include <array>
 #include <cstdint>
@@ -31,8 +32,9 @@ namespace GameRules
     // system loading a game must zero as well.
     void InitLoadGameState(GameState& state);
     // What the intro's end changes, which the engine doesn't play (CSA_0112 then CSA_0113,
-    // dialogueactions.asm): the item consumed (left carried with none), the flags cleared, and the
-    // place the game starts in
+    // dialogueactions.asm): the item consumed (left carried with none), the flags cleared, the
+    // place the game starts in, g_OriginalRoom and Friday's state (each the intro's end's, if it
+    // sets one). The game proper's start in that place is GameStart.h's.
     void ApplyIntroEnd(GameState& state, const NewGameRules& new_game);
 
     // AddGold (playerstats.asm): saturates at the rules' gold_limit (the game's add.w; bcc; move.w
@@ -132,6 +134,36 @@ namespace GameRules
     // count is a byte, and wraps past 255 entities; here it doesn't.
     ItemHides LoadTimeItemHides(const GameState& state, const ItemHideRules& rules, uint16_t room,
                                 const std::vector<std::optional<uint16_t>>& items, std::optional<uint16_t> lifestock_flag);
+
+    // The locked doors (roomspriteflags.asm, mapflagchanges.asm), which the Key opens (ItemUseKey,
+    // itemuse2.asm, and PostUseKey, itempostuse.asm) and the room load keeps open
+    // (CheckLockedDoorSpriteFlags, CheckTileSwapFlags). The flags are tested as FlagSet's, which
+    // throws for one past the state's (a table's flag reaches 2047; the game reads past g_Flags for
+    // those, which no release's door does).
+    //
+    // A sprite door's entry (LockedDoorSpriteFlags): the room's first, or nullptr if it has none.
+    // FindNextRoomFlagMatch stops at the first entry for the room, so a later one is never read.
+    const RoomEntityFlags::FlagEntity* FirstLockedDoor(const RoomEntityFlags& room);
+    // CheckUnlockDoor (roomspriteflags.asm:230-241): the room has a sprite door (its first entry)
+    // and its flag is clear, so the Key can open it (the carry)
+    bool CheckUnlockDoor(const RoomEntityFlags& room, const FlagSet& flags);
+    // The id a tile-swap door's entry is found by (the table's byte 3 & $78): its swap's trigger
+    // plus 1, times 8, in four bits (LoadTileSwap's subi.b #$08 undone: RoomTileSwapFlags::Entry)
+    constexpr uint8_t TileSwapFlagId(uint8_t trigger)
+    {
+        return static_cast<uint8_t>(((trigger + 1) << 3) & 0x78);
+    }
+    // UnlockDoorTileSwap's scan (mapflagchanges.asm:250-266): the room's first LockedDoorGfxSwapFlags
+    // entry whose id (TileSwapFlagId) is id (cmp.b), or nullptr: then it does nothing at all
+    const RoomTileSwapFlags::Entry* FindLockedDoorTileSwap(const RoomTileSwapFlags& room, uint8_t id);
+    // The id PostUseKey looks for (subi.b #FLOOR_LOCKED_DOOR,d2, then UnlockDoorTileSwap's lsl.b #3
+    // and addq.b #8), from the player's ground type (& $3F) and the floor type of the first door
+    // (base, the data's): bytes, so that a ground type outside the doors' gives an id that matches
+    // no entry (bit 7 set, or bits the table's & $78 never has), as the game's does
+    constexpr uint8_t LockedDoorSwapId(uint8_t ground_type, uint8_t base)
+    {
+        return static_cast<uint8_t>(static_cast<uint8_t>(static_cast<uint8_t>(ground_type - base) << 3) + 8);
+    }
 
     // The hearts the HUD shows for a health or maximum (UpdateCurrentHealthHUD, InitHeartHUD,
     // hud.asm): 0 for 0, else (health + $100) >> 8, the add a 16-bit addi.w, which wraps from $FF00

@@ -37,7 +37,7 @@ files:
 frames: 4
 input:
   - {frames: 4, buttons: []}
-watch: {ai: true, boss: true}
+watch: {ai: true, boss: true, screen: true}
 expect:
   - {field: frames, equals: 4}
   - {field: slots, from: 0, to: 3, equals: 8}
@@ -47,3 +47,7 @@ expect:
   - {field: cram.0, from: 0, to: 3, equals: 0x0EEE}
   - {field: ai.1.repeat_word, from: 0, to: 3, equals: 0x1234}
   - {field: ai.1.anim_ctrl, from: 0, to: 3, equals: 3}
+  # What is drawn (watch: screen): CRAM line 0's colour 0 is the backdrop (VDP register 7 $00, startup.asm): the
+  # write shows where neither layer nor sprite draws, from the frame it is made (a CRAM write alone, it stays
+  # until the line's next upload)
+  - {field: drawn.backdrop, from: 0, to: 3, equals: 0x0EEE}

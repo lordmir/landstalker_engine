@@ -11,6 +11,9 @@
 # reaches the bag's (centre +-$10) on frame 65: SND $6A ($69 is an item's), AddGold 5, and
 # MoveSpriteOffscreen ($7F).
 # Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+# Drawn (watch: drawn, the engine's alone): the bag from the kill's frame (5: LoadSprites reads the
+# new SpriteGraphic, its sheet given to the view that tick), its first frame unmirrored, in the
+# player's colours (_dropFinish's TS_PAL_HI: palette line 2, combat.asm:726), until it's taken (65).
 id: S-CB7-1-kill-gold
 name: A Lizard killed by the sword drops its gold, picked up
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -25,7 +28,7 @@ input:
   - {frames: 1, buttons: [a]}
   - {frames: 60, buttons: []}
   - {frames: 8, buttons: [up]}
-watch: {sword: true}
+watch: {sword: true, drawn: [8]}
 expect:
   - {field: frames, equals: 70}
   - {field: sounds, from: 1, values: ["$51", "", "", "", "$66", ""]}
@@ -41,3 +44,9 @@ expect:
   - {field: gold, from: 0, to: 64, equals: 0}
   - {field: gold, from: 65, to: 69, equals: 5}
   - {field: player.cy, from: 64, values: [386, 384]}
+  - {field: drawn.8, from: 5, to: 64, equals: 1}
+  - {field: drawn.8.posed, from: 5, to: 64, equals: 1}
+  - {field: drawn.8.frame, from: 5, to: 64, equals: 0}
+  - {field: drawn.8.hflip, from: 5, to: 64, equals: 0}
+  - {field: drawn.8.palette, from: 5, to: 64, equals: 1}
+  - {field: drawn.8, from: 65, to: 69, equals: 0}

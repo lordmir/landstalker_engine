@@ -1,0 +1,15 @@
+# Room 30's door (entity 5) and its room-clear entry {flag 54, min_entity 0} share flag $036: with
+# it set, CheckFlagsToHideMultipleSprites ends the list at slot 0 first, then
+# CheckLockedDoorSpriteFlags writes $FFFF over the door's X:Y too (door design §1.8 quirk 6): the room
+# is empty.
+id: L-DOOR-LOAD-30
+name: "Room 30 entered with its door's flag set: the room-clear end at slot 0 comes first"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 30
+flags: [0x036]
+player: {x: 516, y: 408, z: 32, facing: NW}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 3, equals: 0}

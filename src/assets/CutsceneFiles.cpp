@@ -1,10 +1,13 @@
 #include "CutsceneFiles.h"
 
+#include <landstalker/cutscenes/CutsceneCode.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <map>
 #include <stdexcept>
+#include <utility>
 
 namespace CutsceneFiles {
 
@@ -179,6 +182,8 @@ NewGameRules::IntroEnd ReadIntroEnd(const Landstalker::Cutscenes::CutsceneSet& s
     end.cutscenes = cutscenes;
     end.location.position = EntityPosition{ 0, 0, 0, 0, 0, Facing::NORTH_EAST };
     bool took = false, room = false, cell = false;
+    // The location the last load_room loaded, and the one before it
+    std::optional<StateLocation> loaded, left;
     const std::array<std::pair<const char*, Facing>, 4> facings = { std::pair{ "NE", Facing::NORTH_EAST }, std::pair{ "SE", Facing::SOUTH_EAST },
         std::pair{ "SW", Facing::SOUTH_WEST }, std::pair{ "NW", Facing::NORTH_WEST } };
     for (const uint16_t index : cutscenes)
@@ -212,6 +217,34 @@ NewGameRules::IntroEnd ReadIntroEnd(const Landstalker::Cutscenes::CutsceneSet& s
                 continue;
             }
             const C::Value& v = step.fields[0].second;
+            // A room load: where the steps have put the player so far is the room it loads, the one
+            // the next load leaves
+            if (op == "load_room")
+            {
+                left = std::exchange(loaded, end.location);
+                continue;
+            }
+            if (op == "friday")
+            {
+                // friday: hide clears g_FridayAnimation1 (and her sprite's Y); else current and next
+                if (v.IsStr() && v.text == "hide")
+                {
+                    end.friday_current = 0;
+                    continue;
+                }
+                for (const auto& [key, value] : v.fields)
+                {
+                    const std::string where = at + ": friday " + key;
+                    const auto symbol = value.IsStr() ? C::Symbol("FRIDAY_" + value.text) : std::nullopt;
+                    const int64_t state = symbol ? *symbol : Number(value, where, 0xFF);
+                    if (state < 0 || state > 0xFF || (key != "current" && key != "next"))
+                    {
+                        throw std::runtime_error(where + " must be current or next, a Friday state");
+                    }
+                    (key == "next" ? end.friday_next : end.friday_current) = static_cast<uint8_t>(state);
+                }
+                continue;
+            }
             if (op == "take_item")
             {
                 end.consume_item = static_cast<uint16_t>(Number(v, at + ": take_item", 0xFF));
@@ -232,6 +265,22 @@ NewGameRules::IntroEnd ReadIntroEnd(const Landstalker::Cutscenes::CutsceneSet& s
                     }
                     end.location.room = static_cast<uint16_t>(found - room_names.begin());
                     room = true;
+                }
+                if (const C::Value* r = v.Find("original_room"))
+                {
+                    const auto found = r->IsStr() ? std::find(room_names.begin(), room_names.end(), r->text) : room_names.end();
+                    if (found == room_names.end())
+                    {
+                        throw std::runtime_error(at + ": set original_room must name a room of rooms/rooms.yaml");
+                    }
+                    end.original_room = static_cast<uint16_t>(found - room_names.begin());
+                }
+                if (const C::Value* w = v.Find("playback"); w && w->IsMap())
+                {
+                    if (const C::Value* word = w->Find("word"))
+                    {
+                        end.playback_word = static_cast<uint16_t>(Number(*word, at + ": set playback word", 0xFFFF));
+                    }
                 }
                 const C::Value* p = v.Find("player");
                 if (!p || !p->IsMap())
@@ -279,6 +328,8 @@ NewGameRules::IntroEnd ReadIntroEnd(const Landstalker::Cutscenes::CutsceneSet& s
         throw std::runtime_error(std::string("the intro's end (") + (cutscenes.empty() ? std::string("no cutscenes") : C::CutsceneName(cutscenes.front()) +
             (cutscenes.size() > 1 ? " to " + C::CutsceneName(cutscenes.back()) : std::string())) + ") must take an item and set the room and the player's cell");
     }
+    // The room the last load leaves: the one the load before it loaded
+    end.left = left;
     return end;
 }
 

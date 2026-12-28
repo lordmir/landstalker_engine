@@ -76,7 +76,7 @@ public:
     // colours in undarkened (bit n: colour n), which stay as they are until the screen is black (as
     // the game leaves palette line 3's colours 10-15, the status bar's: FadeOutToDarkness darkens
     // only the first 58 of the 64 colours, d5 = $39 in DarkenPalette's dbf loop; that line's mask
-    // is 0xFC00). Cheap with 8-bit
+    // is 0xFC00; a fade of all 64, SetColourState's whole, darkens them too). Cheap with 8-bit
     // textures; otherwise the frames in it are coloured again as they're next shown.
     void SetSpritePalette(int key, const std::array<uint16_t, 16>& genesis, uint16_t undarkened = 0);
     // Forget every sprite palette of their own but these, and the textures in them
@@ -106,6 +106,9 @@ public:
     // can't be made, isn't drawn (and is logged, once).
     void ShowSprites(std::vector<SpriteDraw> front_first);
     void HideSprites();
+    // Whether the view has the sheet, the frame and the palette to draw this sprite (ShowSprites
+    // draws none it hasn't)
+    bool HasSpriteGraphics(const SpriteDraw& sprite) const;
     // The game's textbox sprite mask (SetTextboxHInt, SetVDPForTextbox: masking sprites 4 and 6 at X
     // 0 while a textbox is up, textbox.asm:43-62, hide every later sprite on the box's scanlines,
     // the player's, the room's and Friday's): while set, no sprite is drawn at or below this line
@@ -133,8 +136,10 @@ public:
     // line alone, and puts KazaltWarpPalette's colours in its colours 13 and 14), and draws its
     // sweep, waves or stars. Rooms, sprites and palettes set later are coloured likewise. Cheap with
     // 8-bit textures when the colours change (a palette change); otherwise each change makes the
-    // textures again. To be called once a frame, with the state the session has then.
-    void SetColourState(const VisualEffect& effect, int darkness);
+    // textures again. To be called once a frame, with the state the session has then. whole: the
+    // fade is of all 64 colours (FadeToBlack's, RoomSession::IsWholePaletteFade), which darkens the
+    // colours a sprite palette leaves undarkened (SetSpritePalette) too.
+    void SetColourState(const VisualEffect& effect, int darkness, bool whole = false);
     // The Nole warp's colours (AssetSource::GetKazaltWarpPalette): a pair for each of its steps
     void SetKazaltWarpPalette(std::vector<std::array<uint16_t, 2>> pairs);
     // The room's palette line as it is now (RoomSession::GetPalette: its palette animations'),
@@ -276,6 +281,7 @@ private:
     std::vector<MaskedTexture> masked_textures; // See GetHighSpriteTexture
     std::set<std::string> logged;    // See LogOnce
     int darkness = 0; // See SetColourState
+    bool whole_fade = false; // Likewise
     // The images the textures were made from: with 32-bit textures, to colour them again for a
     // fade; and in a room with animated tiles, to draw those again
     std::array<RoomLayerImage, LAYER_PART_COUNT> layer_images;

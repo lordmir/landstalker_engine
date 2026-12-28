@@ -129,7 +129,9 @@ namespace behaviour
     // LoadSprites' effect on the room's sprites' dirty bits, run part-way through UpdateEntities
     // (EB_RotatePlayer's jsr j_LoadSprites): each entity's pose reset this frame is dropped
     // (AC_FRAME_DIRTY cleared, so UpdateFrames doesn't see it) but for one hidden with
-    // RF_LAYOUT_DIRTY set, and every RF_LAYOUT_DIRTY is cleared; kept for the tick's undo
+    // RF_LAYOUT_DIRTY set, and every RF_LAYOUT_DIRTY is cleared; kept for the tick's undo. The
+    // session's drawing (Session::load_sprites, if it has one) runs in between, reading the
+    // RF_LAYOUT_DIRTY bits before they're cleared, as the game's pass does.
     void LoadSprites(Context& c);
 }
 

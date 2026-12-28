@@ -16,7 +16,7 @@ scripts:
 items: {0x1E: 1}
 player: {x: 392, y: 408, z: 16, facing: NE}
 model: false  # the model doesn't run cutscenes
-watch: {cutscene: true, flags: [0x131, 0x008], items: [0x1E]}
+watch: {cutscene: true, flags: [0x131, 0x008], items: [0x1E], screen: true}
 frames: 94
 input:
   - {frames: 94, buttons: []}
@@ -36,3 +36,39 @@ expect:
   - {field: item.30, from: 92, to: 93, equals: 0}
   - {field: cutscene.ended, from: 91, values: [-1, 207, -1]}
   - {field: cutscene.abandoned, from: 92, equals: 1}
+  # What is drawn (watch: screen): FadeToWhite and FadeFromWhite brighten all 64 colours (DoWhiteFade's d5 63,
+  # palette.asm:148-170): line 0's colour 0, the backdrop, from black a step ($222) up each 5 frames to $EEE, the
+  # whole screen white through the load (drawn.flat), then back; and line 3's, the HUD's, too: its darkest colour
+  # (colour 15, black) likewise (its brightest is $EEE already)
+  - {field: drawn.backdrop, from: 0, to: 1, equals: 0x000}
+  - {field: drawn.hud.darkest, from: 0, to: 1, equals: 0x000}
+  - {field: drawn.backdrop, from: 2, to: 6, equals: 0x222}
+  - {field: drawn.hud.darkest, from: 2, to: 6, equals: 0x222}
+  - {field: drawn.backdrop, from: 7, to: 11, equals: 0x444}
+  - {field: drawn.hud.darkest, from: 7, to: 11, equals: 0x444}
+  - {field: drawn.backdrop, from: 12, to: 16, equals: 0x666}
+  - {field: drawn.hud.darkest, from: 12, to: 16, equals: 0x666}
+  - {field: drawn.backdrop, from: 17, to: 21, equals: 0x888}
+  - {field: drawn.hud.darkest, from: 17, to: 21, equals: 0x888}
+  - {field: drawn.backdrop, from: 22, to: 26, equals: 0xAAA}
+  - {field: drawn.hud.darkest, from: 22, to: 26, equals: 0xAAA}
+  - {field: drawn.backdrop, from: 27, to: 31, equals: 0xCCC}
+  - {field: drawn.hud.darkest, from: 27, to: 31, equals: 0xCCC}
+  - {field: drawn.backdrop, from: 32, to: 56, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 32, to: 56, equals: 0xEEE}
+  - {field: drawn.backdrop, from: 57, to: 61, equals: 0xCCC}
+  - {field: drawn.hud.darkest, from: 57, to: 61, equals: 0xCCC}
+  - {field: drawn.backdrop, from: 62, to: 66, equals: 0xAAA}
+  - {field: drawn.hud.darkest, from: 62, to: 66, equals: 0xAAA}
+  - {field: drawn.backdrop, from: 67, to: 71, equals: 0x888}
+  - {field: drawn.hud.darkest, from: 67, to: 71, equals: 0x888}
+  - {field: drawn.backdrop, from: 72, to: 76, equals: 0x666}
+  - {field: drawn.hud.darkest, from: 72, to: 76, equals: 0x666}
+  - {field: drawn.backdrop, from: 77, to: 81, equals: 0x444}
+  - {field: drawn.hud.darkest, from: 77, to: 81, equals: 0x444}
+  - {field: drawn.backdrop, from: 82, to: 86, equals: 0x222}
+  - {field: drawn.hud.darkest, from: 82, to: 86, equals: 0x222}
+  - {field: drawn.backdrop, from: 87, to: 93, equals: 0x000}
+  - {field: drawn.hud.darkest, from: 87, to: 93, equals: 0x000}
+  - {field: drawn.flat, from: 32, to: 56, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 93, equals: 0xEEE}

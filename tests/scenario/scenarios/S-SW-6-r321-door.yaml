@@ -1,0 +1,34 @@
+# Room321 (the Golem Switch Room) entered from its door with flag 407 set: Room320's warp arrives at
+# (34, 25), pixels (552, 408). As in Room319 (S-SW-5): CheckPermanentSwitchFlags poses the master
+# (entity 4, slot 5) pressed and unhides it, InitRoomSpriteGfx leaves its copies' unpressed frame
+# (entities 5-10, slots 6-11) in its tiles, and the master, out of the game's window on the load's
+# LoadSprites, isn't reloaded: all seven show unpressed.
+# The view is wide, so the master is drawn too. Both sides; drawn is the engine's alone. The same in
+# every release.
+id: S-SW-6-r321-door
+name: Room321 entered from its door with its switch's flag set shows all seven unpressed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 321
+flags: [407]
+player: {x: 552, y: 408, z: 32, facing: SW}
+view: {width: 800, height: 400}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+watch:
+  flags: [407]
+  drawn: [5, 6, 7, 8, 9, 10, 11]
+expect:
+  - {field: flag.407, from: 0, to: 19, equals: 1}
+  - {field: slot5.facing, from: 0, to: 19, equals: 0x80}
+  - {field: slot5.animation, from: 0, to: 19, equals: 1}
+  - {field: slot5.state_flags, mask: 1, from: 0, to: 19, equals: 0}
+  - {field: slot5.cmd, from: 0, to: 19, equals: 0}
+  - {field: slot5.param, from: 0, to: 19, equals: 0}
+  - {field: drawn.5.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.6.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.7.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.8.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.9.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.10.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.11.frame, from: 0, to: 19, equals: 0}

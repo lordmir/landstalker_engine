@@ -719,6 +719,12 @@ namespace
                       end.location.position.sub_x == 8 && end.location.position.sub_y == 8 && end.location.position.z == 0x90 &&
                       end.location.position.facing == Facing::SOUTH_WEST && end.flags_cleared == std::vector<uint16_t>{0x13B},
                   where + "the intro's end is the game's");
+        // CSA_0112's room and place (the room the game proper's load leaves), g_OriginalRoom, Friday
+        // and lock, as GameStart.h starts the game proper with them
+        CHECK_MSG(end.left == std::optional<StateLocation>(StateLocation{143, {0x21, 0x19, 8, 8, 0, Facing::SOUTH_WEST}}) &&
+                      end.original_room == std::optional<uint16_t>(143) && end.friday_current == std::optional<uint8_t>(0x21) &&
+                      end.friday_next == std::optional<uint8_t>(0x21) && end.playback_word == std::optional<uint16_t>(0x00FE),
+                  where + "the intro's end's room left, g_OriginalRoom, Friday and lock are the game's");
         CHECK_MSG(assets->GetFlagNames().size() == FLAG_NAMES && assets->GetFlagNames().at(0x13B) == "INTRO_IN_PROGRESS",
                   where + "the flags are named");
         const auto& music = assets->GetRoomMusic();

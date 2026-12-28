@@ -1,0 +1,33 @@
+# What EB_RotatePlayer's LoadSprites lists (spritebehaviours.asm:1919-1932: jsr j_LoadSprites, then
+# ProcessNextCmdImmediately_2 runs StartLoCutscene in the same tick, which stops the frame inside
+# UpdateEntities, before :46's LoadSprites). ProjectSpriteToScreen reads each sprite's
+# RF_LAYOUT_DIRTY in the same pass that clears it: one IF_NO_DRAW with it set goes to _offScreen
+# (spriterender.asm:177-182), which clears it and lists it all the same (ScreenX 0, so not seen),
+# and LoadSpriteFrames loads its frame into the sprite table (it isn't SF_HIDDEN). Room072's gate
+# (slot 1, Behaviour413) given MakeInvisible (IF_NO_DRAW) then TurnSEImmediate (RefreshSpriteFacing:
+# RF_LAYOUT_DIRTY), then the first knight (slot 2, Behaviour411) RotatePlayer 2 and cutscene 21:
+# the cutscene's frames show the sprite table RotatePlayer's LoadSprites filled, the gate's 5
+# entries in it (vdp_entries 15); once the cutscene is over, :46's LoadSprites lists the gate no
+# more (its RF_LAYOUT_DIRTY clear: 10). The gate isn't drawn throughout (draw.1 -1). The engine's
+# alone (vdp_entries: the model doesn't fill a sprite table). The same in every release.
+id: S-VIS-2-rotate-lists-dirty
+name: RotatePlayer's LoadSprites lists an undrawn sprite whose layout is dirty
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 72
+model: false
+player: {x: 390, y: 400, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+scripts:
+  413: [MakeInvisible, TurnSEImmediate, {Pause: {Ticks: 0}}]
+  411: [{RotatePlayer: {Direction: 2}}, {StartLoCutscene: {Cutscene: 21}}]
+watch: {cutscene: true, quake: true, draw: [0, 1]}
+expect:
+  - {field: frames, equals: 4}
+  - {field: cutscene.started, from: 0, equals: 21}
+  - {field: cutscene, from: 0, values: [21, 21, -1, -1]}
+  - {field: slot1.facing, from: 0, to: 3, equals: 0x40}
+  - {field: vdp_entries, from: 0, values: [15, 15, 10, 10]}
+  - {field: draw.1, from: 0, to: 3, equals: -1}
+  - {field: draw.0, from: 0, to: 3, equals: 0}

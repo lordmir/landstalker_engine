@@ -19,6 +19,7 @@ scripts:
 player: {x: 464, y: 456, z: 64, facing: NW}
 max_health: 0x6300
 health: 0x6300
+watch: {screen: true}
 frames: 262
 input:
   - {frames: 262, buttons: []}
@@ -39,3 +40,29 @@ expect:
   - {field: hit_taken, from: 254, equals: 5120/4}
   - {field: sounds, from: 254, equals: "$61"}
   - {field: slot7.script, from: 258, equals: 872}
+  # What is drawn (watch: screen): her breath's count 1 writes CRAM colours 0 (the backdrop, VDP register 7 $00)
+  # and 15 (the room's black) deep red, $00E, its count 2 black (gola.asm:384-401): the backdrop pulses red, no
+  # black left where no sprite draws (drawn.black 0); the HUD (line 3) keeps its colours
+  - {field: drawn.backdrop, from: 0, to: 246, equals: 0x000}
+  - {field: drawn.black, from: 0, to: 246, equals: 1}
+  - {field: drawn.backdrop, from: 247, to: 247, equals: 0x00E}
+  - {field: drawn.black, from: 247, to: 247, equals: 0}
+  - {field: drawn.backdrop, from: 248, to: 249, equals: 0x000}
+  - {field: drawn.black, from: 248, to: 249, equals: 1}
+  - {field: drawn.backdrop, from: 250, to: 250, equals: 0x00E}
+  - {field: drawn.black, from: 250, to: 250, equals: 0}
+  - {field: drawn.backdrop, from: 251, to: 252, equals: 0x000}
+  - {field: drawn.black, from: 251, to: 252, equals: 1}
+  - {field: drawn.backdrop, from: 253, to: 253, equals: 0x00E}
+  - {field: drawn.black, from: 253, to: 253, equals: 0}
+  - {field: drawn.backdrop, from: 254, to: 255, equals: 0x000}
+  - {field: drawn.black, from: 254, to: 255, equals: 1}
+  - {field: drawn.backdrop, from: 256, to: 256, equals: 0x00E}
+  - {field: drawn.black, from: 256, to: 256, equals: 0}
+  - {field: drawn.backdrop, from: 257, to: 258, equals: 0x000}
+  - {field: drawn.black, from: 257, to: 258, equals: 1}
+  - {field: drawn.backdrop, from: 259, to: 259, equals: 0x00E}
+  - {field: drawn.black, from: 259, to: 259, equals: 0}
+  - {field: drawn.backdrop, from: 260, to: 261, equals: 0x000}
+  - {field: drawn.black, from: 260, to: 261, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 261, equals: 0xEEE}

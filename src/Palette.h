@@ -39,6 +39,25 @@ public:
         };
     }
 
+    // A colour a fade's level darker or brighter (RoomView::SetColourState's level): each of its three
+    // components down by level (of 7), stopping at 0 (DarkenColour, palette.asm); below 0, up by
+    // -level, stopping at the top (BrightenColour)
+    static constexpr uint16_t Shade(uint16_t genesis, int level)
+    {
+        if (level == 0)
+        {
+            return genesis;
+        }
+        uint16_t colour = 0;
+        for (int shift = 0; shift < 12; shift += 4)
+        {
+            const int component = (genesis >> (shift + 1)) & 7;
+            const int shaded = level > 0 ? (component > level ? component - level : 0) : (component - level < 7 ? component - level : 7);
+            colour |= static_cast<uint16_t>(shaded << (shift + 1));
+        }
+        return colour;
+    }
+
     static constexpr uint16_t SdlColourToGenesis(SDL_Color sdl_colour)
     {
         return static_cast<uint16_t>

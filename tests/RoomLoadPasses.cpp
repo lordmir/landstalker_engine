@@ -10,19 +10,34 @@
 //   which brings the later ones back;
 // - the cleared rooms' table (multiple_entity_hides, CheckFlagsToHideMultipleSprites): the room's
 //   first entry, its flag set, ends the list at the entity it names, after the visibility table;
+// - the locked doors' table (locked_doors, CheckLockedDoorSpriteFlags): the room's first entry, its
+//   flag set (the Key opened the door), ends the list at the door, after the visibility table and
+//   the cleared rooms' table; a later entry, the flag clear, or a door past the records does nothing;
 // - a record's BehavParam and BehavCmd written between the spawn and the behaviours' reset (as
 //   DoCustomRoomActions' clr.w BehavParam does) is what its script runs with, and its body's word; a
 //   record moved there (as MoveSprite does) has its body where it was moved, and its Init* where it
-//   spawned (_saveInitState runs before CheckFlags).
+//   spawned (_saveInitState runs before CheckFlags);
+// - the permanent switches (CheckPermanentSwitchFlags): a switch whose flag is set faces SW, its
+//   AnimationIndex 4 (animation 1, its frame and flip kept), unhidden, its script's word cleared and
+//   RF_LAYOUT_DIRTY set; and the tile slots InitRoomSpriteGfx gives the entities (tile_copy: a copy
+//   draws from its copy_source's slot, a chain of them from the first's, one naming itself or a
+//   later sprite its own), the frame each slot holds (the last of its sprites to load it, at the
+//   load and at LoadSprites) and the pose each shows from it; a sprite LoadSprites doesn't list
+//   loses its AC_FRAME_DIRTY unreloaded (_clrAnimBit), a hidden one listed for RF_LAYOUT_DIRTY
+//   keeps it, a spawn's tiles are its own (the switch's Init* keep its script: _saveInitState);
+// - the same reloads through RoomSession (ListSprites): in the sorted draw list's order, none
+//   hidden, and a culled one listed for RF_LAYOUT_DIRTY reloading for its AC_FRAME_DIRTY alone.
 // Needs no ROM or archive: the rules and rooms are fixtures of the test. Exits 1 if a check fails.
 #include "../collision/Check.h"
 #include "../collision/PlaybackFixture.h"
 
 #include "RoomSession.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,6 +53,7 @@ namespace
     constexpr uint16_t ROOM = 100;
     constexpr uint16_t HIDE_FLAG = 0x20; // Clear: the visibility table hides the Life Stock
     constexpr uint16_t CLEARED_FLAG = 0x31; // Set: the room's entities are cleared (multiple_entity_hides)
+    constexpr uint16_t DOOR_FLAG = 0x33;    // Set: the room's locked door is open (locked_doors)
     // The spawn rules' wide sprites (the game's: size $0C and over, moved on half a cell)
     constexpr int WIDE_MIN_SIZE = 0x0C;
     constexpr int WIDE_OFFSET = 8;
@@ -45,6 +61,11 @@ namespace
     constexpr uint16_t HALT = 0;
     constexpr uint16_t WAIT = 1;
     constexpr uint8_t WAIT_PARAM = 40;
+    // The switches' room: a two-frame sprite (animation 0 frame 0 unpressed, animation 1 frame 1
+    // pressed) and another sprite, and the switch's flag
+    constexpr uint16_t OTHER_TYPE = 2;
+    constexpr uint8_t OTHER_SPRITE = 3;
+    constexpr uint16_t SWITCH_FLAG = 0x87;
 
     std::shared_ptr<GameState> MakeState(bool max_health)
     {
@@ -236,6 +257,317 @@ namespace
         CHECK_EQ(with({{CLEARED_FLAG, 9}}, true)->Entities(), 4u);
     }
 
+    // CheckLockedDoorSpriteFlags (roomspriteflags.asm:170-195): the room's first entry, its flag set,
+    // ends the list at the door, and it and every later entity are gone; after the visibility table's
+    // HideSprite (which doesn't bring it back) and the cleared rooms' table (the earlier end wins); the
+    // permanent switches' pass still writes a switch's record behind it (the game's writes the slot)
+    void CheckLockedDoors()
+    {
+        struct Setup
+        {
+            std::vector<RoomEntityFlags::FlagEntity> doors;
+            std::vector<uint16_t> set;
+            std::vector<RoomEntityFlags::FlagEntity> cleared;
+            std::optional<int> hidden;
+            std::vector<RoomEntityFlags::FlagEntity> switches;
+        };
+        const auto with = [](const Setup& setup)
+        {
+            RoomGraphics room = MakeRoom();
+            room.entity_flags.locked_doors = setup.doors;
+            room.entity_flags.multiple_entity_hides = setup.cleared;
+            room.entity_flags.permanent_switches = setup.switches;
+            if (setup.hidden)
+            {
+                room.entity_flags.visibility.push_back(RoomEntityFlags::Visibility{HIDE_FLAG, *setup.hidden, false});
+            }
+            auto state = MakeState(false);
+            for (const uint16_t flag : setup.set)
+            {
+                state->flags.Set(flag);
+            }
+            return std::make_unique<Session>(std::move(room), state);
+        };
+        auto s = with({{{DOOR_FLAG, 2}}, {DOOR_FLAG}, {}, {}, {}});
+        CHECK_EQ(s->Entities(), 2u);
+        CHECK_EQ(s->Bodies(), 3u);
+        CHECK_EQ(s->Scripts(), 2u);
+        CHECK(s->session.GetEntities().GetRecords().at(2).ends_list);
+        CHECK(!s->session.GetEntities().GetRecords().at(3).ends_list);
+        // The flag clear: the door stands
+        CHECK_EQ(with({{{DOOR_FLAG, 2}}, {}, {}, {}, {}})->Entities(), 4u);
+        // The door at slot 0 (Rooms 228 and 317): the room is empty
+        CHECK_EQ(with({{{DOOR_FLAG, 0}}, {DOOR_FLAG}, {}, {}, {}})->Entities(), 0u);
+        // Only the first entry: a later one's flag set does nothing; the first's set ends the list
+        // at its door, whatever the later one's
+        CHECK_EQ(with({{{DOOR_FLAG + 1, 1}, {DOOR_FLAG, 2}}, {DOOR_FLAG}, {}, {}, {}})->Entities(), 4u);
+        CHECK_EQ(with({{{DOOR_FLAG, 3}, {DOOR_FLAG + 1, 1}}, {DOOR_FLAG}, {}, {}, {}})->Entities(), 3u);
+        // After the visibility table: its HideSprite of the door doesn't bring the list back
+        CHECK_EQ(with({{{DOOR_FLAG, 2}}, {DOOR_FLAG}, {}, 2, {}})->Entities(), 2u);
+        // With the cleared rooms' table: the earlier end
+        CHECK_EQ(with({{{DOOR_FLAG, 3}}, {DOOR_FLAG, CLEARED_FLAG}, {{CLEARED_FLAG, 1}}, {}, {}})->Entities(), 1u);
+        CHECK_EQ(with({{{DOOR_FLAG, 1}}, {DOOR_FLAG, CLEARED_FLAG}, {{CLEARED_FLAG, 3}}, {}, {}})->Entities(), 1u);
+        // A door the room hasn't: past the end marker, nothing
+        CHECK_EQ(with({{{DOOR_FLAG, 9}}, {DOOR_FLAG}, {}, {}, {}})->Entities(), 4u);
+        // A switch behind the door: its record is still pressed (CheckPermanentSwitchFlags runs after)
+        s = with({{{DOOR_FLAG, 1}}, {DOOR_FLAG, SWITCH_FLAG}, {}, {}, {{SWITCH_FLAG, 3}}});
+        CHECK_EQ(s->Entities(), 1u);
+        CHECK(s->session.GetEntities().GetRecords().at(3).animation_index == std::optional<uint16_t>(4));
+    }
+
+    // CheckPermanentSwitchFlags, then InitRoomSpriteGfx's tile slots and LoadSprites' reloads into
+    // them, by hand: entity 0 the switch (its flag set), 1 another sprite drawing from 0's slot, 2 a
+    // copy of 0 facing NW (mirrored), 3 a copy of 2 (0's slot), 4 a copy of itself, 5 a copy of the
+    // later 6
+    void CheckSwitchesAndTileSlots()
+    {
+        RoomEntities::Data data = MakeEntityData();
+        auto types = std::make_shared<EntityTypes>(*data.types);
+        (*types)[OTHER_TYPE] = EntityType{"Other", OTHER_SPRITE, {}, {}, 0, {}, {}};
+        data.types = types;
+        auto two = std::make_shared<SpriteSheet>();
+        two->frame_width = two->frame_height = 16;
+        two->origin_x = two->origin_y = 8;
+        two->size = 8;
+        two->height = 16;
+        two->frames = {std::vector<uint8_t>(256, 1), std::vector<uint8_t>(256, 2)};
+        two->animations = {{0}, {1}};
+        auto other = std::make_shared<SpriteSheet>(*two);
+        data.sheets = [two, other](uint8_t id) { return id == CRATE_SPRITE ? two : id == OTHER_SPRITE ? other : nullptr; };
+        RoomGraphics room = MakeRoom();
+        room.entities.clear();
+        for (int k = 0; k < 7; ++k)
+        {
+            room.entities.push_back(MakeCrate(14 + 2 * k, 14));
+        }
+        const auto copy = [&room](std::size_t index, int source) {
+            room.entities[index].tile_copy = true;
+            room.entities[index].copy_source = source;
+        };
+        room.entities[1].type = OTHER_TYPE;
+        copy(1, 0);
+        room.entities[2].position.facing = Facing::NORTH_WEST;
+        copy(2, 0);
+        copy(3, 2);
+        copy(4, 4);
+        copy(5, 6);
+        // The switch's entry (its flag set), one whose flag is clear, one naming no entity
+        room.entity_flags.permanent_switches = {{SWITCH_FLAG, 0}, {SWITCH_FLAG + 1, 6}, {SWITCH_FLAG, 9}};
+        const auto state = MakeState(false);
+        state->flags.Set(SWITCH_FLAG);
+        RoomEntities entities(data);
+        entities.Spawn(room, state.get());
+        std::vector<SpawnRecord>& records = entities.GetRecords();
+        records[0].state_flags |= SpriteBody::SF_HIDDEN;
+        entities.ApplyFlagTables(room, &state->flags);
+        CHECK_EQ(records[0].facing, SpriteBody::FACING_SW);
+        CHECK(records[0].animation_index == std::optional<uint16_t>(4));
+        CHECK(!(records[0].state_flags & SpriteBody::SF_HIDDEN));
+        CHECK_EQ(records[0].script.Word(), 0);
+        CHECK(records[0].layout_dirty);
+        CHECK_EQ(records[6].facing, SpriteBody::FACING_NE);
+        CHECK(!records[6].animation_index);
+        CHECK_EQ(records[6].script.param, WAIT_PARAM);
+        CHECK(!records[6].layout_dirty);
+        entities.Place(room);
+        const auto& placed = entities.GetEntities();
+        CHECK(!placed.at(0).hidden);
+        CHECK(placed.at(0).position.facing == Facing::SOUTH_WEST);
+        CHECK_EQ(placed.at(0).pose.animation, 1u);
+        CHECK_EQ(placed.at(0).pose.frame, 0u);
+        CHECK(!placed.at(0).pose.hflip);
+        CHECK_EQ(placed.at(6).pose.animation, 0u);
+        // Its script never runs (EB_NULL); its body's RF_LAYOUT_DIRTY set
+        const CollisionRules physics = MakeCollisionRules(MakePhysics());
+        SpriteList bodies(1);
+        for (std::size_t k = 0; k < placed.size(); ++k)
+        {
+            bodies.push_back(entities.GetBody(k, room, physics));
+        }
+        EntityBehaviours behaviours(EntityBehaviours::Data{data.behaviours, data.rules, nullptr, nullptr});
+        behaviours.Reset(room, entities.GetRecords(), bodies);
+        CHECK_EQ(behaviours.GetEntities().at(0).state.Word(), 0);
+        // (_saveInitState saved its Init* before CheckFlags: InitBehavParam keeps its script)
+        CHECK_EQ(behaviours.GetEntities().at(0).init_script.param, WAIT_PARAM);
+        CHECK(bodies.at(1).layout_dirty);
+        // The slots
+        const std::vector<std::size_t> owners{0, 0, 0, 0, 4, 5, 6};
+        for (std::size_t k = 0; k < owners.size(); ++k)
+        {
+            CHECK_EQ(entities.TileOwner(k), owners[k]);
+        }
+        CHECK(entities.SharesTiles(0) && entities.SharesTiles(1) && entities.SharesTiles(3));
+        CHECK(!entities.SharesTiles(4) && !entities.SharesTiles(5) && !entities.SharesTiles(6));
+        // InitRoomSpriteGfx: slot 0 holds 3's frame (the last to load it), unpressed: the switch,
+        // pressed, shows it in its own flip; 1 (another sprite) its own; 2 its own flip
+        const auto shows = [&entities](std::size_t index, std::size_t animation, bool hflip) {
+            const SpritePose pose = entities.GetShownPose(index);
+            return pose.animation == animation && pose.frame == 0 && pose.hflip == hflip;
+        };
+        CHECK(shows(0, 0, false));
+        CHECK(shows(1, 0, false));
+        CHECK(shows(2, 0, true));
+        CHECK(shows(4, 0, false));
+        for (std::size_t k = 0; k < placed.size(); ++k)
+        {
+            CHECK(!entities.TilesToReload(k));
+        }
+        // The switch reloads (its RF_LAYOUT_DIRTY): its copies show it pressed, each in its own flip
+        entities.ReloadSpriteTiles({0});
+        CHECK(shows(0, 1, false));
+        CHECK(shows(2, 1, true));
+        CHECK(shows(3, 1, false));
+        CHECK(shows(1, 0, false));
+        CHECK(shows(6, 0, false));
+        // Two reload in one LoadSprites: the later one's frame (3's, unpressed)
+        entities.ReloadSpriteTiles({0, 3});
+        CHECK(shows(0, 0, false));
+        CHECK(shows(2, 0, true));
+        // Another sprite's tiles in the slot: each shows its own frame
+        entities.ReloadSpriteTiles({0, 1});
+        CHECK(shows(0, 1, false));
+        CHECK(shows(2, 0, true));
+        // A pose set by the action button's code (SetPose: AC_FRAME_DIRTY) is to be reloaded, its
+        // frame the same or not, until LoadSprites; LoadRoom's InitRoomSpriteGfx again: 3's
+        entities.ReloadSpriteTiles({0});
+        entities.SetPose(3, SpritePose{});
+        CHECK(entities.TilesToReload(3));
+        entities.ReloadSpriteTiles({});
+        CHECK(!entities.TilesToReload(3));
+        CHECK(shows(2, 1, true));
+        entities.LoadAllSpriteTiles();
+        CHECK(shows(0, 0, false));
+        CHECK(shows(2, 0, true));
+        CHECK(!entities.TilesToReload(0));
+        // A pose not reloaded yet (LoadSprites hasn't listed it): its own out of the game's window
+        // (a bigger view), the slot's in it
+        entities.SetAiPose(2, SpritePose{1, 0, false});
+        CHECK(entities.TilesToReload(2));
+        CHECK_EQ(entities.GetShownPose(2, false).animation, 1u);
+        CHECK(shows(2, 0, false));
+        CHECK(shows(3, 0, false));
+        // Not listed (culled): LoadSprites takes its AC_FRAME_DIRTY without a reload (_clrAnimBit),
+        // so it isn't reloaded as it comes back in: it shows the slot's frame (3's)
+        entities.ReloadSpriteTiles({});
+        CHECK(!entities.TilesToReload(2));
+        CHECK(shows(2, 0, false));
+        CHECK(shows(0, 0, false));
+        // Listed hidden for RF_LAYOUT_DIRTY: its mark stays
+        entities.SetAiPose(2, SpritePose{1, 0, true});
+        entities.ReloadSpriteTiles({}, {false, false, true});
+        CHECK(entities.TilesToReload(2));
+        // A spawn over 3 (SpawnSmallProjectile's TileSource: a VRAM place of its own): its frame
+        // doesn't go into the slot 0 and 2 draw from, which keeps 0's (pressed)
+        entities.ReloadSpriteTiles({0});
+        CHECK(shows(2, 1, true));
+        SpriteBody projectile;
+        projectile.graphic = CRATE_SPRITE;
+        projectile.facing = SpriteBody::FACING_NE;
+        projectile.centre_x = projectile.centre_y = 20 * 16 + 8;
+        entities.Spawned(3, CRATE_TYPE, 0, projectile, room);
+        CHECK_EQ(entities.GetShownPose(3).animation, 0u);
+        entities.ReloadSpriteTiles({0, 3});
+        CHECK(shows(0, 1, false));
+        CHECK(shows(2, 1, true));
+        CHECK(shows(3, 0, false));
+    }
+
+    // LoadSprites' reloads through RoomSession (ListSprites): the sprites a frame reloads, in the
+    // sorted draw list's order (front first: the one furthest back loads last, its frame the one a
+    // shared slot holds), none hidden (SF_HIDDEN: LoadSpriteFrames skips it, its RF_LAYOUT_DIRTY
+    // listing it or not), and one culled that its RF_LAYOUT_DIRTY lists reloads for its AC_FRAME_DIRTY
+    // alone, its frame the same or not. Each a room of crates sharing tiles, drawn with a sheet whose
+    // NE pose is animation 0 and SW animation 1, and scripts that turn them on the first frame.
+    void CheckSharedTilesInSession()
+    {
+        RoomEntities::Data data = MakeEntityData();
+        auto two = std::make_shared<SpriteSheet>();
+        two->frame_width = two->frame_height = 16;
+        two->origin_x = two->origin_y = 8;
+        two->size = 8;
+        two->height = 16;
+        two->animation_flags = SpriteSheet::ANIM_ONE_IDLE_FRAME;
+        two->frames = {std::vector<uint8_t>(256, 1), std::vector<uint8_t>(256, 2)};
+        two->animations = {{0}, {1}};
+        data.sheets = [two](uint8_t id) { return id == CRATE_SPRITE ? two : nullptr; };
+        // Scripts 2 and 3: TurnSW or TurnNE, then halt (a word of 0)
+        constexpr uint16_t TURN_SW = 2;
+        constexpr uint16_t TURN_NE = 3;
+        BehaviourProgram::Commands commands;
+        commands[0] = BehaviourProgram::Command{"Pause", 2, 0};
+        commands[1] = BehaviourProgram::Command{"TurnSW", 1, 0};
+        commands[2] = BehaviourProgram::Command{"TurnNE", 1, 0};
+        data.behaviours = std::make_shared<BehaviourData>(
+            BehaviourData{BehaviourProgram({2, 2, 3, 3}, {0, 0, 0, WAIT_PARAM, 1, 0, 0, 2, 0, 0}, commands), {}, {}});
+        struct Placed
+        {
+            int x, y;
+            Facing facing;
+            uint16_t behaviour;
+            int copy_source; // -1: tiles of its own
+            bool hidden;
+        };
+        const auto run = [&data](const std::vector<Placed>& placed) {
+            RoomGraphics room = MakeRoom();
+            room.entities.clear();
+            for (const Placed& p : placed)
+            {
+                RoomEntity entity = MakeCrate(p.x, p.y, p.behaviour);
+                entity.position.facing = p.facing;
+                entity.tile_copy = p.copy_source >= 0;
+                entity.copy_source = std::max(p.copy_source, 0);
+                entity.invisible = p.hidden;
+                room.entities.push_back(entity);
+            }
+            auto s = std::make_unique<Session>(std::move(room), MakeState(false), data);
+            s->session.OnTick({});
+            return s;
+        };
+        const auto shown = [](const Session& s, std::size_t index) -> std::optional<SpritePose> {
+            for (const RoomSession::ShownSprite& sprite : s.session.GetSprites())
+            {
+                if (sprite.entity == index)
+                {
+                    return sprite.pose;
+                }
+            }
+            return std::nullopt;
+        };
+        const auto shows = [&shown](const Session& s, std::size_t index, std::size_t animation, bool hflip) {
+            const auto pose = shown(s, index);
+            return pose && pose->animation == animation && pose->hflip == hflip;
+        };
+        // 0 further back turns SW, 1 (in front, its copy, facing SW: the slot holds its frame from
+        // the load) turns NE: both reload, 0 last
+        {
+            const auto s = run({{26, 26, Facing::NORTH_EAST, TURN_SW, -1, false}, {27, 27, Facing::SOUTH_WEST, TURN_NE, 0, false}});
+            CHECK_EQ(s->session.GetEntities().GetEntities().at(0).pose.animation, 1u);
+            CHECK_EQ(s->session.GetEntities().GetEntities().at(1).pose.animation, 0u);
+            CHECK(shows(*s, 0, 1, false));
+            CHECK(shows(*s, 1, 1, false));
+        }
+        // 2, a copy of 0 hidden, turns SW: it isn't reloaded, the slot keeps 2's frame from the load
+        // (NE), which 0 and 1 show
+        {
+            const auto s = run({{26, 26, Facing::NORTH_EAST, HALT, -1, false},
+                                {27, 27, Facing::NORTH_EAST, HALT, 0, false},
+                                {27, 25, Facing::NORTH_EAST, TURN_SW, 0, true}});
+            CHECK_EQ(s->session.GetEntities().GetEntities().at(2).pose.animation, 1u);
+            CHECK(shows(*s, 0, 0, false));
+            CHECK(shows(*s, 1, 0, false));
+        }
+        // 0, culled, turns NE as it faces (its pose as it was; RF_LAYOUT_DIRTY lists it, AC_FRAME_DIRTY
+        // reloads it): the slot, which held its copy 1's frame from the load (SW), holds 0's, which 1
+        // shows
+        {
+            const auto s = run({{14, 14, Facing::NORTH_EAST, TURN_NE, -1, false}, {27, 27, Facing::SOUTH_WEST, HALT, 0, false}});
+            CHECK(!s->session.GetSprites().empty());
+            CHECK(!shown(*s, 0));
+            CHECK_EQ(s->session.GetEntities().GetEntities().at(0).pose.animation, 0u);
+            CHECK(shows(*s, 1, 0, false));
+        }
+    }
+
     // The passes run by hand, as RoomSession::ResetEntities runs them, with a write to the records
     // between the spawn and the flag tables (where DoCustomRoomActions writes them)
     void CheckRecordWrites()
@@ -271,6 +603,7 @@ namespace
         behaviours.Reset(room, entities.GetRecords(), bodies);
         CHECK_EQ(behaviours.GetEntities().size(), 4u);
         CHECK_EQ(behaviours.GetEntities().at(2).state.Word(), 0);
+        CHECK_EQ(behaviours.GetEntities().at(2).init_script.param, WAIT_PARAM);
         CHECK_EQ(bodies.at(3).behaviour_param, 0);
         CHECK_EQ(behaviours.GetEntities().at(0).state.param, WAIT_PARAM);
         CHECK_EQ(bodies.at(4).cell_x, 16);
@@ -306,7 +639,10 @@ int main()
 {
     for (const auto& [name, check] : {std::pair{"CheckItemEndsList", &CheckItemEndsList}, std::pair{"CheckHideReExtends", &CheckHideReExtends},
                                       std::pair{"CheckMultipleHides", &CheckMultipleHides},
-                                      std::pair{"CheckRecordWrites", &CheckRecordWrites}})
+                                      std::pair{"CheckLockedDoors", &CheckLockedDoors},
+                                      std::pair{"CheckRecordWrites", &CheckRecordWrites},
+                                      std::pair{"CheckSwitchesAndTileSlots", &CheckSwitchesAndTileSlots},
+                                      std::pair{"CheckSharedTilesInSession", &CheckSharedTilesInSession}})
     {
         try
         {

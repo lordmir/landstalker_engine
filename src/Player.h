@@ -68,6 +68,10 @@ struct FloorEvent
     // A FALL taken standing on a sprite (Player_SpriteUnderneath set): the game plays no sound for it
     // (HandleFloorPit, floortypes.asm:298-301)
     bool riding = false;
+    // For DOOR, STAIRS, WARP_PAD and DEBUG_WARP: the Player_FloorHeight they had in a room the
+    // session never had (the game proper's start: the intro's room, RoomSession::StartGame), in
+    // place of the floor under them where they stand
+    std::optional<int> left_floor;
 };
 
 // The player moving about a room as the game moves them (HandleDirectionalInput and

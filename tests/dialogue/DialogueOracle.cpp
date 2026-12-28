@@ -450,6 +450,19 @@ public:
         }
         return false;
     }
+    // (A CSA's and the engine's: no table entry calls them)
+    void SetUpTextbox() override { pending += LOAD_TEXTBOX_FRAMES; }
+    void SetUpTextDisplay() override { pending += CLEAR_FRAMES; }
+    void SetNumberNow(uint32_t value) override { number = value; }
+    void ResetTextboxState() override { up = false; }
+    void Abort() override
+    {
+        pending = 0;
+        up = false;
+        answer.reset();
+    }
+    std::optional<dialogue::TextPad> LastPad() const override { return std::nullopt; }
+    void ForgetPad() override {}
 
 private:
     int pending = 0;

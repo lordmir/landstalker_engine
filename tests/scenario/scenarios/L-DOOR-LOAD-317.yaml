@@ -1,0 +1,14 @@
+# CheckLockedDoorSpriteFlags: Room 317's door is entity 0 (flag $03C): with the flag set the list
+# ends at slot 0, and the Square Switch and Gate S (entities 1-2) go with the door (door design §1.8
+# quirk 4). The player stands on the Key's cell (25,32), floor $27, SubY 4.
+id: L-DOOR-LOAD-317
+name: "Room 317 entered with its door's flag set: the switch and the gate go with the door"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 317
+flags: [0x03C]
+player: {x: 408, y: 516, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 3, equals: 0}

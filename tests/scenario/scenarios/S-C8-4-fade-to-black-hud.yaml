@@ -1,0 +1,49 @@
+# A cutscene's `fade: {out: black}` (FadeToBlack, palette.asm: DarkenActivePalette over all 64 colours, d5 63,
+# 7 steps, Sleep(1) after each: a step every 2 frames) darkens the status bar's colours too (line 3's 10-15,
+# the HUD's and the textbox's), as the room fades (FadeOutToDarkness, 58 colours) don't. The game's only such
+# step is the ending's (Cutscene340, dialogueactions.asm:4924), whose set pieces the engine refuses; here a
+# mod's: Room001, an entity injected whose behaviour starts Cutscene085 (replaced: the fade, then a wait), then
+# Cutscene086 (replaced: a wait). The screen stays black after the first ends (no fade in), and the second,
+# started in the dark, carries the fade on (its colours from the darkness and the kind of fade it started in:
+# the HUD stays black). The entity is an EkeEke drawn in palette line 3, whose colours 9-14 are the status
+# bar's (its white, StatusBarPal's colour 11, the brightest the sprites draw): a fade of 58 colours would leave
+# it lit, FadeToBlack darkens it too. What is drawn (watch: screen): the HUD's brightest colour and the
+# sprites' $EEE, then $CCC ... $222 a step every 2 frames from the cutscene's first frame, then black (no
+# sprite pixel left but black, drawn.sprites.brightest -1). The engine's alone (model: false, files).
+id: S-C8-4-fade-to-black-hud
+name: A cutscene's fade to black darkens the HUD too
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+entities:
+  - {inject: {type: 192, x: 392, y: 344, z: 32, facing: SW, speed: 0, behaviour: 14, palette: 3}}
+scripts:
+  14: [{Pause: {Ticks: 2}}, {StartLoCutscene: {Cutscene: 85}}, {Pause: {Ticks: 6}}, {StartLoCutscene: {Cutscene: 86}}, {Pause: {Ticks: 200}}]
+files:
+  cutscenes/Cutscene085.yaml: |
+    Index: 85
+    Do:
+      - fade: {out: black}
+      - wait: 10
+  cutscenes/Cutscene086.yaml: |
+    Index: 86
+    Do:
+      - wait: 20
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 70
+input:
+  - {frames: 70, buttons: []}
+watch: {cutscene: true, screen: true}
+expect:
+  - {field: cutscene.started, from: 2, values: [85]}
+  - {field: cutscene.ended, from: 26, values: [85]}
+  - {field: cutscene.started, from: 32, values: [86]}
+  - {field: cutscene.ended, from: 52, values: [86]}
+  - {field: drawn.hud.brightest, from: 0, to: 1, equals: 0xEEE}
+  - {field: drawn.hud.brightest, from: 2, values: [0xCCC, 0xCCC, 0xAAA, 0xAAA, 0x888, 0x888, 0x666, 0x666, 0x444, 0x444, 0x222, 0x222]}
+  - {field: drawn.hud.brightest, from: 14, to: 69, equals: 0x000}
+  - {field: drawn.hud.darkest, from: 0, to: 69, equals: 0x000}
+  - {field: drawn.sprites.brightest, from: 0, values: [0xEEE, 0xEEE, 0xCCC, 0xCCC, 0xAAA, 0xAAA, 0x888, 0x888, 0x666, 0x666, 0x444, 0x444, 0x222, 0x222]}
+  - {field: drawn.sprites.brightest, from: 14, to: 69, equals: -1}
+  - {field: drawn.backdrop, from: 0, to: 69, equals: 0x000}
+  - {field: drawn.flat, from: 14, to: 69, equals: 1}

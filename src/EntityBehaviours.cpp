@@ -817,9 +817,10 @@ void EntityBehaviours::Reset(const RoomGraphics& room, const std::vector<SpawnRe
         // the room has it at, one the item rules hid X $7F, and one the overlap parking moves
         // (InitSpritePositions, after) the place it spawned at
         entity.spawn = record.init;
-        // Its script as the spawn loaded it, and as CheckFlags' passes left its word
+        // Its script as CheckFlags' passes left its word; its Init* as the spawn loaded it (saved
+        // before CheckFlags)
         entity.state = record.script;
-        entity.init_script = record.script;
+        entity.init_script = record.init_script;
         bodies[k + 1].behaviour_param = entity.state.Word();
     }
 }

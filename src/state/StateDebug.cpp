@@ -50,6 +50,19 @@ namespace StateDebug
             add(event.on_flag);
             add(event.off_flag);
         }
+        // CheckFlagsToHideMultipleSprites and CheckLockedDoorSpriteFlags: each table's first entry
+        // alone (FindNextRoomFlagMatch); CheckPermanentSwitchFlags: every entry
+        for (const auto* table : {&room.entity_flags.multiple_entity_hides, &room.entity_flags.locked_doors})
+        {
+            if (!table->empty())
+            {
+                add(table->front().flag);
+            }
+        }
+        for (const auto& entry : room.entity_flags.permanent_switches)
+        {
+            add(entry.flag);
+        }
         if (room.info.lifestock_flag)
         {
             add(*room.info.lifestock_flag);

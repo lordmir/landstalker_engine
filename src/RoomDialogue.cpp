@@ -123,6 +123,12 @@ public:
     std::function<uint8_t(uint16_t)> special_sfx;
     dialogue::ScriptText* text = nullptr;
     std::function<void(bool)> running;
+    // Who drives the printer (Acquire, Release): the session steps it in its frozen frames while
+    // anything holds it (running(true) on the first hold, running(false) as the last goes); the box
+    // ticks itself otherwise. Each run releases only what it acquired.
+    int acquired = 0;
+    bool run_acquired = false;   // The talk's (sign's, shop's) run, runner
+    bool print_acquired = false; // EB_PrintText's run
     // The run under way, who speaks in it, and the sounds of its frame
     std::unique_ptr<dialogue::ScriptRunner> runner;
     Speaker speaker;
@@ -367,7 +373,7 @@ public:
             {
                 return false;
             }
-            session->darkness = std::min(frame / 2 + 1, FADE_STEPS);
+            session->SetDarkness(std::min(frame / 2 + 1, FADE_STEPS), true); // All 64 colours, the HUD's too
             return true;
         case Kind::FADE_IN:
             // FadeFromBlack: InitFadeFromBlackParams (6 levels dark), 7 steps a level lighter
@@ -375,7 +381,7 @@ public:
             {
                 return false;
             }
-            session->darkness = std::max(FADE_STEPS - 1 - frame / 2, 0);
+            session->SetDarkness(std::max(FADE_STEPS - 1 - frame / 2, 0), true);
             return true;
         case Kind::CURE_PALETTE:
             return StepCurePalette(frame);
@@ -395,24 +401,20 @@ public:
             {
                 *started = true;
                 Drop();
-                if (running)
-                {
-                    running(true);
-                }
+                DropPrint();
+                Acquire();
+                print_acquired = true;
                 text->PrintTextInstantly(id);
                 TextRequest request;
                 request.kind = TextRequest::Kind::CUTSCENE;
                 request.string_id = id;
                 frame.texts.push_back(std::move(request));
             }
-            if (text->Busy() && text->Step(dialogue::TextPad{live.a, live.b, live.c, live.left, live.right}))
+            if (text->Busy() && text->Step(Pad(live)))
             {
                 return true;
             }
-            if (running)
-            {
-                running(false);
-            }
+            DropPrint();
             return false;
         };
     }
@@ -462,6 +464,7 @@ public:
             {
                 start->started = true;
                 Drop();
+                DropPrint();
                 runner = std::make_unique<dialogue::ScriptRunner>(*data, gain_item, *text, *this);
                 speaker_set = speaking.has_value();
                 speaker = speaking.value_or(Speaker{});
@@ -471,10 +474,8 @@ public:
                     text->SetTextItem(0, speaking->character);
                     text->SetTalkSound(speaking->sfx);
                 }
-                if (running)
-                {
-                    running(true);
-                }
+                Acquire();
+                run_acquired = true;
                 if (before)
                 {
                     before();
@@ -486,7 +487,7 @@ public:
                     return false;
                 }
             }
-            const dialogue::ScriptRunner::Yield yield = runner->Tick(dialogue::TextPad{live.a, live.b, live.c, live.left, live.right});
+            const dialogue::ScriptRunner::Yield yield = runner->Tick(Pad(live));
             Record(frame);
             if (yield == dialogue::ScriptRunner::Yield::FRAME)
             {
@@ -543,18 +544,61 @@ public:
         sounds.clear();
     }
 
-    // The run's end (or its loss: a room left from outside the game): the box ticks itself again
+    // The printer held (the first hold: the session steps it) and let go (the last: the box ticks
+    // itself again)
+    void Acquire()
+    {
+        if (acquired++ == 0 && running)
+        {
+            running(true);
+        }
+    }
+    void Release()
+    {
+        if (acquired > 0 && --acquired == 0 && running)
+        {
+            running(false);
+        }
+    }
+
+    // The joypad as the text reads it
+    static dialogue::TextPad Pad(const Joypad& live)
+    {
+        return dialogue::TextPad{live.a, live.b, live.c, live.left, live.right, live.up, live.down, live.start};
+    }
+
+    // The talk run's end (or its loss): its hold on the printer let go
     void Drop()
     {
-        if (runner)
+        runner.reset();
+        if (run_acquired)
         {
-            runner.reset();
-            if (running)
-            {
-                running(false);
-            }
+            run_acquired = false;
+            Release();
         }
         sounds.clear();
+    }
+    // EB_PrintText's run's end (or its loss)
+    void DropPrint()
+    {
+        if (print_acquired)
+        {
+            print_acquired = false;
+            Release();
+        }
+    }
+    // Every run lost (a room left from outside the game): one cut off mid-way leaves no box behind,
+    // as a fresh room would show it (the printer's Abort: nothing queued goes on printing, self-ticked,
+    // in the next room)
+    void DropAll()
+    {
+        const bool cut = run_acquired || print_acquired;
+        Drop();
+        DropPrint();
+        if (cut && text)
+        {
+            text->Abort();
+        }
     }
 
     void Log(const std::string& message) const
@@ -675,7 +719,7 @@ void RoomSession::SetScriptText(dialogue::ScriptText* text, std::function<void(b
     {
         dialogue_scripts.reset(new DialogueScripts(this));
     }
-    dialogue_scripts->Drop();
+    dialogue_scripts->DropAll();
     dialogue_scripts->text = text;
     dialogue_scripts->running = std::move(running);
 }
@@ -746,7 +790,7 @@ void RoomSession::DropScripts()
 {
     if (dialogue_scripts)
     {
-        dialogue_scripts->Drop();
+        dialogue_scripts->DropAll();
     }
     if (cure_palette_steps)
     {

@@ -37,6 +37,7 @@ lua:
 watch:
   faint: true
   items: [0]
+  screen: true
   vars: [death, ended, over]
 frames: 350
 input:
@@ -69,3 +70,13 @@ expect:
   - {field: var.over, from: 0, to: 341, equals: 0}
   - {field: var.over, from: 342, to: 349, equals: 149}
   - {field: hit_taken, from: 1, to: 349, equals: none}
+  # What is drawn (watch: screen): GameOver's FadeToBlack darkens all 64 colours, the HUD's (line 3's 10-15) too:
+  # its brightest colour a step down each 2 frames (148-161), black through the Sleep
+  - {field: drawn.hud.brightest, from: 0, to: 147, equals: 0xEEE}
+  - {field: drawn.hud.brightest, from: 148, to: 149, equals: 0xCCC}
+  - {field: drawn.hud.brightest, from: 150, to: 151, equals: 0xAAA}
+  - {field: drawn.hud.brightest, from: 152, to: 153, equals: 0x888}
+  - {field: drawn.hud.brightest, from: 154, to: 155, equals: 0x666}
+  - {field: drawn.hud.brightest, from: 156, to: 157, equals: 0x444}
+  - {field: drawn.hud.brightest, from: 158, to: 159, equals: 0x222}
+  - {field: drawn.hud.brightest, from: 160, to: 349, equals: 0x000}

@@ -36,6 +36,7 @@ lua:
 watch:
   faint: true
   friday: true
+  screen: true
   vars: [calls, death, ended]
 frames: 260
 input:
@@ -74,3 +75,10 @@ expect:
   - {field: friday.next, from: 171, to: 259, equals: 0x11}
   - {field: playback.word, from: 171, to: 259, equals: 0xFE}
   - {field: playback.offset, from: 171, to: 259, equals: 37}
+  # What is drawn (watch: screen): FadeOutToDarkness and FadeInFromDarkness darken only the first 58 colours
+  # (DarkenPalette's d5 $39, screeninit.asm:87-121): the HUD's (line 3's 10-15) are left, so it stays lit through
+  # the rescue's fades while the room goes black (drawn.flat at darkness 7: every pixel no sprite draws black)
+  - {field: drawn.hud.brightest, from: 0, to: 259, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 259, equals: 0x000}
+  - {field: drawn.flat, from: 168, to: 190, equals: 1}
+  - {field: drawn.backdrop, from: 168, to: 190, equals: 0x000}

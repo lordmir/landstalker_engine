@@ -1,8 +1,10 @@
-// cutscene_runner_test: the cutscene runner (src/cutscenes/CutsceneRunner) and the dialogue
-// placeholder (CutsceneDialogue) on hand-made cutscenes over a fake world (RamWorld.h: the game's RAM
-// layout, events recorded). Needs no ROM or archive.
-// - frames: `wait: n` is n frames; `dialogue` 1 (the flush) + the box's frames; `{id, hold: h}` then h
-//   more, with no input wait; an event's frames; the steps after a wait run in the Step after it;
+// cutscene_runner_test: the cutscene runner (src/cutscenes/CutsceneRunner) on hand-made cutscenes
+// over a fake world (RamWorld.h: the game's RAM layout, events recorded), its dialogue the tests'
+// double (FixedCutsceneDialogue.h: K frames, then over with no frame). Needs no ROM or archive.
+// - frames: `wait: n` is n frames; `dialogue` 1 (the flush) + the box's K frames, the steps after it
+//   in the Step that finds it over (K = 0: the Step after the flush); `{id, hold: h}` then h more,
+//   with no input wait (h = 0 refused); an event's frames; the steps after a wait run in the Step
+//   after it;
 // - `repeat: {count}` runs its body count times, `{until}` runs it before testing; for_each_entity
 //   stops at the list's end (X bit 7);
 // - `let`: moveq's sign-extended long, a byte/word immediate replacing the low bits, {from} at the
@@ -12,12 +14,15 @@
 // - abandon mid-body: later steps still run, the result says abandoned (CSA_0063's tail);
 // - wait_until polls after each frame; set/add on fields at their sizes, the bits, facing, flags,
 //   flag_number words; if on fields, locals, flags, yes_no;
-// - the placeholder: its text, answer_tested, yes_no = 0 (and $FF under the debug switch), the
-//   fixed box frames, the log once per id;
+// - the seam: the request as the box gets it, the latch written from its Result (or left), its
+//   error faulting the cutscene, a Lua body's answer resumed in the Step the dialogue ends;
+// - the placeholder (until the scripted dialogue replaces it): K frames, then over with no frame,
+//   its text, yes_no = 0 (and $FF under the debug switch), the log once per id;
 // - the capability check: a cutscene (or a helper it calls) needing an event the world doesn't run
 //   is UNSUPPORTED and runs nothing.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
+#include "FixedCutsceneDialogue.h"
 #include "RamWorld.h"
 
 #include <cstdio>
@@ -31,6 +36,7 @@ namespace
 namespace Cs = Landstalker::Cutscenes;
 using cutscene::Runner;
 using Status = Runner::Status;
+using cutscene_test::FixedCutsceneDialogue;
 using cutscene_test::RamWorld;
 using cutscene_test::Symbol;
 
@@ -54,7 +60,7 @@ struct Rig
     Cs::CutsceneSet set;
     RamWorld world;
     std::vector<std::string> logs;
-    cutscene::PlaceholderCutsceneDialogue box{nullptr, 1, [this](const std::string& m) { logs.push_back(m); }};
+    FixedCutsceneDialogue box{1, 0x00};
     Runner runner{set, world, box, [this](const std::string& m) { logs.push_back(m); }};
     explicit Rig(Cs::CutsceneSet s) : set(std::move(s)) {}
 
@@ -100,10 +106,10 @@ void Frames()
     }));
     CHECK_EQ(rig.Run(0), 3);
     CHECK_EQ(rig.Run(1), 2); // The flush, then the box's one frame
-    rig.box.SetFrames(4);
+    rig.box.frames = 4;
     CHECK_EQ(rig.Run(1), 5);
     CHECK_EQ(rig.Run(2), 1 + 4 + 5);
-    rig.box.SetFrames(1);
+    rig.box.frames = 1;
     // An event's frames are waited; the flag after the wait is set in the Step after the last frame
     rig.world.on_event = [](std::string_view, const cutscene::Value&) { return cutscene::EventResult{3, 0}; };
     int flag_at = -1;
@@ -316,23 +322,97 @@ void WaitUntil()
     CHECK(rig.Flag(0x40));
 }
 
+void Dialogue()
+{
+    Rig rig(MakeSet({
+        "  - dialogue: 0x01B\n  - if: {yes_no: true}\n    then:\n      - set_flag: 0x050\n    else:\n      - set_flag: 0x051\n",
+        "  - dialogue: {id: 0x0FD, hold: 2}\n  - dialogue: 0x01C\n",
+        "  - dialogue: 0x01B\n  - set_flag: 0x052\n",
+        "  - dialogue: {id: 0x01B, hold: 3}\n  - set_flag: 0x053\n",
+        "  - let: {d1: 0x00}\n  - dialogue: {id: 0x01B, hold: {local: d1}}\n  - set_flag: 0x054\n",
+    }));
+    // The request as the box gets it; the latch written from its Result: No (clr.b)
+    rig.world.Write(Symbol("g_YesNoPromptResult"), 1, 0x77);
+    CHECK_EQ(rig.Run(0), 2);
+    CHECK_EQ(rig.Var("g_YesNoPromptResult", 1), 0u);
+    CHECK(rig.Flag(0x51) && !rig.Flag(0x50));
+    CHECK(rig.box.seen.size() == 1 && rig.box.seen[0].id == 0x1B && rig.box.seen[0].cutscene == 0 && !rig.box.seen[0].hold && !rig.box.seen[0].text);
+    // Yes ($FF, st)
+    rig.box.AnswerYes(true);
+    CHECK_EQ(rig.Run(0), 2);
+    CHECK_EQ(rig.Var("g_YesNoPromptResult", 1), 0xFFu);
+    CHECK(rig.Flag(0x50));
+    // No latch in the Result: left as it is (a scripted dialogue writes the RAM itself)
+    rig.box.latch.reset();
+    rig.world.Write(Symbol("g_YesNoPromptResult"), 1, 0x77);
+    CHECK_EQ(rig.Run(0), 2);
+    CHECK_EQ(rig.Var("g_YesNoPromptResult", 1), 0x77u);
+    rig.box.AnswerYes(false);
+    // Timed: (the flush, the box, the hold), then the next one
+    rig.box.seen.clear();
+    CHECK_EQ(rig.Run(1), (1 + 1 + 2) + (1 + 1));
+    CHECK(rig.box.seen.size() == 2 && rig.box.seen[0].hold == 2u && rig.box.seen[0].id == 0xFD && rig.box.seen[0].cutscene == 1 && !rig.box.seen[1].hold);
+    // A dialogue over in the Step after the flush (K = 0) goes on in that Step: the flag is set
+    // in the Step that ends the cutscene, one frame in
+    rig.box.frames = 0;
+    int flag_at = -1;
+    CHECK_EQ(rig.Run(2, 100, [&](int frame) { if (flag_at < 0 && rig.Flag(0x52)) flag_at = frame; }), 1);
+    CHECK(rig.Flag(0x52) && flag_at == -1);
+    // K frames: 1 + K, the steps after it in the Step that finds it over
+    for (const int k : {1, 2, 5})
+    {
+        rig.box.frames = k;
+        CHECK_EQ(rig.Run(2), 1 + k);
+        CHECK_EQ(rig.box.ticks, k + 1);
+    }
+    // A hold totals 1 + K + hold, its first frame the Step that finds the box over
+    for (const int k : {0, 1, 3})
+    {
+        rig.box.frames = k;
+        flag_at = -1;
+        rig.world.ram[(Symbol("g_Flags") + (0x53 >> 3)) & 0xFFFF] &= static_cast<uint8_t>(~(1u << (0x53 & 7)));
+        CHECK_EQ(rig.Run(3, 100, [&](int frame) { if (flag_at < 0 && rig.Flag(0x53)) flag_at = frame; }), 1 + k + 3);
+        CHECK(rig.Flag(0x53) && flag_at == -1);
+    }
+    rig.box.frames = 1;
+    // A hold of 0 (Sleep's d1 + 1 can't be): the vocabulary refuses it, and one computed faults
+    CHECK(cutscene::CheckVocabulary(Cs::FromYaml("Index: 0\nDo:\n  - dialogue: {id: 0x01B, hold: 0}\n", Cs::FileName(0)).body)
+              .find("hold 0 isn't Sleep's d1 + 1") != std::string::npos);
+    CHECK(cutscene::CheckVocabulary(Cs::FromYaml("Index: 0\nDo:\n  - dialogue: {id: 0x01B, hold: 1}\n", Cs::FileName(0)).body).empty());
+    CHECK_EQ(rig.Run(4), -1);
+    CHECK(!rig.Flag(0x54) && rig.runner.Error().find("hold 0") != std::string::npos);
+    // The Result's error faults the cutscene at the dialogue's end: nothing after it runs, no latch
+    rig.box.error = "dialogue $01B stopped: test";
+    rig.world.Write(Symbol("g_YesNoPromptResult"), 1, 0x77);
+    CHECK_EQ(rig.Run(0), -1);
+    CHECK(rig.runner.Error().find("dialogue $01B stopped: test") != std::string::npos);
+    CHECK_EQ(rig.Var("g_YesNoPromptResult", 1), 0x77u);
+    rig.box.error.clear();
+}
+
+// The stub play shows until the scripted dialogue replaces it, on the new contract: its K frames
+// then over with no frame (1 + K in all), its text, its answer
 void Placeholder()
 {
     Rig rig(MakeSet({
         "  - dialogue: 0x01B\n  - if: {yes_no: true}\n    then:\n      - set_flag: 0x050\n    else:\n      - set_flag: 0x051\n",
         "  - dialogue: {id: 0x0FD, hold: 2}\n  - dialogue: 0x01C\n",
     }));
-    // A dialogue requested: its request, as the box gets it
-    struct Spy : cutscene::CutsceneDialogue
+    std::vector<std::string> logs;
+    cutscene::PlaceholderCutsceneDialogue box{nullptr, 1, [&logs](const std::string& m) { logs.push_back(m); }};
+    for (const int k : {1, 3})
     {
-        cutscene::PlaceholderCutsceneDialogue& box;
-        std::vector<cutscene::DialogueRequest> seen;
-        explicit Spy(cutscene::PlaceholderCutsceneDialogue& b) : box(b) {}
-        void Begin(const cutscene::DialogueRequest& r) override { seen.push_back(r); box.Begin(r); }
-        bool Tick(const Joypad& pad) override { return box.Tick(pad); }
-        cutscene::DialogueResult Result() const override { return box.Result(); }
-    } spy(rig.box);
-    Runner runner(rig.set, rig.world, spy);
+        box.SetFrames(k);
+        cutscene::DialogueRequest request;
+        request.id = 0x1B;
+        box.Begin(request);
+        int frames = 0;
+        while (!box.Tick({}) && frames < 10) ++frames;
+        CHECK_EQ(frames, k);
+        CHECK(box.Tick({})); // Still over, with no frame
+    }
+    box.SetFrames(1);
+    Runner runner(rig.set, rig.world, box);
     rig.world.Write(Symbol("g_YesNoPromptResult"), 1, 0x77);
     runner.Start(0);
     int frames = 0;
@@ -340,27 +420,29 @@ void Placeholder()
     CHECK_EQ(frames, 2);
     CHECK_EQ(rig.Var("g_YesNoPromptResult", 1), 0u);
     CHECK(rig.Flag(0x51) && !rig.Flag(0x50));
-    CHECK(spy.seen.size() == 1 && spy.seen[0].id == 0x1B && spy.seen[0].cutscene == 0 && spy.seen[0].answer_tested && !spy.seen[0].hold);
-    const GameText text = rig.box.Text(spy.seen.at(0));
-    CHECK(text == [] { GameText t = TextFromUtf8("Cutscene dialogue $01B\nCutscene000 (CSA_0000)\nYes/No: No"); t.push_back(TextChar::Ctrl(TextChar::Control::WAIT_FOR_INPUT)); return t; }());
+    CHECK(box.Current() && box.Current()->id == 0x1B && box.Current()->cutscene == 0);
+    const GameText text = box.Text(*box.Current());
+    CHECK(text == [] { GameText t = TextFromUtf8("Cutscene dialogue $01B\nCutscene000 (CSA_0000)"); t.push_back(TextChar::Ctrl(TextChar::Control::WAIT_FOR_INPUT)); return t; }());
     // The debug switch: Yes, $FF
-    rig.box.SetAnswerYes(true);
+    box.SetAnswerYes(true);
     runner.Start(0);
     while (runner.Step() == Status::FRAME) {}
     CHECK_EQ(rig.Var("g_YesNoPromptResult", 1), 0xFFu);
     CHECK(rig.Flag(0x50));
-    rig.box.SetAnswerYes(false);
-    // Timed: no input wait and no answer line; the next dialogue isn't tested either
-    spy.seen.clear();
+    box.SetAnswerYes(false);
+    // Timed: no input wait
     runner.Start(1);
     frames = 0;
     while (runner.Step() == Status::FRAME) ++frames;
     CHECK_EQ(frames, (1 + 1 + 2) + (1 + 1));
-    CHECK(spy.seen.size() == 2 && spy.seen[0].hold == 2u && !spy.seen[0].answer_tested && !spy.seen[1].answer_tested);
-    CHECK(rig.box.Text(spy.seen.at(0)) == TextFromUtf8("Cutscene dialogue $0FD\nCutscene001 (CSA_0001)"));
+    cutscene::DialogueRequest timed;
+    timed.id = 0xFD;
+    timed.cutscene = 1;
+    timed.hold = 2;
+    CHECK(box.Text(timed) == TextFromUtf8("Cutscene dialogue $0FD\nCutscene001 (CSA_0001)"));
     // Logged once per id, and the switch's changes
     int logged_1b = 0;
-    for (const std::string& m : rig.logs) logged_1b += m.find("Cutscene dialogue $01B") != std::string::npos;
+    for (const std::string& m : logs) logged_1b += m.find("Cutscene dialogue $01B") != std::string::npos;
     CHECK_EQ(logged_1b, 1);
 }
 
@@ -450,12 +532,12 @@ void LuaBodies()
                    {Seg(K::WAIT, 3), Seg(K::DIALOGUE, 0x1B), Seg(K::RUN, 0), Seg(K::END)},
                    {Seg(K::WAIT, 1), Seg(K::END, 0, true)},
                    {Seg(K::WAIT, 60), Seg(K::WAIT, 41)}};
-    rig.box.SetAnswerYes(true);
+    rig.box.AnswerYes(true);
     CHECK_EQ(rig.Run(1), 3 + 2);
     CHECK(rig.Flag(0x50));
     CHECK(lua.answers.size() == 4 && !lua.answers[0] && !lua.answers[1] && lua.answers[2] == std::optional<bool>(true) && !lua.answers[3]);
     CHECK(lua.closed == 1 && lua.open.empty() && !rig.runner.Abandoned());
-    rig.box.SetAnswerYes(false);
+    rig.box.AnswerYes(false);
     // cutscene.abandon(): the cutscene ends abandoned, the steps that called it don't go on
     CHECK_EQ(rig.Run(4), 1);
     CHECK(rig.runner.Abandoned() && !rig.Flag(0x52) && lua.open.empty());
@@ -477,6 +559,26 @@ void LuaBodies()
     rig.world.unsupported = {"fade"};
     CHECK_EQ(rig.Run(3), -1);
     CHECK(!rig.runner.LuaFault() && !rig.runner.Error().empty());
+    rig.world.unsupported.clear();
+    // A dialogue over with no frame (K = 0): the body resumes, with its answer, in the Step after
+    // the flush; then a say (its text the request's) and the same
+    lua.scripts[3] = {Seg(K::DIALOGUE, 0x1B), Seg(K::END)};
+    rig.box.frames = 0;
+    rig.box.AnswerYes(true);
+    lua.answers.clear();
+    CHECK_EQ(rig.Run(3), 1);
+    CHECK(lua.answers.size() == 2 && !lua.answers[0] && lua.answers[1] == std::optional<bool>(true));
+    cutscene::LuaBodies::Segment say = Seg(K::SAY);
+    say.text = "Hello{NEWLINE}there";
+    lua.scripts[3] = {Seg(K::WAIT, 2), say, Seg(K::WAIT, 1), Seg(K::END)};
+    rig.box.frames = 3;
+    rig.box.seen.clear();
+    lua.answers.clear();
+    CHECK_EQ(rig.Run(3), 2 + (1 + 3) + 1);
+    CHECK(rig.box.seen.size() == 1 && rig.box.seen[0].text == std::optional<std::string>("Hello{NEWLINE}there") && rig.box.seen[0].cutscene == 3);
+    CHECK(lua.answers.size() == 4 && lua.answers[2] == std::optional<bool>(true));
+    rig.box.AnswerYes(false);
+    rig.box.frames = 1;
 }
 
 int main()
@@ -489,6 +591,7 @@ int main()
     Calls();
     Abandon();
     WaitUntil();
+    Dialogue();
     Placeholder();
     Capabilities();
     LuaBodies();

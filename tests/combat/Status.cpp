@@ -6,8 +6,10 @@
 // (statusanim.asm:11-47), the confusion's directions and _liveInput's mask (gameloop.asm:69-111).
 // Then in a RoomSession on a hand-made room: the room load's two icon steps and the icon shown, the
 // poison's flash and its restore the next tick, a poison death, the paralysis' hold on the pad, the
-// confusion's walk, the debug cycle, Lua's inflict (InflictStatus), "no player damage", and a
-// session without the status rules. Needs no ROM or archive.
+// confusion's walk, the debug cycle, Lua's inflict (InflictStatus), an item's inflict through the
+// session's item world and through the menu's (items::MenuWorld: the state changed, its sound the
+// caller's to play, none in the session's events), "no player damage", and a session without the
+// status rules. Needs no ROM or archive.
 #include "Check.h"
 #include "PlaybackFixture.h"
 
@@ -17,6 +19,7 @@
 #include "combat/CombatRules.h"
 #include "combat/PlayerDamage.h"
 #include "combat/Status.h"
+#include "items/MenuWorld.h"
 #include "script/ScriptLibrary.h"
 #include "state/GameState.h"
 
@@ -867,6 +870,30 @@ namespace
         CHECK(s.session.InflictStatus(2) == std::optional<uint8_t>{0x7A});
         CHECK_EQ(s.state->transient.combat.paralysis_timer, 1200);
         CHECK_EQ(s.state->status, CONFUSION | PARALYSIS);
+        // An item's inflict (the Death Statue's roll) through the session's item world, and through
+        // the menu's: the state's status set, the sound given back for the item runner to play
+        // through its world (the menu's sounds), none in the session's events; a ward: no sound
+        s.state->status = 0;
+        s.state->equipped[GameState::RING].reset();
+        const auto session_sounds = s.session.GetEvents().sounds;
+        std::optional<uint8_t> item_sound;
+        CHECK(s.session.GetItemWorld().Inflict(0, item_sound));
+        CHECK(item_sound == std::optional<uint8_t>{0x7A});
+        CHECK_EQ(s.state->status, POISON);
+        std::vector<int> menu_sounds;
+        items::MenuWorld menu(s.session.GetItemWorld(), menu_sounds);
+        item_sound.reset();
+        CHECK(menu.Inflict(3, item_sound));
+        CHECK(item_sound == std::optional<uint8_t>{0x7A});
+        CHECK_EQ(s.state->status, POISON | CURSE);
+        CHECK(s.session.GetEvents().sounds == session_sounds);
+        CHECK(menu_sounds.empty());
+        s.state->equipped[GameState::RING] = MARS_STONE;
+        item_sound = 0;
+        CHECK(menu.Inflict(2, item_sound));
+        CHECK(!item_sound);
+        CHECK_EQ(s.state->status, POISON | CURSE);
+        s.state->equipped[GameState::RING].reset();
         // The cycle's refusal: the ring worn wards the next one off
         s.state->status = 0;
         s.state->equipped[GameState::RING] = MARS_STONE;
@@ -876,6 +903,8 @@ namespace
         // Without the rules: nothing, said
         Session bare(POISON, false);
         CHECK(!bare.session.InflictStatus(0));
+        std::optional<uint8_t> bare_sound;
+        CHECK(!bare.session.GetItemWorld().Inflict(0, bare_sound));
         CHECK(bare.Logs("No ailment inflicted"));
         bare.state->transient.combat.poison_steps = 0x80;
         bare.session.OnTick(Pad(true));

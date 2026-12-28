@@ -104,7 +104,7 @@
 //                                     # writes g_FridayAnimation1 (current) and 2 (next): either or
 //                                     # both (friday/Friday.h); the trace watches her then (below)
 //   hold:                             # optional, engine alone: frames the session holds, as main does
-//     - {from: 10, to: 19}            # while its demo text reads (RoomSession::Hold: the frame
+//     - {from: 10, to: 19}            # while its text reads (RoomSession::Hold: the frame
 //                                     # counted, nothing run but Friday's animation; the trace's
 //                                     # per-tick fields stay the last tick's)
 //   flag_events:                      # optional: flags set or cleared before a frame's tick, on both
@@ -161,8 +161,10 @@
 //                                     # the frame's step did: friday.stepped (0/1), friday.tiles (the
 //                                     # loads), friday.frame (the first load's frame, -1 none),
 //                                     # friday.sound (the first sound, -1 none), friday.cram (the
-//                                     # colours written), friday.colour (the first, -1 none); and
-//                                     # blanked (the screen, 0/1)
+//                                     # colours written), friday.colour (the first, -1 none);
+//                                     # friday.line0.0 and friday.line0.15 (CRAM line 0's colours 0
+//                                     # and 15 after the step: RoomSession::GetPalette, her writes
+//                                     # applied); and blanked (the screen, 0/1)
 //     faint: true                     # The collapse's end and after (CB4), the engine's alone
 //                                     # (model: false): faint.collapse (the frame's
 //                                     # LoadPlayerSpecialAnimation: 0 not running, 1 the count, 2 a
@@ -231,10 +233,34 @@
 //                                     # glue, src/SessionSprites.h, and read back at the place and in
 //                                     # the colours the session has for it): drawn.<N> (1 if at least
 //                                     # half of a frame of its sheet shows there in its colours),
-//                                     # drawn.<N>.frame (that frame, its sheet's index; -1 none) and
-//                                     # drawn.<N>.posed (1 if it's the frame its pose has now). The
-//                                     # engine's alone (model: false). scenario_test --draw-shots DIR
-//                                     # saves each such frame's render (<id>_<release>_<frame>.bmp)
+//                                     # drawn.<N>.frame (that frame, its sheet's index; -1 none),
+//                                     # drawn.<N>.hflip (1 mirrored), drawn.<N>.posed (1 if it's
+//                                     # the frame and the flip its pose has now; an entity's shown
+//                                     # pose, RoomEntities::GetShownPose), drawn.<N>.palette (the
+//                                     # colours that frame shows in: 0 the room's, 1 the player's,
+//                                     # Nigel's line 2, 2 + K the entities' own palette K; -1 not
+//                                     # shown), drawn.<N>.dx and
+//                                     # .dy (where it shows from where it stands: one not shown
+//                                     # there is looked for within 3 pixels; 0 not shown); and
+//                                     # drawn.missing (with drawn: or screen:, the frame's draws the
+//                                     # view had no sheet, frame or palette for: not drawn). The
+//                                     # engine's alone, in a model scenario too: not compared with the
+//                                     # model's trace, and their expectations check the engine's.
+//                                     # scenario_test --draw-shots DIR saves each such frame's render
+//                                     # (<id>_<release>_<frame>.bmp)
+//     screen: true                    # The frame as the engine DRAWS it in its colours (SessionDraw::
+//                                     # LookAtScreen: the session's fade and effect, the room's line
+//                                     # as the session has it, the HUD over it): drawn.backdrop (the
+//                                     # Genesis colour drawn where neither layer nor sprite is: the
+//                                     # game's CRAM line 0 colour 0, VDP register 7 $00), drawn.flat
+//                                     # (1 if every pixel no sprite draws is in the backdrop's colour:
+//                                     # the whole play area one colour, as the poison's flash leaves
+//                                     # it), drawn.black (1 if a pixel no sprite draws is black),
+//                                     # drawn.sprites.brightest (the brightest Genesis colour the
+//                                     # sprites draw, the room's layers hidden; -1 none),
+//                                     # drawn.hud.brightest and drawn.hud.darkest (the Genesis colours
+//                                     # the HUD draws, brightest and darkest). The engine's alone, as
+//                                     # drawn: is (--draw-shots also saves <id>_<release>_<frame>_screen.bmp)
 //   view: {width: 640, height: 360}   # optional: the view the sprites are listed for (default the
 //                                     # game's screen, 320x224: RoomSession::SetViewSize)
 //   model: true                       # false: the engine alone
@@ -273,7 +299,7 @@
 // tile_swaps (space-separated), heightmap_hash, map_hash, hurt_timer, special_animation, status, player_flags, hit_effect (CB10), hit_taken (none or strength/slot),
 // hit_taken.code, hit_taken.damage, controls (the pad
 // after :26), playback.word, playback.offset, and the watched flag.<id>,
-// var.<name>, draw.<N>, drawn.<N>(.frame, .posed) and item.<id> (and item_being_used, with item_use:; friday.* and blanked, with
+// var.<name>, draw.<N>, drawn.<N>(.frame, .hflip, .posed, .palette, .dx, .dy), drawn.missing, drawn.backdrop, drawn.flat, drawn.black, drawn.sprites.brightest, drawn.hud.(brightest, darkest) and item.<id> (and item_being_used, with item_use:; friday.* and blanked, with
 // watch: friday). Numbers compare as
 // numbers (0x0200 equals 512).
 // A field from an engine hook the engine hasn't (Trace.h) reads trace::HOOK_MISSING; stop's "" reads
@@ -405,6 +431,7 @@ namespace scenario
         std::vector<std::string> watch_vars;
         std::vector<int> watch_draw;              // 0 the player, else 1-based slots
         std::vector<int> watch_drawn;             // likewise (what the engine draws: SessionDraw.h)
+        bool watch_screen = false;                // drawn.backdrop, .flat, .black, .sprites.brightest, .hud.*: SessionDraw::LookAtScreen
         std::vector<FridayEvent> friday_events;
         bool watch_friday = false;
         bool watch_faint = false;                 // the collapse's end, the revive, game over (CB4)
@@ -802,6 +829,7 @@ namespace scenario
         s.watch_action = watch["action"].as<bool>(false);
         s.watch_sword = watch["sword"].as<bool>(false);
         s.watch_friday = watch["friday"].as<bool>(false);
+        s.watch_screen = watch["screen"].as<bool>(false);
         s.watch_faint = watch["faint"].as<bool>(false);
         s.watch_cutscene = watch["cutscene"].as<bool>(false);
         s.watch_pose = watch["pose"].as<bool>(false);
@@ -900,10 +928,6 @@ namespace scenario
             throw std::runtime_error(path + ": watch: friday, friday_events and hold need model: false (the model has no Friday "
                                             "and runs every frame)");
         }
-        if (s.model && !s.watch_drawn.empty())
-        {
-            throw std::runtime_error(path + ": watch: drawn needs model: false (the model doesn't draw)");
-        }
         if (s.model && !s.watch_draw.empty())
         {
             throw std::runtime_error(path + ": watch: draw needs model: false (the model doesn't sort sprites)");
@@ -937,6 +961,11 @@ namespace scenario
                 }
             }
             e.field = node["field"].as<std::string>();
+            // (watch: drawn) The engine's alone, in a model scenario too: its trace's
+            if (e.field.rfind("drawn.", 0) == 0 && !e.side)
+            {
+                e.side = "engine";
+            }
             e.from = node["from"].as<int>(0);
             if (node["to"])
             {

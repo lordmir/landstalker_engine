@@ -1,6 +1,8 @@
 #include "DialogueBox.h"
+#include "Hud.h"
 #include "Keyboard.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 
@@ -30,7 +32,6 @@ DialogueBox::DialogueBox(std::shared_ptr<Graphics> graphics, std::shared_ptr<con
     std::shared_ptr<const TextFont> font, std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette,
     float x, float y, float scale, Layout layout)
     : graphics(graphics)
-    , assets(assets)
     , ui_tiles(ui_tiles)
     , palette(palette)
     , printer(std::make_unique<dialogue::TextPrinter>(assets, std::move(font), layout))
@@ -56,15 +57,6 @@ DialogueBox::~DialogueBox()
 
 // ---------------------------------------------------------------------------
 // Script actions (scriptfuncs_interpreter.asm)
-
-void DialogueBox::SwitchSpeaker(uint16_t character)
-{
-    // SwitchCharacter: the speaker is also the first item, popped by the speaker name code, then
-    // OpenTextbox. (Ids below 1000 are taken as character name ids: the room character table isn't
-    // used here.)
-    printer->SetSpeaker(character, assets->GetTalkSoundEffect(character));
-    printer->OpenTextbox();
-}
 
 void DialogueBox::SetSpeaker(uint16_t character, uint8_t sfx)
 {
@@ -99,11 +91,6 @@ void DialogueBox::DisplayText(GameText text)
 void DialogueBox::CloseTextbox()
 {
     printer->ClearTextbox();
-}
-
-void DialogueBox::Sleep(unsigned int frames)
-{
-    printer->Wait(static_cast<int>(frames));
 }
 
 bool DialogueBox::IsIdle() const
@@ -171,11 +158,12 @@ void DialogueBox::UpdateBufferTexture(SDL_Renderer* renderer)
         }
         SDL_SetTextureScaleMode(buffer_texture, SDL_SCALEMODE_PIXELART);
     }
-    else if (!printer->IsDirty())
+    else if (!printer->IsDirty() && !recoloured)
     {
         return;
     }
-    const auto& colours = palette->GetSdlColours();
+    recoloured = false;
+    const auto& colours = shown_colours.empty() ? palette->GetSdlColours() : shown_colours;
     std::vector<uint8_t> rgba(buffer.size() * 4);
     for (std::size_t i = 0; i < buffer.size(); ++i)
     {
@@ -187,6 +175,24 @@ void DialogueBox::UpdateBufferTexture(SDL_Renderer* renderer)
     }
     SDL_UpdateTexture(buffer_texture, nullptr, rgba.data(), TextPrinter::BUFFER_WIDTH * 4);
     printer->ClearDirty();
+}
+
+void DialogueBox::ShowEffect(const VisualEffect& effect, int level)
+{
+    std::vector<SDL_Color> colours = StatusBarColours(*palette, effect, level);
+    const auto same = [](const std::vector<SDL_Color>& a, const std::vector<SDL_Color>& b) {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](SDL_Color p, SDL_Color q) {
+                   return p.r == q.r && p.g == q.g && p.b == q.b && p.a == q.a;
+               });
+    };
+    if (same(colours, shown_colours.empty() ? palette->GetSdlColours() : shown_colours))
+    {
+        return;
+    }
+    arrow->SetColours(colours);
+    right_arrow->SetColours(colours);
+    shown_colours = std::move(colours);
+    recoloured = true;
 }
 
 void DialogueBox::Draw(SDL_Renderer* renderer)

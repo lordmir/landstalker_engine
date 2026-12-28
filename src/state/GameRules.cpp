@@ -40,6 +40,21 @@ namespace GameRules
         {
             state.flags.Clear(flag);
         }
+        // CSA_0112: move.w #ROOM_INTRO_5,(g_OriginalRoom).l (CSA_0113 writes none: its
+        // LookupWarpDestination, GameStart.h, may), and Friday perched (move.b #FRIDAY_PERCH to
+        // g_FridayAnimation1 and 2)
+        if (new_game.intro_end.original_room)
+        {
+            state.original_room = *new_game.intro_end.original_room;
+        }
+        if (new_game.intro_end.friday_current)
+        {
+            state.transient.friday.current = *new_game.intro_end.friday_current;
+        }
+        if (new_game.intro_end.friday_next)
+        {
+            state.transient.friday.next = *new_game.intro_end.friday_next;
+        }
     }
 
     void AddGold(GameState& state, uint16_t amount)
@@ -184,6 +199,32 @@ namespace GameRules
             hides.parked_x[i] = !(remaining > placed);
         }
         return hides;
+    }
+
+    const RoomEntityFlags::FlagEntity* FirstLockedDoor(const RoomEntityFlags& room)
+    {
+        // FindNextRoomFlagMatch: the first entry for g_CurrentRoom, with carry
+        return room.locked_doors.empty() ? nullptr : &room.locked_doors.front();
+    }
+
+    bool CheckUnlockDoor(const RoomEntityFlags& room, const FlagSet& flags)
+    {
+        // bcc.s _cudNotLocked; btst d0,(a1,d1.w); bne.s _cudNotLocked; ori #$01,ccr
+        const RoomEntityFlags::FlagEntity* door = FirstLockedDoor(room);
+        return door && !flags.IsSet(door->flag);
+    }
+
+    const RoomTileSwapFlags::Entry* FindLockedDoorTileSwap(const RoomTileSwapFlags& room, uint8_t id)
+    {
+        // _ldScan: move.b 3(a0),d0; andi.b #$78,d0; cmp.b d0,d2; bne.s _ldNext, the first match only
+        for (const RoomTileSwapFlags::Entry& entry : room.locked_doors)
+        {
+            if (TileSwapFlagId(entry.trigger) == id)
+            {
+                return &entry;
+            }
+        }
+        return nullptr;
     }
 
     unsigned DisplayedHearts(uint16_t health)

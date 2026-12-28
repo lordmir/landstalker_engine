@@ -62,6 +62,13 @@ using GameText = std::vector<TextChar>;
 // the NEWLINE control code
 GameText TextFromUtf8(std::string_view utf8);
 
+// The same, with the text format's control codes in braces (liblandstalker's names, as Control's:
+// {NEWLINE}, {WAIT_FOR_INPUT}, {INSERT_SPEAKER_NAME}...): the engine's own texts, and a Lua
+// cutscene's say. A brace that names no code is printed as it is.
+GameText TextFromCodes(std::string_view utf8);
+// The text format's name of a control code ("" past COUNT)
+std::string_view ControlName(TextChar::Control code);
+
 // UTF-8 conversions. Malformed UTF-8 decodes to U+FFFD.
 std::u32string Utf8ToUtf32(std::string_view utf8);
 std::string Utf32ToUtf8(std::u32string_view utf32);

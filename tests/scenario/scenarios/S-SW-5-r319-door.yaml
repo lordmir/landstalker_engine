@@ -1,0 +1,37 @@
+# Room319 entered from its door with flag 135 set (the master switch pressed before): Room322's warp
+# arrives at (34, 25), pixels (552, 408). CheckPermanentSwitchFlags (roomspriteflags.asm:201-226)
+# poses the master (entity 0, slot 1) pressed, SW with AnimationIndex 4, its script's word cleared,
+# RF_LAYOUT_DIRTY set; InitRoomSpriteGfx loads every sprite's frame in slot order, the copies'
+# (entities 3-8, unpressed) last into the master's tiles. On the load's LoadSprites the master is out
+# of the game's window (its screen X under $60: ProjectSpriteToScreen's _offScreen), which clears its
+# RF_LAYOUT_DIRTY: listed, but with no AC_FRAME_DIRTY not reloaded (_frameLoadSprite). Its script
+# halted (EB_NULL), nothing marks it again: all seven, the master too, show unpressed for as long as
+# the room stays loaded, the camera coming up to it or not. The view is wide, so the master (culled in the game's window) is
+# drawn too, with its slot's frame. Both sides (the model's CheckPermanentSwitchFlags); drawn
+# (watch: drawn) is the engine's alone. The same in every release.
+id: S-SW-5-r319-door
+name: Room319 entered from its door with its switch's flag set shows all seven unpressed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 319
+flags: [135]
+player: {x: 552, y: 408, z: 64, facing: SW}
+view: {width: 800, height: 400}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+watch:
+  flags: [135]
+  drawn: [1, 4, 5, 6, 7, 8, 9]
+expect:
+  - {field: flag.135, from: 0, to: 19, equals: 1}
+  - {field: slot1.facing, from: 0, to: 19, equals: 0x80}
+  - {field: slot1.animation, from: 0, to: 19, equals: 1}
+  - {field: slot1.cmd, from: 0, to: 19, equals: 0}
+  - {field: slot1.param, from: 0, to: 19, equals: 0}
+  - {field: drawn.1.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.4.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.5.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.6.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.7.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.8.frame, from: 0, to: 19, equals: 0}
+  - {field: drawn.9.frame, from: 0, to: 19, equals: 0}

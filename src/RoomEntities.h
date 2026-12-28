@@ -43,10 +43,16 @@
 // then takes what they wrote: a facing they set poses the entity for it, a retype draws it with
 // its new sprite and palette.
 //
+// The sprites' VRAM tiles: each has a slot of its own, but one whose room entity has tile_copy set
+// draws from its copy_source's slot (InitRoomSpriteGfx, TileCopySource: GetShownPose), and whatever
+// frame was loaded there last is what each of them shows, the game's switches' copies lighting up
+// with the one pressed. The engine draws whole frames: a shared slot's frame is drawn as its sprite's
+// own frame for it, which is the game's picture where the frames' pieces are laid out alike.
+//
 // Not done yet: attacking and being hurt (the poses for them), the opened chests, and the
-// flag tables but for the three that hide or remove entities (RoomEntityFlags::visibility,
-// one_time_events and multiple_entity_hides: the rest do nothing until a flag is set). Each entity
-// draws its own sprite frame, even one that shares another's tiles (RoomEntity::tile_copy).
+// flag tables but for the four that hide or remove entities and the permanent switches
+// (RoomEntityFlags::visibility, one_time_events, multiple_entity_hides, locked_doors and
+// permanent_switches: the sacred trees do nothing until a flag is set).
 class RoomEntities
 {
 public:
@@ -160,6 +166,22 @@ public:
         // (CB12A) UpdateSpriteFrame poses it (AnimCtrl's low 7 bits not 0: SpriteBody::anim_ctrl, the
         // body's each frame); else its pose stays as written and its mark is cleared (_clrForce)
         bool animates = true;
+        // AC_FRAME_DIRTY as the frame's update left it for LoadSprites (OnTick clears frame_dirty as
+        // the game's LoadSprites does), which reloads its tiles if it lists it: until the next
+        // ReloadSpriteTiles
+        bool tiles_reload = false;
+        // The pose it last loaded its frame's tiles and built its pieces with (InitRoomSpriteGfx,
+        // LoadSprites: LoadSpriteTiles); none since it spawned
+        std::optional<SpritePose> built;
+        // The pose it had when LoadSprites last took its AC_FRAME_DIRTY: reloaded (built), or, not
+        // listed (culled or hidden), cleared without a reload (_offScreen's _clrAnimBit,
+        // spriterender.asm:184-186), so a frame it changed to there isn't loaded as it comes back
+        // in; none since it spawned (ReloadSpriteTiles)
+        std::optional<SpritePose> checked;
+        // Its tiles are at a VRAM place of its own: a spawn's TileSource is fixed (SpawnSmallProjectile's
+        // $64C0, _spawnFireball's $64B4 and $24B4, the skeletons' and combat's $47C0), so one over a
+        // hidden slot doesn't load into the slot the room gave it (Spawned)
+        bool own_tiles = false;
     };
 
     // A palette of an entity's own, for SpritePaletteRef::Own(key): GetPalettes()[key]. undarkened
@@ -182,7 +204,8 @@ public:
     //   With no state (null), no item is parked. None if the data has no entity types.
     // - CheckFlags (:655-663): DoCustomRoomActions (RoomAct::Run over the records, RoomSession's),
     //   then ApplyFlagTables: the flag tables HideSprite some by its story flags (all clear if flags
-    //   is null).
+    //   is null), and a cleared room's (CheckFlagsToHideMultipleSprites) or an opened locked door's
+    //   (CheckLockedDoorSpriteFlags) entry ends the list at the entity it names.
     // - Place: the entities, up to the end of the list (EndOfList), from their records as those
     //   passes left them; the bodies are then GetBody's, in order (InitSpritePositions, RoomSession).
     //   A record whose facing a room action set (SpawnRecord::pose_refresh) is posed for it
@@ -190,9 +213,34 @@ public:
     //   SpriteGraphic's sheet, in the palette its SpriteType and palette select give
     //   (InitRoomSpriteGfx, InitSpritePalettes: after CheckFlags), and its size and height are the
     //   record's; its pose is as it spawned, and so are its animation flags (AnimFlags: read at spawn).
+    // ApplyFlagTables also runs CheckPermanentSwitchFlags (SpawnRecord::animation_index), and Place
+    // ends with InitRoomSpriteGfx's tile slots (LoadAllSpriteTiles).
     void Spawn(const RoomGraphics& room, const GameState* state);
     void ApplyFlagTables(const RoomGraphics& room, const FlagSet* flags);
     void Place(const RoomGraphics& room);
+    // The tile slots as InitRoomSpriteGfx loads them (Place's end; LoadRoom's again, the menu's
+    // close): each entity to the end of the list, in slot order, hidden too, loads its frame into
+    // its slot, the last one's held, and builds its pieces from its own (Entity::built)
+    void LoadAllSpriteTiles();
+    // Whether LoadSprites reloads entity index's tiles if it lists it and it isn't hidden
+    // (_frameLoadSprite: AC_FRAME_DIRTY, Entity::tiles_reload or frame_dirty; the caller adds
+    // RF_LAYOUT_DIRTY), or its pose isn't the one LoadSprites last took (Entity::checked: a pose the
+    // engine sets without the game's mark, an enemy AI's)
+    bool TilesToReload(std::size_t index) const;
+    // LoadSprites' reloads (LoadSpriteFrames), the entities given in its order (the sorted draw
+    // list's), each its frame into its slot; then every AC_FRAME_DIRTY it reads is clear, reloaded
+    // or not (Entity::checked), but those of kept (by index: those it lists hidden for
+    // RF_LAYOUT_DIRTY, whose marks it leaves: see frame_dirty)
+    void ReloadSpriteTiles(const std::vector<std::size_t>& reloaded, const std::vector<bool>& kept = {});
+    // The slot entity index draws its tiles from (its own index, or its copy_source's slot), and
+    // whether another entity draws from it too
+    std::size_t TileOwner(std::size_t index) const;
+    bool SharesTiles(std::size_t index) const;
+    // The pose whose frame entity index shows: in a shared slot, the frame loaded there last (by a
+    // sprite of its own sprite sheet; another's tiles, a drop's, aren't drawn so), in its own flip;
+    // else, at a VRAM place of its own (a spawn's), or out of the game's window (in_window false:
+    // shown in a bigger view) with a pose it hasn't built, its own pose
+    SpritePose GetShownPose(std::size_t index, bool in_window = true) const;
     void Clear();
     // The records, one for each of the room's entities, past the end of the list too (Spawn): what
     // CheckFlags' passes change, before Place
@@ -348,12 +396,24 @@ private:
     void Retype(std::size_t index, const RoomGraphics& room);
     // A step of its walk cycle, after previous (LoadWalkAnimFrame)
     static void Walk(Entity& entity, uint16_t previous);
+    // Entity index's frame loaded into its slot (LoadSpriteTiles), its pieces built from it
+    void LoadSpriteTiles(std::size_t index);
 
     Data data;
     std::vector<Entity> entities;
     std::vector<uint8_t> refilled_chests;
     std::vector<SpawnRecord> records;
     std::vector<Palette> palettes;
+    // The tile slots (InitRoomSpriteGfx's TileSource): each room entity's slot by index (TileOwner;
+    // a spawn loads into none: Entity::own_tiles), and the frame each slot holds, by its index: the
+    // sprite and pose that loaded it last
+    struct LoadedTiles
+    {
+        uint8_t sprite = 0;
+        SpritePose pose;
+    };
+    std::vector<std::size_t> tile_owners;
+    std::vector<std::optional<LoadedTiles>> loaded_tiles;
     // (CB10) LoadProjectilePalette's colours since the room's load, and each entity's palette
     // without them (by index; none: as it is)
     std::optional<std::array<uint16_t, 2>> projectile_palette;

@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -64,20 +65,35 @@ struct NewGameRules
     uint16_t max_health = 0;
     // ClearGameData starts the controller playback locked (move.w #$00FE,(g_ControllerPlayback).l):
     // the input playback's hold with no buttons, until the intro's cutscenes release it. The engine
-    // starts a new game at the intro's end, so it doesn't apply it (yet).
+    // starts a new game at the intro's end, so it doesn't apply it: the intro's end's word
+    // (IntroEnd::playback_word) is the one the game proper starts with.
     bool controls_locked = false;
     std::vector<uint16_t> flags_set;      // SetFlag, in order
     std::map<uint16_t, uint8_t> flag_bytes; // Flag byte -> value (move.b #v,(g_Flags+n).l), after flags_set
     // The intro's end: new_game.yaml names its cutscenes (intro_end: {cutscenes: [Cutscene274,
     // Cutscene275]}), and the rest is read from their steps as the archive opens
     // (CutsceneFiles::ReadIntroEnd): CSA_0112's take_item, CSA_0113's room, place, facing and
-    // clear_flag
+    // clear_flag; and what the game proper starts with besides (GameStart.h): CSA_0112's room and
+    // place, its g_OriginalRoom, its last Friday state and its playback word
     struct IntroEnd
     {
         std::vector<uint16_t> cutscenes;
         uint16_t consume_item = 0; // CheckAndConsumeItem: left carried with none
+        // Where the last load_room (CSA_0113's LoadRoom_0, then StartGame) takes the player: the room,
+        // cell, sub-position, facing and Z the steps set (the Z before LoadRoom_0's arrival)
         StateLocation location;
         std::vector<uint16_t> flags_cleared;
+        // Where the load_room before it left them (CSA_0112's WarpToRoomNoFade: room 143), whose
+        // floor under them is the Player_FloorHeight the last load's arrival keeps their height
+        // above; none if the steps load no room before the last
+        std::optional<StateLocation> left;
+        std::optional<uint16_t> original_room; // The last set original_room (CSA_0112's g_OriginalRoom)
+        // The last friday: step's g_FridayAnimation1 and 2 (CSA_0112's PERCH, PERCH)
+        std::optional<uint8_t> friday_current;
+        std::optional<uint8_t> friday_next;
+        // The last set playback word (CSA_0112's move.w #$FE,(g_ControllerPlayback), after its
+        // load): the lock the game proper starts with, which no load clears
+        std::optional<uint16_t> playback_word;
         bool operator==(const IntroEnd&) const = default;
     } intro_end;
     bool operator==(const NewGameRules&) const = default;

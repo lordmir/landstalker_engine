@@ -10,6 +10,10 @@
 # textbox's close (130-131); the game's frame goes on from :32 in 132, the pad cleared (clr.b). The
 # jingle and RestoreBGM's track are music commands (action_sound), not the trace's sounds. The
 # model runs no action button (:31, not mirrored yet): engine alone.
+# Drawn (watch: drawn): each lid frame from the frame it is set (_chestAnimStep's LoadSprites; the
+# opened frame from _chOpenAnim's, with the box still up), not the closed lid until the action ends.
+# (Read from the sprites alone, SessionDraw.h: in a whole frame this chest is behind the house's
+# high-priority tiles, in the game too. chest_lid_drawn_test opens a chest in view, room 1's.)
 id: S-BA1-1-chest-item
 name: A chest gives its original room's item
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -21,7 +25,7 @@ input:
   - {frames: 1, buttons: []}
   - {frames: 1, buttons: [a]}
   - {frames: 138, buttons: []}
-watch: {action: true}
+watch: {action: true, drawn: [1]}
 expect:
   - {field: slot1.frame, from: 0, values: [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]}
   - {field: slot1.frame, from: 11, to: 128, equals: 2}
@@ -33,3 +37,7 @@ expect:
   - {field: action_sound, from: 128, values: [-1, 1, -1]}
   - {field: texts, from: 13, values: [0, 1, 0]}
   - {field: controls, from: 1, to: 139, equals: 0}
+  - {field: drawn.1.frame, from: 0, values: [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]}
+  - {field: drawn.1.frame, from: 11, to: 128, equals: 2}
+  - {field: drawn.1.frame, from: 129, to: 139, equals: 3}
+  - {field: drawn.1.posed, from: 0, to: 139, equals: 1}

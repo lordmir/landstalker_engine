@@ -41,7 +41,8 @@
 namespace dialogue
 {
 // The joypad as the text reads it (g_Controller1State, UpdateControllerInputs): the real pad, never
-// controller playback
+// controller playback. The text reads A, B, C, Left and Right; Up, Down and Start ride along for
+// LastPad (what g_Controller1State holds after the text's last read).
 struct TextPad
 {
     bool a = false;
@@ -49,7 +50,11 @@ struct TextPad
     bool c = false;
     bool left = false;
     bool right = false;
+    bool up = false;
+    bool down = false;
+    bool start = false;
     bool Abc() const { return a || b || c; }
+    bool operator==(const TextPad&) const = default;
 };
 
 // The game's two textboxes (LoadTextboxTilemap, which picks by whether a menu is open)
@@ -78,7 +83,10 @@ TextArea FindTextArea(const TilemapData& map, const std::string& name);
 
 // What the script runner (ScriptRunner) asks of the textbox: TextPrinter's requests, and the text
 // variables it reads back (the box's RAM: g_CurrentTextItem..., g_PrintNumericDwordValue). Setters
-// are queued as the printer's requests are: a read is current once the box is idle.
+// are queued as the printer's requests are: a read is current once the box is idle. Then what a
+// cutscene (a CSA's own calls) and the engine ask of the same box, the game's one: the box's set-up
+// and close without its up bit, the number written at once, the box's state reset, the box
+// dropped, and the pad the text read last.
 class ScriptText
 {
 public:
@@ -102,6 +110,32 @@ public:
     // default), nothing queued.
     virtual bool PrintTextInstantly(uint16_t) { return false; }
     virtual bool PrintsInstantly() const { return false; }
+
+    // SetUpTextbox (CSA_0058's: textbox.asm): the box emptied and shown, its up bit not set (3
+    // frames, or 4 waiting for the block copies). Queued.
+    virtual void SetUpTextbox() = 0;
+    // SetUpTextDisplay (CSA_0059's): the box hidden and emptied, its up bit not cleared (2 frames,
+    // or 3). Queued.
+    virtual void SetUpTextDisplay() = 0;
+    // g_PrintNumericDwordValue written at once (a CSA's move.l between dialogues), not queued: a
+    // queued SetNumber still to run overrides it
+    virtual void SetNumberNow(uint32_t value) = 0;
+    // ResetTextboxState (LoadGame's): clr.b g_TextboxState, at once. The printer's bit is the up bit;
+    // the other, TBS_SHOP_NOMONEY, is the world's (ScriptRam::no_money): its caller clears it beside.
+    // Nothing shown changes.
+    virtual void ResetTextboxState() = 0;
+    // The engine's own, for a run cut off from outside the game (a room left by the debug keys): the
+    // requests, the frame operations and the string printing dropped, the box hidden and its up bit
+    // cleared, at once (no frames). The text variables (items, number, voice) stay.
+    virtual void Abort() = 0;
+    // g_Controller1State as the text's input reads left it: the pad of the last frame that read it
+    // (UpdateControllerInputs: the input waits, the pauses that A, B or C cut short, the Yes/No
+    // prompt's polls), none since ForgetPad. Frames that read nothing (glyphs, scrolls, flushes,
+    // Sleep) leave it. (Each such read also adds the pad to g_RNG in the game, ReadControllerInput's
+    // entropy, which the engine doesn't for the text's frames: a known gap, docs/assets_format.md's
+    // controller_read.)
+    virtual std::optional<TextPad> LastPad() const = 0;
+    virtual void ForgetPad() = 0;
 };
 
 class TextPrinter : public ScriptText
@@ -155,6 +189,8 @@ public:
     void ReopenTextbox();
     // ClearTextbox: the box taken down if it is up (SetUpTextDisplay: 2 frames, or 3)
     void ClearTextbox() override;
+    void SetUpTextbox() override;
+    void SetUpTextDisplay() override;
     // DisplayText: LoadTextboxGraphics, then the string printed (PrintString, typewriter)
     void DisplayText(uint16_t string_id) override;
     void DisplayText(GameText text);
@@ -173,6 +209,12 @@ public:
 
     // The last prompt's answer (true Yes), once: nullopt until it has answered
     std::optional<bool> TakeAnswer() override;
+
+    void SetNumberNow(uint32_t value) override { numeric_value = value; }
+    void ResetTextboxState() override { box_up = false; }
+    void Abort() override;
+    std::optional<TextPad> LastPad() const override { return last_pad; }
+    void ForgetPad() override { last_pad.reset(); }
 
     // Anything queued, printing or prompting
     bool Busy() const override;
@@ -251,6 +293,8 @@ private:
 
     // Frame operations
     bool RunFrameOp(FrameOp& op, const TextPad& pad, bool& done);
+    // The frame's pad read (UpdateControllerInputs): LastPad
+    void ReadPad() { last_pad = frame_pad; }
     bool RunYesNo(FrameOp& op, const TextPad& pad, bool& done);
     void PushWait(int frames);
     void RenderGlyph(const FrameOp& op);
@@ -303,6 +347,8 @@ private:
 
     std::deque<FrameOp> frame_ops;
     std::deque<std::function<void()>> actions;
+    TextPad frame_pad{};                 // The pad Step was given this frame (not SetAdvanceInput's)
+    std::optional<TextPad> last_pad;     // LastPad
     std::function<void(uint8_t)> sound_handler;
     std::function<bool()> block_copies_pending;
     std::function<bool()> advance_input;

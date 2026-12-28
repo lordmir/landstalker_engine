@@ -1553,6 +1553,9 @@ namespace
         bool stopped = false;
         std::vector<uint8_t> action_sounds;
         int open_text = 0, close_text = 0;
+        // Each frame from the press: the lid's pose frame, and the frame the session lists it in
+        // (GetSprites: what main.cpp draws; -1 not listed)
+        std::vector<int> lid_posed, lid_listed;
     };
 
     ChestRun OpenChest(uint8_t contents, const std::function<void(GameState&)>& set_up = {}, uint16_t room_index = ROOM,
@@ -1574,11 +1577,25 @@ namespace
         run.session->OnTick(press);
         out.stopped = run.session->GetEvents().action_started;
         out.frames = 1;
+        const auto note_lid = [&run, &out]() {
+            out.lid_posed.push_back(static_cast<int>(run.session->GetEntities().GetEntities()[0].pose.frame));
+            int listed = -1;
+            for (const RoomSession::ShownSprite& sprite : run.session->GetSprites())
+            {
+                if (sprite.entity == 0u)
+                {
+                    listed = static_cast<int>(sprite.pose.frame);
+                }
+            }
+            out.lid_listed.push_back(listed);
+        };
+        note_lid();
         std::vector<uint8_t> sounds;
         while (run.session->IsMidFrame() && out.frames < 400)
         {
             run.session->OnTick(press);
             ++out.frames;
+            note_lid();
             sounds.insert(sounds.end(), run.session->GetEvents().action_sounds.begin(), run.session->GetEvents().action_sounds.end());
         }
         out.controls_after = run.session->GetPlayer().GetControls();
@@ -1613,6 +1630,15 @@ namespace
             CHECK(r.action_sounds == std::vector<uint8_t>({5, 0x25}));
             CHECK(r.clock_commands == std::vector<uint8_t>({5, 0x25}));
             CHECK(r.open_text == 1 && r.close_text == 1);
+            // Drawn as it's set: each lid frame listed from its frame (_chestAnimStep's and
+            // _chOpenAnim's LoadSprites), 1 and 2 five frames each, 2 through the text, the opened 3
+            // from its flush's frame
+            CHECK(r.lid_listed == r.lid_posed);
+            std::vector<int> lid(5, 1);
+            lid.resize(10, 2);
+            lid.resize(static_cast<std::size_t>(r.frames) - 4, 2);
+            lid.resize(static_cast<std::size_t>(r.frames), 3);
+            CHECK(r.lid_listed == lid);
         }
         // RestoreBGM waits as long as the driver plays: the jingle starts as the text does (4
         // frames before the wait looks first), so 14 frames is 10 more than the least
@@ -1644,6 +1670,10 @@ namespace
             const ChestRun full = OpenChest(0x10, [](GameState& s) { s.inventory.SetQuantity(0x10, 9); });
             CHECK(full.printed.size() == 1 && full.printed[0].string_id == 0x12);
             CHECK_EQ(full.frames, 10 + 3 + 3 + 2 + 10 + 1);
+            // The lid's close drawn as it's set: 1, then 0, five frames each
+            CHECK(full.lid_listed == full.lid_posed);
+            CHECK(full.lid_listed.size() >= 11 && full.lid_listed[full.lid_listed.size() - 11] == 1 &&
+                  full.lid_listed[full.lid_listed.size() - 6] == 0);
             CHECK(!full.state->chests.IsSet(7));
             CHECK_EQ(full.contents_after, 0x10);
             CHECK_EQ(full.height_after, 0x10);
@@ -1658,6 +1688,8 @@ namespace
             const ChestRun r = OpenChest(0x3F);
             CHECK(r.printed.size() == 1 && r.printed[0].string_id == 0x14);
             CHECK_EQ(r.frames, 10 + 3 + 3 + 2 + 1);
+            CHECK(r.lid_listed == r.lid_posed);
+            CHECK(r.lid_listed.size() > 5 && r.lid_listed[0] == 4 && r.lid_listed[5] == 3);
             CHECK(r.action_sounds.empty());
             CHECK(r.state->chests.IsSet(7));
         }

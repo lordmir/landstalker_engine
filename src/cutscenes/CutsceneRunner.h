@@ -149,7 +149,7 @@ const FieldSpec* FindField(std::string_view key);
 // What a body names that the runner's vocabulary doesn't (the reader's strict check, beyond
 // liblandstalker's Check): an entity field no key of FindField's, a set/add target or a top-level
 // value that isn't one, a `ram:` name the game's RAM doesn't have, a test that isn't one, a
-// dialogue key other than id/hold/local or an id at or past dialogues (when given), a fade's colour
+// dialogue key other than id/hold/local, a hold below 1 or an id at or past dialogues (when given), a fade's colour
 // other than dark/white/black. "" if none, else "<path>: <what>".
 std::string CheckVocabulary(const Value& body, std::optional<int> dialogues = std::nullopt);
 // CheckVocabulary over a set's cutscenes (the steps', not the Lua ones) and helpers: "" or
@@ -246,7 +246,6 @@ private:
     void AssignTop(const std::string& key, const Value& v, bool add);
     std::optional<Entity> EntityOf(const std::string& key, const Value& v, const Value** fields);
     void Dialogue(const Value& operand);
-    bool AnswerTested() const;
     bool Event(const std::string& name, const Value& operand, uint32_t* value = nullptr);
     bool Flag(int flag);
     void SetFlag(int flag, bool on);

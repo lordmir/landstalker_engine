@@ -20,7 +20,7 @@ frames: 640
 input:
   - {frames: 10, buttons: []}
   - {frames: 630, buttons: [a], every: 2}
-watch: {action: true, items: [0x25]}
+watch: {action: true, items: [0x25], screen: true}
 expect:
   - {field: texts, from: 0, to: 20, equals: 0}
   - {field: texts, from: 21, values: [1]}
@@ -256,3 +256,97 @@ expect:
   - {release: JP, field: shop_item, from: 21, to: 579, equals: 37}
   - {release: JP, field: shop_item, from: 580, to: 639, equals: 255}
   - {release: BETA, field: shop_item, from: 21, to: 639, equals: 37}
+  # What is drawn (watch: screen): FadeToBlack and FadeFromBlack darken all 64 colours (DarkenActivePalette's d5 63,
+  # palette.asm:76-80), palette line 3's 10-15, the status bar's, among them: the HUD darkens with the room (the
+  # frames action.darkness has), its brightest colour ($EEE, StatusBarPal's) a step ($222) down each 2 frames to
+  # black, and back up after the night
+  - {release: US, field: drawn.hud.brightest, from: 0, to: 249, equals: 0xEEE}
+  - {release: US, field: drawn.hud.brightest, from: 250, to: 251, equals: 0xCCC}
+  - {release: US, field: drawn.hud.brightest, from: 252, to: 253, equals: 0xAAA}
+  - {release: US, field: drawn.hud.brightest, from: 254, to: 255, equals: 0x888}
+  - {release: US, field: drawn.hud.brightest, from: 256, to: 257, equals: 0x666}
+  - {release: US, field: drawn.hud.brightest, from: 258, to: 259, equals: 0x444}
+  - {release: US, field: drawn.hud.brightest, from: 260, to: 261, equals: 0x222}
+  - {release: US, field: drawn.hud.brightest, from: 262, to: 581, equals: 0x000}
+  - {release: US, field: drawn.hud.brightest, from: 582, to: 583, equals: 0x222}
+  - {release: US, field: drawn.hud.brightest, from: 584, to: 585, equals: 0x444}
+  - {release: US, field: drawn.hud.brightest, from: 586, to: 587, equals: 0x666}
+  - {release: US, field: drawn.hud.brightest, from: 588, to: 589, equals: 0x888}
+  - {release: US, field: drawn.hud.brightest, from: 590, to: 591, equals: 0xAAA}
+  - {release: US, field: drawn.hud.brightest, from: 592, to: 593, equals: 0xCCC}
+  - {release: US, field: drawn.hud.brightest, from: 594, to: 639, equals: 0xEEE}
+  - {release: EUR, field: drawn.hud.brightest, from: 0, to: 249, equals: 0xEEE}
+  - {release: EUR, field: drawn.hud.brightest, from: 250, to: 251, equals: 0xCCC}
+  - {release: EUR, field: drawn.hud.brightest, from: 252, to: 253, equals: 0xAAA}
+  - {release: EUR, field: drawn.hud.brightest, from: 254, to: 255, equals: 0x888}
+  - {release: EUR, field: drawn.hud.brightest, from: 256, to: 257, equals: 0x666}
+  - {release: EUR, field: drawn.hud.brightest, from: 258, to: 259, equals: 0x444}
+  - {release: EUR, field: drawn.hud.brightest, from: 260, to: 261, equals: 0x222}
+  - {release: EUR, field: drawn.hud.brightest, from: 262, to: 581, equals: 0x000}
+  - {release: EUR, field: drawn.hud.brightest, from: 582, to: 583, equals: 0x222}
+  - {release: EUR, field: drawn.hud.brightest, from: 584, to: 585, equals: 0x444}
+  - {release: EUR, field: drawn.hud.brightest, from: 586, to: 587, equals: 0x666}
+  - {release: EUR, field: drawn.hud.brightest, from: 588, to: 589, equals: 0x888}
+  - {release: EUR, field: drawn.hud.brightest, from: 590, to: 591, equals: 0xAAA}
+  - {release: EUR, field: drawn.hud.brightest, from: 592, to: 593, equals: 0xCCC}
+  - {release: EUR, field: drawn.hud.brightest, from: 594, to: 639, equals: 0xEEE}
+  - {release: DE, field: drawn.hud.brightest, from: 0, to: 251, equals: 0xEEE}
+  - {release: DE, field: drawn.hud.brightest, from: 252, to: 253, equals: 0xCCC}
+  - {release: DE, field: drawn.hud.brightest, from: 254, to: 255, equals: 0xAAA}
+  - {release: DE, field: drawn.hud.brightest, from: 256, to: 257, equals: 0x888}
+  - {release: DE, field: drawn.hud.brightest, from: 258, to: 259, equals: 0x666}
+  - {release: DE, field: drawn.hud.brightest, from: 260, to: 261, equals: 0x444}
+  - {release: DE, field: drawn.hud.brightest, from: 262, to: 263, equals: 0x222}
+  - {release: DE, field: drawn.hud.brightest, from: 264, to: 583, equals: 0x000}
+  - {release: DE, field: drawn.hud.brightest, from: 584, to: 585, equals: 0x222}
+  - {release: DE, field: drawn.hud.brightest, from: 586, to: 587, equals: 0x444}
+  - {release: DE, field: drawn.hud.brightest, from: 588, to: 589, equals: 0x666}
+  - {release: DE, field: drawn.hud.brightest, from: 590, to: 591, equals: 0x888}
+  - {release: DE, field: drawn.hud.brightest, from: 592, to: 593, equals: 0xAAA}
+  - {release: DE, field: drawn.hud.brightest, from: 594, to: 595, equals: 0xCCC}
+  - {release: DE, field: drawn.hud.brightest, from: 596, to: 639, equals: 0xEEE}
+  - {release: FR, field: drawn.hud.brightest, from: 0, to: 249, equals: 0xEEE}
+  - {release: FR, field: drawn.hud.brightest, from: 250, to: 251, equals: 0xCCC}
+  - {release: FR, field: drawn.hud.brightest, from: 252, to: 253, equals: 0xAAA}
+  - {release: FR, field: drawn.hud.brightest, from: 254, to: 255, equals: 0x888}
+  - {release: FR, field: drawn.hud.brightest, from: 256, to: 257, equals: 0x666}
+  - {release: FR, field: drawn.hud.brightest, from: 258, to: 259, equals: 0x444}
+  - {release: FR, field: drawn.hud.brightest, from: 260, to: 261, equals: 0x222}
+  - {release: FR, field: drawn.hud.brightest, from: 262, to: 581, equals: 0x000}
+  - {release: FR, field: drawn.hud.brightest, from: 582, to: 583, equals: 0x222}
+  - {release: FR, field: drawn.hud.brightest, from: 584, to: 585, equals: 0x444}
+  - {release: FR, field: drawn.hud.brightest, from: 586, to: 587, equals: 0x666}
+  - {release: FR, field: drawn.hud.brightest, from: 588, to: 589, equals: 0x888}
+  - {release: FR, field: drawn.hud.brightest, from: 590, to: 591, equals: 0xAAA}
+  - {release: FR, field: drawn.hud.brightest, from: 592, to: 593, equals: 0xCCC}
+  - {release: FR, field: drawn.hud.brightest, from: 594, to: 639, equals: 0xEEE}
+  - {release: JP, field: drawn.hud.brightest, from: 0, to: 193, equals: 0xEEE}
+  - {release: JP, field: drawn.hud.brightest, from: 194, to: 195, equals: 0xCCC}
+  - {release: JP, field: drawn.hud.brightest, from: 196, to: 197, equals: 0xAAA}
+  - {release: JP, field: drawn.hud.brightest, from: 198, to: 199, equals: 0x888}
+  - {release: JP, field: drawn.hud.brightest, from: 200, to: 201, equals: 0x666}
+  - {release: JP, field: drawn.hud.brightest, from: 202, to: 203, equals: 0x444}
+  - {release: JP, field: drawn.hud.brightest, from: 204, to: 205, equals: 0x222}
+  - {release: JP, field: drawn.hud.brightest, from: 206, to: 524, equals: 0x000}
+  - {release: JP, field: drawn.hud.brightest, from: 525, to: 526, equals: 0x222}
+  - {release: JP, field: drawn.hud.brightest, from: 527, to: 528, equals: 0x444}
+  - {release: JP, field: drawn.hud.brightest, from: 529, to: 530, equals: 0x666}
+  - {release: JP, field: drawn.hud.brightest, from: 531, to: 532, equals: 0x888}
+  - {release: JP, field: drawn.hud.brightest, from: 533, to: 534, equals: 0xAAA}
+  - {release: JP, field: drawn.hud.brightest, from: 535, to: 536, equals: 0xCCC}
+  - {release: JP, field: drawn.hud.brightest, from: 537, to: 639, equals: 0xEEE}
+  - {release: BETA, field: drawn.hud.brightest, from: 0, to: 241, equals: 0xEEE}
+  - {release: BETA, field: drawn.hud.brightest, from: 242, to: 243, equals: 0xCCC}
+  - {release: BETA, field: drawn.hud.brightest, from: 244, to: 245, equals: 0xAAA}
+  - {release: BETA, field: drawn.hud.brightest, from: 246, to: 247, equals: 0x888}
+  - {release: BETA, field: drawn.hud.brightest, from: 248, to: 249, equals: 0x666}
+  - {release: BETA, field: drawn.hud.brightest, from: 250, to: 251, equals: 0x444}
+  - {release: BETA, field: drawn.hud.brightest, from: 252, to: 253, equals: 0x222}
+  - {release: BETA, field: drawn.hud.brightest, from: 254, to: 572, equals: 0x000}
+  - {release: BETA, field: drawn.hud.brightest, from: 573, to: 574, equals: 0x222}
+  - {release: BETA, field: drawn.hud.brightest, from: 575, to: 576, equals: 0x444}
+  - {release: BETA, field: drawn.hud.brightest, from: 577, to: 578, equals: 0x666}
+  - {release: BETA, field: drawn.hud.brightest, from: 579, to: 580, equals: 0x888}
+  - {release: BETA, field: drawn.hud.brightest, from: 581, to: 582, equals: 0xAAA}
+  - {release: BETA, field: drawn.hud.brightest, from: 583, to: 584, equals: 0xCCC}
+  - {release: BETA, field: drawn.hud.brightest, from: 585, to: 639, equals: 0xEEE}

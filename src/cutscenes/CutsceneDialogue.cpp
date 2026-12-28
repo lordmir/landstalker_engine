@@ -34,10 +34,6 @@ std::string PlaceholderCutsceneDialogue::RequestText(const DialogueRequest& r) c
         return *r.text + "{WAIT_FOR_INPUT}";
     }
     std::string text = "Cutscene dialogue " + Hex3(r.id) + "{NEWLINE}" + CutsceneLabel(r.cutscene);
-    if (r.answer_tested && !r.hold)
-    {
-        text += yes ? "{NEWLINE}Yes/No: Yes" : "{NEWLINE}Yes/No: No";
-    }
     if (!r.hold)
     {
         text += "{WAIT_FOR_INPUT}";
@@ -60,15 +56,11 @@ GameText PlaceholderCutsceneDialogue::Text(const DialogueRequest& r) const
 {
     if (r.text)
     {
-        GameText said = TextFromUtf8(*r.text);
+        GameText said = TextFromCodes(*r.text);
         said.push_back(TextChar::Ctrl(TextChar::Control::WAIT_FOR_INPUT));
         return said;
     }
-    std::string text = "Cutscene dialogue " + Hex3(r.id) + "\n" + CutsceneLabel(r.cutscene);
-    if (r.answer_tested && !r.hold)
-    {
-        text += yes ? "\nYes/No: Yes" : "\nYes/No: No";
-    }
+    const std::string text = "Cutscene dialogue " + Hex3(r.id) + "\n" + CutsceneLabel(r.cutscene);
     GameText out = TextFromUtf8(text);
     if (!r.hold)
     {
@@ -96,6 +88,7 @@ void PlaceholderCutsceneDialogue::Begin(const DialogueRequest& r)
     request = r;
     ticks = 0;
     started = false;
+    finished = false;
     begun = true;
     if (log && !r.text && logged.insert(r.id).second)
     {
@@ -105,6 +98,16 @@ void PlaceholderCutsceneDialogue::Begin(const DialogueRequest& r)
 }
 
 bool PlaceholderCutsceneDialogue::Tick(const Joypad& pad)
+{
+    if (finished)
+    {
+        return true;
+    }
+    finished = TickFrame(pad);
+    return false;
+}
+
+bool PlaceholderCutsceneDialogue::TickFrame(const Joypad& pad)
 {
     ++ticks;
     if (text_host)
@@ -142,6 +145,6 @@ bool PlaceholderCutsceneDialogue::Tick(const Joypad& pad)
 
 DialogueResult PlaceholderCutsceneDialogue::Result() const
 {
-    return DialogueResult{static_cast<uint8_t>(yes ? 0xFF : 0x00)};
+    return DialogueResult{static_cast<uint8_t>(yes ? 0xFF : 0x00), {}};
 }
 } // namespace cutscene

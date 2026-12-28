@@ -3,7 +3,6 @@
 #include <SDL3/SDL_main.h>
 #include <vector>
 #include <string>
-#include <cstring>
 #include <fstream>
 #include <cstdint>
 #include <iterator>
@@ -35,6 +34,7 @@
 #include "DefaultAssets.h"
 #include "GameText.h"
 #include "NewGame.h"
+#include "GameStart.h"
 #include "EntityPlacement.h"
 #include "Player.h"
 #include "RoomEntities.h"
@@ -151,78 +151,10 @@ static std::shared_ptr<const SpriteSheet> MakeBurnSheet(const AssetSource& asset
     return sheet;
 }
 
-// The status icon's frames as a sheet (combat::StatusIconSheetIndex's order: each list's frames the
-// rules pick from, from graphics/effects/status' <List>AnimFrame<n>, 1 first), each drawn with its
-// top left icon_left and icon_up from the player's anchor. Throws, saying why, if a frame is
-// missing or isn't a 4bpp image.
-static std::shared_ptr<const SpriteSheet> MakeStatusIconSheet(const AssetSource& assets, const combat::StatusRules& rules)
-{
-    static const char* const LISTS[combat::STATUS_ICONS] = {"PoisonAnimFrame", "ConfusionAnimFrame", "ParalysisAnimFrame", "CurseAnimFrame"};
-    auto sheet = std::make_shared<SpriteSheet>();
-    sheet->origin_x = static_cast<int16_t>(rules.icon_left);
-    sheet->origin_y = static_cast<int16_t>(rules.icon_up);
-    for (std::size_t list = 0; list < combat::STATUS_ICONS; ++list)
-    {
-        for (std::size_t k = 0; k < combat::StatusIconFrames(static_cast<combat::StatusIcon>(list), rules); ++k)
-        {
-            const std::string name = std::string("status/") + LISTS[list] + std::to_string(k + 1);
-            const TileImages tiles = assets.GetEffectTiles(name);
-            if (tiles.tiles.size() != 1 || tiles.bpp != 4 || (sheet->frame_width && (tiles.width != sheet->frame_width || tiles.height != sheet->frame_height)))
-            {
-                throw std::runtime_error("graphics/effects/" + name + " isn't one 4bpp image the size of the others");
-            }
-            sheet->frame_width = tiles.width;
-            sheet->frame_height = tiles.height;
-            sheet->frames.push_back(tiles.tiles.front());
-        }
-    }
-    return sheet;
-}
-
-// The room shown first: Verla Mine, B1F. The game state is a new game's, but for where the player
-// is: this room, not the start of the game's (NewGameRules), as this prototype shows it first.
-constexpr uint16_t DEMO_ROOM = 240;
 std::unique_ptr<RomProvider> rom_provider;
 // The player's ceiling over the limits a mod's lua.yaml asks for (the settings file and the command
 // line: ReadLuaCeiling, docs/lua_api.md)
 script::Ceiling lua_ceiling;
-
-// Demo dialogue, using string and character ids from the US ROM
-constexpr uint16_t CHR_FRIDAY = 1001;     // Special character
-constexpr uint16_t CHR_SHOP_OWNER = 5;    // "Owner"
-constexpr uint16_t ITEM_EKEEKE = 0;
-
-static void QueueDemoScript(DialogueBox& box, const AssetSource& assets)
-{
-    if (!assets.IsEnglish())
-    {
-        // The string ids are the US release's, so show text written for the engine instead: English,
-        // printed with this release's glyphs where it has them, around names from its text
-        using Control = TextChar::Control;
-        GameText text{TextChar::Ctrl(Control::INSERT_SPEAKER_NAME)};
-        for (const auto& part : {TextFromUtf8("This is the engine's own text, in English, with the " + assets.GetDescription() +
-            " loaded. Its name for item 0 is "), GameText{TextChar::Ctrl(Control::INSERT_ITEM_NAME)}, TextFromUtf8(".")})
-        {
-            text.insert(text.end(), part.begin(), part.end());
-        }
-        text.push_back(TextChar::Ctrl(Control::CONTINUE_PROMPT));
-        box.SwitchSpeaker(CHR_FRIDAY);
-        box.SetTextItem(1, ITEM_EKEEKE);
-        box.DisplayText(std::move(text));
-        box.CloseTextbox();
-        return;
-    }
-    box.SwitchSpeaker(CHR_FRIDAY);
-    box.DisplayText(1530);   // Fills the box, then waits at the blinking arrow
-    box.DisplayText(1531);   // Carries on below, scrolling the box up
-    box.DisplayText(1332);   // Has a pause that A/B/C skips
-    box.SwitchSpeaker(CHR_SHOP_OWNER);
-    box.SetTextItem(1, ITEM_EKEEKE);
-    box.SetNumber(20);
-    box.DisplayText(80);     // Item name and number
-    box.DisplayText(82);
-    box.CloseTextbox();
-}
 
 // The player's sprite and palette (in the colours of the state's sword and armour, if it has one),
 // or nothing (logged) if they can't be read: rooms still show
@@ -502,8 +434,6 @@ static void ShowSprites(RoomView& view, PlayerState& state)
 
 // The virtual pad's buttons for the tick being run (see VirtualPad::TakeButtons)
 static unsigned int touch_buttons = 0;
-// Whatever replays the demo dialogue was held in the last tick
-static bool text_was_held = false;
 // The engine's "no player damage" (see ToggleNoPlayerDamage): on as play starts
 static bool no_player_damage = true;
 // The ROM or archive the game was started from (Init's): game over starts a new game from it
@@ -548,11 +478,11 @@ public:
             // GetItemFoundString (DE): its string by the item's article isn't read yet
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "This release's chest strings are found by the item's article "
                         "(GetItemFoundString), which the engine doesn't read yet");
-            box->DisplayText(ControlText("{WAIT_FOR_INPUT}"));
+            box->DisplayText(TextFromCodes("{WAIT_FOR_INPUT}"));
         }
         else
         {
-            box->DisplayText(ControlText(request.text));
+            box->DisplayText(TextFromCodes(request.text));
         }
     }
     void Tick(const Joypad& live) override { abc = live.a || live.b || live.c; }
@@ -581,42 +511,6 @@ public:
     bool AdvanceHeld() const { return showing && abc; }
 
 private:
-    // The engine's text, with the dialogue's control codes in braces ({NEWLINE}...)
-    static GameText ControlText(const std::string& utf8)
-    {
-        static const std::pair<const char*, TextChar::Control> codes[] = {
-            {"{INSERT_SPEAKER_NAME}", TextChar::Control::INSERT_SPEAKER_NAME},
-            {"{INSERT_ITEM_NAME}", TextChar::Control::INSERT_ITEM_NAME},
-            {"{INSERT_NUMBER}", TextChar::Control::INSERT_NUMBER},
-            {"{NEWLINE}", TextChar::Control::NEWLINE},
-            {"{WAIT_FOR_INPUT}", TextChar::Control::WAIT_FOR_INPUT},
-        };
-        GameText text;
-        std::size_t at = 0;
-        while (at < utf8.size())
-        {
-            bool matched = false;
-            for (const auto& [name, code] : codes)
-            {
-                if (utf8.compare(at, std::strlen(name), name) == 0)
-                {
-                    text.push_back(TextChar::Ctrl(code));
-                    at += std::strlen(name);
-                    matched = true;
-                    break;
-                }
-            }
-            if (!matched)
-            {
-                const std::size_t next = utf8.find('{', at + 1);
-                const GameText plain = TextFromUtf8(utf8.substr(at, next == std::string::npos ? std::string::npos : next - at));
-                text.insert(text.end(), plain.begin(), plain.end());
-                at = next == std::string::npos ? utf8.size() : next;
-            }
-        }
-        return text;
-    }
-
     std::shared_ptr<DialogueBox> box;
     bool showing = false;
     bool abc = false;
@@ -672,12 +566,13 @@ static void ShowRoomInView(RoomView& view, const RoomGraphics& room, Audio* soun
 
 // Show a room, with the player standing in it (see FindPlayerStart, but facing facing if given, or
 // at start if given), ending any room change they were in the middle of. mode: as the game enters
-// it, or for debugging (RoomSession::EnterMode). Without a player, the room's music plays as the
+// it, or for debugging (RoomSession::EnterMode). Or the game proper's start in it, if game_start is
+// given (RoomSession::StartGame: GAME's bookkeeping). Without a player, the room's music plays as the
 // state's flags choose it (SelectRoomMusicTrack: none while the silent flag is set), or the room's
 // own without a state (null).
 static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<PlayerState>& player_state, uint16_t index, Audio* sound,
                      const GameState* state, RoomSession::EnterMode mode, std::optional<EntityPosition> start = std::nullopt,
-                     std::optional<Facing> facing = std::nullopt)
+                     std::optional<Facing> facing = std::nullopt, const RoomSession::GameStart* game_start = nullptr)
 {
     view.SetColourState({}, 0);
     try
@@ -701,9 +596,17 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
                     start->facing = *facing;
                 }
             }
-            player_state->session.Enter(std::move(room), *start, mode);
+            if (game_start)
+            {
+                player_state->session.StartGame(std::move(room), *game_start);
+            }
+            else
+            {
+                player_state->session.Enter(std::move(room), *start, mode);
+            }
             // Dark if the session is stopped for a Life Stock's alarm as the room loads
-            view.SetColourState(player_state->session.GetTransition(), player_state->session.GetDarkness());
+            view.SetColourState(player_state->session.GetTransition(), player_state->session.GetDarkness(),
+                                player_state->session.IsWholePaletteFade());
             // As the session loaded it: its map with the swaps its flags apply
             ShowRoomInView(view, *player_state->session.GetRoom(), sound, player_state->session.GetEvents().music);
             SetRoomSprites(view, player_state->session);
@@ -759,57 +662,44 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
             sound->PlayRoomMusic(*events.music);
         }
     }
-    // Darkened before a new room is shown, so it never shows at full brightness first
-    view.SetColourState(session.GetTransition(), session.GetDarkness());
-    if (hud)
-    {
-        hud->ShowEffect(session.GetTransition());
-    }
+    // Darkened before a new room is shown, so it never shows at full brightness first; a fade of all
+    // 64 colours darkens or whitens the status bar's too, the HUD's and the textbox's (FadeToBlack's,
+    // the white fades'); the room fades' 58 leave them
+    session_sprites::ApplyColourState(view, session, [](const VisualEffect& effect, int level) {
+        if (hud)
+        {
+            hud->ShowEffect(effect, level);
+        }
+        if (dialogue_box)
+        {
+            dialogue_box->ShowEffect(effect, level);
+        }
+    });
     if (events.error)
     {
         current_room = session.GetRoomIndex();
         ShowNoRoom(view, current_room, events.error->c_str(), sound);
         return;
     }
-    if ((events.room_changed || events.doors_opened || events.map_changed) && session.GetRoom())
-    {
-        try
-        {
-            if (events.room_changed)
-            {
-                current_room = session.GetRoomIndex();
-                ShowRoomInView(view, *session.GetRoom(), sound, events.music);
-                SetRoomSprites(view, session);
-            }
-            else
-            {
-                view.RefreshMap(*session.GetRoom()); // The same room, a door open or its tiles swapped
-            }
-        }
-        catch (const std::exception& e)
-        {
-            session.Leave();
-            ShowNoRoom(view, session.GetRoomIndex(), e.what(), sound);
-            return;
-        }
-    }
-    // (CB10) A sprite enemy AI spawned, or the projectiles' colours; (CB7) a drop's money bag or
-    // item box; (CB13) a cutscene's retype: the entities' sheets and palettes again
+    // The room changed to, a door's or a swap's map, the entities' sheets and palettes again, the
+    // room's animated tiles and colours: the engine's glue, the tests' too (SessionDraw)
     try
     {
-        session_sprites::RefreshChangedSprites(view, session);
+        session_sprites::ApplyViewEvents(
+            view, session,
+            [&view, &session, sound, &events](const RoomGraphics& room) {
+                current_room = session.GetRoomIndex();
+                ShowRoomInView(view, room, sound, events.music);
+            },
+            [](const std::exception& e) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A changed sprite's colours can't be shown: %s", e.what());
+            });
     }
     catch (const std::exception& e)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A changed sprite's colours can't be shown: %s", e.what());
-    }
-    // The room's animated tiles, as they are now: also after the room is set again for a door,
-    // which draws them as they first were (cheap when they haven't changed)
-    view.SetTileFrames(session.GetTileFrames());
-    // And its colours (its palette animations'), likewise
-    if (session.GetRoom())
-    {
-        view.SetRoomPalette(session.GetPalette());
+        session.Leave();
+        ShowNoRoom(view, session.GetRoomIndex(), e.what(), sound);
+        return;
     }
     // The player's colours under a script's flash (the church cure's CurePaletteEffect), and back
     if (events.player_palette_changed && player)
@@ -1035,7 +925,6 @@ static void Init(const std::filesystem::path& path)
             audio->PlayEffect(id);
         }
     });
-    QueueDemoScript(*new_dialogue, *assets);
 
     // The room fills the window, under everything else. A source whose rooms can't be read has
     // none: the rest still works.
@@ -1176,7 +1065,7 @@ static void Init(const std::filesystem::path& path)
                     new_player->session.SetStatusRules(status);
                     try
                     {
-                        new_room_view->SetSpriteSheet(STATUS_ICON_SPRITE, MakeStatusIconSheet(*assets, *status));
+                        new_room_view->SetSpriteSheet(STATUS_ICON_SPRITE, session_sprites::MakeStatusIconSheet(*assets, *status));
                     }
                     catch (const std::exception& e)
                     {
@@ -1228,16 +1117,30 @@ static void Init(const std::filesystem::path& path)
         {
             player->session.RestartScripts();
         }
-        // The demo room, entered as the game enters a room (its load's bookkeeping on the state), the
-        // player facing as the new game has them
-        new_room = static_cast<uint16_t>(std::min<std::size_t>(DEMO_ROOM, assets->GetRoomCount() - 1));
-        ShowRoom(*new_room_view, *assets, new_player, new_room, new_audio.get(), new_state.get(), RoomSession::EnterMode::GAME, std::nullopt,
-                 new_state ? std::optional<Facing>(new_state->location.position.facing) : std::nullopt);
+        // The game proper's start, where the intro's end leaves the player (GameRules::ApplyIntroEnd:
+        // Room148 in every release), entered as CSA_0113 enters it (MakeGameStart,
+        // RoomSession::StartGame). Without one (logged) they stand at the intro's end's place, as
+        // they would after a load; without a state, in the first room, for the room keys.
+        std::optional<RoomSession::GameStart> start;
         if (new_state)
         {
-            // Where the player is, in place of the new game's start (see DEMO_ROOM)
-            const bool placed = new_player && new_player->session.GetPlayer().IsInRoom();
-            GameRules::CaptureLocation(*new_state, new_room, placed ? new_player->session.GetPlayer().GetPosition() : EntityPosition{});
+            try
+            {
+                start = MakeGameStart(*assets, *new_state);
+            }
+            catch (const std::exception& e)
+            {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No game start: %s", e.what());
+            }
+        }
+        new_room = start ? start->room : new_state ? new_state->location.room : 0;
+        ShowRoom(*new_room_view, *assets, new_player, new_room, new_audio.get(), new_state.get(), RoomSession::EnterMode::GAME,
+                 new_state && !start ? std::optional<EntityPosition>(new_state->location.position) : std::nullopt, std::nullopt,
+                 start ? &*start : nullptr);
+        if (new_state && new_player && new_player->session.GetPlayer().IsInRoom())
+        {
+            // Where the load has put them (Player_X to Z: the arrival's height)
+            GameRules::CaptureLocation(*new_state, new_room, new_player->session.GetPlayer().GetPosition());
         }
     }
     else
@@ -1264,7 +1167,7 @@ static void Init(const std::filesystem::path& path)
         {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Inventory unavailable: %s", e.what());
         }
-        // Reserve Start for inventory and Space for the looping demo dialogue.
+        // Return opens the inventory where there is one: Space alone advances the text then.
         new_dialogue->SetAdvanceKeys(new_inventory ? std::vector{SDL_SCANCODE_SPACE}
                                                    : std::vector{SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE});
     }
@@ -1273,7 +1176,6 @@ static void Init(const std::filesystem::path& path)
 #ifdef __EMSCRIPTEN__
     js_set_start_label(new_inventory ? "Start: inventory" : "Start: text");
 #endif
-    if (!new_player) advance_buttons |= VirtualPad::A | VirtualPad::B | VirtualPad::C;
     new_dialogue->SetAdvanceInput([advance_buttons]() { return (touch_buttons & advance_buttons) != 0 || action_text.AdvanceHeld(); });
 
     // Item use: the handlers the menu runs (on the session's room, state and random numbers) and the
@@ -2271,20 +2173,9 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         if (player && room_view)
         {
             RoomSession& session = player->session;
-            // The demo dialogue shows again for a fresh press of what advances it (Space, the touch
-            // pad's text button, or Start where there's no inventory), once it has ended and the
-            // game isn't stopped
-            const bool text_held = Keyboard::GetInstance().IsKeyPressed(SDL_SCANCODE_SPACE) ||
-                                   (touch_buttons & VirtualPad::TEXT) || (!inventory && pad.start);
-            const bool text_pressed = text_held && !text_was_held;
-            text_was_held = text_held;
-            // (Nor part-way through a frame, nor while an action's text shows: the action's frames
-            // are the session's)
+            // Text holds the game, but not while it's stopped or part-way through a frame, nor while
+            // an action's text shows: those frames are the session's
             const bool mid_frame = session.IsBusy() || session.IsMidFrame() || action_text.Showing();
-            if (text_pressed && dialogue_box->IsIdle() && !mid_frame)
-            {
-                QueueDemoScript(*dialogue_box, *game_assets);
-            }
             const bool reading = !dialogue_box->IsIdle() && !mid_frame;
             // While the menu shows, the joypad is its; the session's frames only count. Once it has
             // closed, the room fades in.
@@ -2314,6 +2205,9 @@ SDL_AppResult SDL_AppIterate(void *appstate)
             if (reading)
             {
                 session.Hold(pad);
+                // Its VBlank's CRAM writes still show (Friday's spell flashes, UpdateFridayAnimation
+                // running in every WaitUntilVBlank)
+                session_sprites::ApplyRoomColours(*room_view, session);
             }
             else
             {
@@ -2371,13 +2265,6 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         // The textbox's sprite mask, while the box is up: no sprite on its lines (Friday's, the
         // player's and the room's alike), as the game's masking sprites hide them
         room_view->SetSpriteMaskTop(dialogue_box->GetSpriteMaskTop(RoomSession::GAME_SCREEN_HEIGHT));
-    }
-    // Without a player, the demo dialogue goes round and round, a second apart (with one, the game
-    // waits for the text, and only for the text: see ProcessTicks)
-    if (!player && dialogue_box->IsIdle())
-    {
-        dialogue_box->Sleep(60);
-        QueueDemoScript(*dialogue_box, *game_assets);
     }
     graphics->Render(drawables);
 

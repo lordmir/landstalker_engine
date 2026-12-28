@@ -168,7 +168,19 @@ void RoomSession::Enter(RoomGraphics new_room, const EntityPosition& start, cons
     EnterAt(std::move(new_room), start, &arrival, mode);
 }
 
-void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, const FloorEvent* arrival, EnterMode mode)
+void RoomSession::StartGame(RoomGraphics new_room, const GameStart& start)
+{
+    // CSA_0113: LookupWarpDestination (GameStart.h's), clr.b d0, LoadRoom_0: mode 0's arrival,
+    // where they stand, from the floor the room left gave them
+    FloorEvent arrival;
+    arrival.kind = FloorEvent::Kind::DEBUG_WARP;
+    arrival.room = new_room.info.index;
+    arrival.left_floor = start.left_floor;
+    EnterAt(std::move(new_room), start.position, &arrival, EnterMode::GAME, &start);
+}
+
+void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, const FloorEvent* arrival, EnterMode mode,
+                          const GameStart* game_start)
 {
     LoadRoomMap(new_room, mode);
     player.Enter(new_room, start);
@@ -178,8 +190,15 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
         // As Load has them arrive (LoadRoom_0: SetPlayerArrivalZ, then InitSprites)
         player.Arrive(new_room, *arrival);
     }
+    if (game_start && game_start->playback_word)
+    {
+        // The intro's lock (CSA_0112's move.w #$FE,(g_ControllerPlayback).l), which CSA_0113's load
+        // keeps: LoadRoom_0 doesn't run InitLoadGameState
+        player.SetPlaybackWord(*game_start->playback_word, ControllerPlayback::Owner::Kind::CSA);
+    }
     tiles.Reset(new_room);
     palettes.Reset(new_room);
+    friday_next_cram.clear();
     room_index = new_room.info.index;
     room = std::move(new_room);
     transition = {};
@@ -199,7 +218,7 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
     pause = Pause::NONE;
     resume = Pause::NONE;
     menu_closed = false;
-    darkness = 0;
+    SetDarkness(0);
     blanked = false;
     blank_after_frame = false;
     window = false;
@@ -218,8 +237,17 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
     if (mode != EnterMode::DEBUG_RELOAD && StartLifeStockAlarm())
     {
         pause = Pause::EFFECT;
-        darkness = BLACK;
+        SetDarkness(BLACK);
         steps.push_back({Step::Kind::ALARM, load_beeps + 1});
+    }
+    if (game_start)
+    {
+        // StartGame, after the load: the screen black (CSA_0113's FadeOutToDarkness), then
+        // FadeFromBlack (screeninit.asm:29), seven steps of DarkenActivePalette and Sleep(1), as
+        // GameOver's FadeToBlack, before the game's first frame (_mainLoop)
+        pause = Pause::EFFECT;
+        SetDarkness(BLACK, true);
+        steps.push_back({Step::Kind::START_FADE, combat::FADE_TO_BLACK_STEPS * combat::FADE_TO_BLACK_STEP_FRAMES});
     }
 }
 
@@ -262,6 +290,7 @@ void RoomSession::Leave()
     player.Leave();
     tiles.Reset(RoomGraphics{});
     palettes.Reset(RoomGraphics{});
+    friday_next_cram.clear();
     entities.Clear();
     behaviours.Clear();
     sprites.clear();
@@ -283,7 +312,7 @@ void RoomSession::Leave()
     pause = Pause::NONE;
     resume = Pause::NONE;
     menu_closed = false;
-    darkness = 0;
+    SetDarkness(0);
     blanked = false;
     blank_after_frame = false;
     window = false;
@@ -637,6 +666,14 @@ void RoomSession::ListSprites()
     // Which of listed the game lists (the rest show only in a bigger view, or only when hidden
     // entities are shown), in order
     std::vector<std::size_t> game_listed;
+    // Which of listed reload their tiles (_frameLoadSprite: an entity the game lists, not hidden,
+    // RF_LAYOUT_DIRTY set in the window or AC_FRAME_DIRTY: RoomEntities::TilesToReload)
+    std::vector<bool> reloads;
+    // Which of listed are in the game's window (what they show: RoomEntities::GetShownPose)
+    std::vector<bool> windowed;
+    // Which entities' AC_FRAME_DIRTY LoadSprites leaves (by index: one hidden it lists for
+    // RF_LAYOUT_DIRTY, see RoomEntities::Entity::frame_dirty); every other's it takes, reloaded or not
+    std::vector<bool> kept(entities.GetEntities().size(), false);
     const PixelPosition centre = player.GetAnchor();
     // The player's IF_NO_DRAW (the hurt flicker): ProjectSpriteToScreen skips them (_offScreen)
     // unless their RF_LAYOUT_DIRTY lists them this frame
@@ -653,6 +690,8 @@ void RoomSession::ListSprites()
         listed.push_back(ShownSprite{std::nullopt, player.GetPose(), SpritePaletteRef::Player(), centre, player.IsHighPriority(), std::nullopt, std::nullopt});
         boxes.push_back(GetSpriteHitbox(player.GetPosition(), player.GetRules().player_size));
         shown.push_back(!player_hidden || show_hidden);
+        reloads.push_back(false);
+        windowed.push_back(false);
     }
     const auto& all = entities.GetEntities();
     // (CB11) ProjectAllSprites' ScreenX:ScreenY for every sprite, drawn or not: not 0 for one in
@@ -692,6 +731,7 @@ void RoomSession::ListSprites()
         const PixelPosition anchor = GetEntityAnchor(room->map, entity.position);
         const bool in_window = !hidden && IsInGameWindow(anchor.x - centre.x, anchor.y - centre.y);
         on_screen[i + 1] = in_window;
+        kept[i] = bodies[i + 1].layout_dirty && (bodies[i + 1].state_flags & SpriteBody::SF_HIDDEN) != 0;
         if ((in_window || bodies[i + 1].layout_dirty) && !sf_hidden)
         {
             vdp_entries += overlaid(bodies[i + 1]) ? 2 : pieces_of(entity.drawable ? entity.sheet.get() : nullptr, entity.pose);
@@ -724,6 +764,10 @@ void RoomSession::ListSprites()
         {
             game_listed.push_back(listed.size());
         }
+        // (LoadSpriteFrames skips SF_HIDDEN; _offScreen has cleared RF_LAYOUT_DIRTY for one culled)
+        const bool sf_hidden = entity.hidden || entity.hidden_by_flags || entity.parked;
+        reloads.push_back(game_lists && !sf_hidden && ((in_window && dirty) || entities.TilesToReload(i)));
+        windowed.push_back(in_window);
         listed.push_back(ShownSprite{i, entity.pose, entity.palette, anchor, entity.high_priority, std::nullopt, std::nullopt});
         // (CB11) _chkHitOverlay for an entity: the tiles at $F180, this VBlank's half
         if (i + 1 < bodies.size() && overlaid(bodies[i + 1]) && f180 != EffectTiles::NONE)
@@ -772,6 +816,26 @@ void RoomSession::ListSprites()
     // shown go.
     std::vector<std::size_t> order = game_listed;
     SortSpritesByDepth(order, boxes);
+    // LoadSpriteFrames' reloads in that order (a slot shared holds the last one's frame), then each
+    // listed entity shows its slot's frame (RoomEntities::GetShownPose; one shown in a bigger view
+    // alone, as it would show in the game's, unless its pose has changed since it last loaded it)
+    std::vector<std::size_t> reloaded;
+    for (const std::size_t index : order)
+    {
+        if (reloads[index])
+        {
+            reloaded.push_back(*listed[index].entity);
+        }
+    }
+    entities.ReloadSpriteTiles(reloaded, kept);
+    for (std::size_t k = 0; k < listed.size(); ++k)
+    {
+        ShownSprite& sprite = listed[k];
+        if (sprite.entity)
+        {
+            sprite.pose = entities.GetShownPose(*sprite.entity, windowed[k]);
+        }
+    }
     std::erase_if(order, [&shown](std::size_t index) { return !shown[index]; });
     std::vector<std::size_t> to_show;
     for (std::size_t k = 0; k < listed.size(); ++k)
@@ -2436,12 +2500,15 @@ void RoomSession::EndFrame()
     {
         friday_frame = friday::Step(state->transient.friday, *friday_rules, {blanked, window});
         TakeFridayPose();
+        ApplyFridayCram();
     }
     if (blank_after_frame)
     {
         blanked = true;
         blank_after_frame = false;
     }
+    // What the field that shows this frame shows of her next step (GetShownPalette)
+    LookAheadFriday();
     // The frame is over: the VBlank interrupt counts it (VInt, interrupts.asm), however it went,
     // and moves the random numbers on
     ++frame_counter;
@@ -2700,7 +2767,7 @@ void RoomSession::RunStep()
         // A VBlank of the revive's wait; once over, the revive's end and the rest of the frame (:46
         // on), in the tick it's over in (the game's code runs on from its last VBlank wait)
         ++step_frame;
-        darkness = 0;
+        SetDarkness(0);
         if (revive->Run(state->transient.friday, friday_rules != nullptr))
         {
             return;
@@ -2717,7 +2784,7 @@ void RoomSession::RunStep()
         // (CB11) A VBlank of GaiaEffect's; once it has returned, the rest of the frame (:34 on), in
         // the tick it returns in (the game's code runs on from its last VBlank wait)
         ++step_frame;
-        darkness = 0;
+        SetDarkness(0);
         if (StepQuake())
         {
             return;
@@ -2735,7 +2802,7 @@ void RoomSession::RunStep()
         // entities after the one that shook, then the rest of the frame (:38 on), in this tick (the
         // game's code runs on from its last VBlank wait)
         ++step_frame;
-        darkness = 0;
+        SetDarkness(0);
         if (++shake->frame < shake->frames)
         {
             return;
@@ -2776,7 +2843,7 @@ void RoomSession::RunStep()
     if (step.kind == Step::Kind::SHOP)
     {
         // The shop's text over the room (before the fade out, or after the fade in)
-        darkness = 0;
+        SetDarkness(0);
         ++step_frame;
         if (StepAction())
         {
@@ -2809,7 +2876,7 @@ void RoomSession::RunStep()
             events.doors_opened = true;
             events.sounds.push_back(SND_DOOR_OPEN);
         }
-        darkness = 0;
+        SetDarkness(0);
         break;
     case Step::Kind::FADE_OUT:
         // A step darker every 3 frames, from the first, to black (FadeOutToDarkness, screeninit.asm).
@@ -2839,7 +2906,7 @@ void RoomSession::RunStep()
             // Each fade step darkens the room's own colours (DarkenPalette, from g_Pal0Base)
             events.palette_changed = palettes.Restore();
         }
-        darkness = std::min(step_frame / FRAMES_PER_FADE_STEP + 1, BLACK);
+        SetDarkness(std::min(step_frame / FRAMES_PER_FADE_STEP + 1, BLACK));
         break;
     case Step::Kind::WARP_EFFECT:
     case Step::Kind::EFFECT:
@@ -2853,7 +2920,7 @@ void RoomSession::RunStep()
         {
             events.sounds.push_back(static_cast<uint8_t>(sound));
         }
-        darkness = 0;
+        SetDarkness(0);
         break;
     case Step::Kind::LOAD:
         if (first_frame)
@@ -2861,12 +2928,12 @@ void RoomSession::RunStep()
             // Keep Nole's final white frame through loading. Other transitions load in black.
             if (transition.Active() && VisualEffect::IsNoleOut(transition.GetId()))
             {
-                darkness = 0;
+                SetDarkness(0);
             }
             else
             {
                 transition = {};
-                darkness = BLACK;
+                SetDarkness(BLACK);
             }
             if (pause == Pause::RESCUE)
             {
@@ -2900,13 +2967,23 @@ void RoomSession::RunStep()
         {
             events.palette_changed = palettes.Restore();
         }
-        darkness = std::min(step_frame / combat::FADE_TO_BLACK_STEP_FRAMES + 1, BLACK);
+        SetDarkness(std::min(step_frame / combat::FADE_TO_BLACK_STEP_FRAMES + 1, BLACK), true);
         break;
     case Step::Kind::GAME_OVER_SLEEP:
-        darkness = BLACK;
+        SetDarkness(BLACK, true); // FadeToBlack's black
+        break;
+    case Step::Kind::START_FADE:
+        // FadeFromBlack: InitFadeFromBlackParams (6 levels dark), a level lighter each step, all 64
+        // colours. InitHUD has unblanked the screen ($8AB8) before it.
+        if (first_frame)
+        {
+            blanked = false;
+            blank_after_frame = false;
+        }
+        SetDarkness(std::max(BLACK - 1 - step_frame / combat::FADE_TO_BLACK_STEP_FRAMES, 0), true);
         break;
     case Step::Kind::ALARM:
-        darkness = BLACK;
+        SetDarkness(BLACK);
         SoundLifeStockAlarm();
         break;
     case Step::Kind::FADE_IN:
@@ -2917,24 +2994,24 @@ void RoomSession::RunStep()
             blank_after_frame = false;
         }
         // A step lighter every 3 frames, from 6 to as it was (FadeInFromDarkness)
-        darkness = std::max(BLACK - 1 - step_frame / FRAMES_PER_FADE_STEP, 0);
+        SetDarkness(std::max(BLACK - 1 - step_frame / FRAMES_PER_FADE_STEP, 0));
         break;
     case Step::Kind::MENU:
         // The room stays dark under the menu, its window over the screen (InitInvDisplay: $921C)
-        darkness = BLACK;
+        SetDarkness(BLACK);
         window = true;
         break;
     case Step::Kind::SWORD_GFX:
         // LoadMagicSwordGfx: the room shown, its frames waited; with a sword, its graphics at
         // $F180 after the first (CB11)
-        darkness = 0;
+        SetDarkness(0);
         if (step_frame == 1)
         {
             LoadSwordGfx();
         }
         break;
     case Step::Kind::ITEM_POST_USE:
-        darkness = 0;
+        SetDarkness(0);
         RunItemPostUse();
         break;
     case Step::Kind::RESTORE:
@@ -2943,7 +3020,7 @@ void RoomSession::RunStep()
             transition.Stop();
             events.palette_changed = palettes.Restore();
         }
-        darkness = 0;
+        SetDarkness(0);
         break;
     }
     ++step_frame;
@@ -2957,6 +3034,9 @@ void RoomSession::RunStep()
             ReloadRoomMap();
             window = false;
             blanked = true;
+            // LoadRoom's InitRoomSpriteGfx: every sprite's frame loaded again in slot order, a
+            // shared slot's last one's (a pressed switch's copies' own, unpressed, until it reloads)
+            entities.LoadAllSpriteTiles();
             // LoadRoom's InitRoomSpriteGfx (the player's entry built always), then its LoadSprites
             // (as the player is listed: not IF_NO_DRAW, or RF_LAYOUT_DIRTY)
             const SpriteBody& body = player.GetSprites()[0];
@@ -2982,12 +3062,12 @@ void RoomSession::RunStep()
         // The door's CheckShopEnter, after DoorWarp's fade in (and CheckBell)
         if (steps.empty() && step.kind == Step::Kind::FADE_IN && pause == Pause::ROOM_CHANGE && StartShopEnter())
         {
-            darkness = 0;
+            SetDarkness(0);
             return;
         }
         if (steps.empty())
         {
-            darkness = 0;
+            SetDarkness(0);
             // After a room change or the menu, the rest of the frame that started it; after an
             // effect on its own (between frames) nothing more, but the rest of a frame still to
             // run from before it (an effect played between a room change's or the menu's last
@@ -3348,17 +3428,15 @@ bool RoomSession::RoomItemWorld::AnyHostileEnemies() const
     return session->player.IsInRoom() && combat::AnyHostileEnemies(session->player.GetSprites());
 }
 
-bool RoomSession::RoomItemWorld::Inflict(uint8_t bit)
+bool RoomSession::RoomItemWorld::Inflict(uint8_t bit, std::optional<uint8_t>& sound)
 {
     if (!session->state || !session->status_rules || !session->damage_rules)
     {
         return false;
     }
-    // (A ring's ward: applied all the same, as the game's silent rts)
-    if (const auto sound = session->InflictStatus(bit))
-    {
-        session->events.sounds.push_back(*sound);
-    }
+    // (A ring's ward: applied all the same, as the game's silent rts: no sound.) The runner plays the
+    // sound through its world's PlaySound: this one's, or the menu's (MenuWorld)
+    sound = session->InflictStatus(bit);
     return true;
 }
 
@@ -3463,7 +3541,7 @@ void RoomSession::Load()
         pause = Pause::NONE;
         resume = Pause::NONE;
         menu_closed = false;
-        darkness = 0;
+        SetDarkness(0);
         load_beeps = 0;
         load_music.reset();
     }
@@ -3507,6 +3585,16 @@ const std::vector<int>& RoomSession::GetTileFrames() const
 const std::array<uint16_t, 16>& RoomSession::GetPalette() const
 {
     return palettes.GetPalette();
+}
+
+std::array<uint16_t, 16> RoomSession::GetShownPalette() const
+{
+    std::array<uint16_t, 16> shown = palettes.GetPalette();
+    for (const auto& [entry, colour] : friday_next_cram)
+    {
+        shown[entry] = colour;
+    }
+    return shown;
 }
 
 int RoomSession::GetDarkness() const

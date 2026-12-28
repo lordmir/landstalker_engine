@@ -11,6 +11,11 @@
 # and CSA_0077 (cutscene 119: Fahl's script Behaviour333), both on frame 274, which walks him back
 # and runs CSA_0031 again on frame 338: the wins byte, set to 3 on frame 300 (flag $1D1, standing in
 # for two more wins), picks FahlEnemyList's entry 3, Orc2 (health $0500). The same in every release.
+# Drawn (watch: drawn): Fahl, then from the retype (128) Orc1, in its own colours (the view given the
+# new sheet and palette that tick), in the pose it has, to the duel's end. The colours: Fahl's (Old
+# Man, LowSpritePal002: the entities' own palette 0), Orc1's (LowSpritePal003: a palette of its own,
+# 2) from 128 (_fahlApplySprite's GetSpritePalette), Fahl's again from 274, which the Orc King's
+# (LowSpritePal002) is too from 338.
 id: S-CB13-1-dojo-duel-win
 name: Fahl's duel retypes him to Orc1, the win counts, the next round starts
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -28,7 +33,7 @@ input:
   - {frames: 1, buttons: []}
   - {frames: 1, buttons: [a]}
   - {frames: 398, buttons: [a], every: 2}
-watch: {cutscene: true, faint: true, flags: [0x2F]}
+watch: {cutscene: true, faint: true, flags: [0x2F], drawn: [1]}
 expect:
   - {field: frames, equals: 400}
   - {field: cutscene.started, from: 2, values: [48]}
@@ -60,3 +65,8 @@ expect:
   - {field: cutscene.started, from: 338, values: [49]}
   - {field: cutscene.abandoned, from: 338, values: [1]}
   - {field: action_sound, from: 338, values: [0x67]}
+  - {field: drawn.1, from: 0, to: 394, equals: 1}
+  - {field: drawn.1.posed, from: 0, to: 394, equals: 1}
+  - {field: drawn.1.palette, from: 0, to: 127, equals: 2}
+  - {field: drawn.1.palette, from: 128, to: 273, equals: 4}
+  - {field: drawn.1.palette, from: 274, to: 394, equals: 2}

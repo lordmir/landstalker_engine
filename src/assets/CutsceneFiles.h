@@ -32,10 +32,12 @@ Landstalker::Cutscenes::CutsceneSet Read(const AssetFiles& files, const std::vec
 
 // The intro's end (NewGameRules::IntroEnd) from its cutscenes, in order: the item a take_item
 // takes, the room a set {room} sets, the player's cell, sub-position, facing and height its set
-// steps set (starting from 0), the flags a clear_flag clears. The steps the engine doesn't apply
-// at the intro's end (dialogue, Friday, fades, the room's load, ...) are skipped; a branch (if,
-// repeat) is refused, as is no take_item, no room or no cell. Throws std::runtime_error naming the
-// cutscene and why.
+// steps set (starting from 0), the flags a clear_flag clears; the room and place the load_room
+// before the last one loaded (the room the game proper's load leaves), the last set original_room,
+// the last friday: step's states and the last set playback word. The steps the engine doesn't
+// apply at the intro's end (dialogue, fades, ...) are skipped, and a call's cutscene isn't read; a
+// branch (if, repeat) is refused, as is no take_item, no room or no cell. Throws
+// std::runtime_error naming the cutscene and why.
 NewGameRules::IntroEnd ReadIntroEnd(const Landstalker::Cutscenes::CutsceneSet& set, const std::vector<uint16_t>& cutscenes,
     const std::vector<std::string>& room_names);
 

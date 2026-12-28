@@ -229,6 +229,28 @@ namespace rom_oracle
             // CSA_0112: move.b #item,d0; jsr j_CheckAndConsumeItem
             Expect(a.csa_0112_consume, "103c 00?? 4eb9 ???? ????", "CSA_0112");
             v.new_game.intro_end.consume_item = B(a.csa_0112_consume + 3);
+            // CSA_0112 before it: g_CurrentRoom and g_OriginalRoom, the player's place and facing,
+            // FadeOutToDarkness, Friday's two states, WarpToRoomNoFade, the playback word
+            const uint32_t warp = a.csa_0112_consume - 84;
+            Expect(warp,
+                   "33fc ???? 00ff 1204 33fc ???? 00ff 1206 33fc ???? 00ff 5400 33fc ???? 00ff 5402 0239 003f 00ff 5404 "
+                   "0039 00?? 00ff 5404 4eb9 ???? ???? 13fc 00?? 00ff 114b 13fc 00?? 00ff 114d 4eb9 ???? ???? 33fc ???? 00ff 12de",
+                   "CSA_0112");
+            // The room the game proper's load leaves, where CSA_0112 put them (its steps set no Z:
+            // they start from 0, as the archive's reader's do)
+            StateLocation left;
+            left.room = W(warp + 2);
+            left.position.x = B(warp + 18);
+            left.position.y = B(warp + 19);
+            left.position.sub_x = B(warp + 26);
+            left.position.sub_y = B(warp + 27);
+            left.position.z = 0;
+            left.position.facing = static_cast<Facing>(B(warp + 43) >> 6);
+            v.new_game.intro_end.left = left;
+            v.new_game.intro_end.original_room = W(warp + 10);
+            v.new_game.intro_end.friday_current = B(warp + 57);
+            v.new_game.intro_end.friday_next = B(warp + 65);
+            v.new_game.intro_end.playback_word = W(warp + 78);
             // CSA_0113
             Expect(a.csa_0113,
                    "33fc ???? 00ff 1204 33fc ???? 00ff 5400 33fc ???? 00ff 5402 0239 003f 00ff 5404 0039 00?? 00ff 5404 "

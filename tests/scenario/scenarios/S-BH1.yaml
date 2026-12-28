@@ -1,4 +1,4 @@
-# design §9 S-BH1, as challenge M1 corrects it. Room240 (DEMO_ROOM): slot 1 is a hostile spiked ball,
+# design §9 S-BH1, as challenge M1 corrects it. Room240: slot 1 is a hostile spiked ball,
 # b548 `MoveRelative 42, TurnCCWImmediate, MoveRelative 22, TurnCCWImmediate, Goto 0`, speed index 4
 # → 8, facing SE, starting at c(264,392). Every tick steps 8: SE on frames 0..41 (`cx` 272..600),
 # frame 41 ends the walk (offset 2), frame 42 turns NE and steps −8 in `cy` the same tick, frame 63

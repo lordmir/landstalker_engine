@@ -75,9 +75,16 @@ public:
     virtual void PlaySound(uint8_t sound) = 0;
     // DoTileSwap: the room's swap trigger applied to its map at once; false if it has none
     virtual bool TileSwap(uint8_t trigger) = 0;
-    // AddStatusEffect of the bit (g_PlayerStatus' STATUS_*: combat/Status.h), its sound the world's;
-    // false if the world runs no status effects
-    virtual bool Inflict(uint8_t bit) { (void)bit; return false; }
+    // AddStatusEffect of the bit (g_PlayerStatus' STATUS_*: combat/Status.h), its sound (its trap #0;
+    // none when the ring worn wards the ailment off) left in sound for the runner to play through
+    // PlaySound, so that a world forwarding to another (the menu's) plays it as its own; false if the
+    // world runs no status effects
+    virtual bool Inflict(uint8_t bit, std::optional<uint8_t>& sound)
+    {
+        (void)bit;
+        (void)sound;
+        return false;
+    }
 };
 
 enum class UseResult : uint8_t

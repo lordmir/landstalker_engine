@@ -8,6 +8,7 @@
 #include "Graphics.h"
 #include "Palette.h"
 #include "Texture.h"
+#include "VisualEffect.h"
 #include "dialogue/TextPrinter.h"
 
 #include <SDL3/SDL_scancode.h>
@@ -40,7 +41,6 @@ public:
     ~DialogueBox() override;
 
     // Script actions, run in the order queued
-    void SwitchSpeaker(uint16_t character);           // Action 6: new speaker, box cleared
     // The speaker as PlayerTalk sets them: g_SpeakerCharId (the first item, which the speaker name
     // code pops) and g_TalkSoundEffect (GetSpeakerSfx's, from the room's sprite), the box as it is
     void SetSpeaker(uint16_t character, uint8_t sfx);
@@ -52,7 +52,6 @@ public:
     // The box cleared, the cursor home, and shown if it wasn't (the engine's reopen: see
     // TextPrinter::ReopenTextbox; the game's OpenTextbox is the printer's)
     void OpenTextbox();
-    void Sleep(unsigned int frames);
 
     // No script actions queued and nothing being printed
     bool IsIdle() const;
@@ -87,6 +86,12 @@ public:
     // no box is drawn, or in a menu's layout.
     std::optional<float> GetSpriteMaskTop(int screen_height) const;
 
+    // Show the box in the status bar's colours as an effect and a fade have them (StatusBarColours,
+    // as the HUD's: Hud::ShowEffect): the in-game box is the window plane's, in palette line 3, its
+    // frame, its text and its prompts' arrows alike, so a fade of all 64 colours (the inn's
+    // FadeToBlack, the box still up) fades all of it
+    void ShowEffect(const VisualEffect& effect, int level = 0);
+
     void OnTick(unsigned int total_ticks) override;
     void Draw(SDL_Renderer* renderer) override;
 
@@ -97,7 +102,6 @@ private:
                                               const char* name, const Palette& palette);
 
     std::shared_ptr<Graphics> graphics;
-    std::shared_ptr<const AssetSource> assets;
     std::shared_ptr<Texture> ui_tiles;
     std::shared_ptr<Palette> palette;
     std::unique_ptr<dialogue::TextPrinter> printer;
@@ -111,6 +115,8 @@ private:
     bool self_ticking = true;
 
     SDL_Texture* buffer_texture = nullptr;
+    std::vector<SDL_Color> shown_colours; // ShowEffect's (none: the palette's own)
+    bool recoloured = false;              // The text's colours changed since the buffer was last drawn
 
     std::vector<SDL_Scancode> advance_keys{SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE};
     std::function<bool()> advance_input;

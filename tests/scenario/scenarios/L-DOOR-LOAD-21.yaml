@@ -1,0 +1,17 @@
+# CheckLockedDoorSpriteFlags (roomspriteflags.asm:170-195, in CheckFlags after the multiple hides
+# and before the permanent switches): Room 21's first LockedDoorSpriteFlags entry is flag $033, the
+# door entity 11. With the flag set (the Key opened it: UnlockDoor), $FFFF over the door's X:Y ends
+# the list there: entities 0-10 stay, the door is gone. The player stands on the Key's cell (30,39),
+# floor $27, SubY 4 (outside the door's walk-out zone). Both sides (the model's tables_end is the
+# engine's; check_flags_oracle_test checks the pass against each ROM's own CheckFlags).
+id: L-DOOR-LOAD-21
+name: "Room 21 entered with its door's flag set: the list ends at the door (slot 11)"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+flags: [0x033]
+player: {x: 488, y: 628, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 3, equals: 11}

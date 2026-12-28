@@ -4,6 +4,12 @@
 // - the printer's frame counts: LoadTextboxGraphics 3, OpenTextbox 2, ClearTextbox 2 (0 with the box
 //   down), one more each with block copies pending where the release's ClearTextboxTiles waits for
 //   them (US, EUR, DE, FR: never JP, BETA), a glyph a frame, a wait its frames;
+// - the pieces a cutscene and the engine ask of it: SetUpTextbox 3 and SetUpTextDisplay 2 (each one
+//   more with the block copies), neither touching the up bit; the number written at once;
+//   ResetTextboxState (the bit at once); Abort (idle, hidden and down at once, the variables kept);
+//   LastPad (the frames that read the pad only: the input waits, the skippable pauses, the prompt's
+//   polls) and ForgetPad;
+// - the text format's control codes in braces (TextFromCodes): liblandstalker's names, in order;
 // - the Yes/No prompt: no answer on its first frame, fresh presses only, B (first) answers No
 //   silently, A or C where the arrow is with the confirm sound, Left and Right silent, moving the
 //   arrow and restarting its blink (16 frames on, 16 off); its layout per release (DE's No, JP's Y);
@@ -27,6 +33,8 @@
 #include "NewGame.h"
 #include "TextEncoding.h"
 #include "state/GameRules.h"
+
+#include <landstalker/text/Charset.h>
 
 #include <cstdio>
 #include <functional>
@@ -148,6 +156,218 @@ void CheckPrinterFrames(const Release& r)
             CHECK(!p->Busy());
         }
     }
+}
+
+// The pieces a cutscene and the engine ask of the box (the cutscene dialogue design §3.4):
+// SetUpTextbox/SetUpTextDisplay without the up bit, the number written at once, ResetTextboxState,
+// Abort, LastPad/ForgetPad
+void CheckPrinterPieces(const Release& r)
+{
+    current = r.name + " printer pieces";
+    const bool waits = r.name != "JP" && r.name != "BETA";
+    const auto blank = [](const TextPrinter& p) {
+        for (const uint8_t c : p.GetBuffer())
+        {
+            if (c != TextPrinter::BACKGROUND_COLOUR) return false;
+        }
+        return true;
+    };
+    for (const bool pending : {false, true})
+    {
+        const int extra = pending && waits ? 1 : 0;
+        const auto make = [&]
+        {
+            auto p = std::make_unique<TextPrinter>(r.assets, r.font);
+            if (pending)
+            {
+                p->SetBlockCopiesPending([] { return true; });
+            }
+            return p;
+        };
+        {
+            // SetUpTextbox (CSA_0058): RefreshAndClearTextbox's flush, SetTextboxHInt's vblank (the
+            // box shows from the frame after it), the tilemap's flush; the up bit left clear
+            auto p = make();
+            p->SetUpTextbox();
+            std::vector<bool> visible;
+            while (p->Step({}))
+            {
+                visible.push_back(p->BoxVisible());
+            }
+            CHECK_EQ(static_cast<int>(visible.size()), 3 + extra);
+            CHECK(visible.size() == static_cast<std::size_t>(3 + extra) && !visible[0] && visible[1 + extra] == false && visible.back());
+            CHECK(p->BoxVisible() && !p->BoxUp() && !p->Busy());
+            // So a DisplayText then brings the box up again (LoadTextboxGraphics tests the bit)
+            p->DisplayText(Digits("12"));
+            CHECK_EQ(Run(*p), 3 + extra + 2);
+            CHECK(p->BoxVisible() && p->BoxUp());
+            // With the box up: emptied, the cursor home, still up
+            p->SetUpTextbox();
+            CHECK_EQ(Run(*p), 3 + extra);
+            CHECK(p->BoxVisible() && p->BoxUp() && p->GetCursorX() == 1 && blank(*p));
+            // SetUpTextDisplay (CSA_0059): hidden, the up bit kept
+            p->DisplayText(Digits("3"));
+            CHECK_EQ(Run(*p), 1);
+            p->SetUpTextDisplay();
+            CHECK_EQ(Run(*p), 2 + extra);
+            CHECK(!p->BoxVisible() && p->BoxUp() && blank(*p));
+            // ClearTextbox still finds the bit set: SetUpTextDisplay's frames again, the bit cleared
+            p->ClearTextbox();
+            CHECK_EQ(Run(*p), 2 + extra);
+            CHECK(!p->BoxVisible() && !p->BoxUp());
+            // SetUpTextDisplay doesn't test the bit: the same frames with the box down
+            p->SetUpTextDisplay();
+            CHECK_EQ(Run(*p), 2 + extra);
+            CHECK(!p->BoxVisible() && !p->BoxUp());
+        }
+        {
+            // The number written at once (not queued: the printer stays idle); a queued SetNumber
+            // still to run overrides it
+            auto p = make();
+            p->SetNumberNow(1234);
+            CHECK_EQ(p->GetNumber(), 1234u);
+            CHECK(!p->Busy());
+            p->SetNumber(55);
+            p->SetNumberNow(66);
+            CHECK_EQ(p->GetNumber(), 66u);
+            CHECK(p->Busy());
+            CHECK_EQ(Run(*p), 0);
+            CHECK_EQ(p->GetNumber(), 55u);
+        }
+        {
+            // ResetTextboxState: clr.b g_TextboxState, the up bit at once; what shows is unchanged
+            auto p = make();
+            p->DisplayText(Digits("1"));
+            Run(*p);
+            CHECK(p->BoxUp() && p->BoxVisible());
+            p->ResetTextboxState();
+            CHECK(!p->BoxUp() && p->BoxVisible() && !p->Busy());
+            CHECK_EQ(Run(*p), 0);
+        }
+        {
+            // Abort mid-string: idle at once, the box hidden and down, nothing more printed, the
+            // text variables kept; the next text brings a fresh box up
+            auto p = make();
+            p->SetTextItem(1, 0x22);
+            p->SetNumber(77);
+            p->DisplayText(Digits("12345678"));
+            p->Wait(30);
+            p->DisplayText(Digits("9"));
+            CHECK_EQ(Run(*p, {}, 3 + extra + 3), 3 + extra + 3);
+            CHECK(p->Busy() && p->BoxVisible() && !blank(*p));
+            p->Abort();
+            CHECK(!p->Busy() && !p->BoxVisible() && !p->BoxUp() && !p->ContinueArrowVisible());
+            CHECK(blank(*p) && p->GetCursorX() == 1 && p->GetCursorY() == 1);
+            CHECK_EQ(Run(*p), 0);
+            CHECK_EQ(p->GetTextItem(1), 0x22);
+            CHECK_EQ(p->GetNumber(), 77u);
+            p->DisplayText(Digits("12"));
+            CHECK_EQ(Run(*p), 3 + extra + 2);
+            // Mid-prompt: no answer, no cursor
+            p->YesNo();
+            CHECK_EQ(Run(*p, {}, 4), 4); // Its strings' copies, its first vblank, a poll
+            CHECK(p->InYesNo() && p->GetYesNoCursor());
+            p->Abort();
+            CHECK(!p->InYesNo() && !p->GetYesNoCursor() && !p->TakeAnswer() && !p->Busy());
+        }
+    }
+    {
+        // LastPad: the pad of the last frame that read it (UpdateControllerInputs), none before
+        // any or since ForgetPad; the glyphs', the waits' and the box's frames don't read it
+        TextPrinter p(r.assets, r.font);
+        CHECK(!p.LastPad());
+        TextPad a_up{};
+        a_up.a = true;
+        a_up.up = true;
+        TextPad left{};
+        left.left = true;
+        TextPad b_down{};
+        b_down.b = true;
+        b_down.down = true;
+        p.DisplayText(Digits("12"));
+        p.Wait(4);
+        CHECK_EQ(Run(p, [&](int) { return a_up; }), 3 + 2 + 4);
+        CHECK(!p.LastPad());
+        // An input wait: released (read), then pressed (read); its first frame reads nothing
+        GameText wait = Digits("3");
+        wait.push_back(TextChar::Ctrl(TextChar::Control::WAIT_FOR_INPUT));
+        const auto fresh_box = [&] { p.OpenTextbox(); Run(p); }; // The cursor home: no new line, no scroll
+        fresh_box();
+        p.DisplayText(wait);
+        std::vector<std::optional<TextPad>> seen;
+        int n = 0;
+        while (n < 40 && p.Step(n < 2 ? TextPad{} : n < 5 ? left : a_up))
+        {
+            seen.push_back(p.LastPad());
+            ++n;
+        }
+        // The glyph (frame 0), the wait's first vblank (1), released polls (2-4), A on 5 ends it
+        CHECK_EQ(n, 5);
+        CHECK(seen.size() == 5 && !seen[0] && !seen[1] && seen[2] == std::optional<TextPad>(left) && seen[4] == std::optional<TextPad>(left));
+        CHECK(p.LastPad() == std::optional<TextPad>(a_up));
+        // Glyphs after it leave it
+        fresh_box();
+        p.DisplayText(Digits("45"));
+        CHECK_EQ(Run(p, [&](int) { return left; }), 2);
+        CHECK(p.LastPad() == std::optional<TextPad>(a_up));
+        p.ForgetPad();
+        CHECK(!p.LastPad());
+        // A pause A, B or C cuts short reads every frame
+        fresh_box();
+        p.DisplayText(GameText{TextChar::Ctrl(TextChar::Control::PAUSE_1S_SKIPPABLE)});
+        CHECK_EQ(Run(p, [&](int k) { return k < 3 ? left : b_down; }), 3);
+        CHECK(p.LastPad() == std::optional<TextPad>(b_down));
+        // The unskippable one reads nothing
+        p.ForgetPad();
+        fresh_box();
+        p.DisplayText(GameText{TextChar::Ctrl(TextChar::Control::PAUSE_1S_NO_SKIP)});
+        CHECK_EQ(Run(p, [&](int) { return left; }), 60);
+        CHECK(!p.LastPad());
+        // The prompt's polls (its strings' copies and its first vblank read nothing): let go on
+        // frame 3, B on frame 4 answers No
+        fresh_box();
+        p.YesNo();
+        CHECK_EQ(Run(p, [&](int k) { return k < 3 ? left : k == 3 ? TextPad{} : b_down; }), 4);
+        CHECK(p.TakeAnswer() == std::optional<bool>(false));
+        CHECK(p.LastPad() == std::optional<TextPad>(b_down));
+        // SetAdvanceInput's A advances the text but isn't the pad: LastPad is the pad given
+        p.ForgetPad();
+        fresh_box();
+        p.SetAdvanceInput([k = 0]() mutable { return (k++ % 2) == 1; });
+        p.DisplayText(wait);
+        CHECK_EQ(Run(p, [&](int) { return left; }), 3);
+        CHECK(!p.Busy() && p.LastPad() == std::optional<TextPad>(left));
+    }
+}
+
+// The text format's control codes in braces (TextFromCodes: the engine's own texts and a Lua say):
+// every Control by liblandstalker's name, in its order (the release's string marker + its offset);
+// a brace naming no code printed as it is; a line feed a new line
+void CheckControlCodes()
+{
+    current = "control codes";
+    const auto charsets = Landstalker::Charset::GetDefaultCharsets(Landstalker::RomOffsets::Region::US);
+    for (int k = 0; k < static_cast<int>(TextChar::Control::COUNT); ++k)
+    {
+        const auto code = static_cast<TextChar::Control>(k);
+        const std::string name(ControlName(code));
+        const auto found = charsets.control_chars.find(name);
+        CHECK_MSG(found != charsets.control_chars.end() && found->second == std::to_wstring(charsets.eos_marker + k),
+                  "control " + std::to_string(k) + " " + name + " isn't liblandstalker's");
+        CHECK(TextFromCodes("{" + name + "}") == GameText{TextChar::Ctrl(code)});
+    }
+    CHECK(ControlName(TextChar::Control::COUNT).empty());
+    GameText expected = TextFromUtf8("Hi ");
+    expected.push_back(TextChar::Ctrl(TextChar::Control::INSERT_SPEAKER_NAME));
+    expected.push_back(TextChar::Ctrl(TextChar::Control::NEWLINE));
+    const GameText rest = TextFromUtf8("{x} {NEWLINE");
+    expected.insert(expected.end(), rest.begin(), rest.end());
+    expected.push_back(TextChar::Ctrl(TextChar::Control::NEWLINE));
+    expected.push_back(TextChar::Ctrl(TextChar::Control::PAUSE_1_5S_SKIPPABLE));
+    expected.push_back(TextChar::Char(U'{'));
+    expected.push_back(TextChar::Ctrl(TextChar::Control::WAIT_FOR_INPUT));
+    CHECK(TextFromCodes("Hi {INSERT_SPEAKER_NAME}{NEWLINE}{x} {NEWLINE\n{PAUSE_1_5S_SKIPPABLE}{{WAIT_FOR_INPUT}") == expected);
+    CHECK(TextFromCodes("").empty());
 }
 
 struct Prompt
@@ -979,9 +1199,11 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "usage: %s REL=ARCHIVE...\n", argv[0]);
         return 2;
     }
+    CheckControlCodes();
     for (const Release& r : releases)
     {
         CheckPrinterFrames(r);
+        CheckPrinterPieces(r);
         CheckPrompt(r);
         CheckSpeakerName(r);
         CheckRunnerSemantics(r);

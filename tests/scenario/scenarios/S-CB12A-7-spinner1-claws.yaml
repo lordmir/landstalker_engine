@@ -10,6 +10,9 @@
 # $42 and SND $61), to $14 (frame 52), chasing again; on 76 it lunges ($21: behaviour 26, still
 # invincible). Every frame's slots, poses, hits and sounds must agree with the model; the same in
 # every release.
+# Drawn (watch: drawn, the engine's alone): its pose 1/4 (frames 1-8) is past animation 1's four
+# frames: LoadSpriteFrame reads on into animation 2's list, Frame07 (the sheet's frame 7), not a
+# stand-in.
 id: S-CB12A-7-spinner1-claws
 name: Spinner 1 chases, claws in place and lunges (its intro skipped)
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -26,6 +29,7 @@ health: 0x6300
 frames: 90
 input:
   - {frames: 90, buttons: []}
+watch: {drawn: [3]}
 expect:
   - {field: frames, equals: 90}
   - {field: slot3.ai_state, from: 0, to: 31, equals: 16}
@@ -46,3 +50,5 @@ expect:
   - {field: slot3.script, from: 75, values: [384, 26]}
   - {field: slot3.combat, from: 77, equals: 1}
   - {field: slot2.param, from: 0, to: 89, equals: 125}
+  - {field: drawn.3.frame, from: 1, to: 8, equals: 7}
+  - {field: drawn.3.posed, from: 0, to: 89, equals: 1}

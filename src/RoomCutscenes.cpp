@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <format>
+#include <optional>
 #include <string_view>
 
 namespace Cs = Landstalker::Cutscenes;
@@ -89,6 +91,7 @@ struct RoomSession::Cutscene
     // The colours: a fade's steps (from a level, a step each step_frames, steps of them, up or down:
     // RoomSession::GetDarkness' levels), from frame start; and _fadeSteps' count since InitFadeToBlackParams
     int shade_from = 0, shade_dir = 0, shade_steps = 0, shade_step_frames = 1, shade_start = 0;
+    bool shade_whole = false;     // The fade is of all 64 colours (RoomSession::IsWholePaletteFade)
     int blank_at = -1;            // FadeOutToDarkness blanks the screen after this frame
     int unblank_at = -1;          // FadeInFromDarkness unblanks it as this frame starts
     int darken_count = 0;
@@ -251,9 +254,10 @@ private:
             session->music_clock->Command(sound);
         }
     }
-    void Shade(int from, int dir, int steps, int step_frames)
+    void Shade(int from, int dir, int steps, int step_frames, bool whole = false)
     {
         Cutscene& c = *session->cutscene;
+        c.shade_whole = whole;
         c.shade_from = from;
         c.shade_dir = dir;
         c.shade_steps = steps;
@@ -1026,14 +1030,14 @@ cutscene::EventResult RoomSession::CutsceneWorld::Event(std::string_view event, 
         if (out && Is(*out, "white"))
         {
             // FadeToWhite: 7 steps brighter, Sleep(4) after each
-            Shade(0, -1, 7, 5);
+            Shade(0, -1, 7, 5, true);
             return {35};
         }
         if (out && Is(*out, "black"))
         {
             // FadeToBlack: InitFadeToBlackParams, 7 steps darker, Sleep(1) after each
             c.darken_count = 7;
-            Shade(0, 1, 7, 2);
+            Shade(0, 1, 7, 2, true);
             return {14};
         }
         if (out)
@@ -1047,7 +1051,7 @@ cutscene::EventResult RoomSession::CutsceneWorld::Event(std::string_view event, 
         if (in && Is(*in, "white"))
         {
             // FadeFromWhite: from 6 steps brighter to the room's own, Sleep(4) after each
-            Shade(-7, 1, 7, 5);
+            Shade(-7, 1, 7, 5, true);
             return {35};
         }
         // FadeInFromDarkness: the screen shown again, then from 6 steps darker to the room's own
@@ -2054,6 +2058,7 @@ void RoomSession::StartCutscene(std::size_t index)
     cutscene->room_name = RoomName();
     cutscene->current_room = room_index;
     cutscene->shade_from = darkness;
+    cutscene->shade_whole = whole_palette_fade;
     events.cutscene_started = id;
     if (const auto& log = entities.GetData().log)
     {
@@ -2110,6 +2115,7 @@ bool RoomSession::StartCollapseCutscene(uint16_t id)
     cutscene->room_name = RoomName();
     cutscene->current_room = room_index;
     cutscene->shade_from = darkness;
+    cutscene->shade_whole = whole_palette_fade;
     events.cutscene_started = id;
     if (log)
     {
@@ -2139,7 +2145,7 @@ void RoomSession::StepCutscene()
 void RoomSession::CutsceneColours()
 {
     Cutscene& c = *cutscene;
-    darkness = c.Shade();
+    SetDarkness(c.Shade(), c.shade_whole);
     if (c.blank_at >= 0 && c.frame >= c.blank_at)
     {
         blank_after_frame = true;
@@ -2405,6 +2411,7 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
             cutscene->room_name = RoomName();
             cutscene->current_room = room_index;
             cutscene->shade_from = darkness;
+            cutscene->shade_whole = whole_palette_fade;
             events.cutscene_started = id;
             if (const auto& log = entities.GetData().log)
             {
@@ -2483,6 +2490,64 @@ void RoomSession::TakeFridayPose()
         pose.pose.animation = static_cast<std::size_t>(load.count / 4);
         pose.pose.frame = static_cast<std::size_t>(load.frame / 4);
         friday_pose = pose;
+    }
+}
+
+namespace
+{
+    // A VDP command of Friday's animation as a write to CRAM line 0: its entry, or none for another
+    // command or line. A CRAM write command is CD 000011 (bits 31-30 and 7-4), its byte address in
+    // bits 29-16 (CRAM's 128 bytes wrap); the engine shows line 0 alone (colour 0 the backdrop, 15
+    // the room's black).
+    std::optional<std::size_t> FridayCramEntry(uint32_t command)
+    {
+        constexpr uint32_t CRAM_WRITE_MASK = 0xC00000F0u;
+        constexpr uint32_t CRAM_WRITE = 0xC0000000u;
+        const uint32_t entry = ((command >> 16) & 0x7Fu) / 2u;
+        if ((command & CRAM_WRITE_MASK) != CRAM_WRITE || entry >= 16)
+        {
+            return std::nullopt;
+        }
+        return entry;
+    }
+}
+
+void RoomSession::ApplyFridayCram()
+{
+    // The spell's _flashWrite (fridayanimation.asm): its VDP commands write CRAM alone (g_Pal0Active
+    // untouched, so RestorePalette0 doesn't see them), shown until the line's next upload (a fade's,
+    // the poison's flash, RestorePalette0's), as Gola's: WriteCram. Another line's write said once.
+    for (const friday::CramWrite& write : friday_frame.cram)
+    {
+        const std::optional<std::size_t> entry = FridayCramEntry(write.command);
+        if (!entry)
+        {
+            behaviours.LogOnce(std::format("Friday's animation writes VDP command ${:08X}: the engine shows only CRAM line 0's writes",
+                                           write.command),
+                               std::format("friday cram {:08X}", write.command));
+            continue;
+        }
+        const uint16_t was = palettes.WriteCram(*entry, write.colour);
+        events.palette_changed = events.palette_changed || was != write.colour;
+    }
+}
+
+void RoomSession::LookAheadFriday()
+{
+    friday_next_cram.clear();
+    if (!state || !friday_rules)
+    {
+        return;
+    }
+    // Her state as the next frame's step finds it (her states only change in her own steps while
+    // her spell runs: its callers wait for its end), so a copy, stepped
+    friday::State next = state->transient.friday;
+    for (const friday::CramWrite& write : friday::Step(next, *friday_rules, {blanked, window}).cram)
+    {
+        if (const std::optional<std::size_t> entry = FridayCramEntry(write.command))
+        {
+            friday_next_cram.emplace_back(*entry, write.colour);
+        }
     }
 }
 

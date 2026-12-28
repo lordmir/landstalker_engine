@@ -4,13 +4,15 @@
 // it is drawn from (or with one of its palettes the wrong size), or with gear on its Equip screen
 // that has no colours for the player, the error naming the file. The use message's layout in the
 // menu's textbox (DialogueBox's menu layout) against the game's, and that it draws no frame of its
-// own, and (M0) the in-game box's sprite mask. Run from build/ (for the engine's fonts in assets/), with SDL_VIDEO_DRIVER=dummy for no
+// own, (M0) the in-game box's sprite mask, and the in-game box faded whole under a fade of all 64
+// colours, its text too (CheckTextboxFade). Run from build/ (for the engine's fonts in assets/), with SDL_VIDEO_DRIVER=dummy for no
 // window on screen:
 //
 //   equipment_test ROM_OR_ARCHIVE
 #include "ArchiveOverlay.h"
 #include "DefaultAssets.h"
 #include "DialogueBox.h"
+#include "Hud.h"
 #include "InventoryMenu.h"
 #include "Palette.h"
 #include "SoundIds.h"
@@ -191,6 +193,77 @@ static void CheckMessageLayout(std::shared_ptr<const AssetSource> assets)
     CHECK_MSG(game_frame > 0 && game_text > 0, "the in-game box draws its frame");
     CHECK_MSG(menu_frame == 0, "the menus' box draws nothing outside its text area: " + std::to_string(menu_frame) + " pixels");
     CHECK_MSG(menu_text == in_menu.columns * 8 * in_menu.lines * 16 * SCALE * SCALE, "the menus' text area drawn whole");
+}
+
+// The in-game textbox under a fade of all 64 colours (FadeToBlack's: the inn's, the box still up,
+// HandleInnStay_2): the box is the window plane's, its frame and its text in palette line 3
+// (LoadTextboxTilemap's $6000), its arrows sprites, so every pixel of it fades. main.cpp gives the
+// status bar's colours to the HUD (whose tiles the frame is drawn from) and to the box alike
+// (session_sprites::ApplyColourState); here so too: each pixel drawn at a level is its colour at
+// level 0 that many steps darker (DarkenColour), black at 7, and as it was once the fade is over.
+static void CheckTextboxFade(std::shared_ptr<const AssetSource> assets)
+{
+    const MenuParts parts(*assets);
+    Hud hud(parts.tiles, parts.palette);
+    auto box = std::make_unique<DialogueBox>(parts.graphics, assets, parts.main_font, parts.tiles, parts.palette, 0.0f, 0.0f,
+                                             static_cast<float>(SCALE), DialogueBox::Layout::DIALOGUE);
+    box->SetAdvanceKeys({});
+    GameText text;
+    for (const char32_t ch : std::u32string(U"Rest well"))
+    {
+        text.push_back(TextChar::Char(ch));
+    }
+    text.push_back(TextChar::Ctrl(TextChar::Control::CONTINUE_PROMPT));
+    box->DisplayText(text);
+    // Printed, and the continue prompt's arrow (a sprite, in the same colours) blinking on
+    int ticks = 0;
+    for (; ticks < 300 && !(box->GetPrinter().ContinueArrowVisible() && ticks >= 100); ++ticks) box->OnTick(0);
+    CHECK_MSG(box->GetPrinter().ContinueArrowVisible(), "the continue prompt's arrow shows");
+    const auto shot = [&](int level)
+    {
+        hud.ShowEffect({}, level);
+        box->ShowEffect({}, level);
+        return Draw(*parts.graphics, [&](SDL_Renderer* renderer) { box->Draw(renderer); });
+    };
+    const auto genesis = [](uint32_t pixel)
+    {
+        return Palette::SdlColourToGenesis(SDL_Color{static_cast<uint8_t>(pixel), static_cast<uint8_t>(pixel >> 8),
+                                                     static_cast<uint8_t>(pixel >> 16), 255});
+    };
+    const Snapshot lit = shot(0);
+    if (lit.pixels.empty()) return;
+    const auto area = box->GetTextArea();
+    for (const int level : {3, 7})
+    {
+        const Snapshot faded = shot(level);
+        if (faded.pixels.size() != lit.pixels.size()) return;
+        int drawn = 0, wrong = 0, wrong_text = 0, text_lit = 0;
+        for (int y = 0; y < lit.height; ++y)
+        {
+            for (int x = 0; x < lit.width; ++x)
+            {
+                const uint32_t was = lit.At(x, y);
+                if (was == MAGENTA)
+                {
+                    continue;
+                }
+                ++drawn;
+                const bool in_text = x >= area.x * SCALE && x < (area.x + area.columns * 8) * SCALE &&
+                                     y >= area.y * SCALE && y < (area.y + area.lines * 16) * SCALE;
+                const uint16_t expected = Palette::Shade(genesis(was), level);
+                const bool right = faded.At(x, y) != MAGENTA && genesis(faded.At(x, y)) == expected;
+                wrong += right ? 0 : 1;
+                wrong_text += !right && in_text ? 1 : 0;
+                text_lit += in_text && genesis(was) != 0 ? 1 : 0;
+            }
+        }
+        CHECK_MSG(drawn > 0 && text_lit > 0, "the box and its text drawn");
+        CHECK_MSG(wrong == 0, "a fade of 64 colours, level " + std::to_string(level) + ": the box's every pixel faded (" +
+                                  std::to_string(wrong) + " of " + std::to_string(drawn) + " not, " + std::to_string(wrong_text) +
+                                  " of them in the text area)");
+    }
+    const Snapshot again = shot(0);
+    CHECK_MSG(again.pixels == lit.pixels, "the fade over, the box as it was");
 }
 
 static void Check(std::shared_ptr<const AssetSource> assets)
@@ -430,6 +503,7 @@ int main(int argc, char** argv)
         return 2;
     }
     CheckMessageLayout(OpenAssetSource(argv[1]));
+    CheckTextboxFade(OpenAssetSource(argv[1]));
     Check(OpenAssetSource(argv[1]));
     if (ZipFiles::IsZipFile(argv[1]))
     {

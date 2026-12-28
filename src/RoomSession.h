@@ -121,6 +121,24 @@ public:
     // under the room's top, falling at $10), before the room's sprites. The room left is taken to be
     // as high as this one (an ELEVATOR's rise keeps its height above it).
     void Enter(RoomGraphics room, const EntityPosition& start, const FloorEvent& arrival, EnterMode mode = EnterMode::GAME);
+    // The game proper's start once the intro is over (GameStart.h makes it from the intro's end):
+    // CSA_0113's LoadRoom_0 of the room, with the game's bookkeeping (EnterMode::GAME), the player
+    // arriving as its mode 0 has them: at position (its cell, sub-position and facing; the Z the
+    // intro's end set), as high above the floor under them as that Z was above left_floor, the
+    // Player_FloorHeight the room left gave them (SetPlayerArrivalZ's _zKeepDelta). The controller
+    // playback word the intro left, if any, held through the load (LoadRoom_0 doesn't clear it) for
+    // the room's actions to read. Then StartGame (screeninit.asm): the screen black until
+    // FadeFromBlack lights all 64 colours, the HUD's included, from 6 levels dark, a level every
+    // 2 frames, before the first game frame.
+    struct GameStart
+    {
+        uint16_t room = 0;
+        EntityPosition position;
+        int left_floor = 0;
+        std::optional<uint16_t> playback_word;
+        bool operator==(const GameStart&) const = default;
+    };
+    void StartGame(RoomGraphics room, const GameStart& start);
     // No room
     void Leave();
 
@@ -223,6 +241,13 @@ public:
     // The room's palette line as the screen shows it now (its palette animations'), undarkened:
     // its own colours as it is entered or loaded
     const std::array<uint16_t, 16>& GetPalette() const;
+    // That line as the frame is drawn (the view's: RoomView::SetRoomPalette): GetPalette, then the
+    // CRAM writes Friday's next step will make (her spell's flashes). The game's WaitUntilVBlank runs
+    // UpdateFridayAnimation before it waits (vdpcopy.asm); while her spell runs the game only waits
+    // (FridayWait, the revive's _waitFriday), so each write lands at the top of the field it shows in,
+    // a field before the tiles and the sprite table queued with it (DMAed at that field's VBlank): the
+    // field that shows a frame's state shows the next step's writes.
+    std::array<uint16_t, 16> GetShownPalette() const;
     // The player's palette line (Nigel's, line 2) as a script's flash leaves it, base being the
     // player's own colours: the church cure's CurePaletteEffect (script_visualfx.asm: lines 0 and 2
     // brighter in two ramps of 8 steps, then back down to the saved palette). None while no flash
@@ -235,6 +260,14 @@ public:
     // How dark the room should be shown (see RoomView::SetColourState): 0 but in a fade; below 0,
     // how much whiter (a cutscene's white fades)
     int GetDarkness() const;
+    // Whether the fade (GetDarkness, not 0) is of all 64 colours, as FadeToBlack, FadeFromBlack,
+    // FadeToWhite and FadeFromWhite darken or brighten them (palette.asm: d5 63), palette line 3's
+    // 10-15 (the status bar's, the HUD's) included; else of the first 58 (FadeOutToDarkness,
+    // FadeInFromDarkness, _fadeSteps: d5 $39), which leave those as they are
+    bool IsWholePaletteFade() const { return darkness != 0 && whole_palette_fade; }
+    // The fade's level as the HUD shows it (Hud::ShowEffect): GetDarkness under a fade of all 64
+    // colours (IsWholePaletteFade), else 0
+    int GetStatusBarDarkness() const { return IsWholePaletteFade() ? darkness : 0; }
     // The visual effect showing (a warp's, or one PlayEffect started), if Active: what it does to
     // the colours, and what it draws
     const VisualEffect& GetTransition() const { return transition; }
@@ -337,6 +370,8 @@ public:
     {
         // Its index in GetEntities().GetEntities(), or none for the player
         std::optional<std::size_t> entity;
+        // The pose whose frame it shows: its own, but for an entity that shares its tiles with
+        // others (RoomEntities::GetShownPose: the frame loaded into them last)
         SpritePose pose;
         SpritePaletteRef palette;
         PixelPosition anchor; // In the room's layer image pixels (GetEntityAnchor)
@@ -674,6 +709,9 @@ private:
             // but for the planes' nudge, Friday and the music; then the entities after it, in the
             // tick it's over in
             SHAKE,
+            // StartGame's FadeFromBlack (StartGame): all 64 colours from 6 levels dark to the room's,
+            // a level every FadeToBlack step's frames; no game code runs, Friday does
+            START_FADE,
         };
         Kind kind;
         int frames;
@@ -695,8 +733,9 @@ private:
     // with its original (FloorEvent::original, and the state's original_room), for the floors the
     // game does it for. As the change starts, before it is published (Events::room_change).
     void ResolveStoryRoom(FloorEvent& event);
-    // Enter's: arrival null for the player standing at start
-    void EnterAt(RoomGraphics new_room, const EntityPosition& start, const FloorEvent* arrival, EnterMode mode);
+    // Enter's: arrival null for the player standing at start; game_start for StartGame's
+    void EnterAt(RoomGraphics new_room, const EntityPosition& start, const FloorEvent* arrival, EnterMode mode,
+                 const GameStart* game_start = nullptr);
     // The room just loaded sounds the Life Stock's alarm (RoomEntities::LifeStockAlarms, the spawn
     // rules' beeps): its beeps to come, and the music held back for them. False if it doesn't.
     bool StartLifeStockAlarm();
@@ -944,6 +983,14 @@ private:
     bool start_pressed = false; // Pressed on this tick, not the last
     bool start_held_before = false; // start_held before this tick's ReadButtons (PALETTE0 keeps it)
     int darkness = 0;
+    bool whole_palette_fade = false; // See IsWholePaletteFade
+    // The fade's level now (GetDarkness), and whether it is of all 64 colours (FadeToBlack's,
+    // FadeFromBlack's and the white fades') or the room fades' 58 (FadeOutToDarkness')
+    void SetDarkness(int level, bool whole = false)
+    {
+        darkness = level;
+        whole_palette_fade = whole;
+    }
     int load_frames = LOAD_FRAMES;
     // The Life Stock's beeps still to sound in the load (or alarm) step, their sound, and the music
     // it holds back until they have
@@ -962,7 +1009,7 @@ private:
         bool LifeStockNearby(uint8_t item, int slots) const override;
         void PlaySound(uint8_t sound) override;
         bool TileSwap(uint8_t trigger) override;
-        bool Inflict(uint8_t bit) override;
+        bool Inflict(uint8_t bit, std::optional<uint8_t>& sound) override;
         bool AnyHostileEnemies() const override;
 
     private:
@@ -1049,6 +1096,8 @@ private:
     bool player_drawn = false;
     bool logged_status = false;
     friday::Frame friday_frame;
+    // Her next step's CRAM writes to line 0 (LookAheadFriday): entry and colour
+    std::vector<std::pair<std::size_t, uint16_t>> friday_next_cram;
     bool blanked = false;
     bool blank_after_frame = false;
     bool window = false;
@@ -1130,6 +1179,12 @@ private:
     void OnEntitiesStopped(std::size_t stopped);
     // Friday's tiles as the frame's step loaded them (friday_frame: GetFridayPose)
     void TakeFridayPose();
+    // Friday's CRAM writes as the frame's step made them (friday_frame: the spell's flashes), to the
+    // room's line as the screen shows it (GetPalette)
+    void ApplyFridayCram();
+    // Those her next step will make, on a copy of her state, gated by the screen as this frame left
+    // it (friday_next_cram: GetShownPalette)
+    void LookAheadFriday();
 };
 
 #endif // _ROOM_SESSION_H_

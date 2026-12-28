@@ -218,6 +218,7 @@ namespace
                 const SpriteBody& body = bodies[k + 1];
                 records[k].type = room.entities[k].type;
                 records[k].script = loaded[k];
+                records[k].init_script = loaded[k];
                 records[k].init = EntityBehaviours::Entity::Spawn{body.cell_x, body.cell_y, 8, 8, body.facing, body.size, body.height,
                                                                   body.graphic, body.interact, body.box.z, body.combat_flags};
             }

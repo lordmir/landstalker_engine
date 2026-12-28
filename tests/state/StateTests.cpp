@@ -15,6 +15,7 @@
 //   T11 InitialiseSprites' item hides
 //   T14 UpdatePlayerDefence; _reequipSlot's sword charge
 //   T15 DumpState
+//   T16 The locked doors' tables: FindNextRoomFlagMatch, CheckUnlockDoor, UnlockDoorTileSwap's scan
 //   and NewGame + ApplyIntroEnd with the brief's values, and the debug keys' helpers.
 
 #include "../collision/Check.h"
@@ -846,6 +847,10 @@ namespace
         rules.intro_end.consume_item = 29;
         rules.intro_end.location = {148, {0x20, 0x26, 8, 8, 0x90, Facing::SOUTH_WEST}};
         rules.intro_end.flags_cleared = {0x13B};
+        // CSA_0112's g_OriginalRoom and Friday (FRIDAY_PERCH)
+        rules.intro_end.original_room = 143;
+        rules.intro_end.friday_current = 0x21;
+        rules.intro_end.friday_next = 0x21;
         return rules;
     }
 
@@ -870,6 +875,8 @@ namespace
         CHECK_EQ(state.inventory.Quantity(29), 0);
         CHECK(state.location == rules.intro_end.location);
         CHECK(state.chests == FlagSet(512) && state.rooms_visited == FlagSet(800));
+        CHECK_EQ(state.original_room, 143);
+        CHECK(state.transient.friday.current == 0x21 && state.transient.friday.next == 0x21);
         // A flag byte after the flags set wins, as the game's move.b after its SetFlag
         NewGameRules overlap = rules;
         overlap.flag_bytes = {{0x27, 0x01}};
@@ -931,6 +938,13 @@ namespace
         // The room actions' flags first (CheckFlags runs them before its tables), each once
         CHECK((StateDebug::FlagsRoomReads(state, room, music, 0x01, {485}, {0x127, 0x101, 0x800, 0x127}) ==
                std::vector<uint16_t>{0x127, 0x101, 0x100, 0x102, 352, 0x13B, 313, 65, 280, 281, 485}));
+        // The cleared room's and the locked door's tables (each its first entry alone), then every
+        // permanent switch's, after the one-time events (CheckFlags' order)
+        room.entity_flags.multiple_entity_hides = {{0x03D, 4}, {0x1F0, 2}};
+        room.entity_flags.locked_doors = {{0x033, 11}, {0x1F1, 3}};
+        room.entity_flags.permanent_switches = {{0x190, 2}, {0x191, 5}};
+        CHECK((StateDebug::FlagsRoomReads(state, room, music, 0x01) ==
+               std::vector<uint16_t>{0x100, 0x101, 0x102, 0x03D, 0x033, 0x190, 0x191, 352, 0x13B, 313, 65, 295, 280, 281}));
     }
 
     // T15
@@ -994,6 +1008,165 @@ namespace
         CHECK(plain.find("flags:  # set\nflag_bytes:") != std::string::npos);
         CHECK(plain.find("chests: []\n") != std::string::npos);
     }
+
+    // T16: the engine's tables are the game's bytes as the archive reads them (liblandstalker, then
+    // AssetSource's tileswap_index -> trigger), the current room's entries in order
+    RoomEntityFlags SpriteDoorsOf(const std::vector<asm_model::FlagTableEntry>& table, uint16_t room)
+    {
+        RoomEntityFlags flags;
+        for (const auto& e : table)
+        {
+            if (e.room & 0x8000)
+            {
+                break;
+            }
+            if (e.room == room)
+            {
+                flags.locked_doors.push_back({static_cast<uint16_t>(e.flag_byte * 8 + (e.b3 >> 5)), e.b3 & 0x1F});
+            }
+        }
+        return flags;
+    }
+    RoomTileSwapFlags SwapDoorsOf(const std::vector<asm_model::FlagTableEntry>& table, uint16_t room)
+    {
+        RoomTileSwapFlags flags;
+        for (const auto& e : table)
+        {
+            if (e.room & 0x8000)
+            {
+                break;
+            }
+            if (e.room == room)
+            {
+                RoomTileSwapFlags::Entry entry;
+                if (!(e.flag_byte & 0x80))
+                {
+                    entry.flag = static_cast<uint16_t>(e.flag_byte * 8 + (e.b3 & 7));
+                }
+                const int index = e.b3 >> 3; // liblandstalker's tileswap_index - 1
+                entry.trigger = static_cast<uint8_t>((((index & 0x0F) << 3) - 8) >> 3 & 0x1F);
+                flags.locked_doors.push_back(entry);
+            }
+        }
+        return flags;
+    }
+
+    void LockedDoors()
+    {
+        using asm_model::FlagTableEntry;
+        // LockedDoorSpriteFlags' Room 21 entry ($033, sprite 11), then a second entry for it (never read)
+        const std::vector<FlagTableEntry> sprite_table{{30, 0x06, (6 << 5) | 5}, {21, 0x06, (3 << 5) | 11}, {21, 0x07, (0 << 5) | 2},
+                                                       {0xFFFF, 0, 0}};
+        FlagSet flags(512);
+        const RoomEntityFlags room21 = SpriteDoorsOf(sprite_table, 21);
+        CHECK(GameRules::FirstLockedDoor(room21) && GameRules::FirstLockedDoor(room21)->flag == 0x033 &&
+              GameRules::FirstLockedDoor(room21)->entity == 11);
+        CHECK(GameRules::CheckUnlockDoor(room21, flags));
+        flags.Set(0x038); // the second entry's flag: not read
+        CHECK(GameRules::CheckUnlockDoor(room21, flags));
+        flags.Set(0x033);
+        CHECK(!GameRules::CheckUnlockDoor(room21, flags));
+        flags.Clear(0x038);
+        CHECK(!GameRules::CheckUnlockDoor(room21, flags));
+        CHECK(!GameRules::FirstLockedDoor(SpriteDoorsOf(sprite_table, 22)));
+        CHECK(!GameRules::CheckUnlockDoor(SpriteDoorsOf(sprite_table, 22), flags));
+
+        // PostUseKey's id: the three tile-swap door floors, and bytes outside them
+        CHECK(GameRules::LockedDoorSwapId(0x1A, 0x1A) == 0x08);
+        CHECK(GameRules::LockedDoorSwapId(0x1B, 0x1A) == 0x10);
+        CHECK(GameRules::LockedDoorSwapId(0x1C, 0x1A) == 0x18);
+        CHECK(GameRules::LockedDoorSwapId(0x19, 0x1A) == 0x00);
+        CHECK(GameRules::LockedDoorSwapId(0x00, 0x1A) == 0x38); // (0 - $1A) = $E6, << 3 = $30 (a byte), + 8
+        CHECK(GameRules::LockedDoorSwapId(0x2A, 0x1A) == 0x88); // bit 7: no entry has it
+        CHECK(GameRules::TileSwapFlagId(0) == 0x08 && GameRules::TileSwapFlagId(14) == 0x78 && GameRules::TileSwapFlagId(31) == 0x00);
+        // Room 1's door (trigger 0, flag $034) and Room 638's (trigger 1, $03E): the first matching entry
+        const std::vector<FlagTableEntry> swap_table{{1, 0x06, (1 << 3) | 4}, {638, 0x07, (2 << 3) | 6}, {638, 0x07, (2 << 3) | 7},
+                                                     {0xFFFF, 0, 0}};
+        const RoomTileSwapFlags room638 = SwapDoorsOf(swap_table, 638);
+        const auto* door = GameRules::FindLockedDoorTileSwap(room638, GameRules::LockedDoorSwapId(0x1B, 0x1A));
+        CHECK(door == &room638.locked_doors[0] && door->flag == 0x03E && door->trigger == 1);
+        CHECK(!GameRules::FindLockedDoorTileSwap(room638, GameRules::LockedDoorSwapId(0x1A, 0x1A)));
+        const RoomTileSwapFlags room1 = SwapDoorsOf(swap_table, 1);
+        door = GameRules::FindLockedDoorTileSwap(room1, GameRules::LockedDoorSwapId(0x1A, 0x1A));
+        CHECK(door && door->flag == 0x034 && door->trigger == 0);
+        CHECK(!GameRules::FindLockedDoorTileSwap(SwapDoorsOf(swap_table, 226), GameRules::LockedDoorSwapId(0x1A, 0x1A)));
+
+        // Random tables over a few rooms (some entries "always", ids from 0 to $78 and bit 7 set,
+        // duplicates), every ground type: the engine's answers are the model's on the game's bytes
+        std::mt19937 random(0xD00E);
+        int compared = 0;
+        for (int round = 0; round < 4000; ++round)
+        {
+            std::vector<FlagTableEntry> table;
+            const int entries = static_cast<int>(random() % 8);
+            for (int i = 0; i < entries; ++i)
+            {
+                const uint16_t room = static_cast<uint16_t>(random() % 4);
+                const bool always = random() % 6 == 0;
+                const uint8_t flag_byte = static_cast<uint8_t>(always ? 0x80 | (random() % 0x80) : random() % 0x40);
+                table.push_back({room, flag_byte, static_cast<uint8_t>(random())});
+            }
+            table.push_back({static_cast<uint16_t>(0x8000 | random()), 0, 0});
+            if (random() % 4 == 0)
+            {
+                table.push_back({0, 0x01, 0x08}); // past the end: never read
+            }
+            asm_model::Ram ram;
+            for (auto& b : ram.flags)
+            {
+                b = static_cast<uint8_t>(random());
+            }
+            FlagSet state_flags(512);
+            for (std::size_t b = 0; b < ram.flags.size(); ++b)
+            {
+                state_flags.SetByte(b, ram.flags[b]);
+            }
+            for (uint16_t room = 0; room < 5; ++room)
+            {
+                // The sprite doors' table: only entries with a flag inside g_Flags count here
+                std::vector<FlagTableEntry> sprite_doors = table;
+                for (auto& e : sprite_doors)
+                {
+                    e.flag_byte &= 0x3F;
+                }
+                const RoomEntityFlags sprite_flags = SpriteDoorsOf(sprite_doors, room);
+                const auto match = asm_model::FindNextRoomFlagMatch(sprite_doors, room);
+                const auto* first = GameRules::FirstLockedDoor(sprite_flags);
+                CHECK_MSG(match.has_value() == (first != nullptr), "round " + std::to_string(round));
+                if (match && first)
+                {
+                    CHECK(first->flag == match->byte * 8 + match->bit && first->entity * 0x80 == match->sprite_offset);
+                }
+                CHECK_MSG(GameRules::CheckUnlockDoor(sprite_flags, state_flags) == asm_model::CheckUnlockDoor(ram, sprite_doors, room),
+                          "round " + std::to_string(round) + " room " + std::to_string(room));
+                const RoomTileSwapFlags swap_flags = SwapDoorsOf(table, room);
+                for (int ground = 0; ground < 0x40; ++ground)
+                {
+                    const uint8_t d2 = static_cast<uint8_t>(ground - 0x1A); // subi.b #FLOOR_LOCKED_DOOR,d2
+                    const auto expected = asm_model::UnlockDoorTileSwapEntry(table, room, d2);
+                    const auto* found =
+                        GameRules::FindLockedDoorTileSwap(swap_flags, GameRules::LockedDoorSwapId(static_cast<uint8_t>(ground), 0x1A));
+                    // The engine's entry: the same position among the room's entries
+                    std::optional<std::size_t> position;
+                    if (expected)
+                    {
+                        std::size_t k = 0;
+                        for (std::size_t i = 0; i < *expected; ++i)
+                        {
+                            k += table[i].room == room;
+                        }
+                        position = k;
+                    }
+                    const std::optional<std::size_t> got =
+                        found ? std::optional<std::size_t>(static_cast<std::size_t>(found - swap_flags.locked_doors.data())) : std::nullopt;
+                    CHECK_MSG(got == position, "round " + std::to_string(round) + " room " + std::to_string(room) + " ground " +
+                                                   std::to_string(ground));
+                    ++compared;
+                }
+            }
+        }
+        CHECK(compared > 100000);
+    }
 }
 
 int main()
@@ -1012,6 +1185,7 @@ int main()
     NewGame();
     Debug();
     Dump();
+    LockedDoors();
     std::printf("state_tests: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

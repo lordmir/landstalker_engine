@@ -4,6 +4,9 @@
 # counts and hides on odd ((t & 1) << 6), and at 420 (frame 425) MoveSpriteOffscreen takes it
 # away: $7F, its timer left at 420.
 # Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+# Drawn (watch: drawn, the engine's alone): the bag from the kill's frame, in the player's colours
+# (_dropFinish's TS_PAL_HI: line 2), hidden on the blink's
+# counts (245, 249...; from 366 the odd ones), gone from 425.
 id: S-CB7-10-loot-blink
 name: An untaken bag blinks and goes at 420 frames
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -17,6 +20,7 @@ input:
   - {frames: 1, buttons: []}
   - {frames: 1, buttons: [a]}
   - {frames: 428, buttons: []}
+watch: {drawn: [8]}
 expect:
   - {field: frames, equals: 430}
   - {field: slot8.health, from: 5, values: [0, 1, 2]}
@@ -27,3 +31,9 @@ expect:
   - {field: slot8.x, from: 0, to: 424, equals: 24}
   - {field: slot8.health, from: 424, values: [419, 420, 420]}
   - {field: slot8.x, from: 425, to: 429, equals: 127}
+  - {field: drawn.8, from: 5, to: 244, equals: 1}
+  - {field: drawn.8.posed, from: 5, to: 244, equals: 1}
+  - {field: drawn.8.palette, from: 5, to: 244, equals: 1}
+  - {field: drawn.8, from: 244, values: [1, 0, 1, 1, 1, 0]}
+  - {field: drawn.8, from: 363, values: [1, 1, 1, 0, 1, 0, 1]}
+  - {field: drawn.8, from: 424, to: 429, equals: 0}

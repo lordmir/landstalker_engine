@@ -211,6 +211,54 @@ void TextPrinter::ClearTextbox()
     });
 }
 
+void TextPrinter::SetUpTextbox()
+{
+    Queue([this]
+    {
+        // RefreshAndClearTextbox (ReloadTextbox: the tiles' DMA flushed), SetTextboxHInt (a vblank,
+        // then the raster split: the box shows), the tilemap's DMA flushed. g_TextboxState isn't
+        // touched.
+        ReloadTextbox();
+        PushWait(1);
+        frame_ops.push_back({FrameOp::Type::SHOW});
+        PushWait(1);
+    });
+}
+
+void TextPrinter::SetUpTextDisplay()
+{
+    Queue([this]
+    {
+        // SetVDPForTextbox (a vblank, then the raster split back down: the box hidden), then
+        // ReloadTextbox. g_TextboxState isn't touched.
+        PushWait(1);
+        frame_ops.push_back({FrameOp::Type::HIDE});
+        ReloadTextbox();
+    });
+}
+
+void TextPrinter::Abort()
+{
+    actions.clear();
+    frame_ops.clear();
+    printing = false;
+    first_char = false;
+    instant = false;
+    string.clear();
+    string_pos = 0;
+    inserted.clear();
+    answer.reset();
+    cursor_shown = false;
+    arrow_visible = false;
+    box_visible = false;
+    box_up = false;
+    // As LoadTextboxTilemap and ClearTextboxTiles leave it: what a box brought up next starts from
+    cursor_x = 1;
+    cursor_y = 1;
+    text_colour = DEFAULT_TEXT_COLOUR;
+    ClearBuffer();
+}
+
 void TextPrinter::DisplayText(uint16_t string_id)
 {
     Queue([this, string_id]
@@ -626,6 +674,7 @@ uint16_t TextPrinter::PopItem()
 
 bool TextPrinter::Step(const TextPad& pad)
 {
+    frame_pad = pad;
     TextPad input = pad;
     if (advance_input && advance_input())
     {
@@ -680,6 +729,7 @@ bool TextPrinter::RunFrameOp(FrameOp& op, const TextPad& pad, bool& done)
         return true;
     case FrameOp::Type::PAUSE_OR_INPUT:
         // A/B/C held ends the pause at once
+        ReadPad();
         if (abc_held)
         {
             done = true;
@@ -703,6 +753,7 @@ bool TextPrinter::RunFrameOp(FrameOp& op, const TextPad& pad, bool& done)
         {
             UpdateContinueArrow();
         }
+        ReadPad();
         if (op.count == 1)
         {
             if (!abc_held)
@@ -761,6 +812,7 @@ bool TextPrinter::RunYesNo(FrameOp& op, const TextPad& pad, bool& done)
         cursor_shown = (arrow_blink & 0x80) == 0;
         return true;
     }
+    ReadPad();
     const bool fresh_a = pad.a && prompt_mask.a;
     const bool fresh_b = pad.b && prompt_mask.b;
     const bool fresh_c = pad.c && prompt_mask.c;

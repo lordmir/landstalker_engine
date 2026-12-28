@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 // A room entity's record in the game's sprite table as the room loads (InitSprites,
@@ -48,6 +49,9 @@ struct SpawnRecord
     // Its script as LoadSpriteBehaviour loaded it, the phase stagger taken off its BehavParam
     // (InitialiseSprites, :432-441): BehavParam and BehavCmd are its word
     BehaviourState script;
+    // Its script as _saveInitState copies it into InitBehavParam and InitBehaviourLUTPtr (:524-537),
+    // before CheckFlags: the room actions' and the permanent switches' clr.w BehavParam leave it
+    BehaviourState init_script;
     // What _saveInitState copies into the Init* fields, last in InitialiseSprites (:524-537), before
     // CheckFlags: what ResetToInitParams and MoveUpToInitPos go back to
     EntityBehaviours::Entity::Spawn init;
@@ -58,8 +62,12 @@ struct SpawnRecord
     // A room action set its facing (SetSpriteFacing): SetSpriteRotationAnimFlags posed it for that
     // facing (Place poses it so). A retype's RotationAndSize doesn't: its pose stays as it spawned.
     bool pose_refresh = false;
-    // RenderFlags' RF_LAYOUT_DIRTY, which a room action's retype sets (bset #RF_LAYOUT_DIRTY)
+    // RenderFlags' RF_LAYOUT_DIRTY, which a room action's retype sets (bset #RF_LAYOUT_DIRTY), and a
+    // pressed switch's (CheckPermanentSwitchFlags)
     bool layout_dirty = false;
+    // The AnimationIndex a flag table wrote (CheckPermanentSwitchFlags' move.w #$4: animation 1, its
+    // frame and flip as they were), which Place poses it with
+    std::optional<uint16_t> animation_index;
 };
 
 // HideSprite on a record (enemyaicommon.asm:9-23): SF_HIDDEN, and X and Y at $7F (with the high bytes

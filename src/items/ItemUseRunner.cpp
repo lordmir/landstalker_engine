@@ -556,9 +556,14 @@ bool ItemPass::Step(const IU::Step& step, GameState& state, ItemWorld& world, Ga
             const auto it = locals.find(step.name);
             bit = (it == locals.end() ? 0 : it->second) & step.value;
         }
-        if (!world.Inflict(static_cast<uint8_t>(bit)))
+        std::optional<uint8_t> sound;
+        if (!world.Inflict(static_cast<uint8_t>(bit), sound))
         {
             Log("Item " + std::to_string(item) + ": inflict " + std::to_string(bit) + ": the world runs no status effects");
+        }
+        else if (sound)
+        {
+            world.PlaySound(*sound);
         }
         return true;
     }

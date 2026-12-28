@@ -88,11 +88,13 @@ add_library(dds520_session_draw STATIC
     ${CMAKE_SOURCE_DIR}/src/Bitmap.cpp
     ${CMAKE_SOURCE_DIR}/src/Font.cpp
     ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
+    ${CMAKE_SOURCE_DIR}/src/Hud.cpp
     ${CMAKE_SOURCE_DIR}/src/Palette.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
     ${CMAKE_SOURCE_DIR}/src/Texture.cpp
     ${CMAKE_SOURCE_DIR}/src/Tileset.cpp
+    ${CMAKE_SOURCE_DIR}/src/UIBox.cpp
     ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
 target_include_directories(dds520_session_draw PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(dds520_session_draw PUBLIC dds520_core SDL3::SDL3)
@@ -150,6 +152,19 @@ target_link_libraries(elevator_rooms_test PRIVATE dds520_core)
 add_executable(scratch_flag_rooms_test ScratchFlagRooms.cpp)
 target_include_directories(scratch_flag_rooms_test PRIVATE collision)
 target_link_libraries(scratch_flag_rooms_test PRIVATE dds520_core)
+
+# Every new game's start, where the intro's end leaves the player (Room148 at $2026, sub $0808,
+# facing SW), entered as CSA_0113 enters it, through main's code (MakeNewGame, MakeGameStart,
+# RoomSession::StartGame): g_OriginalRoom and Friday as CSA_0112 leaves them, LoadRoom_0's mode 0
+# from room 143's floor (Z $F0), the intro's lock held through the load, StartGame's FadeFromBlack
+# with the game stopped, then Behaviour138's lock and the drop to the floor. The archives are the
+# user's, given as arguments: not run by ctest.
+add_executable(game_start_test GameStart.cpp)
+target_include_directories(game_start_test PRIVATE collision)
+target_link_libraries(game_start_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(game_start_test PRIVATE -Wall -Wextra)
+endif()
 
 # The behaviour program entities' scripts run from (src/BehaviourProgram) and its making from an
 # archive's scripts (src/assets/BehaviourScripts), on hand-made programs and scripts. Needs no ROM or
@@ -217,8 +232,9 @@ endif()
 
 # The room load's passes over the entities' records (SpawnRecord: RoomEntities::Spawn, ApplyFlagTables,
 # Place, then the bodies and EntityBehaviours::Reset), through RoomSession and by hand: the end of the
-# sprite list, a HideSprite that brings the list back past it, and the records' writes between the
-# spawn and the behaviours' reset. Needs no ROM or archive.
+# sprite list, a HideSprite that brings the list back past it, the records' writes between the
+# spawn and the behaviours' reset, the permanent switches, and the sprites' shared tile slots
+# (tile_copy) and the frames they show. Needs no ROM or archive.
 add_executable(room_load_passes_test RoomLoadPasses.cpp)
 target_include_directories(room_load_passes_test PRIVATE collision)
 target_link_libraries(room_load_passes_test PRIVATE dds520_core)
@@ -395,6 +411,14 @@ target_include_directories(sprite_order_tests PRIVATE collision)
 target_link_libraries(sprite_order_tests PRIVATE dds520_core)
 add_test(NAME sprite_order COMMAND sprite_order_tests)
 
+# The sheet frame shown for a pose (ChooseSheetFrame): past an animation's end, the game's frame
+# from the animations after it; past the sheet's, a stand-in. On hand-made sheets: needs no ROM or
+# archive.
+add_executable(sprite_frames_test SpriteFrames.cpp)
+target_include_directories(sprite_frames_test PRIVATE collision)
+target_link_libraries(sprite_frames_test PRIVATE dds520_core)
+add_test(NAME sprite_frames COMMAND sprite_frames_test)
+
 # The same sort against the game's: each release's ROM's own SortSpritesByDepth, found by its code,
 # run on the 68000 interpreter (conditions/m68k/Cpu.h) on room 179's sprites and random ones. The
 # ROMs are the user's, given as arguments: not run by ctest.
@@ -435,6 +459,24 @@ target_include_directories(room_view_refresh_test PRIVATE collision)
 target_link_libraries(room_view_refresh_test PRIVATE dds520_core SDL3::SDL3)
 add_test(NAME room_view_refresh COMMAND room_view_refresh_test)
 
+# RoomView's colours on a hand-made room: the backdrop in the room's line's colour 0 as it is now (the
+# poison's flash, Friday's and Gola's CRAM writes, a white fade), and a fade of all 64 colours
+# darkening line 3's 10-15, likewise
+add_executable(room_view_colours_test
+    RoomViewColours.cpp
+    ${CMAKE_SOURCE_DIR}/src/Bitmap.cpp
+    ${CMAKE_SOURCE_DIR}/src/Font.cpp
+    ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
+    ${CMAKE_SOURCE_DIR}/src/Palette.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
+    ${CMAKE_SOURCE_DIR}/src/Texture.cpp
+    ${CMAKE_SOURCE_DIR}/src/Tileset.cpp
+    ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
+target_include_directories(room_view_colours_test PRIVATE collision)
+target_link_libraries(room_view_colours_test PRIVATE dds520_core SDL3::SDL3)
+add_test(NAME room_view_colours COMMAND room_view_colours_test)
+
 # RoomView's view masks (RoomGraphics::view_masks): their blocks left out of the drawing, each in its
 # layers, and nothing else changed, through SetRoom, RefreshMap, the tile animation and the setting
 # turned off and on, likewise. Needs no ROM or archive.
@@ -454,7 +496,7 @@ target_link_libraries(room_view_mask_test PRIVATE dds520_core SDL3::SDL3)
 add_test(NAME room_view_mask COMMAND room_view_mask_test)
 
 # The inventory menu drawn from a ROM or an assets archive, in a window (SDL_VIDEO_DRIVER=dummy
-# works). The ROM or archive is the user's, given as the argument: not run by ctest. The engine's own
+# works), and the in-game textbox under a fade. The ROM or archive is the user's, given as the argument: not run by ctest. The engine's own
 # assets (the ASCII fonts the ROM's are merged over) are the source tree's, which the engine ships.
 add_executable(equipment_test
     Equipment.cpp
@@ -462,6 +504,7 @@ add_executable(equipment_test
     ${CMAKE_SOURCE_DIR}/src/DialogueBox.cpp
     ${CMAKE_SOURCE_DIR}/src/Font.cpp
     ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
+    ${CMAKE_SOURCE_DIR}/src/Hud.cpp
     ${CMAKE_SOURCE_DIR}/src/InventoryMenu.cpp
     ${CMAKE_SOURCE_DIR}/src/Keyboard.cpp
     ${CMAKE_SOURCE_DIR}/src/Palette.cpp
@@ -615,6 +658,14 @@ add_executable(action_oracle_test actions/ActionOracle.cpp)
 target_include_directories(action_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
 target_link_libraries(action_oracle_test PRIVATE dds520_core)
 
+# A chest's lid as the engine draws it (SessionDraw.h) frame by frame as the action button opens it,
+# for an item, gold, the empty chest and a full bag, and the tile animations' steps meanwhile, in
+# each archive given (actions/ChestLidDrawn.cpp). The archives are the user's, given as arguments:
+# not run by ctest.
+add_executable(chest_lid_drawn_test actions/ChestLidDrawn.cpp)
+target_include_directories(chest_lid_drawn_test PRIVATE collision actions)
+target_link_libraries(chest_lid_drawn_test PRIVATE dds520_session_draw)
+
 # The wall signs' census: every room's sign cells, the dialogue slots they read (SignSlot) and the
 # characters their rooms (or the rooms they stand in for) have for them, counted and checked against
 # the counts given. The archives are the user's, given as arguments: not run by ctest.
@@ -688,6 +739,17 @@ add_executable(room_action_rooms_test rooms/RoomActionRooms.cpp)
 target_include_directories(room_action_rooms_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
 target_link_libraries(room_action_rooms_test PRIVATE dds520_core)
 
+# The room load's flag passes (the room actions, then RoomEntities::ApplyFlagTables: the visibility
+# and one-time tables, the cleared room's and the locked door's end of the list, the permanent
+# switches) on each archive's rooms against that release's own CheckFlags run whole by the 68000
+# oracle (rooms/RoomActionOracle.h, its sacred trees stubbed), given each archive's ROM (--rom): every
+# byte of work RAM the ROM writes is the engine's, but the X:Y FIX_SPRITE_HIDE clears after an end,
+# counted per release; every branch of the flag passes seen both ways; every sprite door ends the
+# list. The archives and ROMs are the user's, given as arguments: not run by ctest.
+add_executable(check_flags_oracle_test rooms/CheckFlagsOracle.cpp)
+target_include_directories(check_flags_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
+target_link_libraries(check_flags_oracle_test PRIVATE dds520_core)
+
 # Item use (src/items/ItemUseRunner.h) against each release's own UseItem and RunItemPostUse run by
 # the 68000 oracle (items/ItemUseOracle.cpp, item-use design §5.3): every handler the engine runs, on
 # random RAM, leaves the same state, sounds, texts, tile swaps and frames; the rest are refused. The
@@ -749,16 +811,16 @@ target_include_directories(conditions_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE
 target_link_libraries(conditions_engine_test PRIVATE dds520_core)
 add_test(NAME conditions_engine COMMAND conditions_engine_test
          ${CMAKE_SOURCE_DIR}/modules/liblandstalker/tests/data/conditions)
-foreach(target IN ITEMS friday_tests friday_oracle_test m68k_cpu_test combat_oracle_test player_damage_oracle_test enemy_damage_oracle_test faint_oracle_test status_oracle_test combat_read_test action_rules_read_test action_oracle_test sign_census_test condition_oracle_test condition_archive_test engine_oracle_test conditions_engine_test room_action_oracle_test room_action_rooms_test)
+foreach(target IN ITEMS friday_tests friday_oracle_test m68k_cpu_test combat_oracle_test player_damage_oracle_test enemy_damage_oracle_test faint_oracle_test status_oracle_test combat_read_test action_rules_read_test action_oracle_test chest_lid_drawn_test sign_census_test condition_oracle_test condition_archive_test engine_oracle_test conditions_engine_test room_action_oracle_test room_action_rooms_test check_flags_oracle_test)
     if(NOT MSVC)
         target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
 
-# (Not equipment_test, room_view_sprites_test, room_view_refresh_test or room_view_mask_test: they build the engine's drawing sources, which the
+# (Not equipment_test, room_view_sprites_test, room_view_refresh_test, room_view_colours_test or room_view_mask_test: they build the engine's drawing sources, which the
 # engine builds without these)
 foreach(target IN ITEMS collision_tests reference_model_test arrival_rom_test reference_behaviour_test reference_behaviour_commands_test model_trace scenario_test physics_read_test code_tables_read_test
-        archive_check elevator_rooms_test scratch_flag_rooms_test effects_tests warp_pads_test room_changes_test room_load_passes_test room_actions_test room_action_load_test unrun_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_order_rom_test behaviour_program_tests behaviour_read_test
+        archive_check elevator_rooms_test scratch_flag_rooms_test effects_tests warp_pads_test room_changes_test room_load_passes_test room_actions_test room_action_load_test unrun_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_frames_test sprite_order_rom_test behaviour_program_tests behaviour_read_test
         entity_behaviours_test behaviour_commands_test carry_commands_test state_commands_test tile_swaps_test view_mask_files_test view_masks_model view_masks_model_test view_masks_check state_tests state_menu_test state_session_test state_data_test ll_state_read_test
         combat_state_test player_actions_test player_damage_test faint_test status_test ai_oracle_test enemy_ai_engine_test)
     if(NOT MSVC)
@@ -766,9 +828,11 @@ foreach(target IN ITEMS collision_tests reference_model_test arrival_rom_test re
     endif()
 endforeach()
 
-# The cutscene runner (src/cutscenes/CutsceneRunner.h) and the dialogue placeholder on hand-made
-# cutscenes over a fake world (cutscenes/RamWorld.h): frames, loops, registers, fields, tests,
-# calls and labels, abandon, wait_until, the placeholder's text and answer, the capability check.
+# The cutscene runner (src/cutscenes/CutsceneRunner.h) on hand-made cutscenes over a fake world
+# (cutscenes/RamWorld.h), its dialogue the tests' double (cutscenes/FixedCutsceneDialogue.h): frames,
+# loops, registers, fields, tests, calls and labels, abandon, wait_until, the dialogue seam's
+# contract (over with no frame, the hold, the latch, the error), the placeholder's frames, text and
+# answer, the capability check.
 # Needs no ROM or archive.
 add_executable(cutscene_runner_test cutscenes/CutsceneRunnerTest.cpp)
 target_include_directories(cutscene_runner_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

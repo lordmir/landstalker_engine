@@ -13,6 +13,11 @@
 // is analysed, so an opcode the interpreter lacks fails there, naming it; a run that reaches an
 // instruction the walk didn't find fails too.
 //
+// Chain::CHECK_FLAGS runs CheckFlags whole instead, from its lea (its passes, in its order:
+// DoCustomRoomActions, CheckRoomFlagsToHideSprites, CheckFlagsToHideMultipleSprites,
+// CheckLockedDoorSpriteFlags, CheckPermanentSwitchFlags, CheckSacredTreeFlags: Passes()), the last
+// one stubbed (a call to it returns at once) until the engine applies the sacred trees.
+//
 // Header-only, C++20, standard library only.
 #pragma once
 
@@ -44,13 +49,25 @@ namespace room_action_oracle
                            RENDER_FLAGS = 0x48, ANIM_FLAGS = 0x6F;
     }
 
+    // What an Oracle runs: DoCustomRoomActions alone, or CheckFlags whole (its last pass stubbed)
+    enum class Chain
+    {
+        ROOM_ACTIONS,
+        CHECK_FLAGS,
+    };
+
     class Oracle
     {
     public:
+        // CheckFlags' calls, in its order (Passes())
+        static constexpr std::size_t PASS_COUNT = 6;
+        static constexpr std::size_t SACRED_TREES = 5; // CheckSacredTreeFlags: stubbed in Chain::CHECK_FLAGS
+
         // Analyses the ROM: throws m68k::Unsupported if any reachable instruction is one the
-        // interpreter lacks, std::runtime_error if CheckFlags' bytes aren't found exactly once
-        explicit Oracle(std::vector<uint8_t> rom_bytes, std::string release_ = "")
-            : rom(std::move(rom_bytes)), release(std::move(release_)), program(rom)
+        // interpreter lacks, std::runtime_error if CheckFlags' bytes aren't found exactly once, or
+        // it isn't PASS_COUNT calls and an rts
+        explicit Oracle(std::vector<uint8_t> rom_bytes, std::string release_ = "", Chain chain_ = Chain::ROOM_ACTIONS)
+            : rom(std::move(rom_bytes)), release(std::move(release_)), chain(chain_), program(rom)
         {
             Analyse();
         }
@@ -60,6 +77,51 @@ namespace room_action_oracle
         const std::string& Release() const { return release; }
         uint32_t CheckFlags() const { return check_flags; }
         uint32_t Head() const { return head; }
+        // The routines CheckFlags calls, in its order (PASS_COUNT of them; Chain::CHECK_FLAGS only)
+        const std::vector<uint32_t>& Passes() const { return passes; }
+        // The conditional branches reachable from entry (one the analysis reached), its callees' too
+        std::vector<uint32_t> BranchSitesFrom(uint32_t entry) const
+        {
+            std::vector<uint32_t> sites;
+            std::vector<uint32_t> work{entry};
+            std::set<uint32_t> seen;
+            while (!work.empty())
+            {
+                const uint32_t pc = work.back();
+                work.pop_back();
+                const auto found = decoded.find(pc);
+                if (!seen.insert(pc).second || found == decoded.end())
+                {
+                    continue;
+                }
+                const m68k::Instr& in = found->second;
+                uint32_t target = 0;
+                switch (in.GetFlow())
+                {
+                case m68k::Flow::COND_BRANCH:
+                    sites.push_back(pc);
+                    [[fallthrough]];
+                case m68k::Flow::CALL:
+                    if (in.StaticTarget(target))
+                    {
+                        work.push_back(target);
+                    }
+                    work.push_back(pc + in.length);
+                    break;
+                case m68k::Flow::NEXT: work.push_back(pc + in.length); break;
+                case m68k::Flow::BRANCH:
+                case m68k::Flow::JUMP:
+                    if (in.StaticTarget(target))
+                    {
+                        work.push_back(target);
+                    }
+                    break;
+                default: break;
+                }
+            }
+            std::sort(sites.begin(), sites.end());
+            return sites;
+        }
         // Every conditional branch reachable from the chain (its own and its helpers')
         const std::vector<uint32_t>& BranchSites() const { return branch_sites; }
         std::size_t InstructionCount() const { return decoded.size(); }
@@ -88,6 +150,12 @@ namespace room_action_oracle
             }
             while (cpu.pc != RETURN_SENTINEL)
             {
+                if (cpu.pc == stub && stub != 0)
+                {
+                    // The stubbed pass: returns at once (rts)
+                    cpu.pc = cpu.Pop(4) & 0xFFFFFF;
+                    continue;
+                }
                 if (++result.steps > max_steps)
                 {
                     throw m68k::Error(cpu.pc, "the room actions ran " + std::to_string(max_steps) + " steps");
@@ -112,10 +180,13 @@ namespace room_action_oracle
     private:
         std::vector<uint8_t> rom;
         std::string release;
+        Chain chain;
         m68k::Program program; // used only while analysing
         std::unordered_map<uint32_t, m68k::Instr> decoded;
         uint32_t check_flags = 0;
         uint32_t head = 0;
+        uint32_t stub = 0; // a pass not run (Chain::CHECK_FLAGS: CheckSacredTreeFlags), or 0
+        std::vector<uint32_t> passes;
         std::vector<uint32_t> branch_sites;
 
         struct FrozenCode : m68k::Code
@@ -161,7 +232,34 @@ namespace room_action_oracle
             {
                 Fail("CheckFlags' second instruction isn't a bsr.s");
             }
+            // Its calls, then its rts (read for Chain::CHECK_FLAGS only)
+            for (uint32_t pc = check_flags + 6; chain == Chain::CHECK_FLAGS;)
+            {
+                const m68k::Instr& in = program.At(pc);
+                if (in.op == m68k::Op::BSR)
+                {
+                    passes.push_back(in.target);
+                }
+                else if (in.GetFlow() == m68k::Flow::RETURN)
+                {
+                    break;
+                }
+                else
+                {
+                    Fail("CheckFlags has " + m68k::Disassemble(in) + " at " + m68k::Hex(pc, 6) + ", not a bsr or its rts");
+                }
+                pc += in.length;
+            }
+            if (chain == Chain::CHECK_FLAGS && passes.size() != PASS_COUNT)
+            {
+                Fail("CheckFlags calls " + std::to_string(passes.size()) + " routines, not " + std::to_string(PASS_COUNT));
+            }
             head = bsr.target;
+            if (chain == Chain::CHECK_FLAGS)
+            {
+                head = check_flags;
+                stub = passes[SACRED_TREES];
+            }
             // Every instruction reachable from the chain's head, its callees and theirs
             std::vector<uint32_t> work{head};
             std::set<uint32_t> seen;
@@ -169,7 +267,7 @@ namespace room_action_oracle
             {
                 const uint32_t pc = work.back();
                 work.pop_back();
-                if (!seen.insert(pc).second)
+                if (!seen.insert(pc).second || (stub != 0 && pc == stub))
                 {
                     continue;
                 }

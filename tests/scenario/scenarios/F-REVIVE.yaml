@@ -15,6 +15,7 @@ friday_events:
   - {frame: 145, next: 0x31}
 watch:
   friday: true
+  screen: true
 frames: 166
 input:
   - {frames: 166, buttons: []}
@@ -61,3 +62,26 @@ expect:
   - {field: friday.tiles, from: 162, equals: 0}
   - {field: friday.stepped, from: 0, to: 162, equals: 1}
   - {field: friday.stepped, from: 163, to: 165, equals: 0}
+  # Line 0 as the step leaves it (CRAM, RoomSession::GetPalette): her writes to colours 0 and 15 applied
+  - {field: friday.line0.0, from: 0, to: 114, equals: 0x000}
+  - {field: friday.line0.0, from: 115, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: friday.line0.0, from: 144, to: 165, equals: 0x000}
+  - {field: friday.line0.15, from: 0, to: 114, equals: 0x000}
+  - {field: friday.line0.15, from: 115, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: friday.line0.15, from: 144, to: 165, equals: 0x000}
+  # What is drawn (watch: screen): the spell's _flashWrite (fridayanimation.asm:264-281) writes CRAM line 0's
+  # colours 0 ($C0000000: the backdrop, VDP register 7 $00) and 15 ($C01E0000: the room's black, InitPalettes'
+  # colour 15) directly, $EEE on even counts $20-$3A and black on odd $1F-$3B: the screen behind her strobes
+  # white 14 times (drawn.black 0: no black left where no sprite draws, colour 15 whitened too) and ends black.
+  # Drawn a frame before the step that writes it: WaitUntilVBlank runs UpdateFridayAnimation before it waits
+  # (vdpcopy.asm), and while the spell runs the game only waits, so each write lands at the top of the field
+  # that shows the previous frame's tiles and sprites (RoomSession::GetShownPalette). The HUD (line 3) keeps
+  # its colours.
+  - {field: drawn.backdrop, from: 0, to: 113, equals: 0x000}
+  - {field: drawn.black, from: 0, to: 113, equals: 1}
+  - {field: drawn.backdrop, from: 114, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: drawn.black, from: 114, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]}
+  - {field: drawn.backdrop, from: 143, to: 165, equals: 0x000}
+  - {field: drawn.black, from: 143, to: 165, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 165, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 165, equals: 0x000}

@@ -873,7 +873,7 @@ void Player::Arrive(const RoomGraphics& room, const FloorEvent& event)
         SetRoom(room);
         state.ground = GetCell();
         const int floor = GetFloorUnder(ANY_FLOOR);
-        position.z = floor + (position.z - state.floor);
+        position.z = floor + (position.z - event.left_floor.value_or(state.floor));
         state.floor = floor;
         break;
     }

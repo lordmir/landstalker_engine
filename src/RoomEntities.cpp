@@ -42,6 +42,10 @@ namespace
     constexpr uint8_t PICKUP_ACTION = 0xFF;
     constexpr uint16_t PICKUP_POSE_MASK = 0x07C0;
     constexpr uint16_t PICKUP_POSE_FIRST = 0x40;
+    // The AnimationIndex CheckPermanentSwitchFlags gives a switch already pressed (roomspriteflags.asm:
+    // move.w #$4: animation 1, as SpritePose counts them); code, the same in every release
+    constexpr uint16_t PRESSED_SWITCH_ANIMATION_INDEX = 0x0004;
+    constexpr std::size_t ANIMATION_INDEX_STEP = 4; // AnimationIndex counts in longs
     // QueuedAction's attack and damage bits (actions.inc: ACT_ATTACK_MASK, ACT_ATTACK1, ACT_DAMAGE)
     constexpr uint16_t ACT_ATTACK_MASK = 0x0700;
     constexpr uint16_t ACT_ATTACK1 = 0x0100;
@@ -325,6 +329,8 @@ void RoomEntities::Spawned(std::size_t index, uint16_t type, int line, const Spr
     record.interact = body.interact;
     entity.type = type;
     entity.sprite = body.graphic;
+    // (Its tiles at the VRAM place its spawn fixes, not the slot's: a group's frame stays there)
+    entity.own_tiles = true;
     entity.speed = body.speed;
     entity.position.x = body.centre_x >> 4;
     entity.position.sub_x = body.centre_x & 0x0F;
@@ -673,6 +679,7 @@ void RoomEntities::Spawn(const RoomGraphics& room, const GameState* state)
         }
         record.palette = static_cast<uint8_t>(placed.palette & 3);
         record.script = scripts[index];
+        record.init_script = record.script;
         // Its record, and the Init* fields _saveInitState copies from it, last (:524-537): one that
         // can't be drawn keeps the place the room has it at and nothing else (GetBody parks it)
         const auto save_init = [&record, &entity, &placed]()
@@ -841,13 +848,40 @@ void RoomEntities::ApplyFlagTables(const RoomGraphics& room, const FlagSet* flag
     // the cleared room's entities from it on are gone. (With FIX_SPRITE_HIDE the game writes $FFFF
     // over every later slot too, which ends the list at the same record. The two builds differ only
     // once a later write brings the list back past it: a HideSprite of the record named, which
-    // CheckSacredTreeFlags could make, and the engine doesn't apply the locked doors, the switches or
-    // the sacred trees yet: RoomEntityFlags.)
+    // CheckSacredTreeFlags could make, and the engine doesn't apply the sacred trees yet:
+    // RoomEntityFlags.)
     const auto& multiple = room.entity_flags.multiple_entity_hides;
     if (!multiple.empty() && flags && flags->IsSet(multiple.front().flag) &&
         static_cast<std::size_t>(multiple.front().entity) < records.size())
     {
         records[static_cast<std::size_t>(multiple.front().entity)].ends_list = true;
+    }
+    // CheckLockedDoorSpriteFlags (:170-173, then _checkAndHide): the same for the room's first
+    // locked door (GameRules::FirstLockedDoor). Its flag set (the Key opened it: UnlockDoor), $FFFF
+    // over the door's X:Y: the list ends at the door, and it and every later entity are gone. A door
+    // past the records writes over a cleared slot after the list's end, which changes nothing.
+    if (const RoomEntityFlags::FlagEntity* door = GameRules::FirstLockedDoor(room.entity_flags);
+        door && flags && flags->IsSet(door->flag) && door->entity >= 0 && static_cast<std::size_t>(door->entity) < records.size())
+    {
+        records[static_cast<std::size_t>(door->entity)].ends_list = true;
+    }
+    // CheckPermanentSwitchFlags (roomspriteflags.asm:201-226): every entry of the room's whose flag
+    // is set shows its switch pressed: facing SW, AnimationIndex 4 (its frame and flip as they
+    // were), SF_HIDDEN cleared (a parked one stays parked), its script's word cleared (EB_NULL: it
+    // runs nothing from now on) and RF_LAYOUT_DIRTY (the load's LoadSprites reloads its tiles)
+    for (const auto& entry : room.entity_flags.permanent_switches)
+    {
+        if (!flags || !flags->IsSet(entry.flag) || entry.entity < 0 || static_cast<std::size_t>(entry.entity) >= records.size())
+        {
+            continue;
+        }
+        SpawnRecord& record = records[static_cast<std::size_t>(entry.entity)];
+        record.facing = SpriteBody::FACING_SW;
+        record.animation_index = PRESSED_SWITCH_ANIMATION_INDEX;
+        record.state_flags &= static_cast<uint8_t>(~SpriteBody::SF_HIDDEN);
+        record.script.cmd = 0;
+        record.script.param = 0;
+        record.layout_dirty = true;
     }
 }
 
@@ -863,7 +897,8 @@ void RoomEntities::Place(const RoomGraphics& room)
         entity.hidden_by_flags = record.hidden_by_flags;
         entity.hidden_by_items = record.hidden_by_items;
         entity.parked = record.parked != SpriteBody::Parked::NO && !record.hidden_by_flags;
-        // A room action's retype: drawn as its record now says, its pose as it spawned
+        // A room action's retype: drawn as its record now says, its pose as it spawned (a pressed
+        // switch's RF_LAYOUT_DIRTY draws it as its record says too: its own sprite)
         if (record.layout_dirty)
         {
             Retype(index, room);
@@ -879,6 +914,11 @@ void RoomEntities::Place(const RoomGraphics& room)
         if (record.pose_refresh)
         {
             SetRotationPose(index);
+        }
+        // A pressed switch's AnimationIndex (CheckPermanentSwitchFlags, after the room actions)
+        if (record.animation_index)
+        {
+            entity.pose.animation = *record.animation_index / ANIMATION_INDEX_STEP;
         }
         // Where its record has it, unless parked (one hidden is drawn where it spawned, if at all)
         if (record.parked != SpriteBody::Parked::NO)
@@ -896,6 +936,148 @@ void RoomEntities::Place(const RoomGraphics& room)
             entity.high_priority = IsSpriteHighPriority(room.map, entity.position, entity.size);
         }
     }
+    // InitRoomSpriteGfx's tile slots (_roomLoadSprite, spriterender.asm:256-275), in slot order:
+    // one whose TileCopySource has bit 4 (tile_copy) takes the VRAM tiles of its copy_source's slot
+    // (TileSource's low bits: that sprite's own slot, or the one it took in turn), the rest a slot of
+    // their own. The slot's andi.w #$F800 comes first, so one that names itself takes tile 0 (here
+    // its own slot: the tileset's tiles it overwrites there aren't kept), and one that names a later
+    // sprite, or one past the end of the list, takes what that sprite's TileSource held from before
+    // (none in any release: here its own slot).
+    tile_owners.resize(entities.size());
+    for (std::size_t index = 0; index < entities.size(); ++index)
+    {
+        tile_owners[index] = index;
+        if (index < room.entities.size() && room.entities[index].tile_copy)
+        {
+            const auto source = static_cast<std::size_t>(room.entities[index].copy_source);
+            if (source < index)
+            {
+                tile_owners[index] = tile_owners[source];
+            }
+        }
+    }
+    LoadAllSpriteTiles();
+}
+
+void RoomEntities::LoadAllSpriteTiles()
+{
+    // _loadAllSpriteFrames over the draw list InitRoomSpriteGfx makes in slot order: every sprite to
+    // the end of the list, hidden or parked too, loads its frame into its slot, the last of a slot's
+    // sprites the one it holds; each builds its own pieces from its own frame
+    loaded_tiles.assign(entities.size(), std::nullopt);
+    for (std::size_t index = 0; index < entities.size(); ++index)
+    {
+        Entity& entity = entities[index];
+        entity.tiles_reload = false;
+        if (entity.drawable)
+        {
+            LoadSpriteTiles(index);
+        }
+    }
+}
+
+namespace
+{
+    bool SamePose(const std::optional<SpritePose>& a, const SpritePose& b)
+    {
+        return a && a->animation == b.animation && a->frame == b.frame && a->hflip == b.hflip;
+    }
+}
+
+void RoomEntities::LoadSpriteTiles(std::size_t index)
+{
+    Entity& entity = entities.at(index);
+    entity.built = entity.pose;
+    entity.checked = entity.pose;
+    if (entity.own_tiles)
+    {
+        return;
+    }
+    const std::size_t owner = TileOwner(index);
+    if (loaded_tiles.size() <= owner)
+    {
+        loaded_tiles.resize(owner + 1);
+    }
+    loaded_tiles[owner] = LoadedTiles{entity.sprite, entity.pose};
+}
+
+std::size_t RoomEntities::TileOwner(std::size_t index) const
+{
+    return index < tile_owners.size() ? tile_owners[index] : index;
+}
+
+bool RoomEntities::SharesTiles(std::size_t index) const
+{
+    const std::size_t owner = TileOwner(index);
+    for (std::size_t other = 0; other < tile_owners.size(); ++other)
+    {
+        if (other != index && tile_owners[other] == owner)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool RoomEntities::TilesToReload(std::size_t index) const
+{
+    const Entity& entity = entities.at(index);
+    // AC_FRAME_DIRTY as the frame's update left it (or as a command set it, outside the game loop);
+    // and a pose the engine set without the game's mark (an enemy AI's) since LoadSprites last took
+    // its mark: the game marks those (AC_FRAME_DIRTY), so its LoadSprites reloads them if it lists
+    // them
+    return entity.tiles_reload || entity.frame_dirty || !SamePose(entity.checked, entity.pose);
+}
+
+void RoomEntities::ReloadSpriteTiles(const std::vector<std::size_t>& reloaded, const std::vector<bool>& kept)
+{
+    // _frameLoadSprite for each listed sprite that reloads, in the order LoadSpriteFrames walks the
+    // sorted draw list: the last of a slot's the one it holds. LoadSprites leaves every AC_FRAME_DIRTY
+    // clear but a hidden one's it lists (see frame_dirty), which isn't reloaded: one it doesn't list
+    // (culled, hidden) loses its mark without a reload (_clrAnimBit), so the frame it has then isn't
+    // loaded later, as it comes back in, unless it is marked again.
+    for (const std::size_t index : reloaded)
+    {
+        if (index < entities.size() && entities[index].drawable)
+        {
+            LoadSpriteTiles(index);
+        }
+    }
+    for (std::size_t index = 0; index < entities.size(); ++index)
+    {
+        Entity& entity = entities[index];
+        entity.tiles_reload = false;
+        if (index >= kept.size() || !kept[index])
+        {
+            entity.checked = entity.pose;
+        }
+    }
+}
+
+SpritePose RoomEntities::GetShownPose(std::size_t index, bool in_window) const
+{
+    const Entity& entity = entities.at(index);
+    // Only a slot shared shows another's frame: every other sprite is drawn in its own pose (the
+    // engine's frames show as they change, whatever the game's marks), and so is a spawn (its tiles
+    // its own) and one shown in a bigger view than the game's, out of its window, whose pose isn't
+    // the one it built (a walker culled); in the window one shows its slot's frame, which may not
+    // be its own (a frame it changed to culled, which LoadSprites didn't load: Entity::checked)
+    if (entity.own_tiles || (!in_window && !SamePose(entity.built, entity.pose)) || !SharesTiles(index))
+    {
+        return entity.pose;
+    }
+    const std::size_t owner = TileOwner(index);
+    const LoadedTiles* loaded = owner < loaded_tiles.size() && loaded_tiles[owner] ? &*loaded_tiles[owner] : nullptr;
+    // The slot's tiles in its pieces (the engine draws whole frames: the loaded one, the same
+    // sprite's, in its own flip); another sprite's tiles there (a drop, a retype) aren't drawn so:
+    // its own frame
+    if (!loaded || loaded->sprite != entity.sprite)
+    {
+        return entity.pose;
+    }
+    SpritePose shown = loaded->pose;
+    shown.hflip = entity.pose.hflip;
+    return shown;
 }
 
 void RoomEntities::Retype(std::size_t index, const RoomGraphics& room)
@@ -980,6 +1162,8 @@ void RoomEntities::Clear()
     refilled_chests.clear();
     life_stock_without_flag = false;
     life_stock_alarms = 0;
+    tile_owners.clear();
+    loaded_tiles.clear();
 }
 
 bool RoomEntities::OnTick(SpriteList& bodies, const std::vector<uint16_t>* previous_actions)
@@ -997,6 +1181,8 @@ bool RoomEntities::OnTick(SpriteList& bodies, const std::vector<uint16_t>* previ
         const SpriteBody* body = index + 1 < bodies.size() ? &bodies[index + 1] : nullptr;
         if (!body || !body->layout_dirty || !(body->state_flags & SpriteBody::SF_HIDDEN))
         {
+            // (Which LoadSprites reads first: ReloadSpriteTiles)
+            entity.tiles_reload = entity.tiles_reload || entity.frame_dirty;
             entity.frame_dirty = false;
         }
     };
@@ -1343,8 +1529,10 @@ void RoomEntities::SetPose(std::size_t index, const SpritePose& pose, std::optio
     {
         entity.position.facing = static_cast<Facing>(*facing >> 6);
     }
-    // The LoadSprites after it shows it and clears AC_FRAME_DIRTY: the next update doesn't reset it
+    // The LoadSprites after it shows it (reloads its tiles) and clears AC_FRAME_DIRTY: the next
+    // update doesn't reset it
     entity.frame_dirty = false;
+    entity.tiles_reload = true;
     if (entity.sheet && !ChooseSheetFrame(*entity.sheet, entity.pose))
     {
         Log("Entity " + std::to_string(index) + " has no frame " + std::to_string(pose.frame) + " in animation " +

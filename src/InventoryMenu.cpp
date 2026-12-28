@@ -4,6 +4,7 @@
 #include "Palette.h"
 #include "TextFont.h"
 #include "UIBox.h"
+#include "items/MenuWorld.h"
 
 #include <algorithm>
 
@@ -321,25 +322,6 @@ void InventoryMenu::TickExtraText()
     }
 }
 
-namespace {
-// The menu's world: the room's, its sounds the menu's
-class MenuWorld : public items::ItemWorld
-{
-public:
-    MenuWorld(items::ItemWorld& room, std::vector<int>& sounds) : room(room), sounds(sounds) {}
-    uint16_t GetRoom() const override { return room.GetRoom(); }
-    int64_t GetPlayer(Landstalker::ItemUse::PlayerField field) const override { return room.GetPlayer(field); }
-    bool AnyHostileEnemies() const override { return room.AnyHostileEnemies(); }
-    bool LifeStockNearby(uint8_t item, int slots) const override { return room.LifeStockNearby(item, slots); }
-    void PlaySound(uint8_t sound) override { sounds.push_back(sound); }
-    bool TileSwap(uint8_t trigger) override { return room.TileSwap(trigger); }
-
-private:
-    items::ItemWorld& room;
-    std::vector<int>& sounds;
-};
-}
-
 void InventoryMenu::TickUse(std::vector<int>& sounds)
 {
     const ItemUseHost host = use_program && use_host ? use_host() : ItemUseHost{};
@@ -364,7 +346,7 @@ void InventoryMenu::TickUse(std::vector<int>& sounds)
         use_text = false;
         use_menu->TextDone();
     }
-    MenuWorld world(*host.world, sounds);
+    items::MenuWorld world(*host.world, sounds);
     switch (use_menu->Tick(*host.state, world, *host.random))
     {
     case items::ItemUseMenu::Status::FRAME:

@@ -82,8 +82,6 @@ public:
     // The assets as an assets archive (a ZIP file), to save and edit: the archive itself, or the
     // one extract_assets would make from the ROM. Throws std::runtime_error if it can't be made.
     std::vector<uint8_t> MakeArchive() const;
-    // True for the English-language (US/UK) releases, whose string ids the demo script uses
-    bool IsEnglish() const { return english; }
     const std::string& GetLanguage() const { return language; }
     SoundBank GetSoundBank() const;
 
@@ -410,7 +408,6 @@ private:
     Strings strings;
     std::string description;
     std::string language;
-    bool english = false;
     std::vector<std::string> room_names; // From rooms/rooms.yaml, in room index order
     // From graphics/sprites/sprites.yaml, in sprite id order: nullopt if they can't be read (sprites_error says why)
     std::optional<std::vector<std::string>> sprite_names;

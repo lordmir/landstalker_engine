@@ -498,10 +498,16 @@ namespace scenario
         // g_ControllerPlayback as the room loads ($00FE: the new game's input lock, mapload.asm:149,
         // which room 751's entry releases)
         uint16_t playback = 0;
-        // The slot whose X:Y CheckFlagsToHideMultipleSprites overwrites with $FFFF (the room's
-        // multiple hides, roomspriteflags.asm:177-195, after the hidden list's HideSprites), which
-        // ends the list there; none: the tables end nothing
+        // The slot whose X:Y CheckFlagsToHideMultipleSprites or CheckLockedDoorSpriteFlags
+        // overwrites with $FFFF (the room's multiple hides or its opened locked door,
+        // roomspriteflags.asm:170-195, after the hidden list's HideSprites), the first, which ends the
+        // list there; none: the tables end nothing. The engine's (check_flags_oracle_test checks the
+        // engine's passes against each ROM's own CheckFlags).
         std::optional<int> tables_end;
+        // The room's PermanentSwitchFlags entries (flags.permanent_switches): each a flag (byte * 8
+        // + bit) and the slot (1-based) whose switch CheckPermanentSwitchFlags shows pressed when
+        // the model's g_Flags has it set (roomspriteflags.asm:201-226, after the hides)
+        std::vector<std::pair<uint16_t, int>> permanent_switches;
     };
 
     // CheckFlags' bsr.s DoCustomRoomActions (loadroomsprites.asm:655-663) on the model's RAM: the
@@ -841,6 +847,21 @@ namespace scenario
         if (load.tables_end && *load.tables_end >= 1 && *load.tables_end <= 15)
         {
             r.Terminate(*load.tables_end);
+        }
+        // CheckPermanentSwitchFlags: facing SW, AnimationIndex 4, SF_HIDDEN cleared, the script's
+        // word cleared (EB_NULL), RF_LAYOUT_DIRTY
+        for (const auto& [flag, slot] : load.permanent_switches)
+        {
+            if (slot < 1 || slot > 15 || flag / 8u >= w.state.flagRam.size() || !((w.state.flagRam[flag / 8u] >> (flag & 7)) & 1))
+            {
+                continue;
+            }
+            const uint32_t a = static_cast<uint32_t>(slot) * SPRITE_SIZE;
+            r.sb(a + off::RotationAndSize, static_cast<uint8_t>((r.b(a + off::RotationAndSize) & ~lsgm::DIR_MASK) | lsgm::DIR_SW));
+            r.sw(a + off::AnimationIndex, 0x0004);
+            r.sb(a + off::StateFlags, static_cast<uint8_t>(r.b(a + off::StateFlags) & ~(1u << lsgm::SF_HIDDEN)));
+            r.sw(a + off::BehavParam, 0);
+            r.sb(a + off::RenderFlags, static_cast<uint8_t>(r.b(a + off::RenderFlags) | (1u << lsbm::RF_LAYOUT_DIRTY)));
         }
         InitSpritePositions(r, config);
         for (int slot = 1; slot < w.count && slot <= 15; ++slot)

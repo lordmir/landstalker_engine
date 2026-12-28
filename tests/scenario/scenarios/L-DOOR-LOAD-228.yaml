@@ -1,0 +1,14 @@
+# CheckLockedDoorSpriteFlags: Room 228's door is entity 0 (flag $042), so with the flag set the
+# list ends at slot 0 and the room is empty: the four Giants and the room-clear watcher go with the
+# door, alive or not (door design §1.8 quirk 3).
+id: L-DOOR-LOAD-228
+name: "Room 228 entered with its door's flag set: the list ends at slot 0"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 228
+flags: [0x042]
+player: {x: 416, y: 380, z: 0, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 3, equals: 0}

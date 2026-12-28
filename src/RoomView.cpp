@@ -138,28 +138,12 @@ RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, i
     for (std::size_t i = 0; i < genesis.size(); ++i)
     {
         // Each component is 3 bits (in bits 1-3 of its nibble): down by level, stopping at 0
-        // (DarkenColour, palette.asm). Black is black, though, whatever isn't darkened before.
-        uint16_t colour = genesis[i];
-        if (level > 0 && (level >= BLACK || (undarkened >> i & 1) == 0))
-        {
-            colour = 0;
-            for (int shift = 0; shift < 12; shift += 4)
-            {
-                const int component = (genesis[i] >> (shift + 1)) & 7;
-                colour |= static_cast<uint16_t>(std::max(component - level, 0) << (shift + 1));
-            }
-        }
-        else if (level < 0)
-        {
-            // Brighter (a cutscene's white fades: BrightenColour, palette.asm), each component up by
-            // -level, stopping at the top
-            colour = 0;
-            for (int shift = 0; shift < 12; shift += 4)
-            {
-                const int component = (genesis[i] >> (shift + 1)) & 7;
-                colour |= static_cast<uint16_t>(std::min(component - level, 7) << (shift + 1));
-            }
-        }
+        // (DarkenColour, palette.asm), or up by -level (a cutscene's white fades: BrightenColour).
+        // A fade of 58 colours (FadeOutToDarkness's) leaves the colours in undarkened as they are;
+        // black is black, though, whatever isn't darkened before. A fade of all 64 (FadeToBlack's)
+        // darkens them too.
+        const bool shaded = level < 0 || (level > 0 && (level >= BLACK || whole_fade || (undarkened >> i & 1) == 0));
+        const uint16_t colour = shaded ? Palette::Shade(genesis[i], level) : genesis[i];
         colours[i] = Palette::GenesisToSdlColour(effect.Colour(colour, line));
     }
     // The Nole warp writes its colours over whatever else it does (NoleWarpKazaltFlash)
@@ -806,12 +790,13 @@ void RoomView::LogOnce(const std::string& message)
     }
 }
 
-void RoomView::SetColourState(const VisualEffect& state, int level)
+void RoomView::SetColourState(const VisualEffect& state, int level, bool whole)
 {
     level = std::clamp(level, -WHITE, BLACK);
-    const bool changed = level != darkness || state.PaletteKey() != effect.PaletteKey();
+    const bool changed = level != darkness || whole != whole_fade || state.PaletteKey() != effect.PaletteKey();
     effect = state;
     darkness = level;
+    whole_fade = whole;
     if (changed)
     {
         RefreshColours();
@@ -973,6 +958,16 @@ void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const
     {
         SDL_RenderTexture(renderer, texture, &s, &d);
     }
+}
+
+bool RoomView::HasSpriteGraphics(const SpriteDraw& sprite) const
+{
+    const auto sheet = sprite_sheets.find(sprite.sheet);
+    if (sheet == sprite_sheets.end() || !sheet->second.sheet || sprite.frame >= sheet->second.sheet->frames.size())
+    {
+        return false;
+    }
+    return sprite.palette.source != SpritePaletteRef::Source::OWN || sprite_palettes.contains(sprite.palette.key);
 }
 
 SDL_Texture* RoomView::GetSpriteTexture(const SpriteDraw& sprite)
@@ -1224,12 +1219,14 @@ void RoomView::DrawSprites(SDL_Renderer* renderer, bool high_priority)
 
 void RoomView::Draw(SDL_Renderer* renderer)
 {
-    // The backdrop is palette entry zero, including during a whiteout.
-    if (effect.Colour(0, VisualEffect::Line::ROOM))
+    // The backdrop, wherever neither layer nor sprite draws (the room's transparent pixels, the
+    // void round it, the wide view's margins): CRAM line 0's colour 0 (VDP register 7 $00,
+    // startup.asm) as the room's line shows it now, whatever wrote it (the poison's flash, Gola's
+    // and Friday's CRAM writes), under the fade and the effect (a white fade or flash whitens it too)
     {
         SDL_Color saved{};
         SDL_GetRenderDrawColor(renderer, &saved.r, &saved.g, &saved.b, &saved.a);
-        const auto c = Palette::GenesisToSdlColour(effect.Colour(0, VisualEffect::Line::ROOM));
+        const SDL_Color c = ToColours(room_palette, darkness)[0];
         SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
         SDL_RenderFillRect(renderer, nullptr);
         SDL_SetRenderDrawColor(renderer, saved.r, saved.g, saved.b, saved.a);

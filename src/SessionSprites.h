@@ -5,9 +5,17 @@
 #include "RoomView.h"
 
 #include <cstddef>
+#include <exception>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
+
+class AssetSource;
+namespace combat
+{
+    struct StatusRules;
+}
 
 // What the view is given of a player's session's sprites: the sheets and palettes it draws them
 // with, and the session's listed sprites (RoomSession::GetSprites, the game's LoadSprites) as its
@@ -33,6 +41,38 @@ namespace session_sprites
     // again. Nothing otherwise (a room change is the caller's: SetRoomSprites with the room).
     // Throws as SetRoomSprites.
     void RefreshChangedSprites(RoomView& view, const RoomSession& session);
+
+    // What a tick of the session changed that the view shows (main.cpp's ApplySessionEvents and
+    // the tests' SessionDraw::ApplyEvents both give it so): a room changed to (show_room puts the
+    // room in the view, then SetRoomSprites), a door's or a swap's map in the same room (RefreshMap),
+    // the entities' sheets and palettes again (RefreshChangedSprites), then the room's animated
+    // tiles and colours as they are now. Throws if the room can't be shown (nothing after it is
+    // done: the caller leaves the room); a changed sprite's palette that can't be made goes to
+    // sprites_unshown, if given (the rest is still done), else is thrown too.
+    using ShowRoom = std::function<void(const RoomGraphics&)>;
+    using SpritesUnshown = std::function<void(const std::exception&)>;
+    void ApplyViewEvents(RoomView& view, const RoomSession& session, const ShowRoom& show_room,
+                         const SpritesUnshown& sprites_unshown = {});
+
+    // The room's line as the session's frame is drawn (RoomSession::GetShownPalette: its colours,
+    // the CRAM writes, Friday's next step's), to the view: after each tick (ApplyViewEvents' last
+    // step) and after each frame the game holds for text (RoomSession::Hold: its VBlank's CRAM writes
+    // still show, UpdateFridayAnimation running in every WaitUntilVBlank). Nothing without a room.
+    void ApplyRoomColours(RoomView& view, const RoomSession& session);
+
+    // The fade and the effect a tick of the session left (main.cpp's ApplySessionEvents, the tests'
+    // SessionDraw::LookAtScreen): the view's (RoomView::SetColourState: whole for a fade of all 64
+    // colours, RoomSession::IsWholePaletteFade), and the status bar's palette's, line 3's, which the
+    // HUD and the textbox are drawn in: status_bar (if given) is given the effect and the level
+    // RoomSession::GetStatusBarDarkness says (0 but under a fade of all 64 colours)
+    using StatusBarColours = std::function<void(const VisualEffect&, int level)>;
+    void ApplyColourState(RoomView& view, const RoomSession& session, const StatusBarColours& status_bar = {});
+
+    // The status icon's frames as a sheet (combat::StatusIconSheetIndex's order: each list's frames
+    // the rules pick from, from graphics/effects/status' <List>AnimFrame<n>, 1 first), each drawn
+    // with its top left icon_left and icon_up from the player's anchor: the view's under
+    // STATUS_ICON_SPRITE. Throws, saying why, if a frame is missing or isn't a 4bpp image.
+    std::shared_ptr<const SpriteSheet> MakeStatusIconSheet(const AssetSource& assets, const combat::StatusRules& rules);
 
     // A listed sprite's hit overlay drawn instead of it (main.cpp's burn sheets): its draw, or none
     // to draw the sprite's own frame

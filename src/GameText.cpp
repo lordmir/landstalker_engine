@@ -1,8 +1,60 @@
 #include "GameText.h"
 
+#include <iterator>
+
 namespace
 {
     constexpr char32_t REPLACEMENT_CHARACTER = 0xFFFD;
+
+    // The text format's control code names (liblandstalker's CONTROL_CHAR_OFFSETS), in Control's order
+    constexpr std::string_view CONTROL_NAMES[] = {
+        "STRING_BEGIN", "SELECTION_POINT", "NEWLINE_IF_NEEDED", "NEWLINE", "PAUSE_1S_NO_SKIP", "INSERT_NUMBER",
+        "INSERT_SPEAKER_NAME", "NOOP_1", "NOOP_2", "WAIT_FOR_INPUT", "INSERT_ITEM_NAME", "POP_NAME",
+        "SET_COLOUR_ALT_1", "CONTINUE_PROMPT", "NEWLINE_AND_PROMPT", "PAUSE_1S_SKIPPABLE", "PAUSE_1_5S_SKIPPABLE",
+        "PAUSE_2S_SKIPPABLE", "SET_COLOUR_ALT_2", "SET_COLOUR", "HYPHENATION_POINT", "BREAKING_SPACE", "BREAK_POINT",
+    };
+    static_assert(std::size(CONTROL_NAMES) == static_cast<std::size_t>(TextChar::Control::COUNT));
+}
+
+std::string_view ControlName(TextChar::Control code)
+{
+    const auto index = static_cast<std::size_t>(code);
+    return index < std::size(CONTROL_NAMES) ? CONTROL_NAMES[index] : std::string_view{};
+}
+
+GameText TextFromCodes(std::string_view utf8)
+{
+    GameText text;
+    std::size_t at = 0;
+    while (at < utf8.size())
+    {
+        if (utf8[at] == '{')
+        {
+            const std::size_t close = utf8.find('}', at + 1);
+            const std::string_view name = close == std::string_view::npos ? std::string_view{} : utf8.substr(at + 1, close - at - 1);
+            bool matched = false;
+            for (std::size_t k = 0; k < std::size(CONTROL_NAMES) && !name.empty(); ++k)
+            {
+                if (CONTROL_NAMES[k] == name)
+                {
+                    text.push_back(TextChar::Ctrl(static_cast<TextChar::Control>(k)));
+                    at = close + 1;
+                    matched = true;
+                    break;
+                }
+            }
+            if (matched)
+            {
+                continue;
+            }
+        }
+        // Plain text, to the next brace
+        const std::size_t next = utf8.find('{', at + 1);
+        const GameText plain = TextFromUtf8(utf8.substr(at, next == std::string_view::npos ? std::string_view::npos : next - at));
+        text.insert(text.end(), plain.begin(), plain.end());
+        at = next == std::string_view::npos ? utf8.size() : next;
+    }
+    return text;
 }
 
 GameText TextFromUtf8(std::string_view utf8)

@@ -1,0 +1,41 @@
+# Friday's spell in a cutscene (FridayCastSpell, dialogueactionshelpers.asm:5-16, as CSA_0010, CSA_001D,
+# CSA_002F, CSA_0043, CSA_0053, CSA_0055 and CSA_00C2 run it): Room001, an entity injected whose behaviour
+# starts Cutscene085 (CSA_0055: Friday flies up, her dialogue, the spell, she flies down). The spell's
+# _flashWrite (fridayanimation.asm:264-281) writes CRAM line 0's colours 0 (the backdrop, VDP register 7 $00)
+# and 15 (the room's black) directly, black on odd counts $1F-$3B and $EEE on even ones: frames 54-82 here,
+# the white on 55, 57 ... 81, after the dialogue (LoadCutsceneDialogue returns before FridayCastSpell). What is
+# drawn (watch: screen): the backdrop white a frame before each white write, on 54, 56 ... 80 (WaitUntilVBlank
+# runs UpdateFridayAnimation before it waits, vdpcopy.asm, and FridayWait only waits, so each write lands at
+# the top of the field that shows the previous frame: RoomSession::GetShownPalette), and no black left where
+# no sprite draws (colour 15 whitened too); the HUD (palette line 3) keeps its colours. The engine's alone: the model doesn't run
+# cutscenes.
+id: F-SPELL-CUTSCENE
+name: Friday's spell in a cutscene strobes the screen white
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+entities:
+  - {inject: {type: 35, x: 392, y: 344, z: 32, facing: SW, speed: 0, behaviour: 14}}
+scripts:
+  14: [{Pause: {Ticks: 2}}, {StartLoCutscene: {Cutscene: 85}}, {Pause: {Ticks: 200}}]
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+watch: {friday: true, cutscene: true, screen: true}
+expect:
+  - {field: friday.current, from: 22, equals: 0x41}
+  - {field: friday.current, from: 23, to: 82, equals: 0x42}
+  - {field: friday.cram, from: 0, to: 53, equals: 0}
+  - {field: friday.cram, from: 54, to: 82, equals: 2}
+  - {field: friday.colour, from: 54, values: [0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0]}
+  - {field: friday.cram, from: 83, to: 119, equals: 0}
+  - {field: cutscene.ended, from: 84, equals: 0x55}
+  - {field: drawn.backdrop, from: 0, to: 52, equals: 0x000}
+  - {field: drawn.black, from: 0, to: 52, equals: 1}
+  - {field: drawn.backdrop, from: 53, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: drawn.black, from: 53, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]}
+  - {field: drawn.backdrop, from: 82, to: 119, equals: 0x000}
+  - {field: drawn.black, from: 82, to: 119, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 119, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 119, equals: 0x000}
