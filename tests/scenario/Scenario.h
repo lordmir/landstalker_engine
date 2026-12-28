@@ -30,6 +30,8 @@
 //     - {frames: 40, buttons: [a], every: 2}  # optional every: pressed on the first frame of each
 //                                     # every, let go on the others (a textbox's presses); the
 //                                     # run after it, or the end, starts let go
+//     - {release: JP, frames: 30, buttons: [a], every: 2}  # optionally one release's only (its
+//                                     # dialogue's text is its own length): the other releases skip it
 //   behaviours: run                   # optional: the entities' behaviour scripts run (gameloop.asm:37
 //                                     # UpdateEntities, the default), or frozen: :37 is skipped, the
 //                                     # rest of the frame as it is (RoomSession::SetBehavioursFrozen)
@@ -98,7 +100,8 @@
 //                                     # ItemUseMenu: the extra text, then UseItem), each text answered
 //                                     # on the frame it shows, then the menu closes (post-use armed or
 //                                     # not). skip: true answers the extra text with B held (the
-//                                     # B-skip). The trace watches item_being_used then.
+//                                     # B-skip). The trace watches item_being_used then. As a list of
+//                                     # them each with a release: R, each release's own
 //   friday_events:                    # optional, engine alone (model: false): Friday's animation
 //     - {frame: 0, current: 0x01, next: 0x11}   # started before a frame's tick, as the game's code
 //                                     # writes g_FridayAnimation1 (current) and 2 (next): either or
@@ -109,7 +112,14 @@
 //                                     # per-tick fields stay the last tick's)
 //   flag_events:                      # optional: flags set or cleared before a frame's tick, on both
 //     - {frame: 10, set: [8], clear: []}   # sides, standing in for what sets them in the game (a
-//                                     # cutscene, WaitForCondition's AI): not in that frame's flags
+//                                     # cutscene, WaitForCondition's AI): not in that frame's flags;
+//                                     # release: R, optionally, one release's only
+//   list_end_events:                  # optional: the sprite list ended at entity slot (0 the room's
+//     - {frame: 30, slot: 3}          # first) before a frame's tick, on both sides, standing in for
+//                                     # UnlockDoor's $FFFF over its X:Y (the engine's
+//                                     # RoomSession::EndSpriteList, the model's Ram::Terminate of the
+//                                     # slot's model slot); the frame's controller read still adds the
+//                                     # d6 of the last LoadSprites, as the Key's mid-frame write leaves it
 //   scripts:                          # optional: behaviour scripts in place of the archive's, by
 //     14: [Jump, {MoveTimed: {Ticks: 32}}]   # index, as entities/behaviours/ writes them (the
 //                                     # engine reads them from the archive, the model from
@@ -272,8 +282,6 @@
 //                                     # (no script runs); true (the default) as main runs them, the
 //                                     # scripts printing in a headless TextPrinter (the pad's A, B,
 //                                     # C, Left and Right go on with the text and the prompts)
-//   cutscene_answer: no               # yes: the cutscene dialogue placeholder answers Yes (main's Y
-//                                     # key); no by default
 //   through_doors: false              # (CB13) true, engine alone (model: false): a room change
 //                                     # doesn't end the trace; the frames go on in the room it loads
 //   model_snapshot: A-S2              # optional: the model runs that scenario's snapshot...
@@ -288,8 +296,9 @@
 //     - {side: model, field: slot2.facing, from: 0, equals: 0xC0}   # side: engine or model, that
 //                                     # side's trace alone (by default both)
 //
-// Fields (Fields()): frames (the trace's length, compared once), slots (the room's sprites before the
-// end of the list), rng, player.<cx|cy|z|head|facing|
+// Fields (Fields()): frames (the trace's length, compared once), slots (the room's sprites: those
+// before the end of the list as it loaded, or every one where the release keeps the slots after a
+// flag pass's end, those behind the end too; a run-time end keeps them all), rng, player.<cx|cy|z|head|facing|
 // action|fall_rate|jump_rate|speed|collided|underneath|floor|ground>, slot<N>.<z|z_end|fall_rate|action|underneath|
 // facing|animation|frame|hflip|cx|cy|speed|no_rotate|phase|jump_rate|state_flags|interact|x|y|script|
 // offset|cmd|param|stop|health|combat> (N the list index: 1 the room's first entity), pending_hit (none or
@@ -309,6 +318,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -341,6 +351,12 @@ namespace scenario
     {
         int frame = 0;
         std::vector<int> set, clear;
+    };
+
+    struct ListEndEvent
+    {
+        int frame = 0;
+        int slot = 0; // the room's entity (list index slot + 1)
     };
 
     struct FridayEvent
@@ -385,6 +401,9 @@ namespace scenario
         std::vector<CellChange> cells;
         int frames = 0;
         std::vector<uint8_t> pads; // One per frame
+        // (Input runs with a release: the presses that page a cutscene's dialogue, whose text's
+        // length is the release's) each release's pads, the runs without a release and its own
+        std::map<std::string, std::vector<uint8_t>> release_pads;
         bool behaviours = true;    // behaviours: run (else frozen)
         int run_from = 0;          // with run: the first frame the scripts run on
         uint16_t seed = 0;
@@ -400,6 +419,10 @@ namespace scenario
         std::vector<int> chests;           // chests opened in the new game (-1: all)
         std::optional<int> health;
         std::vector<FlagEvent> flag_events;
+        // (Flag events with a release: standing in for what comes after a cutscene's dialogue, whose
+        // text's length is the release's) each release's own, run with the rest
+        std::map<std::string, std::vector<FlagEvent>> release_flag_events;
+        std::vector<ListEndEvent> list_end_events;
         std::map<int, YAML::Node> scripts;
         std::map<std::string, std::string> lua;   // lua/<path>: its text
         std::map<std::string, std::string> files; // (EB fix-up) archive path: its text, the engine's alone
@@ -428,6 +451,7 @@ namespace scenario
             bool skip = false;
         };
         std::optional<ItemUse> item_use;
+        std::map<std::string, ItemUse> release_item_use; // (item_use as a list with releases) each release's
         std::vector<std::string> watch_vars;
         std::vector<int> watch_draw;              // 0 the player, else 1-based slots
         std::vector<int> watch_drawn;             // likewise (what the engine draws: SessionDraw.h)
@@ -447,7 +471,6 @@ namespace scenario
         int view_width = 320, view_height = 224;  // RoomSession::GAME_SCREEN_*
         bool model = true;
         bool cutscenes = true;           // false: RoomSession::SetCutscenes not called
-        bool cutscene_answer_yes = false; // RoomSession::SetCutsceneAnswerYes
         bool through_doors = false;      // (CB13) a room change doesn't end the trace
         bool dialogue = true;            // false: RoomSession::SetDialogue not called
         std::optional<std::string> model_snapshot;
@@ -600,29 +623,57 @@ namespace scenario
             s.cells.push_back({node["x"].as<int>(), node["y"].as<int>(), static_cast<uint16_t>(node["word"].as<int>())});
         }
         s.frames = root["frames"].as<int>();
-        uint8_t last = 0;
-        for (const auto& run : root["input"])
+        // The pads of the runs for a release (none: the runs without a release alone)
+        bool by_release = false;
+        const auto pads_for = [&](const std::optional<std::string>& release)
         {
-            last = ReadButtons(run["buttons"]);
-            const int every = run["every"].as<int>(0);
-            if (every < 0)
+            std::vector<uint8_t> pads;
+            uint8_t last = 0;
+            for (const auto& run : root["input"])
             {
-                throw std::runtime_error(path + ": an input run's every is a frame count from 1");
+                if (run["release"])
+                {
+                    const std::string only = run["release"].as<std::string>();
+                    if (std::find(s.releases.begin(), s.releases.end(), only) == s.releases.end())
+                    {
+                        throw std::runtime_error(path + ": an input run's release " + only + " isn't one of the scenario's");
+                    }
+                    by_release = true;
+                    if (only != release)
+                    {
+                        continue;
+                    }
+                }
+                last = ReadButtons(run["buttons"]);
+                const int every = run["every"].as<int>(0);
+                if (every < 0)
+                {
+                    throw std::runtime_error(path + ": an input run's every is a frame count from 1");
+                }
+                if (every == 0)
+                {
+                    pads.insert(pads.end(), static_cast<std::size_t>(run["frames"].as<int>()), last);
+                    continue;
+                }
+                // Pressed on the run's first frame of every `every`, let go on the others (a
+                // textbox's presses: it wants each let go first)
+                for (int k = 0; k < run["frames"].as<int>(); ++k)
+                {
+                    pads.push_back(k % every == 0 ? last : 0);
+                }
+                last = 0;
             }
-            if (every == 0)
+            pads.resize(static_cast<std::size_t>(s.frames), last);
+            return pads;
+        };
+        s.pads = pads_for(std::nullopt);
+        if (by_release)
+        {
+            for (const std::string& release : s.releases)
             {
-                s.pads.insert(s.pads.end(), static_cast<std::size_t>(run["frames"].as<int>()), last);
-                continue;
+                s.release_pads[release] = pads_for(release);
             }
-            // Pressed on the run's first frame of every `every`, let go on the others (a textbox's
-            // presses: it wants each let go first)
-            for (int k = 0; k < run["frames"].as<int>(); ++k)
-            {
-                s.pads.push_back(k % every == 0 ? last : 0);
-            }
-            last = 0;
         }
-        s.pads.resize(static_cast<std::size_t>(s.frames), last);
         const std::string behaviours = root["behaviours"].as<std::string>("run");
         if (behaviours != "run" && behaviours != "frozen")
         {
@@ -743,10 +794,37 @@ namespace scenario
             }
             (name == "pickup" ? s.lock_pickup : s.lock_attack) = true;
         }
-        if (root["item_use"])
+        const auto item_use = [](const YAML::Node& node)
+        { return Scenario::ItemUse{node["frame"].as<int>(), node["item"].as<int>(), node["skip"].as<bool>(false)}; };
+        const auto release_of = [&](const YAML::Node& node) -> std::optional<std::string>
         {
-            s.item_use = Scenario::ItemUse{root["item_use"]["frame"].as<int>(), root["item_use"]["item"].as<int>(),
-                                           root["item_use"]["skip"].as<bool>(false)};
+            if (!node["release"])
+            {
+                return std::nullopt;
+            }
+            const std::string only = node["release"].as<std::string>();
+            if (std::find(s.releases.begin(), s.releases.end(), only) == s.releases.end())
+            {
+                throw std::runtime_error(path + ": a release " + only + " that isn't one of the scenario's");
+            }
+            return only;
+        };
+        if (root["item_use"] && root["item_use"].IsSequence())
+        {
+            // One a release (its frame after a cutscene's dialogue, whose text's length is the release's)
+            for (const auto& node : root["item_use"])
+            {
+                const std::optional<std::string> only = release_of(node);
+                if (!only)
+                {
+                    throw std::runtime_error(path + ": item_use as a list is one a release");
+                }
+                s.release_item_use[*only] = item_use(node);
+            }
+        }
+        else if (root["item_use"])
+        {
+            s.item_use = item_use(root["item_use"]);
         }
         if (root["health"])
         {
@@ -768,7 +846,23 @@ namespace scenario
             {
                 event.clear.push_back(flag.as<int>());
             }
+            if (const std::optional<std::string> only = release_of(node))
+            {
+                s.release_flag_events[*only].push_back(event);
+                continue;
+            }
             s.flag_events.push_back(event);
+        }
+        for (const auto& node : root["list_end_events"])
+        {
+            ListEndEvent event;
+            event.frame = node["frame"].as<int>();
+            event.slot = node["slot"].as<int>();
+            if (event.slot < 0)
+            {
+                throw std::runtime_error(path + ": list_end_events: slot counts the room's entities from 0");
+            }
+            s.list_end_events.push_back(event);
         }
         for (const auto& entry : root["scripts"])
         {
@@ -887,12 +981,8 @@ namespace scenario
         s.dialogue = root["dialogue"].as<bool>(true);
         if (root["cutscene_answer"])
         {
-            const std::string answer = root["cutscene_answer"].as<std::string>();
-            if (answer != "yes" && answer != "no")
-            {
-                throw std::runtime_error(path + ": cutscene_answer is yes or no");
-            }
-            s.cutscene_answer_yes = answer == "yes";
+            // (The placeholder's answer, gone with it)
+            throw std::runtime_error(path + ": cutscene_answer is no more: the cutscene dialogue's prompts are answered by the input");
         }
         s.through_doors = root["through_doors"].as<bool>(false);
         if (s.model && s.through_doors)
@@ -1048,6 +1138,7 @@ namespace scenario
             out[at + "combat"] = num(t.combat);
             out[at + "ai_state"] = num(t.ai_state);
             out[at + "ai_counter"] = num(t.ai_counter);
+            out[at + "end"] = num(t.end);
         }
         out["pending_hit"] = f.pending_hit ? num(f.pending_hit->strength) + "/" + num(f.pending_hit->slot) : "none";
         if (f.pending_hit)

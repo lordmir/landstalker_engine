@@ -5,7 +5,8 @@
 // the gold, the status, the health, the text items and number, the voice, the speaker's room and
 // the sprites, g_BGM, g_RNG, the latches) and an answer pattern, the ROM's RunTextCmd runs on the
 // WaitForCondition oracle's 68000 interpreter (conditions/m68k/Cpu.h) as its own callers set it up
-// (the table in a0, a shop's record in a1, a special record in a0), with what it calls running too,
+// (the table in a0, a shop's record in a1, a special record in a0; a cutscene dialogue's other
+// registers random, as the CSA calling LoadCutsceneDialogue leaves them), with what it calls running too,
 // but: DisplayText (recorded with the text items, the number and the voice: the box brought up, 3
 // frames if it was down, then 1), OpenTextbox (2 frames), ClearTextbox (2 if the box is up),
 // j_YesNoPrompt (answered from the pattern, 2 frames), the set pieces (NoMoneyEffect and
@@ -25,6 +26,7 @@
 //
 // Usage: dialogue_oracle_test [--cases N] ARCHIVE ROM [ARCHIVE ROM...]
 #include "conditions/m68k/Cpu.h"
+#include "dialogue/DialogueCode.h"
 
 #include "dialogue/ScriptRunner.h"
 
@@ -49,6 +51,7 @@ namespace
 {
 namespace D = Landstalker::Dialogue;
 using dialogue::ScriptEvent;
+using namespace dialogue_code;
 
 int failures = 0, checks = 0;
 #define CHECK_MSG(cond, msg)                                                                                           \
@@ -72,8 +75,6 @@ constexpr uint32_t RNG = 0xFF0FAA, FLAGS = 0xFF1000, INVENTORY = 0xFF1040, SPEAK
 constexpr uint32_t SPRITE_SIZE = 0x80, INTERACT_FLAGS = 0x0C, DIALOGUE = 0x3A;
 constexpr int IF_TALKABLE = 4, SPRITES = 15;
 constexpr int FLAG_BYTES = 0x40;
-constexpr int SET_PIECE_FRAMES = 4, DISPLAY_FRAMES = 1, LOAD_TEXTBOX_FRAMES = 3, OPEN_FRAMES = 2, CLEAR_FRAMES = 2,
-              PROMPT_FRAMES = 2, MAX_PROMPTS = 24;
 constexpr uint32_t RETURN_SENTINEL = 0xF00000;
 constexpr long MAX_STEPS = 4000000;
 // No LifestockSoldFlags entry has this room (g_CurrentRoom): GetItem's Life Stock sets no flag
@@ -90,117 +91,8 @@ std::string Hex(uint32_t v)
     char b[16];
     std::snprintf(b, sizeof(b), "$%X", v);
     return b;
+
 }
-
-// The routines and tables the oracle finds in a ROM
-struct Code
-{
-    uint32_t run_text_cmd = 0, display_text = 0, open_textbox = 0, clear_textbox = 0, yes_no = 0, wait_vblank = 0;
-    uint32_t no_money = 0, restore_no_money = 0, fade_out = 0, fade_in = 0, cure = 0, island_map = 0, load_room = 0,
-             init_room = 0, spellbook = 0, save_game = 0, end_game = 0, update_ekeeke = 0;
-    uint32_t character_table = 0, cutscene_table = 0, shop_table = 0, special_table = 0;
-};
-
-int32_t S16(const std::vector<uint8_t>& b, uint32_t at)
-{
-    return static_cast<int16_t>(b[at] << 8 | b[at + 1]);
-}
-
-uint32_t U32(const std::vector<uint8_t>& b, uint32_t at)
-{
-    return static_cast<uint32_t>(b[at] << 24 | b[at + 1] << 16 | b[at + 2] << 8 | b[at + 3]);
-}
-
-// Every match of a pattern ("41fa ???? d040"), ? a wild nibble pair
-std::vector<uint32_t> Find(const std::vector<uint8_t>& rom, const std::string& pattern)
-{
-    std::vector<int> bytes;
-    std::string hex;
-    for (const char c : pattern)
-    {
-        if (c != ' ') hex += c;
-    }
-    for (std::size_t i = 0; i + 1 < hex.size(); i += 2)
-    {
-        bytes.push_back(hex[i] == '?' ? -1 : std::stoi(hex.substr(i, 2), nullptr, 16));
-    }
-    std::vector<uint32_t> out;
-    for (std::size_t at = 0; at + bytes.size() <= rom.size(); at += 2)
-    {
-        bool ok = true;
-        for (std::size_t k = 0; k < bytes.size() && ok; ++k)
-        {
-            ok = bytes[k] < 0 || rom[at + k] == bytes[k];
-        }
-        if (ok) out.push_back(static_cast<uint32_t>(at));
-    }
-    return out;
-}
-
-Code FindCode(const std::vector<uint8_t>& b, const Landstalker::Rom& rom)
-{
-    const auto r = D::FindRoutines(rom);
-    Code c;
-    c.run_text_cmd = r.at("RunTextCmd");
-    c.clear_textbox = r.at("ClearTextbox");
-    c.no_money = r.at("NoMoneyEffect");
-    c.restore_no_money = r.at("RestoreFromNoMoneyEffect");
-    c.fade_out = r.at("ScriptFadeToBlack");
-    c.fade_in = r.at("ScriptFadeFromBlack");
-    c.cure = r.at("CurePaletteEffect");
-    c.island_map = r.at("DisplayIslandMap");
-    c.load_room = r.at("LoadRoom");
-    c.init_room = r.at("InitRoomDisplayAndFadeIn");
-    c.spellbook = r.at("SpellBook");
-    c.save_game = r.at("SaveGame");
-    c.end_game = r.at("EndGame");
-    c.update_ekeeke = r.at("UpdateEkeEke");
-    // GetYesNoAnswer: movem.l; clr.b (latch); bsr.w j_YesNoPrompt; move sr,-(sp); bcc.s; st (latch);
-    // bsr.s OpenTextbox. DisplayText is the routine before it (movem.l; bsr.s; bsr.w j_PrintString;
-    // movem.l; rts: 16 bytes).
-    const uint32_t gyna = r.at("GetYesNoAnswer");
-    if (b[gyna + 10] != 0x61 || b[gyna + 11] != 0x00 || b[gyna + 24] != 0x61)
-    {
-        throw std::runtime_error("GetYesNoAnswer's calls aren't where they should be");
-    }
-    c.yes_no = gyna + 12 + static_cast<uint32_t>(S16(b, gyna + 12));
-    c.open_textbox = gyna + 26 + static_cast<uint32_t>(static_cast<int8_t>(b[gyna + 25]));
-    c.display_text = gyna - 16;
-    if (U32(b, c.display_text) != 0x48E7FFFE || b[c.display_text + 4] != 0x61)
-    {
-        throw std::runtime_error("DisplayText isn't before GetYesNoAnswer");
-    }
-    // WaitUntilVBlank from Sleep (ScriptSleep: ...; jsr (j_Sleep).l; j_Sleep: jmp (Sleep).l; Sleep:
-    // movem.w d0,-(sp); bsr.s WaitUntilVBlank)
-    const auto sleeps = Find(b, "48e7 8080 206f 0008 3018");
-    if (sleeps.empty()) throw std::runtime_error("no ScriptSleep");
-    uint32_t at = sleeps[0] + 10;
-    while (!(b[at] == 0x4E && b[at + 1] == 0xB9)) at += 2;
-    const uint32_t j_sleep = U32(b, at + 2);
-    const uint32_t sleep = U32(b, j_sleep + 2);
-    if (b[sleep + 4] != 0x61) throw std::runtime_error("Sleep's bsr.s");
-    c.wait_vblank = sleep + 6 + static_cast<uint32_t>(static_cast<int8_t>(b[sleep + 5]));
-    // The tables, by the code that reads them: lea T(pc),a0; add.w d0,d0; move.w (a0,d0.w),d0;
-    // PlayerTalk's after its bcs.s, PlayCutsceneScript's after its movem.l
-    for (const uint32_t x : Find(b, "41fa ???? d040 3030 0000"))
-    {
-        const uint32_t table = x + 2 + static_cast<uint32_t>(S16(b, x + 2));
-        if (b[x - 2] == 0x65) c.character_table = table;
-        if (b[x - 2] == 0x80 && b[x - 1] == 0x80) c.cutscene_table = table;
-    }
-    // RunShopDialogue: move.w (a1,d1.w),d0; lea ShopScript(pc),a0
-    const auto shop = Find(b, "3031 1000 41fa");
-    // RunShopSpecialItemScript: lea ShopSpecialItemsScript(pc),a0; move.b (a0),d1; blt.s
-    const auto special = Find(b, "41fa ???? 1210 6d");
-    if (!c.character_table || !c.cutscene_table || shop.size() != 1 || special.size() != 1)
-    {
-        throw std::runtime_error("the tables weren't found");
-    }
-    c.shop_table = shop[0] + 6 + static_cast<uint32_t>(S16(b, shop[0] + 6));
-    c.special_table = special[0] + 2 + static_cast<uint32_t>(S16(b, special[0] + 2));
-    return c;
-}
-
 // What a run did
 struct Outcome
 {
@@ -258,12 +150,21 @@ public:
     uint8_t Peek(uint32_t address) const { return ram[(address & 0xFFFF)]; }
     uint16_t PeekWord(uint32_t address) const { return static_cast<uint16_t>(Peek(address) << 8 | Peek(address + 1)); }
 
-    void Run(uint32_t d0, uint32_t a0, uint32_t a1, const std::vector<bool>& answers, bool otherwise)
+    // live: the caller's registers RunTextCmd starts with besides d0's low word and a0 (d0-d7,
+    // a0-a6; a cutscene dialogue's: the CSA's, live when it calls LoadCutsceneDialogue), or none:
+    // a1 as given, the others 0
+    void Run(uint32_t d0, uint32_t a0, uint32_t a1, const std::vector<bool>& answers, bool otherwise, const std::vector<uint32_t>& live = {})
     {
         m68k::Cpu cpu(program, *this);
+        if (live.size() == 15)
+        {
+            for (std::size_t r = 0; r < 8; ++r) cpu.d[r] = live[r];
+            for (std::size_t r = 1; r < 7; ++r) cpu.a[r] = live[8 + r];
+            d0 = (live[0] & 0xFFFF0000u) | (d0 & 0xFFFF);
+        }
         cpu.d[0] = d0;
         cpu.a[0] = a0;
-        cpu.a[1] = a1;
+        if (live.size() != 15) cpu.a[1] = a1;
         cpu.a[7] = 0xFFFE00 - 4;
         Write(cpu.a[7], 4, RETURN_SENTINEL);
         cpu.pc = code.run_text_cmd;
@@ -450,9 +351,10 @@ public:
         }
         return false;
     }
-    // (A CSA's and the engine's: no table entry calls them)
-    void SetUpTextbox() override { pending += LOAD_TEXTBOX_FRAMES; }
-    void SetUpTextDisplay() override { pending += CLEAR_FRAMES; }
+    // (A CSA's and the engine's: no table entry calls them. As the composed cutscene oracle stubs them,
+    // neither touching the up bit)
+    void SetUpTextbox() override { pending += SET_UP_TEXTBOX_FRAMES; }
+    void SetUpTextDisplay() override { pending += SET_UP_TEXT_DISPLAY_FRAMES; }
     void SetNumberNow(uint32_t value) override { number = value; }
     void ResetTextboxState() override { up = false; }
     void Abort() override
@@ -688,8 +590,20 @@ void CheckRelease(const std::string& archive, const std::string& rom_path, int c
     // (RoomDialogue: strings/item_articles.yaml's FoundStringOffsets)
     const bool found_strings = !data.item_found_offsets.empty() && !data.item_articles.empty();
     std::mt19937 rng(0xD1A5);
+    std::mt19937 registers(0x4E75);
     const auto pick = [&](int range) { return static_cast<int>(rng() % static_cast<unsigned>(range)); };
     const std::vector<std::vector<bool>> patterns{{}, {true}, {true, false, false}, {false, true}, {true, true, false}};
+    {
+        // An id past the cutscene table starts nothing (PlayCutsceneScript would read past it)
+        OracleWorld probe;
+        probe.assets = assets.get();
+        probe.state = MakeNewGame(*assets);
+        OracleText text;
+        dialogue::ScriptRunner past(data, gain, text, probe);
+        const auto id = static_cast<uint16_t>(data.cutscenes.size());
+        CHECK_MSG(!past.StartCutscene(id) && !past.Running() && past.Error() == "no cutscene dialogue " + std::to_string(id),
+                  archive + ": cutscene dialogue " + std::to_string(id) + ", past the table: " + past.Error());
+    }
     for (const Entry& e : entries)
     {
         ++total.entries;
@@ -776,6 +690,14 @@ void CheckRelease(const std::string& archive, const std::string& rom_path, int c
                 m.Write(base + DIALOGUE, 2, static_cast<uint32_t>(sp.slot << 10 | sp.sprite));
             }
             m.ready_every = 1 + pick(3);
+            // (K17) A cutscene dialogue's RunTextCmd starts with the CSA's registers live (PlayCutsceneScript
+            // sets only d0's low word and a0): random, from a stream of their own, so that an entry
+            // reading one the engine's runner hasn't fails
+            std::vector<uint32_t> live;
+            if (e.context.kind == dialogue::ScriptContext::Kind::CUTSCENE)
+            {
+                for (int r = 0; r < 15; ++r) live.push_back(static_cast<uint32_t>(registers()));
+            }
             const auto& answers = patterns[static_cast<std::size_t>(n) % patterns.size()];
             const bool otherwise = n % 2 == 1;
 
@@ -823,7 +745,7 @@ void CheckRelease(const std::string& archive, const std::string& rom_path, int c
             const std::string what = archive + " " + e.what + " case " + std::to_string(n) + " (room " + std::to_string(room) + ")";
             try
             {
-                m.Run(e.word, e.a0, e.a1, answers, otherwise);
+                m.Run(e.word, e.a0, e.a1, answers, otherwise, live);
             }
             catch (const std::exception& ex)
             {

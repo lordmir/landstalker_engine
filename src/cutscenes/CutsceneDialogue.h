@@ -1,20 +1,11 @@
 #ifndef _CUTSCENE_DIALOGUE_H_
 #define _CUTSCENE_DIALOGUE_H_
 
-#include "ActionSequence.h"
-#include "GameText.h"
 #include "Player.h"
 
 #include <cstdint>
-#include <functional>
 #include <optional>
-#include <set>
 #include <string>
-
-namespace dialogue
-{
-class TextPrinter;
-}
 
 // The seam between the cutscene runner and LoadCutsceneDialogue (dialogueactions.asm): the game
 // plays the cutscene dialogue's script there (PlayCutsceneScript: its text, its Yes/No prompt and
@@ -36,6 +27,12 @@ struct DialogueRequest
     // (API 12) A Lua body's cutscene.say: the box shows this text (the text format's {CODES}), no
     // table entry
     std::optional<std::string> text;
+    // (say) The box left up after the text, for another say or dialogue to go on in it (else it is
+    // closed, as a script word with bit 14 closes it)
+    bool keep = false;
+    // The item whose post-use runs the dialogue (PostUseShortcake's PlayCutsceneScript), -1 for a
+    // cutscene's: the Lua dialogue hook's argument
+    int item = -1;
 };
 
 struct DialogueResult
@@ -53,67 +50,12 @@ public:
     // over (this call took no frame)
     virtual bool Tick(const Joypad& pad) = 0;
     virtual DialogueResult Result() const = 0;
+    // What dialogue id needs that the seam can't give it (the capability check's, before anything of
+    // the cutscene runs): "" if it can run. A computed id (a `{local}`: id none) needs what any of
+    // the table's entries needs.
+    virtual std::string Missing(std::optional<uint16_t> /*id*/) const { return {}; }
 };
 
-// The stub the user chose until the cutscene dialogue scripts run (the cutscene design, §3): a box
-// that shows the dialogue's id and its cutscene, and answers every Yes/No question No (the latch
-// cleared, as clr.b g_YesNoPromptResult does). The dialogue's script is never run: no items, gold or
-// flags from it. A debug switch makes it answer Yes instead ($FF, as st does): logged, never saved.
-//
-// With a TextPrinter it prints the text at the printer's speed; an untimed box waits for A, B or C
-// on the real pad, read by the printer. With a text host instead (SetTextHost: play's DialogueBox,
-// RoomSession's) the text is a TextRequest of kind CUTSCENE (its lines in {NEWLINE}, the wait
-// {WAIT_FOR_INPUT}), the box done when the host is; the box stays up after it until CloseText (the
-// cutscene's `textbox: clear`, or its end). Without either (the scenarios) every box takes a fixed
-// number of frames (at least 1). Each way, the frame in which the box gets done is its last: the
-// Tick after it says it's over, with no frame.
-class PlaceholderCutsceneDialogue final : public CutsceneDialogue
-{
-public:
-    using LogFunction = std::function<void(const std::string&)>;
-
-    // printer: none for the fixed frame count
-    explicit PlaceholderCutsceneDialogue(dialogue::TextPrinter* printer = nullptr, int frames = 1, LogFunction log = {});
-
-    // The text host the box prints in (not owned; null: the printer, or the fixed frames)
-    void SetTextHost(ActionTextHost* host) { text_host = host; }
-    // The box the host shows, closed (Close: the host's own frames): whether one was up
-    bool CloseText();
-    // The text as a TextRequest's (in the control codes' braces)
-    std::string RequestText(const DialogueRequest& request) const;
-    // The last box's text, for the debug overlay ("" before any)
-    const DialogueRequest* Current() const { return begun ? &request : nullptr; }
-
-    // The box's text: "Cutscene dialogue $01B / Cutscene022 (CSA_0016)", the input wait only when
-    // the box isn't timed
-    GameText Text(const DialogueRequest& request) const;
-
-    // The debug switch: answer Yes (true) or No (the default)
-    void SetAnswerYes(bool yes);
-    bool AnswersYes() const { return yes; }
-    void SetFrames(int frames);
-
-    void Begin(const DialogueRequest& request) override;
-    bool Tick(const Joypad& pad) override;
-    DialogueResult Result() const override;
-
-private:
-    // The box's frame: true if it got done in it
-    bool TickFrame(const Joypad& pad);
-
-    dialogue::TextPrinter* printer;
-    ActionTextHost* text_host = nullptr;
-    bool text_open = false;
-    bool begun = false;
-    int frames;
-    LogFunction log;
-    bool yes = false;
-    DialogueRequest request;
-    int ticks = 0;
-    bool started = false;
-    bool finished = false; // The box got done in the last Tick's frame
-    std::set<uint16_t> logged;
-};
 } // namespace cutscene
 
 #endif // _CUTSCENE_DIALOGUE_H_

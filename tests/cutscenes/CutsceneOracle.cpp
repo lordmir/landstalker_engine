@@ -29,19 +29,46 @@
 // code from :41 to :46 on random RAM, the action's a5 checked to be the sprite list's end, and the
 // runner from that RAM with that self against the rest of the game's run.
 //
-// Usage: cutscene_oracle_test [--cases N] [--quick] (ARCHIVE --rom ROM | --rom ROM)...
+// --composed (real cutscene dialogue design §6.2, K1, K18; the archive's dialogue/ needed): the same
+// cases, but LoadCutsceneDialogue isn't stubbed. The game's side runs its FlushDMACopyQueue frame and
+// PlayCutsceneScript inside the CSA, with the CSA's registers live, through RunTextCmd and what it
+// calls, but for the textbox's routines, stubbed as dialogue_oracle stubs them (tests/dialogue/
+// DialogueCode.h's frames, on g_TextboxState's up bit): DisplayText (recorded with the text items,
+// the number and the voice), OpenTextbox, ClearTextbox (no frames with the box down), j_YesNoPrompt
+// (answered by the case's pattern: all Yes, all No, or in turn; No past 24 prompts), the CSA's own
+// j_ClearTextbox, SetUpTextbox and SetUpTextDisplay alike (neither touching the bit), and the HUD's
+// (UpdateEkeEke, AddGold's and RemoveGold's RefreshGoldHUD: nothing; the other HUD stubs taken
+// silently inside the dialogue); RestoreBGM runs, the sound driver's ready byte ready every 1-3 reads.
+// The engine's side: the runner with the engine's ScriptedCutsceneDialogue
+// (src/cutscenes/ScriptedCutsceneDialogue.h) over a stub text on the same RAM (RamText: the same
+// frames and records, the prompts by the same pattern) and a ScriptWorld over the RAM (RamScriptWorld:
+// the GameState and ScriptRam mapped from RAM before each of the dialogue's calls and the changes
+// back after, g_RNG, the room's speakers and the sprites read from RAM), the CSA's textbox steps on
+// the same text. Compared as above, so the dialogue's frames (the flush, the script, the hold, the
+// steps after in the frame of its last), its strings, prompts, sounds, and what it leaves in RAM (the
+// latch as the CSA then reads it, the flags, gold, items, g_RNG...), but the speaker's RAM the engine
+// doesn't keep (SpeakerRam). The printer's own frames stay stubbed: the text frames are checked
+// against the asm's counts elsewhere (DialogueTest).
+//
+// Usage: cutscene_oracle_test [--cases N] [--quick] [--composed] (ARCHIVE --rom ROM | --rom ROM)...
 // Exits 1 if a check fails.
 #include "conditions/m68k/Cpu.h"
 #include "cutscenes/FixedCutsceneDialogue.h"
 #include "cutscenes/RamWorld.h"
+#include "dialogue/DialogueCode.h"
 
 #include "assets/AssetSource.h"
+#include "cutscenes/ScriptedCutsceneDialogue.h"
+#include "GameRandom.h"
+#include "NewGame.h"
 
 #include <landstalker/cutscenes/CutsceneCode.h>
 #include <landstalker/main/Rom.h>
 
 #include <cstdio>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <random>
 #include <set>
@@ -61,6 +88,23 @@ constexpr uint32_t CALL_RETURN = 0xF00020;
 constexpr long MAX_STEPS = 4000000;
 constexpr int MAX_FRAMES = 4000;
 constexpr uint32_t STACK_LOW = 0xFC00; // RAM from here on is the stack: not compared
+constexpr uint32_t Z80_READY = 0xA01303; // Z80_MEM+$1303: the sound driver's ready byte
+
+// (Composed) The answer patterns: every prompt Yes, every prompt No, Yes and No in turn; a prompt
+// past dialogue_code::MAX_PROMPTS in a case is answered No on both sides (XS_0064 repeats while Yes)
+constexpr int PATTERNS = 3;
+const char* PatternName(int pattern)
+{
+    return pattern == 0 ? "all Yes" : pattern == 1 ? "all No" : "Yes and No in turn";
+}
+bool Answer(int pattern, int asked)
+{
+    if (asked >= dialogue_code::MAX_PROMPTS)
+    {
+        return false;
+    }
+    return pattern == 0 || (pattern == 2 && asked % 2 == 0);
+}
 
 int checks = 0;
 int failures = 0;
@@ -115,8 +159,19 @@ struct Call
 };
 std::string Text(const Call& c)
 {
-    char buffer[96];
+    char buffer[160];
     std::snprintf(buffer, sizeof(buffer), "%d:%s(%X)", c.frame, c.name.c_str(), c.arg);
+    return buffer;
+}
+
+// (Composed) A DisplayText's record: its string is the call's argument; the name has the text items,
+// the number and the voice it prints with (read: RAM)
+std::string TextCall(const std::function<uint32_t(uint32_t, int)>& read)
+{
+    const uint32_t items = Symbol("g_CurrentTextItem");
+    char buffer[96];
+    std::snprintf(buffer, sizeof(buffer), "text[%X,%X,%X,%X #%u v%X]", read(items, 2), read(items + 2, 2), read(items + 4, 2), read(items + 6, 2),
+                  read(Symbol("g_PrintNumericDwordValue"), 4), read(Symbol("g_TalkSoundEffect"), 1));
     return buffer;
 }
 
@@ -176,8 +231,15 @@ public:
         {
             return ram[address - 0xFF0000];
         }
+        if (composed && address == Z80_READY)
+        {
+            return Z80Ready() ? 1 : 0;
+        }
         return address < rom.size() ? rom[address] : 0;
     }
+    // (Composed) The sound driver's ready byte (WaitUntilZ80Ready's, the engine's MusicReady): ready
+    // at every ready_every'th read
+    bool Z80Ready() const { return ++z80_reads % ready_every == 0; }
     uint16_t Word(uint32_t address) const { return static_cast<uint16_t>(Byte(address) << 8 | Byte(address + 1)); }
 
     // Where a routine's code is: through its j_ thunk (jmp abs.l / jmp d16(pc))
@@ -255,6 +317,10 @@ public:
         const uint32_t load_ram = Symbol("g_YesNoPromptResult");
         for (long n = 0;; ++n)
         {
+            if (in_dialogue && cpu.pc == dialogue_return && cpu.a[7] == dialogue_sp + 4)
+            {
+                in_dialogue = false; // LoadCutsceneDialogue returned
+            }
             if (std::find(ends.begin(), ends.end(), cpu.pc) != ends.end())
             {
                 return true;
@@ -267,6 +333,20 @@ public:
             {
                 Frame();
                 rts();
+                continue;
+            }
+            if (cpu.pc == dialogue && composed)
+            {
+                // (Composed) The dialogue's own code runs: its call recorded as the stub's
+                calls.push_back({frame, "dialogue", cpu.d[0] & 0xFFFF});
+                in_dialogue = true;
+                dialogue_sp = cpu.a[7];
+                dialogue_return = Read(cpu.a[7], 4);
+                cpu.Step();
+                continue;
+            }
+            if (composed && TextStub(cpu))
+            {
                 continue;
             }
             if (cpu.pc == dialogue)
@@ -288,7 +368,10 @@ public:
                 {
                     arg = Read(Symbol("Player_X") + Symbol("HeightmapOffset"), 2);
                 }
-                calls.push_back({frame, stub->second.name, arg});
+                if (!in_dialogue) // (The dialogue's HUD calls are the session's own state diff's: not the engine's runner's)
+                {
+                    calls.push_back({frame, stub->second.name, arg});
+                }
                 for (int k = 0; k < stub->second.frames; ++k)
                 {
                     Frame();
@@ -298,13 +381,76 @@ public:
             }
             if (Word(cpu.pc) == 0x4E40) // trap #0; dc.w sound
             {
+                // (In the dialogue, as dialogue_oracle and the engine's ScriptWorld::Sound have it: d0's byte)
                 const uint16_t sound = Word(cpu.pc + 2);
-                calls.push_back({frame, "sound", sound == load_from_d0 ? (0x10000u | (cpu.d[0] & 0xFF)) : sound});
+                const uint32_t from_d0 = (in_dialogue ? 0 : 0x10000u) | (cpu.d[0] & 0xFF);
+                calls.push_back({frame, "sound", sound == load_from_d0 ? from_d0 : sound});
                 cpu.pc += 4;
                 continue;
             }
             cpu.Step();
         }
+    }
+
+    // (Composed) The textbox's routines, the dialogue's and the CSA's own (j_ClearTextbox,
+    // SetUpTextbox, SetUpTextDisplay), stubbed as dialogue_oracle stubs the dialogue's
+    // (DialogueCode.h's frames) on g_TextboxState's up bit, and recorded: true if pc is one
+    bool TextStub(m68k::Cpu& cpu)
+    {
+        const uint32_t pc = cpu.pc;
+        const uint32_t state = Symbol("g_TextboxState");
+        const bool up = (Read(state, 1) & 1) != 0;
+        const auto set_up = [&](bool u) { Write(state, 1, u ? (Read(state, 1) | 1u) : (Read(state, 1) & ~1u)); };
+        int frames = 0;
+        if (pc == text.display_text)
+        {
+            calls.push_back({frame, TextCall([this](uint32_t a, int size) { return Read(a, size); }), cpu.d[0] & 0xFFFF});
+            frames = (up ? 0 : dialogue_code::LOAD_TEXTBOX_FRAMES) + dialogue_code::DISPLAY_FRAMES;
+            set_up(true);
+        }
+        else if (pc == text.open_textbox)
+        {
+            calls.push_back({frame, "open", 0});
+            frames = dialogue_code::OPEN_FRAMES;
+        }
+        else if (pc == text.clear_textbox)
+        {
+            calls.push_back({frame, "clear", up ? 1u : 0u});
+            if (up)
+            {
+                frames = dialogue_code::CLEAR_FRAMES;
+                set_up(false);
+            }
+        }
+        else if (pc == text.yes_no)
+        {
+            const bool yes = Answer(pattern, asked++);
+            calls.push_back({frame, "prompt", yes ? 1u : 0u});
+            frames = dialogue_code::PROMPT_FRAMES;
+            cpu.sr = static_cast<uint16_t>(yes ? (cpu.sr | m68k::CCR_C) : (cpu.sr & ~m68k::CCR_C));
+        }
+        else if (pc == set_up_textbox)
+        {
+            calls.push_back({frame, "SetUpTextbox", 0});
+            frames = dialogue_code::SET_UP_TEXTBOX_FRAMES;
+        }
+        else if (pc == set_up_text_display)
+        {
+            calls.push_back({frame, "SetUpTextDisplay", 0});
+            frames = dialogue_code::SET_UP_TEXT_DISPLAY_FRAMES;
+        }
+        else if (pc != text.update_ekeeke && !(in_dialogue && pc == gold_hud))
+        {
+            // (The dialogue's HUD routines do nothing, as in dialogue_oracle: UpdateEkeEke, and
+            // AddGold's and RemoveGold's RefreshGoldHUD; the session draws the HUD from its state)
+            return false;
+        }
+        for (int k = 0; k < frames; ++k)
+        {
+            Frame();
+        }
+        cpu.pc = cpu.Pop(4);
+        return true;
     }
 
     // A jsr to a routine (the runner's events), the registers as given
@@ -340,6 +486,19 @@ public:
     bool yes = false;
     int box_frames = 1;
     std::vector<Call> calls;
+    // (Composed) LoadCutsceneDialogue runs the game's PlayCutsceneScript, its textbox, prompt and
+    // HUD routines stubbed (TextStub), the prompts answered by the pattern; the sound driver's ready
+    // byte read
+    bool composed = false;
+    dialogue_code::Code text;
+    uint32_t set_up_textbox = 0, set_up_text_display = 0;
+    uint32_t gold_hud = 0; // RefreshGoldHUD
+    int pattern = 0;
+    int asked = 0;
+    int ready_every = 1;
+    mutable int z80_reads = 0;
+    bool in_dialogue = false;
+    uint32_t dialogue_sp = 0, dialogue_return = 0;
 };
 
 // The engine's side: the runner's events, done as the templates have them
@@ -537,6 +696,26 @@ private:
         {
             if (Is(v, "warp_pad")) Jsr("j_WarpPadFx");
             else Jsr("j_DoVisualEffect", {{0, static_cast<uint32_t>(v.number)}});
+        }
+        else if (name == "textbox" && text)
+        {
+            // (Composed) The dialogue's box: its frames, taken in the event (no input: the same as polled)
+            if (Is(v, "clear"))
+            {
+                text->ClearTextbox();
+            }
+            else if (Is(v, "open"))
+            {
+                text->SetUpTextbox();
+            }
+            else
+            {
+                text->SetUpTextDisplay();
+            }
+            while (text->Step({}))
+            {
+                ++m->frame;
+            }
         }
         else if (name == "textbox")
         {
@@ -776,27 +955,302 @@ private:
 
 public:
     Machine* m = nullptr;
+    dialogue::ScriptText* text = nullptr; // (Composed) The dialogue's box, the textbox steps' too
 };
 
-// The dialogue as the oracle's stub has it: recorded where LoadCutsceneDialogue is called (the
-// frame before the runner's Begin)
+// The dialogue recorded where LoadCutsceneDialogue is called (the frame before the runner's Begin),
+// as the game's side records it; then the stub mode's double, or (composed) the scripted dialogue
+// with its world synced from RAM before each call and back after (sync)
 class RecordingDialogue : public cutscene::CutsceneDialogue
 {
 public:
-    RecordingDialogue(cutscene_test::FixedCutsceneDialogue& box_in, std::vector<Call>& calls_in, const int& frame_in)
-        : box(box_in), calls(calls_in), frame(frame_in) {}
+    RecordingDialogue(cutscene::CutsceneDialogue& box_in, std::vector<Call>& calls_in, const int& frame_in, std::function<void(bool)> sync_in = {})
+        : box(box_in), calls(calls_in), frame(frame_in), sync(std::move(sync_in)) {}
     void Begin(const cutscene::DialogueRequest& r) override
     {
         calls.push_back({frame - 1, "dialogue", r.id});
+        Sync(true);
         box.Begin(r);
+        Sync(false);
     }
-    bool Tick(const Joypad& pad) override { return box.Tick(pad); }
+    bool Tick(const Joypad& pad) override
+    {
+        Sync(true);
+        const bool over = box.Tick(pad);
+        Sync(false);
+        return over;
+    }
     cutscene::DialogueResult Result() const override { return box.Result(); }
 
 private:
-    cutscene_test::FixedCutsceneDialogue& box;
+    void Sync(bool in)
+    {
+        if (sync)
+        {
+            sync(in);
+        }
+    }
+    cutscene::CutsceneDialogue& box;
     std::vector<Call>& calls;
     const int& frame;
+    std::function<void(bool)> sync;
+};
+
+// (Composed) What the engine's dialogue side needs of a release: its archive's dialogue data and
+// the rest the session's world reads from it
+struct Release
+{
+    std::shared_ptr<const AssetSource> assets;
+    dialogue::GainItemRules gain;
+    std::map<uint16_t, std::vector<uint16_t>> room_characters; // By room, the rooms with speakers
+    std::vector<uint16_t> rooms;
+    dialogue::Capabilities capabilities;
+    uint8_t MaxQuantity(uint16_t item) const
+    {
+        const auto& types = assets->GetEntityTypes();
+        const auto t = types.find(static_cast<uint16_t>(assets->GetEntitySpawnRules().first_item_type + item));
+        return t != types.end() && t->second.item_properties ? t->second.item_properties->max_quantity : 0;
+    }
+};
+
+// (Composed) The engine's textbox: dialogue_oracle's stub text (DialogueCode.h's frames) over the
+// game's RAM (the text items, the number, the voice, g_TextboxState's up bit), every call recorded
+// as the game's side records its stubs (TextStub), the prompts answered by the pattern
+class RamText : public dialogue::ScriptText
+{
+public:
+    RamText(RamWorld& world_in, Machine& m_in, int pattern_in) : world(world_in), m(m_in), pattern(pattern_in) {}
+
+    void SetTextItem(unsigned int slot, uint16_t value) override { world.Write(Symbol("g_CurrentTextItem") + 2 * slot, 2, value); }
+    void SetNumber(uint32_t value) override { world.Write(Symbol("g_PrintNumericDwordValue"), 4, value); }
+    void SetTalkSound(uint8_t value) override { world.Write(Symbol("g_TalkSoundEffect"), 1, value); }
+    uint16_t GetTextItem(unsigned int slot) const override { return static_cast<uint16_t>(world.Read(Symbol("g_CurrentTextItem") + 2 * slot, 2)); }
+    uint32_t GetNumber() const override { return world.Read(Symbol("g_PrintNumericDwordValue"), 4); }
+    uint8_t GetTalkSound() const override { return static_cast<uint8_t>(world.Read(Symbol("g_TalkSoundEffect"), 1)); }
+    void OpenTextbox() override
+    {
+        m.calls.push_back({m.frame, "open", 0});
+        pending += dialogue_code::OPEN_FRAMES;
+    }
+    void ClearTextbox() override
+    {
+        const bool up = Up();
+        m.calls.push_back({m.frame, "clear", up ? 1u : 0u});
+        if (up)
+        {
+            pending += dialogue_code::CLEAR_FRAMES;
+            SetUp(false);
+        }
+    }
+    void DisplayText(uint16_t id) override
+    {
+        m.calls.push_back({m.frame, TextCall([this](uint32_t a, int size) { return world.Read(a, size); }), id});
+        pending += (Up() ? 0 : dialogue_code::LOAD_TEXTBOX_FRAMES) + dialogue_code::DISPLAY_FRAMES;
+        SetUp(true);
+    }
+    void Wait(int frames) override { pending += frames; }
+    void YesNo() override
+    {
+        answer = Answer(pattern, asked++);
+        m.calls.push_back({m.frame, "prompt", *answer ? 1u : 0u});
+        pending += dialogue_code::PROMPT_FRAMES;
+    }
+    std::optional<bool> TakeAnswer() override
+    {
+        const std::optional<bool> a = answer;
+        answer.reset();
+        return a;
+    }
+    bool Busy() const override { return pending > 0; }
+    bool Step(const dialogue::TextPad&) override
+    {
+        if (pending > 0)
+        {
+            --pending;
+            return true;
+        }
+        return false;
+    }
+    void SetUpTextbox() override
+    {
+        m.calls.push_back({m.frame, "SetUpTextbox", 0});
+        pending += dialogue_code::SET_UP_TEXTBOX_FRAMES;
+    }
+    void SetUpTextDisplay() override
+    {
+        m.calls.push_back({m.frame, "SetUpTextDisplay", 0});
+        pending += dialogue_code::SET_UP_TEXT_DISPLAY_FRAMES;
+    }
+    void SetNumberNow(uint32_t value) override { SetNumber(value); }
+    void ResetTextboxState() override { SetUp(false); }
+    void Abort() override
+    {
+        pending = 0;
+        SetUp(false);
+        answer.reset();
+    }
+    std::optional<dialogue::TextPad> LastPad() const override { return std::nullopt; }
+    void ForgetPad() override {}
+
+private:
+    bool Up() const { return (world.Read(Symbol("g_TextboxState"), 1) & 1) != 0; }
+    void SetUp(bool up)
+    {
+        const uint32_t state = Symbol("g_TextboxState");
+        world.Write(state, 1, up ? (world.Read(state, 1) | 1u) : (world.Read(state, 1) & ~1u));
+    }
+    RamWorld& world;
+    Machine& m;
+    int pattern;
+    int asked = 0;
+    int pending = 0;
+    std::optional<bool> answer;
+};
+
+// (Composed) The engine's ScriptWorld over the game's RAM: the GameState and ScriptRam the runner
+// changes are the RAM's, mapped in before each of the dialogue's calls and the changes mapped back
+// after (Sync), as the session's GameState is the game's RAM; g_RNG, the room's speakers and the
+// sprites read from RAM as the game reads them; the sounds recorded as the game's side records them
+class RamScriptWorld : public dialogue::ScriptWorld
+{
+public:
+    static constexpr int FLAG_BYTES = 0x40; // g_Flags (g_Inventory follows)
+    static constexpr int ITEMS = 0x40;
+
+    RamScriptWorld(RamWorld& world_in, Machine& m_in, const Release& release_in)
+        : world(world_in), m(m_in), release(release_in), state(MakeNewGame(*release_in.assets)) {}
+
+    // in: RAM to the state (and its copy, to see what the dialogue changed); else the changes back
+    void Sync(bool in)
+    {
+        if (in)
+        {
+            for (int i = 0; i < FLAG_BYTES; ++i)
+            {
+                state->flags.SetByte(static_cast<std::size_t>(i), static_cast<uint8_t>(world.ReadFlagByte(i)));
+            }
+            for (uint16_t item = 0; item < ITEMS && item < state->inventory.Count(); ++item)
+            {
+                state->inventory.SetQuantity(item, Stored(item) - 1);
+            }
+            state->gold = static_cast<uint16_t>(world.Read(Symbol("g_Gold"), 2));
+            state->status = static_cast<uint8_t>(world.Read(Symbol("g_PlayerStatus"), 1));
+            state->health = static_cast<uint16_t>(world.Read(Symbol("Player_X") + Symbol("CurrentHealth"), 2));
+            state->max_health = static_cast<uint16_t>(world.Read(Symbol("Player_MaxHealth"), 2));
+            ram.yes_no = static_cast<uint8_t>(world.Read(Symbol("g_YesNoPromptResult"), 1));
+            ram.pending_cutscene = static_cast<uint16_t>(world.Read(Symbol("g_PendingCutsceneAction"), 2));
+            ram.shop_item = static_cast<uint8_t>(world.Read(Symbol("g_ShopItemId"), 1));
+            ram.no_money = (world.Read(Symbol("g_TextboxState"), 1) & 2) != 0;
+            for (uint32_t i = 0; i < 8; ++i)
+            {
+                ram.progress[i] = static_cast<uint8_t>(world.Read(Symbol("g_GameFlagProgress1") + i, 1));
+                ram.progress_floor[i] = static_cast<uint8_t>(world.Read(Symbol("g_GameFlagProgressFloor") + i, 1));
+            }
+            before = std::make_unique<GameState>(*state);
+            return;
+        }
+        for (int i = 0; i < FLAG_BYTES; ++i)
+        {
+            if (state->flags.Byte(static_cast<std::size_t>(i)) != before->flags.Byte(static_cast<std::size_t>(i)))
+            {
+                world.WriteFlagByte(i, state->flags.Byte(static_cast<std::size_t>(i)));
+            }
+        }
+        for (uint16_t item = 0; item < ITEMS && item < state->inventory.Count(); ++item)
+        {
+            if (state->inventory.Stored(item) != before->inventory.Stored(item))
+            {
+                const uint32_t at = Symbol("g_Inventory") + item / 2u;
+                const uint32_t shift = (item & 1) ? 4 : 0;
+                world.Write(at, 1, (world.Read(at, 1) & ~(0xFu << shift)) | ((state->inventory.Stored(item) & 0xFu) << shift));
+            }
+        }
+        const auto put = [&](uint32_t at, int size, uint32_t now, uint32_t was) {
+            if (now != was)
+            {
+                world.Write(at, size, now);
+            }
+        };
+        put(Symbol("g_Gold"), 2, state->gold, before->gold);
+        put(Symbol("g_PlayerStatus"), 1, state->status, before->status);
+        put(Symbol("Player_X") + Symbol("CurrentHealth"), 2, state->health, before->health);
+        put(Symbol("Player_MaxHealth"), 2, state->max_health, before->max_health);
+        world.Write(Symbol("g_YesNoPromptResult"), 1, ram.yes_no);
+        world.Write(Symbol("g_PendingCutsceneAction"), 2, ram.pending_cutscene);
+        world.Write(Symbol("g_ShopItemId"), 1, ram.shop_item);
+        const uint32_t box = Symbol("g_TextboxState");
+        world.Write(box, 1, ram.no_money ? (world.Read(box, 1) | 2u) : (world.Read(box, 1) & ~2u));
+        for (uint32_t i = 0; i < 8; ++i)
+        {
+            world.Write(Symbol("g_GameFlagProgress1") + i, 1, ram.progress[i]);
+            world.Write(Symbol("g_GameFlagProgressFloor") + i, 1, ram.progress_floor[i]);
+        }
+    }
+
+    GameState& State() override { return *state; }
+    dialogue::ScriptRam& Ram() override { return ram; }
+    void Sound(uint16_t command) override { m.calls.push_back({m.frame, "sound", command}); }
+    uint8_t Bgm() const override { return static_cast<uint8_t>(world.Read(Symbol("g_BGM"), 1)); }
+    bool MusicReady() override { return m.Z80Ready(); }
+    std::optional<std::vector<uint16_t>> RoomCharacters() override
+    {
+        const auto it = release.room_characters.find(static_cast<uint16_t>(world.Read(Symbol("g_OriginalRoom"), 2)));
+        return it != release.room_characters.end() ? std::optional<std::vector<uint16_t>>(it->second) : std::nullopt;
+    }
+    std::optional<uint8_t> SpeakerSprite(uint8_t slot) override
+    {
+        // GetSpeakerSpriteId: the first of the 15 sprites from Sprite1 that is talkable and has the slot
+        for (uint32_t k = 0; k < 15; ++k)
+        {
+            const uint32_t sprite = Symbol("Sprite1_X") + 0x80u * k;
+            if ((world.Read(sprite + Symbol("InteractFlags"), 1) >> Symbol("IF_TALKABLE") & 1) &&
+                (world.Read(sprite + Symbol("Dialogue"), 1) >> 2) == slot)
+            {
+                return static_cast<uint8_t>(world.Read(sprite + Symbol("Dialogue"), 2) & 0x3FF & 0xFF);
+            }
+        }
+        return std::nullopt;
+    }
+    uint8_t SpriteTalkSfx(uint8_t sprite) override
+    {
+        const auto& types = release.assets->GetEntityTypes();
+        const auto t = types.find(sprite);
+        return t != types.end() ? t->second.talk_sfx : 0;
+    }
+    uint8_t SpecialCharacterSfx(uint16_t index) override { return release.assets->GetTalkSoundEffect(static_cast<uint16_t>(1000 + index)); }
+    uint16_t Random(uint16_t range) override
+    {
+        // GenerateRandomNumber on g_RNG as the RAM has it (the VBlank side moves it every frame)
+        GameRandom rng(static_cast<uint16_t>(world.Read(Symbol("g_RNG"), 2)));
+        const auto value = static_cast<uint16_t>(rng.Next(range));
+        world.Write(Symbol("g_RNG"), 2, rng.GetSeed());
+        return value;
+    }
+    uint16_t ItemPrice(uint8_t item) override
+    {
+        const auto& types = release.assets->GetEntityTypes();
+        const auto mask = release.assets->GetActionRules().shop.item_mask;
+        const auto t = types.find(static_cast<uint16_t>(release.assets->GetEntitySpawnRules().first_item_type + (item & mask)));
+        return t != types.end() && t->second.item_properties ? t->second.item_properties->price : 0;
+    }
+    // (No stock cutscene dialogue gives the Life Stock: the RAM's compare would show one)
+    std::optional<uint16_t> LifeStockSoldFlag() override { return std::nullopt; }
+    dialogue::Capabilities GetCapabilities() const override { return release.capabilities; }
+    bool StepSetPiece(const dialogue::SetPiece&, int) override { return false; }
+
+private:
+    // g_Inventory's nibble for an item (an even id the low one)
+    int Stored(uint16_t item) const
+    {
+        return static_cast<int>(world.Read(Symbol("g_Inventory") + item / 2u, 1) >> ((item & 1) ? 4 : 0) & 0xF);
+    }
+
+    RamWorld& world;
+    Machine& m;
+    const Release& release;
+    std::shared_ptr<GameState> state;
+    std::unique_ptr<GameState> before;
+    dialogue::ScriptRam ram;
 };
 
 // UpdateFridayAnimation and the end of the code it runs, by their bytes (as tests/friday finds them)
@@ -837,6 +1291,10 @@ struct Totals
     int collapse_ran = 0; // (CB13) The dojo's actions from the collapse
     std::set<int> refused_ids;
     std::set<int> never_ran; // Every case skipped
+    // (Composed) The cases that called LoadCutsceneDialogue, the dialogues they ran, the prompts
+    // answered, the cutscenes with a dialogue step none of whose cases reached one
+    int with_dialogue = 0, prompts = 0;
+    std::set<int> dialogue_ids;
 };
 
 // (CB13) The dojo's actions from the player's collapse (LoadPlayerSpecialAnimation, at GameLoop's
@@ -918,7 +1376,77 @@ std::optional<Collapse> FindCollapse(const std::vector<uint8_t>& rom, const Mach
     return c;
 }
 
-void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std::string& label, int cases, Totals& totals)
+// (Composed) The speaker's RAM the dialogue's code writes and the engine doesn't keep, not compared:
+// g_SpeakerCharId and g_SpeakerSpriteId (SwitchCharacter's, GetSpeakerSfx's), which nothing reads,
+// and g_currentSpeakerScriptID (LoadNextCharacterFromRoomTbl's), which only GetSpeakerCharacter
+// reads, after a talk (playeractions.asm) or a shop (shopactions.asm) has written it
+bool SpeakerRam(uint32_t at)
+{
+    const auto in = [at](const char* name, uint32_t size) {
+        const uint32_t from = Symbol(name) & 0xFFFF;
+        return at >= from && at < from + size;
+    };
+    return in("g_SpeakerCharId", 2) || in("g_SpeakerSpriteId", 2) || in("g_currentSpeakerScriptID", 1);
+}
+
+// All of RAM but the stack (and, composed, the speaker's: SpeakerRam) the same on both sides; else a
+// failure listing the first bytes that differ
+bool SameRam(const std::string& what, const std::vector<uint8_t>& engine, const std::vector<uint8_t>& game, const std::vector<uint8_t>& was,
+             bool composed)
+{
+    std::string diff;
+    int count = 0;
+    for (uint32_t at = 0; at < STACK_LOW; ++at)
+    {
+        if (engine[at] != game[at] && !(composed && SpeakerRam(at)) && count++ < 4)
+        {
+            char buffer[96];
+            std::snprintf(buffer, sizeof(buffer), "%s RAM $FF%04X = $%02X, the game $%02X (was $%02X)", diff.empty() ? ":" : ";", at, engine[at],
+                          game[at], was[at]);
+            diff += buffer;
+        }
+    }
+    if (count == 0)
+    {
+        return true;
+    }
+    Fail(what + diff + (count > 4 ? " (" + std::to_string(count) + " bytes)" : std::string()));
+    return false;
+}
+
+// (Composed) A release's dialogue side, from its archive
+Release MakeRelease(const std::shared_ptr<const AssetSource>& assets)
+{
+    Release out;
+    out.assets = assets;
+    out.gain = dialogue::MakeGainItemRules(assets->GetActionRules().gain_item);
+    for (uint16_t room = 0; room < assets->GetRoomCount(); ++room)
+    {
+        if (auto list = assets->GetRoomCharacters(room))
+        {
+            out.rooms.push_back(room);
+            out.room_characters[room] = std::move(*list);
+        }
+    }
+    // The session's (RoomSession's DialogueScripts) but the set pieces, which no cutscene dialogue
+    // reaches: a run that did would be refused, and fail
+    const auto& data = assets->GetDialogue();
+    if (!data.item_articles.empty())
+    {
+        out.capabilities.set(static_cast<std::size_t>(dialogue::Capability::ITEM_ARTICLES));
+        if (!data.item_found_offsets.empty())
+        {
+            out.capabilities.set(static_cast<std::size_t>(dialogue::Capability::ITEM_FOUND_STRING));
+        }
+    }
+    return out;
+}
+
+// The cutscenes against the ROM's handlers: the stub mode (release null: the dialogue the tests'
+// double, LoadCutsceneDialogue stubbed), or the composed mode (the release's dialogue data: the
+// game's PlayCutsceneScript run, the engine's ScriptedCutsceneDialogue over the same RAM)
+void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std::string& label, int cases, Totals& totals,
+              const Release* release = nullptr)
 {
     const Landstalker::Rom rom(rom_path);
     const std::vector<uint8_t>& bytes = rom.get_vec();
@@ -936,6 +1464,30 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
         return;
     }
     const auto friday = FindFriday(bytes);
+    const bool composed = release != nullptr;
+    std::optional<dialogue_code::Code> text_code;
+    if (composed)
+    {
+        text_code = dialogue_code::FindCode(bytes, rom);
+        if (probe.Resolve(r.at("j_ClearTextbox")) != text_code->clear_textbox)
+        {
+            Fail(label + ": j_ClearTextbox isn't the dialogue's ClearTextbox");
+            return;
+        }
+    }
+    const auto routine = [&](const std::string& name) { return probe.Resolve(r.count("j_" + name) ? r.at("j_" + name) : r.at(name)); };
+    // (Composed) RefreshGoldHUD, by AddGold's bsr.w (add.w d0,(g_Gold).l; bcc.s; move.w #$FFFF,(g_Gold).l; bsr.w)
+    uint32_t gold_hud = 0;
+    if (composed)
+    {
+        const uint32_t add_gold = routine("AddGold");
+        if (probe.Word(add_gold) != 0xD179 || probe.Word(add_gold + 16) != 0x6100)
+        {
+            Fail(label + ": AddGold's bsr.w RefreshGoldHUD isn't where it should be");
+            return;
+        }
+        gold_hud = add_gold + 18 + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(probe.Word(add_gold + 18))));
+    }
     const auto setup = [&](Machine& m)
     {
         m.friday_update = friday.first;
@@ -944,8 +1496,23 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
         m.flush = m.Resolve(r.at("j_FlushDMACopyQueue"));
         m.dialogue = r.at("LoadCutsceneDialogue");
         m.load_from_d0 = static_cast<uint16_t>(Symbol("SND_LoadFromD0"));
+        if (composed)
+        {
+            m.composed = true;
+            m.text = *text_code;
+            m.set_up_textbox = routine("SetUpTextbox");
+            m.set_up_text_display = routine("SetUpTextDisplay");
+            m.gold_hud = gold_hud;
+        }
         for (const Stub& s : STUBS)
         {
+            // (Composed: the dialogue's code runs, RestoreBGM waiting for the driver; TextStub has the box's)
+            const std::string stub_name = s.name;
+            if (composed && (stub_name == "PlayCutsceneScript" || stub_name == "RestoreBGM" || stub_name == "ClearTextbox" ||
+                             stub_name == "SetUpTextbox" || stub_name == "SetUpTextDisplay"))
+            {
+                continue;
+            }
             for (const std::string& name : {std::string("j_") + s.name, std::string(s.name)})
             {
                 if (r.count(name))
@@ -960,6 +1527,107 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
         }
     };
     std::mt19937 rng(0xC5A0);
+    // The engine's side of a case, world's RAM and self set and em over it: the runner from cutscene
+    // id, its dialogue the tests' double (box_frames, yes) or the scripted dialogue (the pattern)
+    struct EngineCase
+    {
+        Runner::Status status = Runner::Status::FAULT;
+        std::string thrown, error;
+        bool abandoned = false;
+        int frames = 0;
+    };
+    const auto run_engine = [&](OracleWorld& world, Machine& em, int id, bool yes, int box_frames, int pattern)
+    {
+        world.set = &set;
+        setup(em);
+        world.m = &em;
+        cutscene_test::FixedCutsceneDialogue box(box_frames);
+        box.AnswerYes(yes);
+        int frame = 0;
+        std::unique_ptr<RamText> text;
+        std::unique_ptr<RamScriptWorld> script_world;
+        std::unique_ptr<cutscene::ScriptedCutsceneDialogue> scripted;
+        std::unique_ptr<RecordingDialogue> spy;
+        if (composed)
+        {
+            text = std::make_unique<RamText>(world, em, pattern);
+            script_world = std::make_unique<RamScriptWorld>(world, em, *release);
+            scripted = std::make_unique<cutscene::ScriptedCutsceneDialogue>(release->assets->GetDialogue(), release->gain, *text, *script_world);
+            spy = std::make_unique<RecordingDialogue>(*scripted, em.calls, frame, [&](bool in) { script_world->Sync(in); });
+            world.text = text.get();
+        }
+        else
+        {
+            spy = std::make_unique<RecordingDialogue>(box, em.calls, frame);
+        }
+        Runner runner(set, world, *spy);
+        EngineCase out;
+        out.status = runner.Start(id);
+        try
+        {
+            while (frame <= MAX_FRAMES)
+            {
+                world.runner_frame = frame;
+                em.frame = frame;
+                out.status = runner.Step();
+                if (out.status != Runner::Status::FRAME)
+                {
+                    break;
+                }
+                ++frame;
+                em.frame = frame;
+                em.VBlank();
+            }
+        }
+        catch (const std::exception& e)
+        {
+            out.thrown = e.what();
+        }
+        out.error = runner.Error();
+        out.abandoned = runner.Abandoned();
+        out.frames = frame;
+        return out;
+    };
+    // What a case is, for its failures
+    const auto case_text = [&](bool yes, int box_frames, int pattern) {
+        return composed ? std::string(" (") + PatternName(pattern) + ")"
+                        : std::string(yes ? " (Yes, " : " (No, ") + std::to_string(box_frames) + "-frame box)";
+    };
+    // (Composed) The random RAM made what the game's dialogue code and the engine's state both hold:
+    // each item's count within its maximum (+ 1 stored), and g_OriginalRoom mostly a room with speakers
+    const auto dialogue_ram = [&](std::vector<uint8_t>& ram)
+    {
+        if (!composed)
+        {
+            return;
+        }
+        for (uint16_t item = 0; item < RamScriptWorld::ITEMS; ++item)
+        {
+            uint8_t& b = ram[(Symbol("g_Inventory") + item / 2u) & 0xFFFF];
+            const uint8_t stored = static_cast<uint8_t>(rng() % (release->MaxQuantity(item) + 2u));
+            b = static_cast<uint8_t>((item & 1) ? ((b & 0x0F) | stored << 4) : ((b & 0xF0) | stored));
+        }
+        const uint32_t room = Symbol("g_OriginalRoom") & 0xFFFF;
+        if (!release->rooms.empty() && rng() % 8 != 0)
+        {
+            const uint16_t r = release->rooms[rng() % release->rooms.size()];
+            ram[room] = static_cast<uint8_t>(r >> 8);
+            ram[room + 1] = static_cast<uint8_t>(r);
+        }
+    };
+    const auto count_dialogues = [&](const std::vector<Call>& calls) {
+        bool any = false;
+        for (const Call& call : calls)
+        {
+            if (call.name == "dialogue")
+            {
+                any = true;
+                totals.dialogue_ids.insert(static_cast<int>(call.arg));
+            }
+            totals.prompts += call.name == "prompt";
+        }
+        totals.with_dialogue += any;
+    };
     for (int id = 0; id < static_cast<int>(set.cutscenes.size()); ++id)
     {
         {
@@ -984,6 +1652,7 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
         {
             const bool yes = (c & 1) != 0;
             const int box_frames = 1 + static_cast<int>(rng() % 3);
+            const int pattern = c % PATTERNS;
             // Every third case from a few values only, so that comparisons tie and fields match
             std::vector<uint8_t> ram(0x10000);
             static const uint8_t FEW[] = {0x00, 0x01, 0x02, 0x80, 0xFF};
@@ -991,6 +1660,8 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
             {
                 b = c % 3 == 2 ? FEW[rng() % 5] : static_cast<uint8_t>(rng());
             }
+            dialogue_ram(ram);
+            const int ready_every = composed ? 1 + static_cast<int>(rng() % 3) : 1;
             // (CB13) A retype by the win count (CSA_0031): the count within FahlEnemyList (past it the
             // game reads CSA_0032's code as types, which the engine refuses)
             if (const cutscene::Value& body = set.cutscenes[static_cast<std::size_t>(id)].body;
@@ -1012,6 +1683,8 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
             setup(a);
             a.yes = yes;
             a.box_frames = box_frames;
+            a.pattern = pattern;
+            a.ready_every = ready_every;
             a.Write(Symbol("g_TalkingSprite"), 4, talker);
             m68k::Cpu cpu(program, a);
             for (auto& reg : cpu.d) reg = rng();
@@ -1043,47 +1716,24 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
             }
             // The engine's side
             OracleWorld world(r);
-            world.set = &set;
             world.ram = ram;
             world.self = self;
             world.Write(Symbol("g_TalkingSprite"), 4, talker);
             Machine em(bytes, program, world.ram);
-            setup(em);
-            world.m = &em;
-            cutscene_test::FixedCutsceneDialogue box(box_frames);
-            box.AnswerYes(yes);
-            int frame = 0;
-            RecordingDialogue spy(box, em.calls, frame);
-            Runner runner(set, world, spy);
-            Runner::Status status = runner.Start(id);
+            em.ready_every = ready_every;
             ++ran;
             ++checks;
             ++totals.ran;
-            std::string engine_error;
-            try
+            if (composed)
             {
-                while (frame <= MAX_FRAMES)
-                {
-                    world.runner_frame = frame;
-                    status = runner.Step();
-                    if (status != Runner::Status::FRAME)
-                    {
-                        break;
-                    }
-                    ++frame;
-                    em.frame = frame;
-                    em.VBlank();
-                }
+                count_dialogues(a.calls);
             }
-            catch (const std::exception& e)
+            const EngineCase e = run_engine(world, em, id, yes, box_frames, pattern);
+            const int frame = e.frames;
+            const std::string what = label + " " + Cs::CutsceneName(id) + " case " + std::to_string(c) + case_text(yes, box_frames, pattern);
+            if (!e.thrown.empty() || e.status != Runner::Status::DONE)
             {
-                engine_error = e.what();
-            }
-            const std::string what = label + " " + Cs::CutsceneName(id) + " case " + std::to_string(c) + (yes ? " (Yes, " : " (No, ") +
-                                     std::to_string(box_frames) + "-frame box)";
-            if (!engine_error.empty() || status != Runner::Status::DONE)
-            {
-                Fail(what + ": the runner " + (engine_error.empty() ? "stopped: " + runner.Error() : "threw: " + engine_error));
+                Fail(what + ": the runner " + (e.thrown.empty() ? "stopped: " + e.error : "threw: " + e.thrown));
                 break;
             }
             bool ok = true;
@@ -1092,9 +1742,9 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                 Fail(what + ": " + std::to_string(frame) + " frames, the game " + std::to_string(a.frame));
                 ok = false;
             }
-            if (runner.Abandoned() != game_abandoned)
+            if (e.abandoned != game_abandoned)
             {
-                Fail(what + std::string(": the runner ") + (runner.Abandoned() ? "abandoned" : "returned") + ", the game " +
+                Fail(what + std::string(": the runner ") + (e.abandoned ? "abandoned" : "returned") + ", the game " +
                      (game_abandoned ? "abandoned" : "returned"));
                 ok = false;
             }
@@ -1114,16 +1764,7 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                 Fail(what + ": " + diff);
                 ok = false;
             }
-            for (uint32_t at = 0; at < STACK_LOW && ok; ++at)
-            {
-                if (world.ram[at] != game_ram[at])
-                {
-                    char buffer[96];
-                    std::snprintf(buffer, sizeof(buffer), ": RAM $FF%04X = $%02X, the game $%02X (was $%02X)", at, world.ram[at], game_ram[at], ram[at]);
-                    Fail(what + buffer);
-                    ok = false;
-                }
-            }
+            ok = SameRam(what, world.ram, game_ram, ram, composed) && ok;
             if (!ok)
             {
                 break;
@@ -1152,12 +1793,15 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
         {
             const bool yes = (c & 1) != 0;
             const int box_frames = 1 + static_cast<int>(rng() % 3);
+            const int pattern = c % PATTERNS;
             std::vector<uint8_t> ram(0x10000);
             static const uint8_t FEW[] = {0x00, 0x01, 0x02, 0x80, 0xFF};
             for (auto& b : ram)
             {
                 b = c % 3 == 2 ? FEW[rng() % 5] : static_cast<uint8_t>(rng());
             }
+            dialogue_ram(ram);
+            const int ready_every = composed ? 1 + static_cast<int>(rng() % 3) : 1;
             const auto put = [&](uint32_t at, int size, uint32_t v) {
                 for (int k = size - 1; k >= 0; --k, v >>= 8)
                 {
@@ -1201,6 +1845,8 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
             setup(a);
             a.yes = yes;
             a.box_frames = box_frames;
+            a.pattern = pattern;
+            a.ready_every = ready_every;
             m68k::Cpu cpu(program, a);
             for (auto& reg : cpu.d) reg = rng();
             for (auto& reg : cpu.a) reg = rng();
@@ -1220,6 +1866,8 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                 stale_a5 = cpu.a[5];
                 a.calls.clear();
                 a.frame = 0;
+                a.asked = 0;
+                a.z80_reads = 0;
                 a.Run(cpu, {collapse->loop_to});
             }
             catch (const m68k::Error&)
@@ -1230,10 +1878,8 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
             ++ran;
             ++checks;
             ++totals.ran;
-            char what_buffer[96];
-            std::snprintf(what_buffer, sizeof what_buffer, " %s from the collapse, case %d (%s, %d-frame box)", Cs::CutsceneName(action.id).c_str(),
-                          c, yes ? "Yes" : "No", box_frames);
-            const std::string what = label + what_buffer;
+            const std::string what = label + " " + Cs::CutsceneName(action.id) + " from the collapse, case " + std::to_string(c) +
+                                     case_text(yes, box_frames, pattern);
             if (stale_a5 != list_end)
             {
                 char buffer[96];
@@ -1242,42 +1888,20 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                 break;
             }
             OracleWorld world(r);
-            world.set = &set;
             world.ram = at_action;
             world.self = list_end;
             Machine em(bytes, program, world.ram);
-            setup(em);
-            world.m = &em;
-            cutscene_test::FixedCutsceneDialogue box(box_frames);
-            box.AnswerYes(yes);
-            int frame = 0;
-            RecordingDialogue spy(box, em.calls, frame);
-            Runner runner(set, world, spy);
-            Runner::Status status = runner.Start(action.id);
-            std::string engine_error;
-            try
+            em.ready_every = ready_every;
+            // (The game's side's Z80 reads before the action are the collapse's own: none)
+            if (composed)
             {
-                while (frame <= MAX_FRAMES)
-                {
-                    world.runner_frame = frame;
-                    status = runner.Step();
-                    if (status != Runner::Status::FRAME)
-                    {
-                        break;
-                    }
-                    ++frame;
-                    em.frame = frame;
-                    em.VBlank();
-                }
+                count_dialogues(a.calls);
             }
-            catch (const std::exception& e)
+            const EngineCase e = run_engine(world, em, action.id, yes, box_frames, pattern);
+            const int frame = e.frames;
+            if (!e.thrown.empty() || e.status != Runner::Status::DONE || e.abandoned)
             {
-                engine_error = e.what();
-            }
-            if (!engine_error.empty() || status != Runner::Status::DONE || runner.Abandoned())
-            {
-                Fail(what + ": the runner " + (engine_error.empty() ? (runner.Abandoned() ? std::string("abandoned") : "stopped: " + runner.Error())
-                                                                    : "threw: " + engine_error));
+                Fail(what + ": the runner " + (e.thrown.empty() ? (e.abandoned ? std::string("abandoned") : "stopped: " + e.error) : "threw: " + e.thrown));
                 break;
             }
             if (action.resume >= 0)
@@ -1306,16 +1930,7 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                 Fail(what + ": " + diff);
                 ok = false;
             }
-            for (uint32_t at = 0; at < STACK_LOW && ok; ++at)
-            {
-                if (world.ram[at] != game_ram[at])
-                {
-                    char buffer[96];
-                    std::snprintf(buffer, sizeof(buffer), ": RAM $FF%04X = $%02X, the game $%02X (was $%02X)", at, world.ram[at], game_ram[at], at_action[at]);
-                    Fail(what + buffer);
-                    ok = false;
-                }
-            }
+            ok = SameRam(what, world.ram, game_ram, at_action, composed) && ok;
             if (!ok)
             {
                 break;
@@ -1333,6 +1948,7 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
 int main(int argc, char** argv)
 {
     int cases = 24;
+    bool composed = false;
     std::vector<std::pair<std::string, std::string>> inputs; // (archive or "", ROM)
     std::string archive;
     for (int i = 1; i < argc; ++i)
@@ -1346,6 +1962,10 @@ int main(int argc, char** argv)
         {
             cases = 6;
         }
+        else if (arg == "--composed")
+        {
+            composed = true;
+        }
         else if (arg == "--rom" && i + 1 < argc)
         {
             inputs.push_back({archive, argv[++i]});
@@ -1358,7 +1978,7 @@ int main(int argc, char** argv)
     }
     if (inputs.empty())
     {
-        std::printf("usage: cutscene_oracle_test [--cases N] [--quick] (ARCHIVE --rom ROM | --rom ROM)...\n");
+        std::printf("usage: cutscene_oracle_test [--cases N] [--quick] [--composed] (ARCHIVE --rom ROM | --rom ROM)...\n");
         return 2;
     }
     for (const auto& [arc, rom_path] : inputs)
@@ -1367,8 +1987,13 @@ int main(int argc, char** argv)
         try
         {
             Cs::CutsceneSet set;
+            std::optional<Release> release;
             if (arc.empty())
             {
+                if (composed)
+                {
+                    throw std::runtime_error("the composed mode needs the archive (its dialogue/)");
+                }
                 const Landstalker::Rom rom(rom_path);
                 set = Cs::ReadRom(rom);
             }
@@ -1380,9 +2005,17 @@ int main(int argc, char** argv)
                     throw std::runtime_error(source->GetCutscenesError());
                 }
                 set = source->GetCutscenes();
+                if (composed)
+                {
+                    if (!source->GetDialogueError().empty())
+                    {
+                        throw std::runtime_error(source->GetDialogueError());
+                    }
+                    release.emplace(MakeRelease(source));
+                }
             }
             Totals totals;
-            CheckRom(set, rom_path, label, cases, totals);
+            CheckRom(set, rom_path, label, cases, totals, release ? &*release : nullptr);
             std::string ids;
             for (int id : totals.refused_ids)
             {
@@ -1400,6 +2033,11 @@ int main(int argc, char** argv)
             std::printf("%s: %d cases run (%d of them the dojo's from the collapse), %d skipped (the game's code can't run them; no case of:%s), %d cutscenes refused:%s\n",
                         label.c_str(), totals.ran, totals.collapse_ran, totals.skipped, never.empty() ? " none" : never.c_str(),
                         static_cast<int>(totals.refused_ids.size()), ids.c_str());
+            if (composed)
+            {
+                std::printf("%s: composed: %d cases ran the game's PlayCutsceneScript, %d distinct dialogues, %d prompts answered\n", label.c_str(),
+                            totals.with_dialogue, static_cast<int>(totals.dialogue_ids.size()), totals.prompts);
+            }
         }
         catch (const std::exception& e)
         {

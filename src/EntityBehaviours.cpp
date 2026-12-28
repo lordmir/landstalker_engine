@@ -895,9 +895,15 @@ std::optional<std::size_t> EntityBehaviours::Run(SpriteList& bodies, const Heigh
             entities[k].state.stopped = Stop::NONE;
         }
     }
-    // UpdateEntities (playerstats.asm:176-200), from the first entity on, each in room order
+    // UpdateEntities (playerstats.asm:176-200), from the first entity on, each in room order, to the
+    // list's end: move.b (a5),d0; bmi _entDone, tested as each slot is reached (a tick's spawn into
+    // the end slot reopens the list at once)
     for (std::size_t k = first; k < entities.size() && k + 1 < bodies.size(); ++k)
     {
+        if (PastListEnd(bodies, k + 1))
+        {
+            break;
+        }
         Entity& entity = entities[k];
         const bool parked = bodies[k + 1].parked != SpriteBody::Parked::NO; // X $7F
         if (entity.InitiallyHostile())
@@ -1525,6 +1531,7 @@ void EntityBehaviours::AiInitSpawned(std::size_t index, std::size_t k, uint8_t t
         }
     }
     body.layout_dirty = true;
+    CloseListAfterSpawn(bodies, k + 1);
     LoadBehaviourNow(k, behaviour, bodies);
     // (InitSpawnedSprite writes no Init* field: InitBehaviourLUTPtr and InitBehavParam stay the
     // room's, which CheckRespawnGhost puts back into a ghost's slot a spawn took: init_script kept)
@@ -1742,6 +1749,7 @@ std::optional<std::size_t> EntityBehaviours::SpawnChargeProjectile(const combat:
         }
     }
     body.layout_dirty = true;
+    CloseListAfterSpawn(bodies, k + 1);
     LoadBehaviourNow(k, spawn.behaviour, bodies);
     // (No Init* field written: init_script stays the room's, as AiInitSpawned's)
     entity.state.rotation_pose = true;

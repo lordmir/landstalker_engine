@@ -27,7 +27,7 @@ add_library(dds520_core STATIC
     DebugMenu.cpp
     dialogue/ScriptRunner.cpp
     dialogue/TextPrinter.cpp
-    cutscenes/CutsceneDialogue.cpp
+    cutscenes/ScriptedCutsceneDialogue.cpp
     cutscenes/CutsceneRunner.cpp
     combat/Faint.cpp
     combat/EnemyDamage.cpp

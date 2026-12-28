@@ -10,7 +10,17 @@
 //   write) runs nothing; its caller stops on the record (Stop::UNSUPPORTED), logged;
 // - hand-over (CSA's handover: the target's script pointer the caller's record + at): a target
 //   that had stopped runs its new record (its stop cleared);
-// - the placeholder's Yes/No: No unless SetCutsceneAnswerYes(true);
+// - the cutscene dialogue (the archive's cutscene_dialogue.yaml entries, here a hand-made table,
+//   run by the talks' script world in the script textbox, here a stub with the dialogue oracle's
+//   frames): the prompt answered by the pad (A Yes, B No) and the cutscene's `if: yes_no` after it;
+//   a latch computed with no prompt (its PlaySound among the tick's action sounds); `set: {number}`
+//   on the printer at once (read back by an `if:`), printed by the next dialogue; two dialogues in
+//   one box (the second appends, the stale speaker kept); `textbox: clear/open/display` frames on
+//   the box; no close at the cutscene's end; the frames 1 + the box's; the box held (running) from
+//   the cutscene's start to its end on every way out (an end, an abandon, a fault, a room entered
+//   from outside the game, which aborts the box); refused with no dialogue scripts or no textbox,
+//   and for an entry the session can't run (asked afresh after new data); a talk-queued cutscene's strings in the talk's frame;
+//   (API 15) the dialogue hook's kind 4, cutscene.dialogue past the table, cutscene.say's keep;
 // - the fades: to white 35 frames (7 levels of 5), the session's darkness -7 after, back in 35;
 // - a room load inside a cutscene (set: {room}, load_room without a warp lookup): the room
 //   changes, the cutscene is abandoned (GL:38: the caller's script not resumed), the session runs on;
@@ -23,10 +33,17 @@
 // - a talk's (and cutscene.start's) cutscene action: refused for a `self` key or value, the
 //   caller's rotation, a handover, a room load; from a sign, an abandon;
 // - the world's fields and values: another entity's behaviour_word (BehavParam, BehavCmd) its
-//   script's; an X with bit 7 set parks the entity (logged); g_OriginalRoom read as the state's;
-//   restore_bgm waits for the driver (WaitUntilZ80Ready) before it goes on;
+//   script's; an X with bit 7 set ends the sprite list there (logged); g_OriginalRoom read as the
+//   state's; restore_bgm waits for the driver (WaitUntilZ80Ready) before it goes on;
+// - the sprite list ended by a cutscene (Cutscene234's CSA_00EA, move.w #$FFFF,(Sprite2_X): Room
+//   488's rafts, Duke Chair and soldiers out of the room with slot 1): RoomSession::EndSpriteList,
+//   the body not parked, its cell and centre kept, its X and Y read $FF; its caller behind the end
+//   goes on to its next command in the same tick (ProcessNextCmdImmediately), and from the next
+//   tick nothing from the end on runs or is drawn; an X of $7F or less reopens the list; a Y
+//   other than $FF over the end isn't kept (logged);
 // - the script textbox's driving (an EB_PrintText run, over a stub textbox): held from the run's
-//   first frame (running(true)), let go at its end (running(false)), each once; a run cut off by a
+//   first frame (running(true)), let go at its end (running(false)), each once, its string recorded
+//   as a PRINT_TEXT request (not a cutscene's); a run cut off by a
 //   room entered from outside the game (Enter) lets go too, and aborts the box (nothing left to
 //   print in the next room).
 // Exits 1 if a check fails.
@@ -35,14 +52,18 @@
 #include "../actions/HeadlessText.h"
 
 #include "RoomSession.h"
+#include "dialogue/ScriptRunner.h"
 #include "dialogue/TextPrinter.h"
 #include "script/ScriptLibrary.h"
 #include "state/GameState.h"
 
 #include <landstalker/cutscenes/Cutscenes.h>
+#include <landstalker/dialogue/Dialogue.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -92,6 +113,19 @@ enum Index : uint8_t
                     // if original_room 5: set_flag 0x01F; wait: 1
     RESTORE,        // sound: 0x06, restore_bgm, set_flag: 0x020
     RAM_UNKEPT,     // set: {ram: {gold: 0x01}} (g_Gold: the game's RAM, not a value the session keeps)
+    TEXTS,          // set: {number: 0x1234}, if it reads back set_flag 0x026, dialogue $01C twice, textbox: clear,
+                    // open, display, set_flag 0x022
+    COMPUTED,       // dialogue $01E (Answer: yes, no prompt), if yes_no: set_flag 0x023
+    LEFT_UP,        // dialogue $01C (the box left up), set_flag 0x025
+    ABANDONER,      // dialogue $01C, abandon
+    FAULTER,        // let d0 $40, dialogue {local: d0} (past the table: a fault at run time)
+    REFUSED,        // dialogue $01F (needs the island map)
+    LUA_TALK,       // Lua: say('Hi', {keep = true}), if dialogue(0x1E): set_flag 0x024; wait(1); dialogue(32)
+    END_LIST,       // set: {entity: {slot: 1, cell: [0xFF, 0xFF]}} (Cutscene234's CSA_00EA); if slot 1's x and
+                    // y read 0xFF: set_flag 0x030; if its centre is kept (0x0108, 0x00E8): set_flag 0x031
+    REOPEN,         // set: {entity: {slot: 1, cell: [0xFF, 0xFF]}}, set: {entity: {slot: 1, x: 0x12}}
+    END_Y,          // set: {entity: {slot: 1, x: 0x90}}, set: {entity: {slot: 1, y: 0x10}}; if slot 1's y
+                    // reads 0xFF: set_flag 0x034
     INDEX_COUNT,
 };
 enum Script : uint16_t
@@ -114,6 +148,16 @@ enum Script : uint16_t
     FIELDER,     // StartLoCutscene FIELDS, Pause 0
     RESTORER,    // StartLoCutscene RESTORE, Pause 0
     PRINTER,     // PrintText $0005, SetFlag 3.2 (26), Pause 0
+    TEXTER,      // StartLoCutscene TEXTS, Pause 0
+    COMPUTER,    // StartLoCutscene COMPUTED, Pause 0
+    LEFTER,      // StartLoCutscene LEFT_UP, Pause 0
+    ABANDON_CALLER, // StartLoCutscene ABANDONER, SetFlag 3.3 (27), Pause 0
+    FAULT_CALLER,   // StartLoCutscene FAULTER, SetFlag 3.4 (28), Pause 0
+    REFUSED_CALLER, // StartLoCutscene REFUSED, Pause 0
+    LUA_TALKER,     // StartLoCutscene LUA_TALK, Pause 0
+    ENDER,          // StartLoCutscene END_LIST, SetFlag 6.2 (0x032), Pause 0
+    REOPENER,       // StartLoCutscene REOPEN, Pause 0
+    END_Y_CALLER,   // StartLoCutscene END_Y, Pause 0
     SCRIPT_COUNT,
 };
 std::shared_ptr<BehaviourData> MakeBehaviours()
@@ -144,6 +188,16 @@ std::shared_ptr<BehaviourData> MakeBehaviours()
     s[FIELDER] = {CUTSCENE, FIELDS, PAUSE, 0};
     s[RESTORER] = {CUTSCENE, RESTORE, PAUSE, 0};
     s[PRINTER] = {PRINT, 0x00, 0x05, SET_FLAG, 3, 2, PAUSE, 0};
+    s[TEXTER] = {CUTSCENE, TEXTS, PAUSE, 0};
+    s[COMPUTER] = {CUTSCENE, COMPUTED, PAUSE, 0};
+    s[LEFTER] = {CUTSCENE, LEFT_UP, PAUSE, 0};
+    s[ABANDON_CALLER] = {CUTSCENE, ABANDONER, SET_FLAG, 3, 3, PAUSE, 0};
+    s[FAULT_CALLER] = {CUTSCENE, FAULTER, SET_FLAG, 3, 4, PAUSE, 0};
+    s[REFUSED_CALLER] = {CUTSCENE, REFUSED, PAUSE, 0};
+    s[LUA_TALKER] = {CUTSCENE, LUA_TALK, PAUSE, 0};
+    s[ENDER] = {CUTSCENE, END_LIST, SET_FLAG, 6, 2, PAUSE, 0};
+    s[REOPENER] = {CUTSCENE, REOPEN, PAUSE, 0};
+    s[END_Y_CALLER] = {CUTSCENE, END_Y, PAUSE, 0};
     std::vector<std::size_t> lengths;
     std::vector<uint8_t> bytes;
     for (const auto& script : s)
@@ -183,6 +237,20 @@ std::shared_ptr<const Cs::CutsceneSet> MakeCutscenes()
         "  - if: {original_room: 5}\n    then:\n      - set_flag: 0x01F\n  - wait: 1\n",
         "  - sound: 0x06\n  - restore_bgm\n  - set_flag: 0x020\n",
         "  - set: {ram: {gold: 0x01}}\n",
+        "  - set: {number: 0x00001234}\n  - if: {number: 0x00001234}\n    then:\n      - set_flag: 0x026\n  - dialogue: 0x01C\n  - dialogue: 0x01C\n  - textbox: clear\n  - textbox: open\n"
+        "  - textbox: display\n  - set_flag: 0x022\n",
+        "  - dialogue: 0x01E\n  - if: {yes_no: true}\n    then:\n      - set_flag: 0x023\n",
+        "  - dialogue: 0x01C\n  - set_flag: 0x025\n",
+        "  - dialogue: 0x01C\n  - abandon\n",
+        "  - let: {d0: 0x0040}\n  - dialogue: {local: d0}\n",
+        "  - dialogue: 0x01F\n",
+        "  - wait: 1\n",
+        "  - set: {entity: {slot: 1, cell: [0xFF, 0xFF]}}\n  - if: {entity: {slot: 1, x: 0xFF, y: 0xFF}}\n    then:\n"
+        "      - set_flag: 0x030\n  - if: {entity: {slot: 1, centre_x: 0x0108, centre_y: 0x00E8}}\n    then:\n"
+        "      - set_flag: 0x031\n",
+        "  - set: {entity: {slot: 1, cell: [0xFF, 0xFF]}}\n  - set: {entity: {slot: 1, x: 0x12}}\n",
+        "  - set: {entity: {slot: 1, x: 0x90}}\n  - set: {entity: {slot: 1, y: 0x10}}\n  - if: {entity: {slot: 1, y: 0xFF}}\n"
+        "    then:\n      - set_flag: 0x034\n",
     };
     auto set = std::make_shared<Cs::CutsceneSet>();
     for (std::size_t k = 0; k < bodies.size(); ++k)
@@ -198,6 +266,9 @@ std::shared_ptr<const Cs::CutsceneSet> MakeCutscenes()
     set->cutscenes[QUEUED].lua = "set_flag(0x1A)\ncutscene.start(" + std::to_string(QUEUED2) + ")\ncutscene.wait(2)\nset_flag(0x1B)\n";
     set->cutscenes[LUA_STARTER].body = Cs::Value::List();
     set->cutscenes[LUA_STARTER].lua = "cutscene.start(" + std::to_string(TALK_SELF_KEY) + ")\ncutscene.start(" + std::to_string(TALK_ABANDON) + ")\n";
+    set->cutscenes[LUA_TALK].body = Cs::Value::List();
+    set->cutscenes[LUA_TALK].lua = "cutscene.say('Hi', {keep = true})\nif cutscene.dialogue(0x1E) then set_flag(0x24) end\ncutscene.wait(1)\n"
+                                      "cutscene.dialogue(32)\n";
     return set;
 }
 
@@ -221,7 +292,8 @@ std::shared_ptr<const script::ScriptLibrary> MakeLibrary()
     library->limits.memory = 0x8000000;
     library->modules = {{"hooks", "lua/hooks.lua",
                          "events.on('cutscene', function(id, caller) log('start', id, caller, cutscene.running) end)\n"
-                         "events.on('cutscene_end', function(id, abandoned) log('end', id, abandoned, cutscene.running) end)\nreturn {}\n"}};
+                         "events.on('cutscene_end', function(id, abandoned) log('end', id, abandoned, cutscene.running) end)\n"
+                         "events.on('dialogue', function(kind, id, item) log('dialogue', kind, id, item) end)\nreturn {}\n"}};
     script::Check(*library);
     return library;
 }
@@ -398,20 +470,6 @@ void HandOver()
     CHECK(s.Flag(13));
 }
 
-// The placeholder's Yes/No: No (flag 14 stays clear), or Yes by the debug switch
-void YesNo()
-{
-    for (bool yes : {false, true})
-    {
-        logs.clear();
-        Session s({ASKER});
-        s.session.SetCutsceneAnswerYes(yes);
-        s.Tick(8);
-        CHECK(!s.session.InCutscene());
-        CHECK_EQ(s.Flag(14), yes);
-    }
-}
-
 // The fades to white and back: 35 frames each, darkness -7 (whiter) between
 void FadeWhite()
 {
@@ -522,7 +580,8 @@ void TalkRefusals()
     has(TALK_ABANDON, true, "an abandon of a sign's talk");
     CHECK(s.session.TalkCutsceneMissing(TALK_ABANDON, false).empty());
     CHECK(s.session.TalkCutsceneMissing(QUEUED2, true).empty());
-    CHECK(s.session.TalkCutsceneMissing(ASK, true).empty());
+    // (Its dialogue needs the dialogue scripts, which this session hasn't)
+    CHECK(s.session.TalkCutsceneMissing(ASK, true).find("no dialogue scripts") != std::string::npos);
     // cutscene.start's: the `self` one not run, logged; the other runs at the next ACTION point
     s.Tick(4);
     CHECK_EQ(CountLogs("cutscene.start(" + std::to_string(TALK_SELF_KEY) + ") not run: it has `self`"), 1u);
@@ -553,8 +612,8 @@ void TalkRefusals()
 }
 
 // The world's fields and values (RoomSession::CutsceneWorld): slot 1's behaviour word is its
-// script's param and command; its X with bit 7 set parks it (the game's list would end there:
-// logged); g_OriginalRoom is the state's (5), not the room's (1); an X or Y write keeps the sub
+// script's param and command; its X with bit 7 set ends the sprite list there (EndSpriteList, not
+// parked; logged); g_OriginalRoom is the state's (5), not the room's (1); an X or Y write keeps the sub
 void WorldFields()
 {
     logs.clear();
@@ -565,9 +624,11 @@ void WorldFields()
     CHECK_EQ(s.State(1).param, 0x03);
     CHECK_EQ(s.State(1).cmd, 0x02);
     CHECK_EQ(s.session.GetBodies().at(2).behaviour_param, 0x0302);
-    CHECK(s.session.GetBodies().at(2).parked != SpriteBody::Parked::NO);
+    CHECK(s.session.GetBodies().at(2).parked == SpriteBody::Parked::NO);
     CHECK(s.session.GetBodies().at(2).list_end);
+    CHECK_EQ(s.session.ListLength(), 1u);
     CHECK_EQ(CountLogs("a cutscene writes X $85"), 1u);
+    CHECK_EQ(CountLogs("the sprite list ends at entity 1 (1 entity out of the room)"), 1u);
     CHECK(s.Flag(0x1F));
     // An X or Y write moves the cell, the sub kept (SubX and SubY are bytes of their own)
     CHECK(s.Flag(0x21));
@@ -579,6 +640,70 @@ void WorldFields()
     t.state->original_room = ROOM;
     t.Tick(3);
     CHECK(!t.Flag(0x1F));
+}
+
+// The sprite list ended by a cutscene's X:Y write (Cutscene234's CSA_00EA): entities HALT, AFTER
+// (slot 1, ended), ENDER (the caller, behind the end) and AFTER again
+void EndList()
+{
+    logs.clear();
+    Session s({HALT, AFTER, ENDER, AFTER});
+    CHECK_EQ(s.session.ListLength(), 4u);
+    s.Tick();
+    CHECK(!s.session.InCutscene());
+    const SpriteBody& end = s.session.GetBodies().at(2);
+    CHECK(end.list_end);
+    CHECK(end.parked == SpriteBody::Parked::NO);
+    CHECK(!s.session.GetBodies().at(1).list_end);
+    CHECK(!s.session.GetBodies().at(3).list_end);
+    CHECK_EQ(end.cell_x, 16);
+    CHECK_EQ(end.cell_y, 14);
+    CHECK_EQ(end.centre_x, 0x0108);
+    CHECK_EQ(end.centre_y, 0x00E8);
+    CHECK_EQ(s.session.ListLength(), 1u);
+    CHECK_EQ(s.session.GetEntities().GetEntities().size(), 4u);
+    // Its X and Y read $FF; its centre is as it was
+    CHECK(s.Flag(0x30));
+    CHECK(s.Flag(0x31));
+    // The caller, behind the end, goes on to its next command in the same tick
+    CHECK(s.Flag(0x32));
+    CHECK_EQ(CountLogs("a cutscene writes X $FF, which ends the sprite list there"), 1u);
+    CHECK_EQ(CountLogs("the sprite list ends at entity 1 (3 entities out of the room)"), 1u);
+    CHECK_EQ(CountLogs("a cutscene writes Y"), 0u);
+    // From the next tick on, nothing from the end on runs (AFTER's flag, slot 1's and slot 3's after
+    // their Pause 2, is never set) or is drawn
+    s.Tick(6);
+    CHECK(!s.Flag(10));
+    for (const auto& sprite : s.session.GetSprites())
+    {
+        CHECK_MSG(!sprite.entity || *sprite.entity < 1, "entity " + std::to_string(sprite.entity.value_or(0)) + " drawn past the end");
+    }
+    CHECK(s.session.GetBodies().at(2).list_end);
+    CHECK_EQ(s.session.ListLength(), 1u);
+    // The same three entities without the end: AFTER's flag set
+    Session control({HALT, AFTER, HALT, AFTER});
+    control.Tick(7);
+    CHECK(control.Flag(10));
+    // An X of $7F or less over the end reopens the list: the cell X written, not parked
+    logs.clear();
+    Session r({HALT, REOPENER, AFTER});
+    r.Tick();
+    CHECK(!r.session.GetBodies().at(2).list_end);
+    CHECK(r.session.GetBodies().at(2).parked == SpriteBody::Parked::NO);
+    CHECK_EQ(r.session.GetBodies().at(2).cell_x, 0x12);
+    CHECK_EQ(r.session.ListLength(), 3u);
+    CHECK_EQ(CountLogs("the sprite list ends at entity 1 (2 entities out of the room)"), 1u);
+    r.Tick(3);
+    CHECK(r.Flag(10));
+    // A Y other than $FF over the end: not kept (it reads $FF), logged
+    logs.clear();
+    Session y({HALT, END_Y_CALLER});
+    y.Tick();
+    CHECK(y.session.GetBodies().at(2).list_end);
+    CHECK_EQ(y.session.GetBodies().at(2).cell_y, 14);
+    CHECK_EQ(y.session.GetBodies().at(2).centre_y, 0x00E8);
+    CHECK(y.Flag(0x34));
+    CHECK_EQ(CountLogs("a cutscene writes Y $10 at the end of the sprite list"), 1u);
 }
 
 // restore_bgm: WaitUntilZ80Ready (a frame at a time until the driver's channel is done), then
@@ -662,8 +787,9 @@ struct StubText : dialogue::ScriptText
     void ForgetPad() override {}
 };
 
-// The printer held for EB_PrintText's run and let go at its end, each once; a run cut off by a
-// room entered from outside the game lets go of it and aborts the box
+// The printer held for EB_PrintText's run and let go at its end, each once, its string recorded as
+// a PRINT_TEXT request; a run cut off by a room entered from outside the game lets go of it and
+// aborts the box
 void PrintTextBox()
 {
     for (const bool cut : {false, true})
@@ -675,6 +801,9 @@ void PrintTextBox()
         s.Tick();
         CHECK_EQ(text.printed, 1);
         CHECK(running == std::vector<bool>{true});
+        // The run's string, for the record, its own kind
+        const std::vector<TextRequest>& texts = s.session.GetEvents().texts;
+        CHECK(texts.size() == 1 && texts[0].kind == TextRequest::Kind::PRINT_TEXT && texts[0].string_id == uint16_t{5});
         if (!cut)
         {
             s.Tick(text.frames);
@@ -694,6 +823,385 @@ void PrintTextBox()
         s.Tick(3);
         CHECK(running == (std::vector<bool>{true, false}) && text.aborted == 1 && text.printed == 1);
     }
+}
+
+// ---- The cutscene dialogue (the real cutscene dialogue design §6's session tests)
+
+namespace D = Landstalker::Dialogue;
+
+constexpr uint16_t SAID = 0x100;     // The string the entries print (the box left up after it)
+constexpr uint16_t CLOSING = 0x101;  // One with the word's clear bit (the box closed after it)
+constexpr uint16_t ASKED = 0x102;    // The question's
+constexpr std::size_t TABLE = 32;    // The hand-made table's size
+constexpr uint8_t ANSWER_SOUND = 0x2A; // $01E's PlaySound
+
+D::Word Said(uint16_t id, bool clear = false)
+{
+    D::Word w;
+    w.kind = D::Word::Kind::STRING;
+    w.value = id;
+    w.clear = clear;
+    w.end = true;
+    return w;
+}
+D::Statement Statement(D::Statement::Kind kind)
+{
+    D::Statement st;
+    st.kind = kind;
+    return st;
+}
+
+// The table: $01B a question (its prompt, Yes and No strings), $01D EndGame, $01E a latch computed
+// with no prompt (PlaySound $2A, Answer: yes), $01F the island map (the session can't run the last two), the rest
+// $01C's string; clean: $01D and $01F that string too (every entry runs)
+std::shared_ptr<const D::DialogueData> MakeDialogue(bool clean = false)
+{
+    auto d = std::make_shared<D::DialogueData>();
+    d->script = {Said(SAID), Said(CLOSING, true), Said(ASKED)};
+    d->cutscenes.assign(TABLE, D::Action::Script(0));
+    d->cutscenes[0x1B] = D::Action::Jump("Asker");
+    d->cutscenes[0x1E] = D::Action::Jump("Answerer");
+    if (!clean)
+    {
+        d->cutscenes[0x1D] = D::Action::Jump("Ender");
+        d->cutscenes[0x1F] = D::Action::Jump("Mapper");
+    }
+    D::Statement question = Statement(D::Statement::Kind::QUESTION);
+    question.actions = {D::Action::Script(2), D::Action::Script(0), D::Action::Script(1)};
+    D::Statement yes = Statement(D::Statement::Kind::ANSWER);
+    yes.flag = true;
+    D::Statement sound = Statement(D::Statement::Kind::PLAY_SOUND);
+    sound.operand = D::Operand::Number(ANSWER_SOUND);
+    D::Statement map = Statement(D::Statement::Kind::ISLAND_MAP);
+    d->cutscene_functions = {
+        D::Function{"Asker", {question, Statement(D::Statement::Kind::RETURN)}, "", std::nullopt},
+        D::Function{"Ender", {Statement(D::Statement::Kind::END_GAME)}, "", std::nullopt},
+        D::Function{"Answerer", {sound, yes, Statement(D::Statement::Kind::RETURN)}, "", std::nullopt},
+        D::Function{"Mapper", {map, Statement(D::Statement::Kind::RETURN)}, "", std::nullopt},
+    };
+    return d;
+}
+
+// The script textbox with the dialogue oracle's stub frames (tests/dialogue/DialogueCode.h's), the
+// up bit kept: DisplayText 3 frames to bring the box up (when it's down), then 1; ClearTextbox 2
+// frames when the box is up, none when it's down; OpenTextbox 2; the prompt a frame a poll until A
+// (Yes) or B (No); SetUpTextbox 3 (shown) and SetUpTextDisplay 2 (hidden), past the up bit; the
+// number queued (SetNumber, in the queue's turn) or at once (SetNumberNow). It counts the frames it
+// takes, and what it printed.
+struct ScriptBox : dialogue::ScriptText
+{
+    enum class Op : uint8_t { LOAD, DISPLAY, CLEAR, OPEN, PROMPT, WAIT, SHOW, HIDE, NUMBER };
+    struct Queued
+    {
+        Op op;
+        int frames;
+        uint16_t string = 0;
+        uint32_t number = 0;
+    };
+    std::deque<Queued> queue;
+    bool up = false, shown = false;
+    bool queued_up = false; // The up bit once the queue has run
+    std::optional<bool> answer;
+    std::array<uint16_t, 4> items{};
+    uint32_t number = 0;
+    uint8_t voice = 0;
+    std::vector<uint16_t> printed;
+    int frames = 0, clears = 0, aborted = 0;
+    std::optional<dialogue::TextPad> last_pad;
+
+    void Push(Op op, int n, uint16_t string = 0) { queue.push_back({op, n, string}); }
+    void SetTextItem(unsigned int slot, uint16_t value) override { items.at(slot) = value; }
+    void SetNumber(uint32_t value) override { queue.push_back({Op::NUMBER, 0, 0, value}); } // In the queue's turn
+    void SetTalkSound(uint8_t sfx) override { voice = sfx; }
+    uint16_t GetTextItem(unsigned int slot) const override { return items.at(slot); }
+    uint32_t GetNumber() const override { return number; }
+    uint8_t GetTalkSound() const override { return voice; }
+    void OpenTextbox() override
+    {
+        Push(Op::OPEN, 2);
+        queued_up = true;
+    }
+    void ClearTextbox() override
+    {
+        Push(Op::CLEAR, queued_up ? 2 : 0);
+        queued_up = false;
+    }
+    void DisplayText(uint16_t id) override
+    {
+        if (!queued_up)
+        {
+            Push(Op::LOAD, 3);
+        }
+        Push(Op::DISPLAY, 1, id);
+        queued_up = true;
+    }
+    void Wait(int n) override { Push(Op::WAIT, n); }
+    void YesNo() override { Push(Op::PROMPT, 1); }
+    bool DisplayCustomText(GameText) override
+    {
+        // (cutscene.say's: printed as a string, its input wait not modelled)
+        DisplayText(0xFFFF);
+        return true;
+    }
+    std::optional<bool> TakeAnswer() override { return std::exchange(answer, std::nullopt); }
+    bool Busy() const override { return !queue.empty(); }
+    bool Step(const dialogue::TextPad& pad) override
+    {
+        while (!queue.empty())
+        {
+            Queued& q = queue.front();
+            if (q.op == Op::PROMPT)
+            {
+                last_pad = pad;
+                if (pad.a || pad.b)
+                {
+                    answer = pad.a;
+                    queue.pop_front();
+                }
+                ++frames;
+                return true;
+            }
+            if (q.frames == 0)
+            {
+                Apply(q);
+                queue.pop_front();
+                continue;
+            }
+            if (--q.frames == 0)
+            {
+                Apply(q);
+                queue.pop_front();
+            }
+            ++frames;
+            return true;
+        }
+        return false;
+    }
+    void Apply(const Queued& q)
+    {
+        switch (q.op)
+        {
+        case Op::LOAD: case Op::OPEN: up = shown = true; break;
+        case Op::DISPLAY: printed.push_back(q.string); break;
+        case Op::CLEAR: up = shown = false; ++clears; break;
+        case Op::SHOW: shown = true; break;
+        case Op::HIDE: shown = false; break;
+        case Op::NUMBER: number = q.number; break;
+        default: break;
+        }
+    }
+    void SetUpTextbox() override { Push(Op::SHOW, 3); }
+    void SetUpTextDisplay() override { Push(Op::HIDE, 2); }
+    void SetNumberNow(uint32_t value) override { number = value; }
+    void ResetTextboxState() override { up = queued_up = false; }
+    void Abort() override
+    {
+        ++aborted;
+        queue.clear();
+        up = shown = queued_up = false;
+        answer.reset();
+    }
+    std::optional<dialogue::TextPad> LastPad() const override { return last_pad; }
+    void ForgetPad() override { last_pad.reset(); }
+};
+
+// A session with the table and the box (running: the printer's hold, as main's DialogueBox gets it)
+struct Talking
+{
+    Session s;
+    ScriptBox box;
+    std::vector<bool> running;
+    std::vector<TextRequest> texts;
+    std::vector<uint8_t> sounds; // The ticks' action sounds
+    int ticks = 0;
+    explicit Talking(const std::vector<uint16_t>& scripts, bool lua = false, bool data = true, bool text = true, bool clean = false)
+        : s(scripts, true, lua)
+    {
+        if (data)
+        {
+            s.session.SetDialogue(MakeDialogue(clean), dialogue::GainItemRules{}, {});
+        }
+        if (text)
+        {
+            s.session.SetScriptText(&box, [this](bool on) { running.push_back(on); });
+        }
+    }
+    void Tick(int frames = 1, const Joypad& pad = {})
+    {
+        for (int i = 0; i < frames; ++i)
+        {
+            s.session.OnTick(pad);
+            ++ticks;
+            const auto& t = s.session.GetEvents().texts;
+            texts.insert(texts.end(), t.begin(), t.end());
+            const auto& a = s.session.GetEvents().action_sounds;
+            sounds.insert(sounds.end(), a.begin(), a.end());
+        }
+    }
+    // Ticks until the cutscene running is over (at most limit): the ticks it held
+    int RunCutscene(const Joypad& pad = {}, int limit = 200)
+    {
+        int held = 0;
+        Tick(1, pad);
+        while (s.session.InCutscene() && held < limit)
+        {
+            ++held;
+            Tick(1, pad);
+        }
+        return held;
+    }
+    bool Balanced() const { return running.empty() || (running.size() % 2 == 0 && !running.back()); }
+};
+
+// The prompt answered by the pad (A Yes, B No): g_YesNoPromptResult as the prompt left it, the
+// cutscene's `if: yes_no` after it; the frames the flush's and the box's, the rest in the Step that
+// finds it over
+void YesNo()
+{
+    for (const bool yes : {false, true})
+    {
+        logs.clear();
+        Talking t({ASKER});
+        Joypad pad;
+        (yes ? pad.a : pad.b) = true;
+        const int held = t.RunCutscene(pad);
+        CHECK(!t.s.session.InCutscene());
+        CHECK_EQ(t.s.Flag(14), yes);
+        CHECK_EQ(t.s.session.GetActions().Ram().yes_no, yes ? 0xFF : 0x00);
+        // The flush frame, then the box's own: nothing more (the ticks after the first, held)
+        CHECK_MSG(held == 1 + t.box.frames, std::to_string(held) + " held, the box " + std::to_string(t.box.frames));
+        // The question, then the answer's string (the No one closes the box)
+        CHECK(t.box.printed == (std::vector<uint16_t>{ASKED, yes ? SAID : CLOSING}));
+        CHECK_EQ(t.box.up, yes);
+        CHECK(t.running == (std::vector<bool>{true, false}));
+        CHECK(t.texts.size() == 2 && t.texts[0].kind == TextRequest::Kind::CUTSCENE && t.texts[0].string_id == ASKED);
+    }
+}
+
+// A cutscene's dialogues and its `textbox:` steps on the one box: the number it sets printed by the
+// next dialogue; the second dialogue appending in the box the first left up, the stale speaker
+// kept (nothing set up before an entry); clear 2 frames (the box up), open 3, display 2, then the
+// flag in the Step after; a latch computed with no prompt; no close at the end
+void BoxSteps()
+{
+    logs.clear();
+    Talking t({TEXTER});
+    t.box.items[0] = 0x55;
+    t.box.voice = 0x21;
+    const int held = t.RunCutscene();
+    CHECK(t.s.Flag(0x22));
+    // The number set at once on the printer (SetNumberNow), and read back from it
+    CHECK(t.s.Flag(0x26));
+    // flush 1, the box up 3 and the string 1; flush 1, the string 1 (appended); clear 2, open 3, display 2
+    CHECK_EQ(held, (1 + 3 + 1) + (1 + 1) + 2 + 3 + 2);
+    CHECK(t.box.printed == (std::vector<uint16_t>{SAID, SAID}));
+    CHECK_EQ(t.box.clears, 1);
+    CHECK(!t.box.up && !t.box.shown);
+    CHECK_EQ(t.box.number, 0x1234u);
+    CHECK_EQ(t.texts.size(), 2u);
+    for (const TextRequest& r : t.texts)
+    {
+        CHECK(r.kind == TextRequest::Kind::CUTSCENE && r.string_id == SAID && r.speaker == uint16_t{0x55} && r.talk_sfx == 0x21 &&
+              r.number == std::optional<uint32_t>(0x1234));
+    }
+    CHECK(t.running == (std::vector<bool>{true, false}));
+    // A latch computed with no prompt
+    Talking c({COMPUTER});
+    c.RunCutscene();
+    CHECK(c.s.Flag(0x23) && c.s.session.GetActions().Ram().yes_no == 0xFF && c.box.printed.empty());
+    // The entry's PlaySound: the tick's action sounds, as the cutscene's own
+    CHECK(std::count(c.sounds.begin(), c.sounds.end(), ANSWER_SOUND) == 1);
+    // The box as the cutscene left it: up, nothing closing it
+    Talking u({LEFTER});
+    u.RunCutscene();
+    CHECK(u.s.Flag(0x25) && u.box.up && u.box.clears == 0 && !u.box.Busy());
+    CHECK(u.Balanced());
+}
+
+// The printer's hold on every way out: an abandon, a fault (EndGame), a room entered from outside
+// the game mid-dialogue (the box aborted: nothing left of it), and the overlay's dialogue
+void BoxLifetime()
+{
+    logs.clear();
+    Talking a({ABANDON_CALLER});
+    a.RunCutscene();
+    CHECK(!a.s.Flag(27) && a.Balanced() && a.running.size() == 2);
+    // (Every entry runs: a computed id passes the check, and is past the table at run time)
+    Talking f({FAULT_CALLER}, false, true, true, true);
+    f.RunCutscene();
+    CHECK(!f.s.Flag(28) && f.s.State(0).stopped == Stop::UNSUPPORTED && f.Balanced() && f.running.size() == 2);
+    CHECK(CountLogs("no cutscene dialogue 64 (dialogue/cutscene_dialogue.yaml has 32)") >= 1u);
+    // Cut off in the prompt (no answer): the overlay shows the dialogue, then a room entered drops it all
+    Talking d({ASKER});
+    d.Tick(6);
+    CHECK(d.s.session.InCutscene() && d.box.Busy());
+    CHECK_MSG(d.s.session.DescribeCutscene().find("; dialogue $01B") != std::string::npos, d.s.session.DescribeCutscene());
+    d.s.session.Enter(MakeRoom(OTHER_ROOM), PLAYER);
+    CHECK(!d.s.session.InCutscene() && d.Balanced() && d.box.aborted == 1 && !d.box.Busy() && !d.box.up);
+    d.Tick(3);
+    CHECK(d.Balanced() && d.box.aborted == 1);
+}
+
+// Refused before anything runs: no dialogue scripts, no textbox, an entry the session can't run
+// (the island map), an id past the table (CheckVocabulary's at the archive's load; the seam's here)
+void DialogueRefusals()
+{
+    logs.clear();
+    Talking none({ASKER}, false, false, false);
+    CHECK_MSG(none.s.session.CutsceneMissing(ASK).find("cutscene dialogue $01B (no dialogue scripts (the archive's dialogue/))") !=
+                  std::string::npos,
+              none.s.session.CutsceneMissing(ASK));
+    none.Tick(3);
+    CHECK(none.s.State(0).stopped == Stop::UNSUPPORTED && !none.s.Flag(14));
+    Talking boxless({ASKER}, false, true, false);
+    CHECK(boxless.s.session.CutsceneMissing(ASK).find("no textbox for the dialogue scripts") != std::string::npos);
+    Talking t({REFUSED_CALLER});
+    CHECK_MSG(t.s.session.CutsceneMissing(REFUSED).find("cutscene dialogue $01F (needs island_map)") != std::string::npos,
+              t.s.session.CutsceneMissing(REFUSED));
+    CHECK(t.s.session.CutsceneMissing(TEXTS).empty() && t.s.session.CutsceneMissing(ASK).empty());
+    // A computed id: refused if any entry is (here $01D's EndGame, which the engine doesn't)
+    CHECK_MSG(t.s.session.CutsceneMissing(FAULTER).find("cutscene dialogue {local} (entry $01D needs end_game)") != std::string::npos,
+              t.s.session.CutsceneMissing(FAULTER));
+    t.Tick(2);
+    CHECK(t.s.State(0).stopped == Stop::UNSUPPORTED && t.running.empty());
+    // New data: the capability check's answers made afresh (every entry runs now)
+    t.s.session.SetDialogue(MakeDialogue(true), dialogue::GainItemRules{}, {});
+    CHECK_MSG(t.s.session.CutsceneMissing(REFUSED).empty() && t.s.session.CutsceneMissing(FAULTER).empty(),
+              t.s.session.CutsceneMissing(REFUSED) + " / " + t.s.session.CutsceneMissing(FAULTER));
+}
+
+// A talk's queued cutscene: its dialogue's strings in the talk's frame (after the talk's own), not
+// the tick's
+void TalkFrame()
+{
+    Talking t({HALT});
+    std::string why;
+    ActionScripts::Run run = t.s.session.TalkCutscene(LEFT_UP, false, {}, why);
+    CHECK_MSG(static_cast<bool>(run), why);
+    ActionSequence::Frame frame;
+    int frames = 0;
+    while (run(Joypad{}, frame) && frames < 20)
+    {
+        ++frames;
+    }
+    CHECK(frame.texts.size() == 1 && frame.texts[0].string_id == SAID && frame.texts[0].kind == TextRequest::Kind::CUTSCENE);
+    CHECK(t.s.session.GetEvents().texts.empty() && t.s.Flag(0x25) && t.Balanced());
+}
+
+// (API 15) A Lua body: say's {keep = true} (no hook, no latch), cutscene.dialogue's value the latch
+// as the entry left it, the dialogue hook's kind 4 (the id, the item -1), an id past the table a
+// fault with the body's line
+void LuaDialogue()
+{
+    logs.clear();
+    Talking t({LUA_TALKER}, true);
+    t.RunCutscene();
+    CHECK(t.s.Flag(0x24));
+    CHECK_EQ(CountLogs("Lua: dialogue 4 30 -1"), 1u);
+    CHECK_EQ(CountLogs("Lua: dialogue 4"), 1u);
+    CHECK(t.box.up && t.box.clears == 0); // (kept by the say; the entry's Answer prints nothing)
+    CHECK_MSG(CountLogs("line 4: cutscene.dialogue: no cutscene dialogue 32 (dialogue/cutscene_dialogue.yaml has 32)") >= 1u, logs.back());
+    CHECK(t.s.State(0).stopped == Stop::FAULT && t.Balanced());
 }
 
 // The hitbox and centre words: written to the caller's body
@@ -808,8 +1316,14 @@ int main()
     Loops();
     TalkRefusals();
     WorldFields();
+    EndList();
     RestoreBgm();
     PrintTextBox();
+    BoxSteps();
+    BoxLifetime();
+    DialogueRefusals();
+    TalkFrame();
+    LuaDialogue();
     std::printf("cutscene_session_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

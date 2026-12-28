@@ -69,6 +69,9 @@ namespace fake
 
         uint32_t Available() const override { return available; }
         int EntityCount() const override { return static_cast<int>(state.bodies.size()) - 1; }
+        // The list's run-time end (UnlockDoor's $FFFF): the entity it is at, or none (the whole room)
+        std::optional<int> list_end;
+        int ListLength() const override { return list_end ? std::min(*list_end, EntityCount()) : EntityCount(); }
         int64_t Read(int body, world::Field field) const override
         {
             ++reads;

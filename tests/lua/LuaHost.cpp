@@ -530,6 +530,13 @@ namespace
                                       "game.room_serial) return true"),
                    "250 true true 9 nil 1.5 7");
         CHECK_HAS(host.Call(world, "game.gold = 70000 return true").message, "game.gold is set to an integer 0-65535");
+        // The list ended at run time at entity 1 (a door unlocked): entity_count and entities() stop
+        // there, entity(k) still reaches every body the room has
+        world.list_end = 1;
+        CHECK_TEXT(host.Logged(world, "local n = 0 for e in entities() do n = n + 1 end "
+                                      "log(entity_count(), n, entity(2) ~= nil) return true"),
+                   "1 1 true");
+        world.list_end.reset();
         // API 3: x is set only as the room's entities spawn (a FakeWorld isn't over spawn records)
         CHECK_HAS(host.Call(world, "entity(0).x = 1 return true").message,
                   "entity.x is set only as the room's entities spawn (room_spawn, or a room action's lua:)");
@@ -1997,6 +2004,24 @@ namespace
         body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene012.yaml", "coroutine.wrap(function() cutscene.wait(1) end)()"), info);
         CHECK_HAS(host.host->ResumeBody(body, world, call).message, "not inside a coroutine of the script's own");
         host.host->EndBody(body);
+        // (API 15) cutscene.dialogue past the archive's table (the engine gives its size): an error
+        // with the body's line; cutscene.say's {keep = true} the request's flag (not kept: false)
+        host.host->SetCutsceneDialogues(340);
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene014.yaml", "cutscene.dialogue(339)\ncutscene.dialogue(340)"), info);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::DIALOGUE && call.request.value == 339);
+        CHECK_HAS(host.host->ResumeBody(body, world, call, true).message,
+                  "line 2: cutscene.dialogue: no cutscene dialogue 340 (dialogue/cutscene_dialogue.yaml has 340)");
+        host.host->EndBody(body);
+        host.host->SetCutsceneDialogues(std::nullopt);
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene015.yaml", "cutscene.say('a', {keep = true})\ncutscene.say('b', {keep = false})\n"
+                                                                                           "cutscene.say('c', {})\ncutscene.dialogue(340)\ncutscene.say('d', {kept = true})"),
+                                    info);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::SAY && call.request.flag);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::SAY && !call.request.flag);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::SAY && !call.request.flag);
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::DIALOGUE && call.request.value == 340);
+        CHECK_HAS(host.host->ResumeBody(body, world, call, false).message, "cutscene.say: kept isn't one of its keys");
+        host.host->EndBody(body);
         CHECK_HAS(host.Call(world, "cutscene.wait(1) return true").message, "wait is only for a body run as a coroutine");
         CHECK_HAS(host.Call(world, "cutscene.say('x') return true").message, "cutscene.say is only for a Lua: cutscene");
         // The other requests, and the non-blocking calls' effects in order
@@ -2009,7 +2034,8 @@ namespace
         CHECK(call.request.kind == Request::Kind::FADE && call.request.text == "white" && !call.request.flag);
         CHECK(call.effects.size() == 2 && call.effects[0].kind == ScriptHost::BodyCall::Effect::Kind::REDRAW &&
               call.effects[1].a == -1 && call.effects[1].b == 3);
-        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::SAY && call.request.text == "Hi");
+        CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::SAY && call.request.text == "Hi" &&
+              !call.request.flag);
         CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::RUN && call.request.value == 4);
         CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::LOAD_ROOM &&
               call.request.fields.size() == 3 && call.request.text == "fade_in");

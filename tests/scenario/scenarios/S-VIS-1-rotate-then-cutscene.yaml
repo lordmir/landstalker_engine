@@ -3,9 +3,11 @@
 # runs StartLoCutscene in the same tick, which stops the frame inside UpdateEntities, before :46's
 # LoadSprites: the cutscene's dialogue shows the player turned, as RotatePlayer's own LoadSprites
 # drew them. Room072's first knight (slot 2, Behaviour411) given RotatePlayer 2 (SW: SetPlayerIdlePose's
-# animation 1, unflipped) then cutscene 21, which opens a dialogue (the harness's text a frame). The
+# animation 1, unflipped) then cutscene 21, which opens a dialogue. The
 # player, NE, is drawn in their SW idle frame from frame 0 (the sheet's frame 1) on. The same in
-# every release.
+# every release. Re-baselined with the real cutscene dialogue: its text ($01A) waits for the button,
+# which this run never presses, so the cutscene holds the game to the end (it was the placeholder's
+# box, over on frame 2).
 id: S-VIS-1-rotate-then-cutscene
 name: RotatePlayer then a cutscene's dialogue in the same tick draws the player turned
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -20,7 +22,7 @@ scripts:
 watch: {pose: true, cutscene: true, drawn: [0]}
 expect:
   - {field: frames, equals: 30}
-  - {field: cutscene, from: 0, values: [21, 21, -1]}
+  - {field: cutscene, from: 0, to: 29, equals: 21}
   - {field: cutscene.started, from: 0, equals: 21}
   - {field: player.animation, from: 0, to: 29, equals: 1}
   - {field: player.hflip, from: 0, to: 29, equals: 0}

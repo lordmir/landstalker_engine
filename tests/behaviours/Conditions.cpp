@@ -473,7 +473,8 @@ namespace
     // A body into its sprite slot of the game's RAM (entity.inc's offsets)
     void MapBody(const SpriteBody& b, Body r, uint16_t type)
     {
-        r.SetCell(static_cast<uint8_t>(b.cell_x), static_cast<uint8_t>(b.cell_y));
+        // (The list's run-time end: UnlockDoor's $FFFF over its X:Y)
+        r.SetCell(b.list_end ? uint8_t{0xFF} : static_cast<uint8_t>(b.cell_x), b.list_end ? uint8_t{0xFF} : static_cast<uint8_t>(b.cell_y));
         r.SetSub(static_cast<uint8_t>(b.centre_x & 15), static_cast<uint8_t>(b.centre_y & 15));
         r.SetU8(field::ROTATION_AND_SIZE, static_cast<uint8_t>(b.facing | b.size));
         r.SetStateFlags(b.state_flags);
@@ -538,7 +539,7 @@ namespace
         logs.clear();
         constexpr int STATES = 400;
         constexpr uint32_t ENGINE = engine_mask::ENGINE;
-        int conditions = 0, both = 0;
+        int conditions = 0, both = 0, ended = 0;
         std::string one_sided;
         for (const auto& [id, condition] : golden.conditions)
         {
@@ -560,6 +561,15 @@ namespace
                 for (int k = 0; k <= count; ++k)
                 {
                     RandomBody(rng, names, room.bodies[static_cast<std::size_t>(k)], count, k == 0, k == self + 1);
+                }
+                // Now and then the list ended at run time at an entity after the one that runs the
+                // condition (UnlockDoor's $FFFF over its X:Y): "every entity" stops before it, its X
+                // and Y read $FF (the reference: the RAM's negative X byte)
+                if (self + 1 < count && rng.Chance(15))
+                {
+                    const int end = self + 1 + static_cast<int>(rng.Below(static_cast<uint32_t>(count - self - 1)));
+                    room.bodies[static_cast<std::size_t>(end + 1)].list_end = true;
+                    ++ended;
                 }
                 for (uint16_t flag = 0; flag < 512; ++flag)
                 {
@@ -654,8 +664,9 @@ namespace
                 one_sided += " " + std::to_string(id) + "(" + std::to_string(tally.met) + "/" + std::to_string(tally.not_met) + ")";
             }
         }
-        std::printf("mapping: %d conditions, %d seen met and not met (or always stopped)%s%s\n", conditions, both,
-                    one_sided.empty() ? "" : "; one way only:", one_sided.c_str());
+        std::printf("mapping: %d conditions, %d seen met and not met (or always stopped)%s%s; %d states with the list ended at run time\n",
+                    conditions, both, one_sided.empty() ? "" : "; one way only:", one_sided.c_str(), ended);
+        CHECK_MSG(ended > 0, "no state with the list ended at run time");
         // Most must be seen both ways for the comparison to mean much (the oracle's tests see every
         // branch; these states are only random, biased to the conditions' numbers)
         CHECK_MSG(both >= 120, "only " + std::to_string(both) + " conditions seen both ways");
@@ -1004,6 +1015,31 @@ namespace
         CHECK(was_hurt.State(1).stopped == Stop::NONE && was_hurt.Met(1));
     }
 
+    // UpdateEntities (spritebehaviours.asm, its walk from Sprite1: move.b (a5),d0; bmi) stops at the
+    // list's run-time end: the entity at the end and those after it run nothing until a spawn or a
+    // hide (MoveSpriteOffscreen's $7F7F) reopens the list
+    void CheckListEnd(const Cond::ConditionSet& golden)
+    {
+        logs.clear();
+        // $1E (met in any room of these) on four entities, the list ended at entity 2
+        Room room(golden, {0x1E, 0x1E, 0x1E, 0x1E});
+        room.bodies[3].list_end = true;
+        room.Run();
+        CHECK(room.Met(0) && room.Met(1));
+        CHECK(!room.Met(2) && !room.Met(3));
+        CHECK(room.State(2).ptr == room.Start(0x1E) && room.State(3).ptr == room.Start(0x1E));
+        // Hidden: the list reopens, the entity after it runs on the next tick (the hidden one, parked,
+        // is passed by)
+        HideSprite(room.bodies[3]);
+        room.Run();
+        CHECK(!room.Met(2) && room.Met(3));
+        // An end at entity 0 stops every entity
+        Room first(golden, {0x1E, 0x1E});
+        first.bodies[1].list_end = true;
+        first.Run();
+        CHECK(!first.Met(0) && !first.Met(1));
+    }
+
     void CheckPastTheRoom(const Cond::ConditionSet& golden)
     {
         logs.clear();
@@ -1032,6 +1068,7 @@ namespace
         explicit BodiesWorld(const SpriteList& bodies_) : bodies(bodies_) {}
         uint32_t Available() const override { return engine_mask::ENGINE; }
         int EntityCount() const override { return static_cast<int>(bodies.size()) - 1; }
+        int ListLength() const override { return static_cast<int>(ListEnd(bodies)) - 1; }
         int64_t Read(int body, world::Field field) const override
         {
             const std::size_t k = body == world::PLAYER ? 0 : static_cast<std::size_t>(body) + 1;
@@ -1217,6 +1254,7 @@ int main(int argc, char** argv)
     CheckUnsupported(golden);
     CheckChestsAndPreviousAction(golden);
     CheckPastTheRoom(golden);
+    CheckListEnd(golden);
     CheckExplain(golden);
     CheckNoAllocations(golden);
     CheckPlaybackWorld();

@@ -415,8 +415,8 @@ namespace combat
         }
         for (std::size_t slot = 1;; ++slot)
         {
-            // move.b (a5),d5; bmi: the end of the table
-            if (slot >= bodies.size())
+            // move.b (a5),d5; bmi: the end of the table (past the bodies, or a run-time end)
+            if (slot >= bodies.size() || PastListEnd(bodies, slot))
             {
                 break;
             }
@@ -518,6 +518,10 @@ namespace combat
             d7 = 0;
             for (std::size_t k = 1; k < slot && k < bodies.size(); ++k)
             {
+                if (PastListEnd(bodies, k)) // cmpi.b #$FF,X(a0); beq _tcFindEntry (the end's $FFFF)
+                {
+                    break;
+                }
                 if (bodies[k].graphic == rules.tree_graphic)
                 {
                     d7 = static_cast<uint16_t>((d7 & 0xFF00) | ((d7 + 1) & 0xFF)); // addq.b
@@ -620,6 +624,10 @@ namespace combat
                     d7 = FirstCount(bodies);
                     for (std::size_t k = 1; k < bodies.size(); ++k)
                     {
+                        if (PastListEnd(bodies, k)) // move.b (a0),d0; bmi _dropItemBox (combat.asm:665-667)
+                        {
+                            break;
+                        }
                         if (!Parked(bodies[k]) && bodies[k].graphic == rules.item_box_graphic)
                         {
                             item_box = false;
@@ -692,6 +700,10 @@ namespace combat
         uint16_t d7 = FirstCount(bodies);
         for (std::size_t slot = 1; slot < bodies.size(); ++slot)
         {
+            if (PastListEnd(bodies, slot)) // tst.w (a5); bmi _deadDone (combat.asm:614-615)
+            {
+                break;
+            }
             SpriteBody& body = bodies[slot];
             if (body.combat_flags & SpriteBody::CF_DIED)
             {
@@ -794,6 +806,10 @@ namespace combat
         const std::size_t last = std::max<std::size_t>(15, bodies.size() - 1);
         for (std::size_t k = 0; k < bodies.size() && k <= last; ++k)
         {
+            if (PastListEnd(bodies, k)) // tst.b (a0); dbmi d7,_lootLoop (spritebehaviours.asm:1412-1414)
+            {
+                break;
+            }
             const SpriteBody& other = bodies[k];
             if (d0 > other.centre_x || d2 < other.centre_x || d1 > other.centre_y || d3 < other.centre_y || d4 < other.box.z ||
                 d5 > other.box.z_end || k == self)

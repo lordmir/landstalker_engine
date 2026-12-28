@@ -72,8 +72,14 @@ namespace world
         // The Feature bits this world keeps: a read or write of another throws Unsupported (the
         // callers check, from FieldInfo::needs and each call's own)
         virtual uint32_t Available() const = 0;
-        // Every room entity, in room order: no cap
+        // Every room entity, in room order: no cap. The existence bound: a body below it is in the
+        // room's table, its bytes kept, whether or not the list ends before it (Read, Write, Hide).
         virtual int EntityCount() const = 0;
+        // The entities in the sprite list: those before the first whose X:Y word ends it (a negative
+        // X: SpriteBody::list_end, made at run time by UnlockDoor or a cutscene), at most EntityCount.
+        // The bound of a walk that stops at the end (the game's bmi on the X word: TA_01, TA_02 and
+        // TA_62's scans, the conditions' "every entity"; Lua's entity_count and entities).
+        virtual int ListLength() const = 0;
         // A field of a body (PLAYER, or a slot) in the field's encoding (Kind). The caller checks
         // that the field is on that body. A slot at or past EntityCount reads as a cleared slot:
         // zero fields, not hostile, not parked, standing on nothing.

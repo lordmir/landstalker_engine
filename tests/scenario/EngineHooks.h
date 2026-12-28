@@ -137,10 +137,14 @@ namespace hooks
         }
     }
 
-    // Hook 3: a body's X and Y cell bytes
+    // Hook 3: a body's X and Y cell bytes ($FF each where the list ends: the X:Y word $FFFF)
     template <class Body> std::optional<int> CellX(const Body& body)
     {
-        if constexpr (requires { body.cell_x; })
+        if constexpr (requires { body.cell_x; body.list_end; })
+        {
+            return body.list_end ? 0xFF : static_cast<int>(static_cast<uint8_t>(body.cell_x)); // the game's byte
+        }
+        else if constexpr (requires { body.cell_x; })
         {
             return static_cast<int>(static_cast<uint8_t>(body.cell_x)); // the game's byte
         }
@@ -151,7 +155,11 @@ namespace hooks
     }
     template <class Body> std::optional<int> CellY(const Body& body)
     {
-        if constexpr (requires { body.cell_y; })
+        if constexpr (requires { body.cell_y; body.list_end; })
+        {
+            return body.list_end ? 0xFF : static_cast<int>(static_cast<uint8_t>(body.cell_y));
+        }
+        else if constexpr (requires { body.cell_y; })
         {
             return static_cast<int>(static_cast<uint8_t>(body.cell_y));
         }

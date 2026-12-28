@@ -23,7 +23,8 @@ struct TextRequest
         SHOP,
         GAIN_ITEM,
         DEBUG,
-        CUTSCENE, // The cutscene dialogue's placeholder box (cutscene::PlaceholderCutsceneDialogue)
+        CUTSCENE,   // A cutscene dialogue's string (cutscene::ScriptedCutsceneDialogue: the speaker, the first text item)
+        PRINT_TEXT, // EB_PrintText's string (an entity's PrintText)
     };
     Kind kind = Kind::CHEST;
     // A string of the game's (the main strings, by id), or (DE's chest) GetItemFoundString's index

@@ -124,7 +124,9 @@ struct BehaviourState
 // one whose X byte is $80 or more as the end of its sprite list (UpdateEntities, UpdateFrames and
 // MoveSpritesWithPlatforms stop there, for it and every later sprite): only a walk out of the
 // room's map can take an entity there (through walls, MoveNoClip). The engine's cells aren't bytes
-// (rooms may be bigger than the game's): such an entity, and those after it, run on.
+// (rooms may be bigger than the game's): such an entity, and those after it, run on. An end the
+// game writes (UnlockDoor's $FFFF, a cutscene's X write with bit 7) is SpriteBody::list_end, where
+// UpdateEntities and the other walks that test for the end stop, as the game's do.
 class ControllerPlayback;
 class FlagSet;
 struct InputPlaybackRules;

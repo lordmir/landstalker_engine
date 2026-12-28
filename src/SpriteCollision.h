@@ -4,6 +4,7 @@
 #include "PhysicsRules.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -132,8 +133,14 @@ struct SpriteBody
         XY,
     };
     Parked parked = Parked::NO;
-    // A cutscene wrote its X with bit 7 set (not $7F): the game's sprite tables end at it (their
-    // scans stop at a negative X word, e.g. GetSpriteDialogue's bmi); parked otherwise (logged)
+    // The sprite list ends here at run time: the game's X:Y word is negative (UnlockDoor's $FFFF,
+    // RoomSession::EndSpriteList; a cutscene's X write with bit 7 set, not $7F). Each walk of the
+    // table that tests for the end (tst/bmi on the X word, dbmi) stops before this body, re-testing
+    // at each slot as the game re-reads it (PastListEnd); the few that count fixed slots don't
+    // (GetSpeakerSpriteId's dbf, the fixed-slot triggers). Every other field is kept as the game
+    // keeps the slot's bytes: X and Y read $FF (body_fields), and a spawn into the slot
+    // (FindFreeSpriteSlot takes it) or a hide (MoveSpriteOffscreen's $7F7F) clears this and reopens
+    // the list, the bodies after it as they were.
     bool list_end = false;
     uint16_t centre_x = 0; // CentreX: cell * 16 + sub
     uint16_t centre_y = 0;
@@ -226,6 +233,19 @@ struct SpriteBody
 };
 
 using SpriteList = std::vector<SpriteBody>;
+
+// A walk's end test at slot i (0, the player, never ends the list; i below list.size()): the
+// game's tst.w (a0); bmi (or tst.b; dbmi) on the slot's X:Y word, made as the walk reaches the slot
+inline bool PastListEnd(const SpriteList& list, std::size_t i)
+{
+    return i > 0 && list[i].list_end;
+}
+// The first slot that ends the list (list.size() if none): a walk that stops at the end visits the
+// slots before it (the player included)
+std::size_t ListEnd(const SpriteList& list);
+// InitSpawnedSprite's end after a spawn into slot (spritebehaviours.asm:2551-2554): the next slot
+// ends the list if its X:Y word is zero
+void CloseListAfterSpawn(SpriteList& list, std::size_t slot);
 
 // The player's pending contact hit (g_PlayerPendingHit, Player_AttackStrength): the game keeps it
 // until ProcessPlayerDamage takes it (see Player::GetPendingHit)

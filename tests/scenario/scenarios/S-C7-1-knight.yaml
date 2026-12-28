@@ -2,42 +2,56 @@
 # the player's controls on frame 0 (LockPlayerInput: W $00FE), walks 64 steps, turns SW and on frame
 # 65 reaches StartLoCutscene 168 (CSA_00A8: LoadCutsceneDialogue $096). The cutscene holds the game
 # for its frames (Pause::CUTSCENE): LoadCutsceneDialogue's FlushDMACopyQueue (one frame), then the
-# box (the placeholder's one frame: dialogue_frames 1), so frames 65 and 66; the knight stays on its
-# record (offset 5) and the lock holds. On frame 67 the record is done (_runScript's
-# ProcessNextCmdImmediately_2) and its next commands run in the same tick: ResetPlayback (W 0),
-# MakeHostile, and on into Behaviour412 (no terminator: its MoveNoClip 61). The player's up is read
-# from frame 68, the first frame whose :13 comes after the release. From frame 68 the knight runs
-# Knight1's AI (CB8B): the player in its detection box, it chases (AIState $10, script 6), and on
-# frame 70, the two meeting, the player takes its hit (code $42, $0400: $42C after the spread): more
-# than the new game's $3FF, so the death playback ($81) from that frame, and the player stops.
+# dialogue's script in the script textbox (its string on frame 68), its waits answered by A pressed
+# every 16 frames from frame 66 (the presses on 66, 82, 98, 114 and 130: the box over on frame 131
+# in every release, whatever its text's length; the hardware pad, the lock notwithstanding), so
+# frames 65-131; the knight stays on its record (offset 5) and the lock holds. On frame 132 the
+# record is done (_runScript's ProcessNextCmdImmediately_2) and its next commands run in the same
+# tick: ResetPlayback (W 0), MakeHostile, and on into Behaviour412 (no terminator: its MoveNoClip
+# 61). The player's up, held from frame 132, is read from frame 133, the first frame whose :13 comes
+# after the release. From frame 133 the knight runs Knight1's AI (CB8B): the player in its
+# detection box, it chases (AIState $10, script 6), and on frame 135, the two meeting, the player
+# takes its hit (code $42, $0400, more than the new game's $3FF after the spread), so the death
+# playback ($81) from that frame, and the player stops.
+# Re-baselined with the real cutscene dialogue (it was the placeholder's one frame, frames 65-66):
+# from the release on the run is the old one 65 frames later, but for what the random numbers
+# decide (the spread of the hit's damage, the second knight's steps), the generator having gone on
+# through the dialogue's frames.
 id: S-C7-1-knight
 name: A knight's cutscene, then its release
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 72
 player: {x: 390, y: 400, z: 16, facing: NE}
 model: false  # the model doesn't run cutscenes
-watch: {cutscene: true}
-frames: 72
+watch: {cutscene: true, action: true}
+frames: 138
 input:
   - {frames: 66, buttons: []}
+  - {frames: 66, buttons: [a], every: 16}
   - {frames: 6, buttons: [up]}
 expect:
   - {field: cutscene, from: 0, to: 64, equals: -1}
-  - {field: cutscene.started, from: 65, values: [168, -1, -1]}
-  - {field: cutscene, from: 65, values: [168, 168, -1]}
-  - {field: cutscene.ended, from: 65, values: [-1, -1, 168]}
-  - {field: cutscene.abandoned, from: 0, to: 71, equals: 0}
-  - {field: slot2.script, from: 0, to: 66, equals: 411}
-  - {field: slot2.offset, from: 65, to: 66, equals: 5}
-  - {field: slot2.stop, from: 0, to: 71, equals: none}
-  - {field: slot2.script, from: 67, values: [412]}
-  - {field: slot2.script, from: 68, to: 71, equals: 6}
-  - {field: slot2.ai_state, from: 0, to: 67, equals: 0}
-  - {field: slot2.ai_state, from: 68, to: 71, equals: 0x10}
-  - {field: playback.word, from: 0, to: 66, equals: 0x00FE}
-  - {field: playback.word, from: 67, to: 69, equals: 0}
-  - {field: playback.word, from: 70, values: [0x81, 0x80]}
-  - {field: hit_taken, from: 69, values: [none, 1024/2, none]}
-  - {field: health, from: 69, values: [0x3FF, 0, 0]}
-  - {field: player.cy, from: 0, to: 67, equals: 400}
-  - {field: player.cy, from: 68, values: [398, 396, 396, 396]}
+  - {field: cutscene.started, from: 65, values: [168]}
+  - {field: cutscene.started, from: 66, to: 137, equals: -1}
+  - {field: cutscene, from: 65, to: 131, equals: 168}
+  - {field: cutscene, from: 132, to: 137, equals: -1}
+  - {field: cutscene.ended, from: 0, to: 131, equals: -1}
+  - {field: cutscene.ended, from: 132, values: [168, -1]}
+  - {field: cutscene.abandoned, from: 0, to: 137, equals: 0}
+  - {field: texts, from: 0, to: 67, equals: 0}
+  - {field: texts, from: 68, values: [1]}
+  - {field: texts, from: 69, to: 137, equals: 0}
+  - {field: slot2.script, from: 0, to: 131, equals: 411}
+  - {field: slot2.offset, from: 65, to: 131, equals: 5}
+  - {field: slot2.stop, from: 0, to: 137, equals: none}
+  - {field: slot2.script, from: 132, values: [412]}
+  - {field: slot2.script, from: 133, to: 137, equals: 6}
+  - {field: slot2.ai_state, from: 0, to: 132, equals: 0}
+  - {field: slot2.ai_state, from: 133, to: 137, equals: 0x10}
+  - {field: playback.word, from: 0, to: 131, equals: 0x00FE}
+  - {field: playback.word, from: 132, to: 134, equals: 0}
+  - {field: playback.word, from: 135, values: [0x81, 0x80]}
+  - {field: hit_taken, from: 134, values: [none, 1024/2, none]}
+  - {field: health, from: 134, values: [0x3FF, 0, 0]}
+  - {field: player.cy, from: 0, to: 132, equals: 400}
+  - {field: player.cy, from: 133, values: [398, 396, 396, 396]}

@@ -4,6 +4,13 @@
 # and the phase's test from each fourth to each second (and 0x03 to 0x01): the flight's flaps run
 # the edited helper, a frame a step (sound $78 on frames 15, 17, 19: each second flap, as
 # AnimationFrame1's step). Zak's and Lara's motion is the stock one. The engine's alone.
+# Re-baselined with the real cutscene dialogue (they were the placeholder's box, a frame or two):
+# the dialogues ($09D before the flight, $09E after it) print in the script textbox and wait for the
+# button, so A is pressed every other frame from frame 13 while the cutscene holds the game (to
+# two frames before its end: each release's own run, its texts' lengths its own). The frames above
+# are the old run's: the flight is the old run frame for frame, 157 frames later (163 in the German
+# release, 117 in the French, 151 in the Japanese), the end and what follows it 298 frames later
+# (320, 276, 214).
 id: S-EB-2-flap-wings-helper
 name: Cutscene 178's wing flaps run the archive's helper
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -13,17 +20,73 @@ edits:
   - {file: cutscenes/helpers.yaml, replace: "sound: 0x77", with: "sound: 0x78"}
   - {file: cutscenes/helpers.yaml, replace: "{local: d0, and: 0x03}", with: "{local: d0, and: 0x01}"}
 player: {x: 488, y: 520, z: 192, facing: NE}
-frames: 240
+frames: 570
 input:
-  - {frames: 240, buttons: []}
+  - {frames: 13, buttons: []}
+  - {release: US, frames: 517, buttons: [a], every: 2}
+  - {release: EUR, frames: 517, buttons: [a], every: 2}
+  - {release: DE, frames: 539, buttons: [a], every: 2}
+  - {release: FR, frames: 495, buttons: [a], every: 2}
+  - {release: JP, frames: 433, buttons: [a], every: 2}
+  - {release: BETA, frames: 517, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
 watch: {cutscene: true, faint: true}
 expect:
-  - {field: frames, equals: 240}
-  - {field: cutscene, from: 12, to: 232, equals: 178}
-  - {field: slot1.phase, from: 13, values: [0, 1, 2, 3, 4, 5]}
-  - {field: action_sound, from: 13, values: [-1, -1, 120, -1, 120, -1, 120]}
-  - {field: slot1.frame, from: 13, values: [0, 0, 1, 1, 2, 2, 3]}
-  - {field: slot1.animation, from: 14, to: 231, equals: 5}
-  - {field: slot1.z, from: 45, values: [224, 224]}
-  - {field: slot1.cx, from: 230, values: [891, 898, 898]}
-  - {field: cutscene.ended, from: 232, values: [-1, 178, -1]}
+  - {field: frames, equals: 570}
+  - {release: US, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: EUR, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: BETA, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: DE, field: cutscene, from: 12, to: 395, equals: 178}
+  - {release: FR, field: cutscene, from: 12, to: 349, equals: 178}
+  - {release: JP, field: cutscene, from: 12, to: 383, equals: 178}
+  - {field: slot1.phase, from: 13, values: [0]}
+  - {release: US, field: slot1.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: EUR, field: slot1.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: BETA, field: slot1.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: DE, field: slot1.phase, from: 177, values: [1, 2, 3, 4, 5]}
+  - {release: FR, field: slot1.phase, from: 131, values: [1, 2, 3, 4, 5]}
+  - {release: JP, field: slot1.phase, from: 165, values: [1, 2, 3, 4, 5]}
+  - {field: action_sound, from: 13, values: [-1]}
+  - {release: US, field: action_sound, from: 171, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: EUR, field: action_sound, from: 171, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: BETA, field: action_sound, from: 171, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: DE, field: action_sound, from: 177, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: FR, field: action_sound, from: 131, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: JP, field: action_sound, from: 165, values: [-1, 120, -1, 120, -1, 120]}
+  - {field: slot1.frame, from: 13, values: [0]}
+  - {release: US, field: slot1.frame, from: 171, values: [0, 1, 1, 2, 2, 3]}
+  - {release: EUR, field: slot1.frame, from: 171, values: [0, 1, 1, 2, 2, 3]}
+  - {release: BETA, field: slot1.frame, from: 171, values: [0, 1, 1, 2, 2, 3]}
+  - {release: DE, field: slot1.frame, from: 177, values: [0, 1, 1, 2, 2, 3]}
+  - {release: FR, field: slot1.frame, from: 131, values: [0, 1, 1, 2, 2, 3]}
+  - {release: JP, field: slot1.frame, from: 165, values: [0, 1, 1, 2, 2, 3]}
+  - {release: US, field: slot1.animation, from: 171, to: 388, equals: 5}
+  - {release: EUR, field: slot1.animation, from: 171, to: 388, equals: 5}
+  - {release: BETA, field: slot1.animation, from: 171, to: 388, equals: 5}
+  - {release: DE, field: slot1.animation, from: 177, to: 394, equals: 5}
+  - {release: FR, field: slot1.animation, from: 131, to: 348, equals: 5}
+  - {release: JP, field: slot1.animation, from: 165, to: 382, equals: 5}
+  - {release: US, field: slot1.z, from: 202, values: [224, 224]}
+  - {release: EUR, field: slot1.z, from: 202, values: [224, 224]}
+  - {release: BETA, field: slot1.z, from: 202, values: [224, 224]}
+  - {release: DE, field: slot1.z, from: 208, values: [224, 224]}
+  - {release: FR, field: slot1.z, from: 162, values: [224, 224]}
+  - {release: JP, field: slot1.z, from: 196, values: [224, 224]}
+  - {release: US, field: slot1.cx, from: 387, values: [891, 898, 898]}
+  - {release: EUR, field: slot1.cx, from: 387, values: [891, 898, 898]}
+  - {release: BETA, field: slot1.cx, from: 387, values: [891, 898, 898]}
+  - {release: DE, field: slot1.cx, from: 393, values: [891, 898, 898]}
+  - {release: FR, field: slot1.cx, from: 347, values: [891, 898, 898]}
+  - {release: JP, field: slot1.cx, from: 381, values: [891, 898, 898]}
+  - {release: US, field: cutscene.ended, from: 389, values: [-1]}
+  - {release: EUR, field: cutscene.ended, from: 389, values: [-1]}
+  - {release: BETA, field: cutscene.ended, from: 389, values: [-1]}
+  - {release: US, field: cutscene.ended, from: 531, values: [178, -1]}
+  - {release: EUR, field: cutscene.ended, from: 531, values: [178, -1]}
+  - {release: BETA, field: cutscene.ended, from: 531, values: [178, -1]}
+  - {release: DE, field: cutscene.ended, from: 395, values: [-1]}
+  - {release: DE, field: cutscene.ended, from: 553, values: [178, -1]}
+  - {release: FR, field: cutscene.ended, from: 349, values: [-1]}
+  - {release: FR, field: cutscene.ended, from: 509, values: [178, -1]}
+  - {release: JP, field: cutscene.ended, from: 383, values: [-1]}
+  - {release: JP, field: cutscene.ended, from: 447, values: [178, -1]}

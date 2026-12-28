@@ -33,6 +33,9 @@
 #include "AssetSource.h"
 #include "RoomActionFiles.h"
 #include "RoomSession.h"
+#include "TextFont.h"
+#include "dialogue/ScriptRunner.h"
+#include "dialogue/TextPrinter.h"
 #include "world/WorldFields.h"
 
 #include <cstdio>
@@ -538,6 +541,12 @@ namespace
         RoomSession session([](uint16_t) -> RoomGraphics { throw std::runtime_error("no rooms"); }, assets.GetPhysicsRules(), rules,
                             assets.GetRoomMusic(), entity_data, state);
         session.SetCutscenes(std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet>(std::shared_ptr<void>(), &assets.GetCutscenes()));
+        // Their dialogues as play runs them (the archive's dialogue/, a script textbox): without, every
+        // cutscene with a dialogue would stop the walk
+        session.SetDialogue(std::shared_ptr<const Landstalker::Dialogue::DialogueData>(std::shared_ptr<void>(), &assets.GetDialogue()),
+                            dialogue::MakeGainItemRules(assets.GetActionRules().gain_item), {});
+        dialogue::TextPrinter text(std::shared_ptr<const AssetSource>(std::shared_ptr<void>(), &assets), std::make_shared<TextFont>(16, 15));
+        session.SetScriptText(&text);
         const EntityBehaviours& walker = session.GetBehaviours();
         const BehaviourProgram& program = behaviours->program;
         // What the engine's conditions read in play: EngineWorld's, with a playback

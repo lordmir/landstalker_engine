@@ -5,9 +5,11 @@
 // the engine has (the shop's no-money darkening and brightening, the fades to and from black).
 #include "RoomSession.h"
 
+#include "cutscenes/ScriptedCutsceneDialogue.h"
 #include "dialogue/ScriptRunner.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace D = Landstalker::Dialogue;
 
@@ -127,8 +129,9 @@ public:
     // anything holds it (running(true) on the first hold, running(false) as the last goes); the box
     // ticks itself otherwise. Each run releases only what it acquired.
     int acquired = 0;
-    bool run_acquired = false;   // The talk's (sign's, shop's) run, runner
-    bool print_acquired = false; // EB_PrintText's run
+    bool run_acquired = false;      // The talk's (sign's, shop's) run, runner
+    bool print_acquired = false;    // EB_PrintText's run
+    bool cutscene_acquired = false; // A cutscene's, from its start to its end (RoomSession::HoldTextbox)
     // The run under way, who speaks in it, and the sounds of its frame
     std::unique_ptr<dialogue::ScriptRunner> runner;
     Speaker speaker;
@@ -305,7 +308,8 @@ public:
     }
     std::optional<uint8_t> SpeakerSprite(uint8_t slot) override
     {
-        // GetSpeakerSpriteId: the first talkable sprite with the slot, hidden or not
+        // GetSpeakerSpriteId: the first talkable sprite with the slot, hidden or not; a dbf over its
+        // slots with no end test (speakerlookup.asm:6-31), so past the list's end too
         const SpriteList& bodies = session->player.GetSprites();
         const auto& placed = session->room->entities;
         for (std::size_t i = 1; i < bodies.size() && i - 1 < placed.size(); ++i)
@@ -406,7 +410,7 @@ public:
                 print_acquired = true;
                 text->PrintTextInstantly(id);
                 TextRequest request;
-                request.kind = TextRequest::Kind::CUTSCENE;
+                request.kind = TextRequest::Kind::PRINT_TEXT;
                 request.string_id = id;
                 frame.texts.push_back(std::move(request));
             }
@@ -700,28 +704,271 @@ public:
 
 void RoomSession::DialogueDelete::operator()(DialogueScripts* p) const { delete p; }
 
-void RoomSession::SetDialogue(std::shared_ptr<const Landstalker::Dialogue::DialogueData> data, dialogue::GainItemRules gain_item,
-                              std::function<uint8_t(uint16_t)> special_sfx)
+// The cutscene dialogue the session runs at the cutscene runner's seam (the real cutscene dialogue
+// design §3.3): cutscene::ScriptedCutsceneDialogue over the talks' script world (DialogueScripts:
+// the game state, the script RAM and its Yes/No latch, the sounds, the random numbers) and the
+// script textbox, made as both are there (again when either changes), its host the session: the
+// printer's holds, the Lua dialogue hook (kind 4), the strings of each frame (the tick's events, or
+// a talk-queued cutscene's talk frame), the log. Without the dialogue scripts or the textbox, a
+// cutscene with a dialogue is refused (Missing), and a dialogue asked for anyway (a Lua body's)
+// faults its cutscene.
+class RoomSession::CutsceneBox final : public cutscene::CutsceneDialogue, private cutscene::ScriptedCutsceneDialogue::Host
+{
+public:
+    explicit CutsceneBox(RoomSession* session) : session(session) {}
+
+    RoomSession* session;
+    // A talk-queued cutscene's frame (RouteCutsceneTexts): its strings go there, else to the tick's
+    ActionSequence::Frame* frame = nullptr;
+
+    // The data or the textbox changed: a run under way dropped, the dialogue made afresh on its next
+    // use, the capability check's answers forgotten
+    void Reset()
+    {
+        Drop();
+        scripted.reset();
+        missing.clear();
+    }
+
+    // A run under way dropped (its hold let go): true if there was one
+    bool Drop()
+    {
+        if (!scripted || !scripted->Running())
+        {
+            return false;
+        }
+        scripted->Drop();
+        return true;
+    }
+
+    std::optional<uint16_t> Current() const
+    {
+        return scripted && scripted->Running() ? current : std::nullopt;
+    }
+
+    std::string Missing(std::optional<uint16_t> id) const override
+    {
+        const DialogueScripts* d = session->dialogue_scripts.get();
+        if (!d || !d->data)
+        {
+            return "no dialogue scripts (the archive's dialogue/)";
+        }
+        if (!d->text)
+        {
+            return "no textbox for the dialogue scripts";
+        }
+        const std::size_t count = d->data->cutscenes.size();
+        if (id)
+        {
+            if (*id >= count)
+            {
+                return "no cutscene dialogue " + std::to_string(*id) + " (dialogue/cutscene_dialogue.yaml has " + std::to_string(count) + ")";
+            }
+            return Entry(*id);
+        }
+        // A computed id: any entry it may name
+        for (std::size_t k = 0; k < count; ++k)
+        {
+            if (const std::string why = Entry(k); !why.empty())
+            {
+                char name[24];
+                std::snprintf(name, sizeof name, "$%03zX", k);
+                return std::string("entry ") + name + " " + why;
+            }
+        }
+        return {};
+    }
+
+    void Begin(const cutscene::DialogueRequest& request) override
+    {
+        error.clear();
+        current = request.id;
+        const DialogueScripts* d = session->dialogue_scripts.get();
+        if (!d || !d->data || !d->text)
+        {
+            error = d && d->data ? "no textbox for the dialogue scripts" : "no dialogue scripts (the archive's dialogue/)";
+            Log("A cutscene dialogue didn't run: " + error);
+            return;
+        }
+        if (!scripted)
+        {
+            DialogueScripts& w = session->EnsureDialogueScripts();
+            Host* host = this;
+            scripted = std::make_unique<cutscene::ScriptedCutsceneDialogue>(*w.data, w.gain_item, *w.text, w, host);
+        }
+        session->dialogue_scripts->session = session;
+        scripted->Begin(request);
+    }
+    bool Tick(const Joypad& pad) override
+    {
+        if (!error.empty() || !scripted)
+        {
+            return true;
+        }
+        session->dialogue_scripts->session = session;
+        return scripted->Tick(pad);
+    }
+    cutscene::DialogueResult Result() const override
+    {
+        if (!error.empty() || !scripted)
+        {
+            return {std::nullopt, error};
+        }
+        return scripted->Result();
+    }
+
+private:
+    // ---- ScriptedCutsceneDialogue::Host
+    void Acquire() override { session->EnsureDialogueScripts().Acquire(); }
+    void Release() override { session->EnsureDialogueScripts().Release(); }
+    void Hook(uint16_t id, int item) override
+    {
+        // (API 15) The dialogue hook's kind 4: a cutscene dialogue, the item whose post-use runs it
+        session->DispatchHook("dialogue", {4, id, item});
+    }
+    void Record(std::vector<TextRequest> texts) override
+    {
+        std::vector<TextRequest>& to = frame ? frame->texts : session->events.texts;
+        to.insert(to.end(), std::make_move_iterator(texts.begin()), std::make_move_iterator(texts.end()));
+        // The script world's sounds of the frame, where the cutscene's own go (already sent to the
+        // music clock)
+        DialogueScripts& d = session->EnsureDialogueScripts();
+        for (const uint16_t sound : d.sounds)
+        {
+            session->events.action_sounds.push_back(static_cast<uint8_t>(sound));
+        }
+        d.sounds.clear();
+    }
+    void Log(const std::string& message) override
+    {
+        if (const auto& log = session->entities.GetData().log)
+        {
+            log(message);
+        }
+    }
+
+    // The capability check of entry k, as a cutscene dialogue (ScriptRunner::Missing), once
+    const std::string& Entry(std::size_t k) const
+    {
+        const DialogueScripts& d = *session->dialogue_scripts;
+        if (missing.size() != d.data->cutscenes.size())
+        {
+            missing.assign(d.data->cutscenes.size(), std::nullopt);
+        }
+        if (!missing[k])
+        {
+            dialogue::ScriptContext context;
+            context.kind = dialogue::ScriptContext::Kind::CUTSCENE;
+            const std::vector<std::string> needs = dialogue::ScriptRunner::Missing(*d.data, d.gain_item, d.data->cutscenes[k], context, d.GetCapabilities());
+            missing[k] = needs.empty() ? std::string() : "needs " + Join(needs);
+        }
+        return *missing[k];
+    }
+
+    std::unique_ptr<cutscene::ScriptedCutsceneDialogue> scripted;
+    mutable std::vector<std::optional<std::string>> missing;
+    std::string error;
+    std::optional<uint16_t> current;
+};
+
+void RoomSession::CutsceneDelete::operator()(CutsceneBox* p) const { delete p; }
+
+RoomSession::DialogueScripts& RoomSession::EnsureDialogueScripts()
 {
     if (!dialogue_scripts)
     {
         dialogue_scripts.reset(new DialogueScripts(this));
     }
-    dialogue_scripts->Drop();
-    dialogue_scripts->data = std::move(data);
-    dialogue_scripts->gain_item = std::move(gain_item);
-    dialogue_scripts->special_sfx = std::move(special_sfx);
+    return *dialogue_scripts;
+}
+
+cutscene::CutsceneDialogue& RoomSession::DialogueSeam()
+{
+    if (!cutscene_box)
+    {
+        cutscene_box.reset(new CutsceneBox(this));
+    }
+    cutscene_box->session = this;
+    return *cutscene_box;
+}
+
+dialogue::ScriptText* RoomSession::ScriptTextbox() const
+{
+    return dialogue_scripts ? dialogue_scripts->text : nullptr;
+}
+
+void RoomSession::HoldTextbox(bool hold)
+{
+    DialogueScripts& d = EnsureDialogueScripts();
+    if (hold == d.cutscene_acquired)
+    {
+        return;
+    }
+    d.cutscene_acquired = hold;
+    if (hold)
+    {
+        d.Acquire();
+    }
+    else
+    {
+        d.Release();
+    }
+}
+
+bool RoomSession::DropCutsceneDialogue()
+{
+    return cutscene_box && cutscene_box->Drop();
+}
+
+std::optional<uint16_t> RoomSession::CutsceneDialogueId() const
+{
+    return cutscene_box ? cutscene_box->Current() : std::nullopt;
+}
+
+std::optional<std::size_t> RoomSession::CutsceneDialogueCount() const
+{
+    if (!dialogue_scripts || !dialogue_scripts->data)
+    {
+        return std::nullopt;
+    }
+    return dialogue_scripts->data->cutscenes.size();
+}
+
+void RoomSession::RouteCutsceneTexts(ActionSequence::Frame* frame)
+{
+    DialogueSeam();
+    cutscene_box->frame = frame;
+}
+
+void RoomSession::SetDialogue(std::shared_ptr<const Landstalker::Dialogue::DialogueData> data, dialogue::GainItemRules gain_item,
+                              std::function<uint8_t(uint16_t)> special_sfx)
+{
+    DialogueScripts& d = EnsureDialogueScripts();
+    if (cutscene_box)
+    {
+        cutscene_box->Reset();
+    }
+    d.Drop();
+    d.data = std::move(data);
+    d.gain_item = std::move(gain_item);
+    d.special_sfx = std::move(special_sfx);
 }
 
 void RoomSession::SetScriptText(dialogue::ScriptText* text, std::function<void(bool running)> running)
 {
-    if (!dialogue_scripts)
+    DialogueScripts& d = EnsureDialogueScripts();
+    if (cutscene_box)
     {
-        dialogue_scripts.reset(new DialogueScripts(this));
+        cutscene_box->Reset();
     }
-    dialogue_scripts->DropAll();
-    dialogue_scripts->text = text;
-    dialogue_scripts->running = std::move(running);
+    d.DropAll();
+    d.text = text;
+    d.running = std::move(running);
+    if (d.acquired > 0 && d.running)
+    {
+        // (A cutscene's hold, kept across: the new box is the session's to step too)
+        d.running(true);
+    }
 }
 
 void RoomSession::BindPrintText()

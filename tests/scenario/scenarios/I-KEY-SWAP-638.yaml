@@ -1,0 +1,34 @@
+# The Key on Room 638's tile-swap door, the one on floor $1B (at (18,21); LockedDoorGfxSwapFlags: flag
+# $03E, swap 1): on frame 54 UnlockDoorTileSwap looks for id $10 ((($1B - $1A) << 3) + 8), finds the
+# entry, sets flag $03E and swaps tiles 1 (the swap Behaviour262 makes during the castle escort:
+# I-KEY-ESCORT-638 ends with the same heightmap); the ground read again is $0304 (FLOOR_DOOR_NW), and with
+# SubX 4 < 7 the player walks out into Room 639 on the next frame.
+id: I-KEY-SWAP-638
+name: "The Key opens Room 638's door on floor $1B: swap 1 and flag $03E"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 638
+model: false
+items: {50: 1}
+watch:
+  flags: [0x03E]
+  items: [50]
+player: {x: 292, y: 344, z: 48, facing: NW}
+item_use: {frame: 10, item: 50}
+frames: 56
+input:
+  - {frames: 56, buttons: []}
+expect:
+  - {field: item.50, from: 31, to: 55, equals: 0}
+  - {field: item_being_used, from: 31, to: 55, equals: 0xB2}
+  - {field: flag.0x03E, from: 0, to: 53, equals: 0}
+  - {field: flag.0x03E, from: 54, to: 55, equals: 1}
+  - {field: sounds, from: 54, equals: "$58"}
+  - {field: tile_swaps, from: 0, to: 53, equals: ""}
+  - {field: tile_swaps, from: 54, equals: "1"}
+  - {field: flags, from: 54, equals: "+62"}
+  - {field: player.ground, from: 0, to: 53, equals: 0x031B}
+  - {field: player.ground, from: 54, to: 55, equals: 0x0304}
+  - {field: heightmap_hash, from: 0, to: 53, equals: 2326571223}
+  - {field: heightmap_hash, from: 54, to: 55, equals: 4079146318}
+  - {field: floor_event, from: 55, equals: DOOR}
+  - {field: floor_event.room, from: 55, equals: 639}

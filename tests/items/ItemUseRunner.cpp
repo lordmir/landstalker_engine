@@ -4,8 +4,9 @@
 // What each pass does against the game's own code is the oracle's (ItemUseOracle.cpp); here the
 // runner's own rules: the frames its waits and ConsumeItem take, the texts and their answers, the
 // default (no handler), the placeholder (an item needing what isn't built, refused whole, nothing
-// done), the B-skip, and the post-use pass's frames; and the menu's world (items::MenuWorld), which
-// forwards every call to the room's but plays the sounds as the menu's, an ailment's included.
+// done), the B-skip, and the post-use pass's frames; the Key's passes over a world's doors; and the
+// menu's world (items::MenuWorld), which forwards every call to the room's (the doors' included) but
+// plays the sounds as the menu's, an ailment's included.
 // Needs no ROM or archive.
 #include "collision/Check.h"
 #include "collision/PlaybackFixture.h"
@@ -13,6 +14,7 @@
 #include "RoomSession.h"
 #include "items/ItemUseRunner.h"
 #include "items/MenuWorld.h"
+#include "state/GameRules.h"
 #include "script/ScriptLibrary.h"
 
 #include <algorithm>
@@ -68,12 +70,15 @@ class FakeWorld : public items::ItemWorld
 {
 public:
     uint16_t room = 1;
-    int64_t x = 0, y = 0;
+    int64_t x = 0, y = 0, ground_type = 0;
     std::vector<int> sounds, swaps, inflicted;
     bool no_status = false; // Inflict's false: the world runs no status effects
     bool hostile = false, life_stock = false;
     uint16_t GetRoom() const override { return room; }
-    int64_t GetPlayer(IU::PlayerField field) const override { return field == IU::PlayerField::X ? x : field == IU::PlayerField::Y ? y : 0; }
+    int64_t GetPlayer(IU::PlayerField field) const override
+    {
+        return field == IU::PlayerField::X ? x : field == IU::PlayerField::Y ? y : field == IU::PlayerField::GROUND_TYPE ? ground_type : 0;
+    }
     bool AnyHostileEnemies() const override { return hostile; }
     bool LifeStockNearby(uint8_t, int) const override { return life_stock; }
     void PlaySound(uint8_t sound) override { sounds.push_back(sound); }
@@ -89,6 +94,18 @@ public:
         sound = inflict_sound;
         return !no_status;
     }
+    // The doors: CheckUnlockDoor's answer, and the calls in order ("sprite", "tileswap 8", "ground")
+    bool unlockable = false;
+    mutable int unlockable_asked = 0;
+    std::vector<std::string> doors;
+    bool LockedDoorUnlockable() const override
+    {
+        ++unlockable_asked;
+        return unlockable;
+    }
+    void UnlockDoorSprite() override { doors.push_back("sprite"); }
+    void UnlockDoorTileSwap(uint8_t id) override { doors.push_back("tileswap " + std::to_string(id)); }
+    void RefreshPlayerGround() override { doors.push_back("ground"); }
 };
 
 // Runs a menu use to its end, the texts answered at once: the frames it took, and the texts
@@ -129,7 +146,7 @@ void CheckMenuUses()
                          "    - drain_health_for_gold: {step: 0x100, gold: 10, floor: 0xFF, sound: 0x69, wait: 11}\n    - succeed\n"},
         {"Item027.yaml", "Index: 27\nPre:\n  Do:\n    - require: [{room: Room758}, {player: {y: {max: 0x11}}}]\n    - succeed: post\n"
                          "Post:\n  Do:\n    - set_flag: 0x0B8\n"},
-        {"Item050.yaml", "Index: 50\nPre:\n  Do:\n    - consume\n    - succeed: post\nPost:\n  Do:\n    - unlock_door: sprite\n"},
+        {"Item032.yaml", "Index: 32\nPre:\n  Do:\n    - consume\n    - succeed: post\nPost:\n  Do:\n    - fade: {out: dark}\n"},
     });
     // EkeEke: the heal (half the maximum, at least $A00), one fewer, the sound; ConsumeItem's frames
     {
@@ -260,21 +277,21 @@ void CheckMenuUses()
         CHECK(near.GetResult() == UseResult::POST && near.PostArmed());
         CHECK_EQ(state->transient.item_being_used, 0x80 | 27);
     }
-    // An item needing what isn't built (here the Key's post-use door): refused whole, its Pre's
-    // consume never run, the placeholder shown, nothing armed
+    // An item needing what isn't built (here a post-use's fade, the Einstein Whistle's): refused
+    // whole, its Pre's consume never run, the placeholder shown, nothing armed
     {
         auto state = MakeState();
-        state->inventory.SetQuantity(50, 1);
-        CHECK(items::FindMissing(*program->Find(50), program->data->module, program->capabilities) == items::Capability::DOOR_UNLOCK);
-        CHECK(!items::FindMissing(*program->Find(50)->pre, program->data->module, program->capabilities));
+        state->inventory.SetQuantity(32, 1);
+        CHECK(items::FindMissing(*program->Find(32), program->data->module, program->capabilities) == items::Capability::CUTSCENE_ROOM_LOAD);
+        CHECK(!items::FindMissing(*program->Find(32)->pre, program->data->module, program->capabilities));
         FakeWorld world;
-        ItemUseMenu use(program, 50);
+        ItemUseMenu use(program, 32);
         std::vector<std::string> texts;
         RunMenu(use, *state, world, &texts);
         CHECK(use.GetResult() == UseResult::UNSUPPORTED && !use.PostArmed());
-        CHECK(texts.size() == 1 && texts[0] == "Item 50 can't be used yet: needs door unlocking");
-        CHECK_EQ(state->inventory.Quantity(50), 1);
-        CHECK_EQ(state->transient.item_being_used, 50);
+        CHECK(texts.size() == 1 && texts[0] == "Item 32 can't be used yet: needs cutscene room loads");
+        CHECK_EQ(state->inventory.Quantity(32), 1);
+        CHECK_EQ(state->transient.item_being_used, 32);
         // Logged once a session (the program's), however often it's chosen
         auto logged = std::make_shared<items::ItemUseProgram>(*program);
         logged->logged = {}; // (a fresh session's)
@@ -282,18 +299,18 @@ void CheckMenuUses()
         logged->log = [&log](const std::string& line) { log.push_back(line); };
         for (int n = 0; n < 3; ++n)
         {
-            ItemUseMenu chosen(logged, 50);
+            ItemUseMenu chosen(logged, 32);
             RunMenu(chosen, *state, world);
             CHECK(chosen.GetResult() == UseResult::UNSUPPORTED);
         }
-        CHECK(log.size() == 1 && log[0] == "Item 50 can't be used yet: needs door unlocking");
+        CHECK(log.size() == 1 && log[0] == "Item 32 can't be used yet: needs cutscene room loads");
         // With the capability, it runs
         auto full = std::make_shared<items::ItemUseProgram>(*program);
         full->capabilities.set();
-        ItemUseMenu runs(full, 50);
+        ItemUseMenu runs(full, 32);
         RunMenu(runs, *state, world);
         CHECK(runs.GetResult() == UseResult::POST);
-        CHECK_EQ(state->inventory.Quantity(50), 0);
+        CHECK_EQ(state->inventory.Quantity(32), 0);
     }
 }
 
@@ -565,6 +582,99 @@ void CheckInflict()
     }
 }
 
+// The Key (ItemUseKey, itemuse2.asm:266-284; PostUseKey, itempostuse.asm:100-121), as the archive
+// writes it (items/use/Item050.yaml): built (no placeholder); the Pre by the ground type (below
+// $1A: Nothing happened, kept; $1A-$1C: spent, no door asked; $26/$27: spent if CheckUnlockDoor
+// says so; the rest: Nothing happened); the Post's sound, then the sprite door ($26/$27, no ground
+// refresh: _pukScripted) or the tile-swap door with the id from the ground type less the step's base
+// (subi.b, lsl.b #3, addq.b #8, a byte) and then the ground refresh
+void CheckKey()
+{
+    const char* key = R"(Index: 50
+Pre:
+  Do:
+    - require: {player: {ground_type: {min: 0x1A}}}
+    - if: {player: {ground_type: {min: 0x1D}}}
+      then:
+        - require: [{player: {ground_type: {one_of: [0x26, 0x27]}}}, {locked_door: unlockable}]
+    - consume
+    - succeed: post
+Post:
+  Do:
+    - sound: 0x58
+    - if: {player: {ground_type: {one_of: [0x26, 0x27]}}}
+      then:
+        - unlock_door: sprite
+      else:
+        - unlock_door: {tileswap: player.ground_type-26}
+        - set: {player: {ground_height: from_heightmap}}
+)";
+    const auto program = MakeProgram({{"Item050.yaml", key}});
+    const IU::Entry& entry = *program->Find(50);
+    CHECK(program->capabilities.test(static_cast<std::size_t>(items::Capability::DOOR_UNLOCK)));
+    CHECK(!items::FindMissing(entry, program->data->module, items::EngineCapabilities()));
+    for (int ground = 0; ground < 0x40; ++ground)
+    {
+        for (const bool unlockable : {false, true})
+        {
+            auto state = MakeState();
+            state->inventory.SetQuantity(50, 2);
+            FakeWorld world;
+            world.ground_type = ground;
+            world.unlockable = unlockable;
+            ItemUseMenu use(program, 50);
+            std::vector<std::string> texts;
+            RunMenu(use, *state, world, &texts);
+            const bool swap_door = ground >= 0x1A && ground <= 0x1C;
+            const bool sprite_door = ground == 0x26 || ground == 0x27;
+            const bool opens = swap_door || (sprite_door && unlockable);
+            const std::string what = "the Key on ground $" + std::to_string(ground) + (unlockable ? ", unlockable" : "");
+            CHECK_MSG(use.GetResult() == (opens ? UseResult::POST : UseResult::FAILURE), what + ": the result");
+            CHECK_MSG(use.PostArmed() == opens, what + ": the post-use armed");
+            CHECK_MSG(state->inventory.Quantity(50) == (opens ? 1 : 2), what + ": the Key spent or kept");
+            CHECK_MSG(texts == (opens ? std::vector<std::string>{} : std::vector<std::string>{"22"}), what + ": Nothing happened or no text");
+            // CheckUnlockDoor asked only on the sprite doors' floors; the Pre opens nothing
+            CHECK_MSG(sprite_door || world.unlockable_asked == 0, what + ": CheckUnlockDoor not asked");
+            CHECK_MSG(!sprite_door || world.unlockable_asked == 1, what + ": CheckUnlockDoor asked once");
+            CHECK_MSG(world.doors.empty() && world.sounds.empty(), what + ": the Pre opens nothing, plays nothing");
+            // The Post (run for any ground type, as the oracle's RunItemPostUse is)
+            ItemPass post(*entry.post, IU::Context::POST, program->data->module, 50);
+            GameRandom random;
+            int frames = 0;
+            while (post.Run(*state, world, random) != ItemPass::Status::DONE && frames < 100)
+            {
+                ++frames;
+            }
+            CHECK_MSG(frames == 0, what + ": the Post waits for nothing");
+            CHECK_MSG(world.sounds == std::vector<int>{0x58}, what + ": SND_DoorLock first");
+            const std::vector<std::string> expected =
+                sprite_door ? std::vector<std::string>{"sprite"}
+                            : std::vector<std::string>{"tileswap " + std::to_string(GameRules::LockedDoorSwapId(static_cast<uint8_t>(ground), 0x1A)),
+                                                       "ground"};
+            CHECK_MSG(world.doors == expected, what + ": the Post's door calls");
+        }
+    }
+    // The ids of the three tile-swap floors and of two others (a byte: bit 7, or bits & $78 never has)
+    CHECK_EQ(GameRules::LockedDoorSwapId(0x1A, 0x1A), 0x08);
+    CHECK_EQ(GameRules::LockedDoorSwapId(0x1B, 0x1A), 0x10);
+    CHECK_EQ(GameRules::LockedDoorSwapId(0x1C, 0x1A), 0x18);
+    CHECK_EQ(GameRules::LockedDoorSwapId(0x19, 0x1A), 0x00);
+    CHECK_EQ(GameRules::LockedDoorSwapId(0x2A, 0x1A), 0x88);
+    // The base is the step's (the data's subi operand), not the engine's
+    {
+        const auto other = MakeProgram({{"Item050.yaml", "Index: 50\nPre:\n  Do:\n    - succeed: post\nPost:\n  Do:\n    - unlock_door: {tileswap: player.ground_type-20}\n"}});
+        auto state = MakeState();
+        FakeWorld world;
+        world.ground_type = 0x1A;
+        ItemPass post(*other->Find(50)->post, IU::Context::POST, other->data->module, 50);
+        GameRandom random;
+        while (post.Run(*state, world, random) != ItemPass::Status::DONE)
+        {
+        }
+        CHECK(world.doors == std::vector<std::string>{"tileswap 56"});
+    }
+}
+
 // The menu's world (InventoryMenu::TickUse's): every ItemWorld call forwarded to the room's world,
 // the sounds the menu's. The Death Statue's roll (an inflict of a local masked) from the menu
 // reaches the room's status effects, and its sound is the menu's, none the room's; a ring's ward
@@ -584,6 +694,14 @@ void CheckMenuWorld()
     room.hostile = room.life_stock = true;
     CHECK(world.AnyHostileEnemies() && world.LifeStockNearby(62, 15));
     CHECK(world.TileSwap(3) && room.swaps == std::vector<int>{3});
+    // The doors
+    CHECK(!world.LockedDoorUnlockable() && room.unlockable_asked == 1);
+    room.unlockable = true;
+    CHECK(world.LockedDoorUnlockable() && room.unlockable_asked == 2);
+    world.UnlockDoorSprite();
+    world.UnlockDoorTileSwap(16);
+    world.RefreshPlayerGround();
+    CHECK(room.doors == std::vector<std::string>({"sprite", "tileswap 16", "ground"}));
     world.PlaySound(0x58);
     CHECK(menu_sounds == std::vector<int>{0x58} && room.sounds.empty());
     menu_sounds.clear();
@@ -621,6 +739,7 @@ void CheckMenuWorld()
 int main()
 {
     CheckMenuUses();
+    CheckKey();
     CheckInflict();
     CheckMenuWorld();
     CheckPostUse();

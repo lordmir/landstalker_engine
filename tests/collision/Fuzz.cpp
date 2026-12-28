@@ -133,7 +133,8 @@ namespace
             for (int i = 0; i < count && mismatch.empty(); ++i)
             {
                 SpriteBody body = list[static_cast<std::size_t>(i)];
-                if (body.parked != SpriteBody::Parked::NO)
+                // (Not the list's end either: its X:Y is $FFFF, and nothing places it)
+                if (body.parked != SpriteBody::Parked::NO || body.list_end)
                 {
                     continue;
                 }

@@ -318,6 +318,7 @@ namespace ai_corpus
             return world::ENEMY_AI | world::PLAYER_STATUS | world::PREV_ACTION | world::LUA_STATE | /* (CB12B) */ world::PLAYBACK;
         }
         int EntityCount() const override { return 16; }
+        int ListLength() const override { return 16; } // (the corpus's AI walks no list)
         int64_t Read(int body, world::Field field) const override
         {
             const uint32_t a5 = At(body);

@@ -10,6 +10,14 @@
 # NOHEAL cleared) heals to $2000; the door to Room630 (frame 448's load) runs CheckTempHealthRestore
 # again: health $1800 (TempHealth) and the flag cleared: the game's double restore takes back the
 # heal. The same in every release.
+# Re-baselined with the real cutscene dialogue (it was the stub's, answered Yes): the talk's
+# Dialogue037 (the fight, the fee of 20 from the player's 100 golds, the rules) is answered by A every
+# other frame to two frames before its end, each release's own (frame 713 in the US release), the
+# loss's $03E likewise; then nothing pressed. The random numbers have gone on through the dialogue's
+# frames, so the club's hits are each release's own: the death each run's (frame 915 in the US
+# release), the collapse and CSA_0032 23 frames after it, CSA_0033 33 as above; its dialogue held to
+# the button (105 frames in the US release), then the EkeEke 3 frames after its end and the walk
+# 51, as above (the door's load 147 frames after it).
 id: S-CB13-2-dojo-loss-leave
 name: Losing Fahl's duel restores the health twice, the second at the door
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -20,45 +28,247 @@ player: {x: 320, y: 336, z: 16, facing: NW}
 max_health: 0x2000
 health: 0x1800
 items: {0: 1}
-item_use: {frame: 304, item: 0}
-cutscene_answer: yes
+gold: 100
+item_use:
+  - {release: US, frame: 1056, item: 0}
+  - {release: EUR, frame: 1056, item: 0}
+  - {release: DE, frame: 1246, item: 0}
+  - {release: FR, frame: 1126, item: 0}
+  - {release: JP, frame: 821, item: 0}
+  - {release: BETA, frame: 1004, item: 0}
 through_doors: true
-frames: 700
+frames: 1650
 input:
   - {frames: 1, buttons: []}
-  - {frames: 1, buttons: [a]}
-  - {frames: 350, buttons: []}
-  - {frames: 10, buttons: [down, left]}
-  - {frames: 80, buttons: [down, right]}
-  - {frames: 258, buttons: []}
-watch: {cutscene: true, faint: true, flags: [0x2F]}
+  - {release: US, frames: 712, buttons: [a], every: 2}
+  - {release: US, frames: 236, buttons: []}
+  - {release: US, frames: 103, buttons: [a], every: 2}
+  - {release: US, frames: 52, buttons: []}
+  - {release: US, frames: 10, buttons: [down, left]}
+  - {release: US, frames: 80, buttons: [down, right]}
+  - {release: EUR, frames: 712, buttons: [a], every: 2}
+  - {release: EUR, frames: 236, buttons: []}
+  - {release: EUR, frames: 103, buttons: [a], every: 2}
+  - {release: EUR, frames: 52, buttons: []}
+  - {release: EUR, frames: 10, buttons: [down, left]}
+  - {release: EUR, frames: 80, buttons: [down, right]}
+  - {release: DE, frames: 896, buttons: [a], every: 2}
+  - {release: DE, frames: 236, buttons: []}
+  - {release: DE, frames: 109, buttons: [a], every: 2}
+  - {release: DE, frames: 52, buttons: []}
+  - {release: DE, frames: 10, buttons: [down, left]}
+  - {release: DE, frames: 80, buttons: [down, right]}
+  - {release: FR, frames: 776, buttons: [a], every: 2}
+  - {release: FR, frames: 236, buttons: []}
+  - {release: FR, frames: 109, buttons: [a], every: 2}
+  - {release: FR, frames: 52, buttons: []}
+  - {release: FR, frames: 10, buttons: [down, left]}
+  - {release: FR, frames: 80, buttons: [down, right]}
+  - {release: JP, frames: 491, buttons: [a], every: 2}
+  - {release: JP, frames: 238, buttons: []}
+  - {release: JP, frames: 87, buttons: [a], every: 2}
+  - {release: JP, frames: 52, buttons: []}
+  - {release: JP, frames: 10, buttons: [down, left]}
+  - {release: JP, frames: 80, buttons: [down, right]}
+  - {release: BETA, frames: 600, buttons: [a], every: 2}
+  - {release: BETA, frames: 296, buttons: []}
+  - {release: BETA, frames: 103, buttons: [a], every: 2}
+  - {release: BETA, frames: 52, buttons: []}
+  - {release: BETA, frames: 10, buttons: [down, left]}
+  - {release: BETA, frames: 80, buttons: [down, right]}
+  - {frames: 1650, buttons: []}
+watch: {cutscene: true, faint: true, flags: [0x2F], action: true}
 expect:
-  - {field: frames, equals: 700}
-  - {field: health, from: 3, values: [0x1800, 0xFF]}
-  - {field: cutscene.started, from: 128, values: [49]}
-  - {field: slot1.interact, from: 128, to: 288, equals: 0x80}
-  - {field: health, from: 265, values: [0xFF, 0]}
-  - {field: special_animation, from: 266, values: [2, 3]}
-  - {field: faint.collapse, from: 288, values: [1, 3, 1]}
-  - {field: special_animation, from: 288, values: [0x18, 0x8C, 0x8D]}
-  - {field: cutscene.started, from: 288, values: [-1, 50, -1]}
-  - {field: cutscene.ended, from: 288, values: [-1, 50, -1]}
-  - {field: cutscene.abandoned, from: 289, values: [0]}
-  - {field: action_sound, from: 288, values: [-1, 0x67, -1]}
-  - {field: slot1.interact, from: 289, to: 447, equals: 0}
-  - {field: slot1.health, from: 289, to: 447, equals: 0x400}
-  - {field: health, from: 289, to: 298, equals: 0}
-  - {field: faint.collapse, from: 298, values: [1, 4, -1]}
-  - {field: special_animation, from: 298, values: [0x95, 0, 0]}
-  - {field: cutscene.started, from: 299, values: [51, -1, -1]}
-  - {field: cutscene, from: 299, values: [51, 51, -1]}
-  - {field: cutscene.ended, from: 301, values: [51]}
-  - {field: cutscene.abandoned, from: 301, values: [0]}
-  - {field: health, from: 299, to: 324, equals: 0x1800}
-  - {field: status, from: 299, equals: 0}
-  - {field: flag.0x2F, from: 4, to: 447, equals: 1}
-  - {field: health, from: 325, to: 447, equals: 0x2000}
-  - {field: room, from: 447, values: [676, 630]}
-  - {field: flags, from: 448, values: ["-47"]}
-  - {field: flag.0x2F, from: 448, to: 699, equals: 0}
-  - {field: health, from: 448, to: 699, equals: 0x1800}
+  - {field: frames, equals: 1650}
+  - {release: US, field: gold, from: 0, to: 166, equals: 100}
+  - {release: US, field: gold, from: 167, to: 1649, equals: 80}
+  - {release: US, field: cutscene, from: 2, to: 712, equals: 48}
+  - {release: US, field: health, from: 712, values: [0x1800, 0xFF]}
+  - {release: US, field: flag.0x2F, from: 713, to: 1199, equals: 1}
+  - {release: US, field: cutscene.started, from: 837, values: [49]}
+  - {release: US, field: slot1.interact, from: 837, to: 937, equals: 0x80}
+  - {release: US, field: health, from: 914, values: [0xFF, 0]}
+  - {release: US, field: special_animation, from: 915, values: [2, 3]}
+  - {release: US, field: faint.collapse, from: 937, values: [1, 3, 1]}
+  - {release: US, field: special_animation, from: 937, values: [0x18, 0x8C, 0x8D]}
+  - {release: US, field: cutscene.started, from: 937, values: [-1, 50, -1]}
+  - {release: US, field: cutscene.ended, from: 937, values: [-1, 50, -1]}
+  - {release: US, field: cutscene.abandoned, from: 938, values: [0]}
+  - {release: US, field: action_sound, from: 937, values: [-1, 0x67, -1]}
+  - {release: US, field: slot1.interact, from: 938, to: 1199, equals: 0}
+  - {release: US, field: slot1.health, from: 938, to: 1199, equals: 0x400}
+  - {release: US, field: health, from: 938, to: 947, equals: 0}
+  - {release: US, field: faint.collapse, from: 947, values: [1, 4, -1]}
+  - {release: US, field: special_animation, from: 947, values: [0x95, 0, 0]}
+  - {release: US, field: cutscene.started, from: 948, values: [51, -1, -1]}
+  - {release: US, field: cutscene, from: 948, to: 1052, equals: 51}
+  - {release: US, field: cutscene, from: 1053, values: [-1]}
+  - {release: US, field: cutscene.ended, from: 1053, values: [51]}
+  - {release: US, field: cutscene.abandoned, from: 1053, values: [0]}
+  - {release: US, field: health, from: 948, to: 1076, equals: 0x1800}
+  - {release: US, field: status, from: 948, equals: 0}
+  - {release: US, field: health, from: 1077, to: 1199, equals: 0x2000}
+  - {release: US, field: room, from: 1199, values: [676, 630]}
+  - {release: US, field: flags, from: 1200, values: ["-47"]}
+  - {release: US, field: flag.0x2F, from: 1200, to: 1649, equals: 0}
+  - {release: US, field: health, from: 1200, to: 1649, equals: 0x1800}
+  - {release: EUR, field: gold, from: 0, to: 166, equals: 100}
+  - {release: EUR, field: gold, from: 167, to: 1649, equals: 80}
+  - {release: EUR, field: cutscene, from: 2, to: 712, equals: 48}
+  - {release: EUR, field: health, from: 712, values: [0x1800, 0xFF]}
+  - {release: EUR, field: flag.0x2F, from: 713, to: 1199, equals: 1}
+  - {release: EUR, field: cutscene.started, from: 837, values: [49]}
+  - {release: EUR, field: slot1.interact, from: 837, to: 937, equals: 0x80}
+  - {release: EUR, field: health, from: 914, values: [0xFF, 0]}
+  - {release: EUR, field: special_animation, from: 915, values: [2, 3]}
+  - {release: EUR, field: faint.collapse, from: 937, values: [1, 3, 1]}
+  - {release: EUR, field: special_animation, from: 937, values: [0x18, 0x8C, 0x8D]}
+  - {release: EUR, field: cutscene.started, from: 937, values: [-1, 50, -1]}
+  - {release: EUR, field: cutscene.ended, from: 937, values: [-1, 50, -1]}
+  - {release: EUR, field: cutscene.abandoned, from: 938, values: [0]}
+  - {release: EUR, field: action_sound, from: 937, values: [-1, 0x67, -1]}
+  - {release: EUR, field: slot1.interact, from: 938, to: 1199, equals: 0}
+  - {release: EUR, field: slot1.health, from: 938, to: 1199, equals: 0x400}
+  - {release: EUR, field: health, from: 938, to: 947, equals: 0}
+  - {release: EUR, field: faint.collapse, from: 947, values: [1, 4, -1]}
+  - {release: EUR, field: special_animation, from: 947, values: [0x95, 0, 0]}
+  - {release: EUR, field: cutscene.started, from: 948, values: [51, -1, -1]}
+  - {release: EUR, field: cutscene, from: 948, to: 1052, equals: 51}
+  - {release: EUR, field: cutscene, from: 1053, values: [-1]}
+  - {release: EUR, field: cutscene.ended, from: 1053, values: [51]}
+  - {release: EUR, field: cutscene.abandoned, from: 1053, values: [0]}
+  - {release: EUR, field: health, from: 948, to: 1076, equals: 0x1800}
+  - {release: EUR, field: status, from: 948, equals: 0}
+  - {release: EUR, field: health, from: 1077, to: 1199, equals: 0x2000}
+  - {release: EUR, field: room, from: 1199, values: [676, 630]}
+  - {release: EUR, field: flags, from: 1200, values: ["-47"]}
+  - {release: EUR, field: flag.0x2F, from: 1200, to: 1649, equals: 0}
+  - {release: EUR, field: health, from: 1200, to: 1649, equals: 0x1800}
+  - {release: DE, field: gold, from: 0, to: 202, equals: 100}
+  - {release: DE, field: gold, from: 203, to: 1649, equals: 80}
+  - {release: DE, field: cutscene, from: 2, to: 896, equals: 48}
+  - {release: DE, field: health, from: 896, values: [0x1800, 0xFF]}
+  - {release: DE, field: flag.0x2F, from: 897, to: 1389, equals: 1}
+  - {release: DE, field: cutscene.started, from: 1021, values: [49]}
+  - {release: DE, field: slot1.interact, from: 1021, to: 1121, equals: 0x80}
+  - {release: DE, field: health, from: 1098, values: [0xFF, 0]}
+  - {release: DE, field: special_animation, from: 1099, values: [2, 3]}
+  - {release: DE, field: faint.collapse, from: 1121, values: [1, 3, 1]}
+  - {release: DE, field: special_animation, from: 1121, values: [0x18, 0x8C, 0x8D]}
+  - {release: DE, field: cutscene.started, from: 1121, values: [-1, 50, -1]}
+  - {release: DE, field: cutscene.ended, from: 1121, values: [-1, 50, -1]}
+  - {release: DE, field: cutscene.abandoned, from: 1122, values: [0]}
+  - {release: DE, field: action_sound, from: 1121, values: [-1, 0x67, -1]}
+  - {release: DE, field: slot1.interact, from: 1122, to: 1389, equals: 0}
+  - {release: DE, field: slot1.health, from: 1122, to: 1389, equals: 0x400}
+  - {release: DE, field: health, from: 1122, to: 1131, equals: 0}
+  - {release: DE, field: faint.collapse, from: 1131, values: [1, 4, -1]}
+  - {release: DE, field: special_animation, from: 1131, values: [0x95, 0, 0]}
+  - {release: DE, field: cutscene.started, from: 1132, values: [51, -1, -1]}
+  - {release: DE, field: cutscene, from: 1132, to: 1242, equals: 51}
+  - {release: DE, field: cutscene, from: 1243, values: [-1]}
+  - {release: DE, field: cutscene.ended, from: 1243, values: [51]}
+  - {release: DE, field: cutscene.abandoned, from: 1243, values: [0]}
+  - {release: DE, field: health, from: 1132, to: 1266, equals: 0x1800}
+  - {release: DE, field: status, from: 1132, equals: 0}
+  - {release: DE, field: health, from: 1267, to: 1389, equals: 0x2000}
+  - {release: DE, field: room, from: 1389, values: [676, 630]}
+  - {release: DE, field: flags, from: 1390, values: ["-47"]}
+  - {release: DE, field: flag.0x2F, from: 1390, to: 1649, equals: 0}
+  - {release: DE, field: health, from: 1390, to: 1649, equals: 0x1800}
+  - {release: FR, field: gold, from: 0, to: 172, equals: 100}
+  - {release: FR, field: gold, from: 173, to: 1649, equals: 80}
+  - {release: FR, field: cutscene, from: 2, to: 776, equals: 48}
+  - {release: FR, field: health, from: 776, values: [0x1800, 0xFF]}
+  - {release: FR, field: flag.0x2F, from: 777, to: 1269, equals: 1}
+  - {release: FR, field: cutscene.started, from: 901, values: [49]}
+  - {release: FR, field: slot1.interact, from: 901, to: 1001, equals: 0x80}
+  - {release: FR, field: health, from: 978, values: [0xFF, 0]}
+  - {release: FR, field: special_animation, from: 979, values: [2, 3]}
+  - {release: FR, field: faint.collapse, from: 1001, values: [1, 3, 1]}
+  - {release: FR, field: special_animation, from: 1001, values: [0x18, 0x8C, 0x8D]}
+  - {release: FR, field: cutscene.started, from: 1001, values: [-1, 50, -1]}
+  - {release: FR, field: cutscene.ended, from: 1001, values: [-1, 50, -1]}
+  - {release: FR, field: cutscene.abandoned, from: 1002, values: [0]}
+  - {release: FR, field: action_sound, from: 1001, values: [-1, 0x67, -1]}
+  - {release: FR, field: slot1.interact, from: 1002, to: 1269, equals: 0}
+  - {release: FR, field: slot1.health, from: 1002, to: 1269, equals: 0x400}
+  - {release: FR, field: health, from: 1002, to: 1011, equals: 0}
+  - {release: FR, field: faint.collapse, from: 1011, values: [1, 4, -1]}
+  - {release: FR, field: special_animation, from: 1011, values: [0x95, 0, 0]}
+  - {release: FR, field: cutscene.started, from: 1012, values: [51, -1, -1]}
+  - {release: FR, field: cutscene, from: 1012, to: 1122, equals: 51}
+  - {release: FR, field: cutscene, from: 1123, values: [-1]}
+  - {release: FR, field: cutscene.ended, from: 1123, values: [51]}
+  - {release: FR, field: cutscene.abandoned, from: 1123, values: [0]}
+  - {release: FR, field: health, from: 1012, to: 1146, equals: 0x1800}
+  - {release: FR, field: status, from: 1012, equals: 0}
+  - {release: FR, field: health, from: 1147, to: 1269, equals: 0x2000}
+  - {release: FR, field: room, from: 1269, values: [676, 630]}
+  - {release: FR, field: flags, from: 1270, values: ["-47"]}
+  - {release: FR, field: flag.0x2F, from: 1270, to: 1649, equals: 0}
+  - {release: FR, field: health, from: 1270, to: 1649, equals: 0x1800}
+  - {release: JP, field: gold, from: 0, to: 164, equals: 100}
+  - {release: JP, field: gold, from: 165, to: 1649, equals: 80}
+  - {release: JP, field: cutscene, from: 2, to: 492, equals: 48}
+  - {release: JP, field: health, from: 492, values: [0x1800, 0xFF]}
+  - {release: JP, field: flag.0x2F, from: 493, to: 964, equals: 1}
+  - {release: JP, field: cutscene.started, from: 617, values: [49]}
+  - {release: JP, field: slot1.interact, from: 617, to: 718, equals: 0x80}
+  - {release: JP, field: health, from: 695, values: [0xFF, 0]}
+  - {release: JP, field: special_animation, from: 696, values: [2, 3]}
+  - {release: JP, field: faint.collapse, from: 718, values: [1, 3, 1]}
+  - {release: JP, field: special_animation, from: 718, values: [0x18, 0x8C, 0x8D]}
+  - {release: JP, field: cutscene.started, from: 718, values: [-1, 50, -1]}
+  - {release: JP, field: cutscene.ended, from: 718, values: [-1, 50, -1]}
+  - {release: JP, field: cutscene.abandoned, from: 719, values: [0]}
+  - {release: JP, field: action_sound, from: 718, values: [-1, 0x67, -1]}
+  - {release: JP, field: slot1.interact, from: 719, to: 964, equals: 0}
+  - {release: JP, field: slot1.health, from: 719, to: 964, equals: 0x400}
+  - {release: JP, field: health, from: 719, to: 728, equals: 0}
+  - {release: JP, field: faint.collapse, from: 728, values: [1, 4, -1]}
+  - {release: JP, field: special_animation, from: 728, values: [0x95, 0, 0]}
+  - {release: JP, field: cutscene.started, from: 729, values: [51, -1, -1]}
+  - {release: JP, field: cutscene, from: 729, to: 817, equals: 51}
+  - {release: JP, field: cutscene, from: 818, values: [-1]}
+  - {release: JP, field: cutscene.ended, from: 818, values: [51]}
+  - {release: JP, field: cutscene.abandoned, from: 818, values: [0]}
+  - {release: JP, field: health, from: 729, to: 841, equals: 0x1800}
+  - {release: JP, field: status, from: 729, equals: 0}
+  - {release: JP, field: health, from: 842, to: 964, equals: 0x2000}
+  - {release: JP, field: room, from: 964, values: [676, 630]}
+  - {release: JP, field: flags, from: 965, values: ["-47"]}
+  - {release: JP, field: flag.0x2F, from: 965, to: 1649, equals: 0}
+  - {release: JP, field: health, from: 965, to: 1649, equals: 0x1800}
+  - {release: BETA, field: gold, from: 0, to: 166, equals: 100}
+  - {release: BETA, field: gold, from: 167, to: 1649, equals: 80}
+  - {release: BETA, field: cutscene, from: 2, to: 600, equals: 48}
+  - {release: BETA, field: health, from: 600, values: [0x1800, 0xFF]}
+  - {release: BETA, field: flag.0x2F, from: 601, to: 1147, equals: 1}
+  - {release: BETA, field: cutscene.started, from: 725, values: [49]}
+  - {release: BETA, field: slot1.interact, from: 725, to: 885, equals: 0x80}
+  - {release: BETA, field: health, from: 862, values: [0xFF, 0]}
+  - {release: BETA, field: special_animation, from: 863, values: [2, 3]}
+  - {release: BETA, field: faint.collapse, from: 885, values: [1, 3, 1]}
+  - {release: BETA, field: special_animation, from: 885, values: [0x18, 0x8C, 0x8D]}
+  - {release: BETA, field: cutscene.started, from: 885, values: [-1, 50, -1]}
+  - {release: BETA, field: cutscene.ended, from: 885, values: [-1, 50, -1]}
+  - {release: BETA, field: cutscene.abandoned, from: 886, values: [0]}
+  - {release: BETA, field: action_sound, from: 885, values: [-1, 0x67, -1]}
+  - {release: BETA, field: slot1.interact, from: 886, to: 1147, equals: 0}
+  - {release: BETA, field: slot1.health, from: 886, to: 1147, equals: 0x400}
+  - {release: BETA, field: health, from: 886, to: 895, equals: 0}
+  - {release: BETA, field: faint.collapse, from: 895, values: [1, 4, -1]}
+  - {release: BETA, field: special_animation, from: 895, values: [0x95, 0, 0]}
+  - {release: BETA, field: cutscene.started, from: 896, values: [51, -1, -1]}
+  - {release: BETA, field: cutscene, from: 896, to: 1000, equals: 51}
+  - {release: BETA, field: cutscene, from: 1001, values: [-1]}
+  - {release: BETA, field: cutscene.ended, from: 1001, values: [51]}
+  - {release: BETA, field: cutscene.abandoned, from: 1001, values: [0]}
+  - {release: BETA, field: health, from: 896, to: 1024, equals: 0x1800}
+  - {release: BETA, field: status, from: 896, equals: 0}
+  - {release: BETA, field: health, from: 1025, to: 1147, equals: 0x2000}
+  - {release: BETA, field: room, from: 1147, values: [676, 630]}
+  - {release: BETA, field: flags, from: 1148, values: ["-47"]}
+  - {release: BETA, field: flag.0x2F, from: 1148, to: 1649, equals: 0}
+  - {release: BETA, field: health, from: 1148, to: 1649, equals: 0x1800}

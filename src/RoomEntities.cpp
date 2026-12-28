@@ -845,26 +845,36 @@ void RoomEntities::ApplyFlagTables(const RoomGraphics& room, const FlagSet* flag
     }
     // CheckFlagsToHideMultipleSprites (:177-195): the room's first entry alone (FindNextRoomFlagMatch),
     // and with its flag set, $FFFF over the X:Y of the record it names, which ends the list there:
-    // the cleared room's entities from it on are gone. (With FIX_SPRITE_HIDE the game writes $FFFF
-    // over every later slot too, which ends the list at the same record. The two builds differ only
-    // once a later write brings the list back past it: a HideSprite of the record named, which
-    // CheckSacredTreeFlags could make, and the engine doesn't apply the sacred trees yet:
-    // RoomEntityFlags.)
+    // the cleared room's entities from it on are out of the room. (With FIX_SPRITE_HIDE the game
+    // writes $FFFF over every later slot too, which ends the list at the same record. The two builds
+    // differ only once a later write brings the list back past it: a spawn into the end slot, or a
+    // HideSprite of the record named, which CheckSacredTreeFlags could make: see below.)
+    bool pass_ended = false;
     const auto& multiple = room.entity_flags.multiple_entity_hides;
     if (!multiple.empty() && flags && flags->IsSet(multiple.front().flag) &&
         static_cast<std::size_t>(multiple.front().entity) < records.size())
     {
         records[static_cast<std::size_t>(multiple.front().entity)].ends_list = true;
+        pass_ended = true;
     }
     // CheckLockedDoorSpriteFlags (:170-173, then _checkAndHide): the same for the room's first
     // locked door (GameRules::FirstLockedDoor). Its flag set (the Key opened it: UnlockDoor), $FFFF
-    // over the door's X:Y: the list ends at the door, and it and every later entity are gone. A door
-    // past the records writes over a cleared slot after the list's end, which changes nothing.
+    // over the door's X:Y: the list ends at the door, and it and every later entity are out of the
+    // room. A door past the records writes over a cleared slot after the list's end, which changes
+    // nothing.
     if (const RoomEntityFlags::FlagEntity* door = GameRules::FirstLockedDoor(room.entity_flags);
         door && flags && flags->IsSet(door->flag) && door->entity >= 0 && static_cast<std::size_t>(door->entity) < records.size())
     {
         records[static_cast<std::size_t>(door->entity)].ends_list = true;
+        pass_ended = true;
     }
+    // Both passes' _checkAndHide (:180-195): with FIX_SPRITE_HIDE (EntitySpawnRules::
+    // flag_hides_clear_later_slots) every later slot's X:Y is $FFFF too (_hideLoop, to the 16th), so
+    // the entities after the end are gone for good: Place drops them. Without it (the Japanese
+    // release, the beta) the game keeps every later slot as it was, behind the end, and a spawn into
+    // the end slot brings them back (FindFreeSpriteSlot takes it; InitSpawnedSprite leaves the next
+    // slot's X:Y that isn't zero): Place keeps them (KeptAfterEnd)
+    kept_after_end = pass_ended && data.rules && !data.rules->flag_hides_clear_later_slots;
     // CheckPermanentSwitchFlags (roomspriteflags.asm:201-226): every entry of the room's whose flag
     // is set shows its switch pressed: facing SW, AnimationIndex 4 (its frame and flip as they
     // were), SF_HIDDEN cleared (a parked one stays parked), its script's word cleared (EB_NULL: it
@@ -888,8 +898,11 @@ void RoomEntities::ApplyFlagTables(const RoomGraphics& room, const FlagSet* flag
 void RoomEntities::Place(const RoomGraphics& room)
 {
     // The walks of the sprite table stop at the end of the list (InitSpritePositions' bmi.s, and
-    // every walk after it): the entities after it are out of the room
-    entities.resize(EndOfList(records));
+    // every walk after it): the entities after it are out of the room, gone where the load cleared
+    // their slots, or kept behind the end where the game keeps them (KeptAfterEnd: their records
+    // as the passes left them, the end's included, for a spawn into the end slot to bring back)
+    load_end = EndOfList(records);
+    entities.resize(kept_after_end ? records.size() : load_end);
     for (std::size_t index = 0; index < entities.size(); ++index)
     {
         Entity& entity = entities[index];
@@ -956,16 +969,17 @@ void RoomEntities::Place(const RoomGraphics& room)
             }
         }
     }
-    LoadAllSpriteTiles();
+    // (InitRoomSpriteGfx's dbmi: none behind the end)
+    LoadAllSpriteTiles(load_end);
 }
 
-void RoomEntities::LoadAllSpriteTiles()
+void RoomEntities::LoadAllSpriteTiles(std::size_t count)
 {
     // _loadAllSpriteFrames over the draw list InitRoomSpriteGfx makes in slot order: every sprite to
     // the end of the list, hidden or parked too, loads its frame into its slot, the last of a slot's
     // sprites the one it holds; each builds its own pieces from its own frame
     loaded_tiles.assign(entities.size(), std::nullopt);
-    for (std::size_t index = 0; index < entities.size(); ++index)
+    for (std::size_t index = 0; index < entities.size() && index < count; ++index)
     {
         Entity& entity = entities[index];
         entity.tiles_reload = false;
@@ -1029,7 +1043,7 @@ bool RoomEntities::TilesToReload(std::size_t index) const
     return entity.tiles_reload || entity.frame_dirty || !SamePose(entity.checked, entity.pose);
 }
 
-void RoomEntities::ReloadSpriteTiles(const std::vector<std::size_t>& reloaded, const std::vector<bool>& kept)
+void RoomEntities::ReloadSpriteTiles(const std::vector<std::size_t>& reloaded, const std::vector<bool>& kept, std::size_t count)
 {
     // _frameLoadSprite for each listed sprite that reloads, in the order LoadSpriteFrames walks the
     // sorted draw list: the last of a slot's the one it holds. LoadSprites leaves every AC_FRAME_DIRTY
@@ -1043,7 +1057,7 @@ void RoomEntities::ReloadSpriteTiles(const std::vector<std::size_t>& reloaded, c
             LoadSpriteTiles(index);
         }
     }
-    for (std::size_t index = 0; index < entities.size(); ++index)
+    for (std::size_t index = 0; index < entities.size() && index < count; ++index)
     {
         Entity& entity = entities[index];
         entity.tiles_reload = false;
@@ -1162,6 +1176,8 @@ void RoomEntities::Clear()
     refilled_chests.clear();
     life_stock_without_flag = false;
     life_stock_alarms = 0;
+    kept_after_end = false;
+    load_end = SIZE_MAX;
     tile_owners.clear();
     loaded_tiles.clear();
 }
@@ -1189,6 +1205,12 @@ bool RoomEntities::OnTick(SpriteList& bodies, const std::vector<uint16_t>* previ
     bool changed = false;
     for (std::size_t index = 0; index < entities.size(); ++index)
     {
+        // To the list's end (UpdateFrames' bmi, spriteanimation.asm:9; LoadSprites' too): the
+        // entities after it keep their poses and marks
+        if (index + 1 < bodies.size() && PastListEnd(bodies, index + 1))
+        {
+            break;
+        }
         Entity& entity = entities[index];
         if (!entity.drawable || entity.hidden_by_flags || entity.parked)
         {
@@ -1403,12 +1425,26 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
     // (CB10) SpriteType: the Dialogue word's low byte, the type as CheckFlags' retypes left it
     body.sprite_type = static_cast<uint8_t>(record.type & 0xFF);
     const auto cells = [&map = room.map](int x, int y) { return map.GetHeightmapCell(x, y); };
+    // Behind the load's end of the list (LoadEnd: a release that keeps the slots after a flag pass's
+    // end): InitSpritePositions stopped before it (loadroomsprites.asm:555-557), so CalcSpriteHitbox
+    // never ran: CentreX, CentreY, the box, HitBoxZEnd and GroundHeight are ClearSpriteTable's zeros
+    // under the record's X, Y and Z (its SubX and SubY, which the body keeps only in its centre's low
+    // bits, read 0 here); a record that ends the list ends it here too ($FFFF over its X:Y, the rest of
+    // its bytes as they were)
+    const bool behind = index >= load_end;
+    const auto ended = [&record, behind](SpriteBody& b) {
+        b.list_end = behind && record.ends_list;
+        return b;
+    };
     if (!entity.sheet || !data.rules)
     {
         // Its size is unknown: out of every test (it isn't drawn either)
-        CalcSpriteHitbox(body, entity.position.x, entity.position.y, entity.position.sub_x, entity.position.sub_y, cells, rules);
+        if (!behind)
+        {
+            CalcSpriteHitbox(body, entity.position.x, entity.position.y, entity.position.sub_x, entity.position.sub_y, cells, rules);
+        }
         HideSprite(body);
-        return body;
+        return ended(body);
     }
     const EntitySpawnRules& spawn = *data.rules;
     // The record's fields (Spawn), its facing and speed (RotationAndSize, Speed: :52-70, :121-125)
@@ -1451,7 +1487,7 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
     if (record.parked == SpriteBody::Parked::XY)
     {
         MoveSpriteOffscreen(body);
-        return body;
+        return ended(body);
     }
     if (record.parked == SpriteBody::Parked::X)
     {
@@ -1460,7 +1496,13 @@ SpriteBody RoomEntities::GetBody(std::size_t index, const RoomGraphics& room, co
         body.parked = record.y == ITEM_PARKED_CELL ? SpriteBody::Parked::XY : SpriteBody::Parked::X;
         body.cell_x = ITEM_PARKED_CELL;
         body.cell_y = record.y;
-        return body;
+        return ended(body);
+    }
+    if (behind)
+    {
+        body.cell_x = record.x;
+        body.cell_y = record.y;
+        return ended(body);
     }
     CalcSpriteHitbox(body, record.x, record.y, record.sub_x, record.sub_y, cells, rules);
     return body;

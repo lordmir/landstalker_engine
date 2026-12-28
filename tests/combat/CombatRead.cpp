@@ -117,6 +117,7 @@ namespace
         {"sword_effect", "magic_item", {1}},
         {"sword_effect", "thunder_item", {3}},
         {"status", "paralysis_time", {0x4B0}},
+        {"status", "skip_anim_ctrl", {1}},                       // UpdatePlayerStatusEffects: cmpi.b #$01,(Player_AnimCtrl).l
         {"status", "icon_left", {0x10}},                         // BuildVdpSpriteEntry's _chkStatusIcon: subi.w #$10 (ScreenX)
         {"status", "icon_up", {0x40}},                           // and subi.w #$40 (ScreenY)
         {"status", "icon_period_mask", {7}},                     // LoadStatusGfx: andi.b #$07
@@ -206,6 +207,14 @@ namespace
             const SpriteData mixed(one);
             CHECK_MSG(!mixed.GetCombatRules() && !mixed.GetCombatRulesError().empty(),
                       Name(release, "a hit sound patched for one facing only gives no rules"));
+        }
+        {
+            // The status gate's operand (cmpi.b #$01,(Player_AnimCtrl).l) patched: read as it is
+            Rom patched(rom);
+            patched.write<uint16_t>(0x0081, rom.get_section(C::STATUS_UPDATE_CODE).begin + 2);
+            const SpriteData data(patched);
+            const auto* gate = data.GetCombatRules() ? data.GetCombatRules()->Find("status", "skip_anim_ctrl") : nullptr;
+            CHECK_MSG(gate && *gate == std::vector<int64_t>{0x81}, Name(release, "a patched status gate is read"));
         }
         const auto refused = [&](const std::string& what, uint32_t address, uint16_t word,
                                  const std::function<bool(const SpriteData&)>& none)
@@ -368,6 +377,7 @@ namespace
         changed = Replace(changed, "  slots: 0xf", "  slots: 0xe");
         changed = Replace(changed, "  pose_towards: 0x48", "  pose_towards: 0x4c");
         changed = Replace(changed, "  icon_up: 0x40", "  icon_up: 0x48");
+        changed = Replace(changed, "  skip_anim_ctrl: 0x1", "  skip_anim_ctrl: 0x2");
         return changed;
     }
 
@@ -406,6 +416,9 @@ namespace
             CheckApply(data, Replace(base, "  slots: 0xf", "  slots: 0x10"), false, who + "16 spawn slots", "spawn.slots");
             CheckApply(data, Replace(base, "  slots: 0xf", "  slots: 0x0"), false, who + "no spawn slots", "spawn.slots");
             CheckApply(data, Replace(base, "  hit_sound: 0x67", "  hit_sound: 0x10000"), false, who + "a sound past its word", "sweep.hit_sound");
+            CheckApply(data, Replace(base, "  skip_anim_ctrl: 0x1", "  skip_anim_ctrl: 0x100"), false, who + "a status gate past its byte",
+                       "status.skip_anim_ctrl");
+            CheckApply(data, Replace(base, "  skip_anim_ctrl: 0x1\n", ""), false, who + "no status gate", "skip_anim_ctrl");
             CheckApply(data, Replace(base, "invincible_health: 0xff", "invincible_health: 0x100"), false, who + "a byte past a byte",
                        "enemy_stats.invincible_health");
             CheckApply(data, Replace(base, "defence_shift: 0x7", "defence_shift: 0x9"), false, who + "a shift of 9", "enemy_stats.defence_shift");
@@ -434,6 +447,10 @@ namespace
         const SpriteData reread(copy);
         CHECK_MSG(reread.GetCombatRules() == data.GetCombatRules(), who + "the changed rules read back the same");
         CHECK_MSG(FindAll(copy, C::SWEEP_CODE, {0x4E, 0x40, 0x00, 0x6B}).size() == 4, who + "the hit sound's words are rewritten");
+        // The status gate: UpdatePlayerStatusEffects' first cmpi.b #$02,(Player_AnimCtrl).l
+        const uint32_t gate = copy.get_section(C::STATUS_UPDATE_CODE).begin;
+        CHECK_MSG(copy.read<uint16_t>(gate) == 0x0C39 && copy.read<uint16_t>(gate + 2) == 0x0002 && copy.read<uint32_t>(gate + 4) == 0xFF540A,
+                  who + "the status gate is rewritten into cmpi.b #imm,(Player_AnimCtrl).l");
         // 14 slots: FindFreeSpriteSlot's move.w #13,d7
         CHECK_MSG(FindAll(copy, C::FREE_SLOT_CODE, {0x3E, 0x3C, 0x00, 0x0D}).size() == 1, who + "14 slots are a dbf count of 13");
         // The damage pose towards the camera: both of PlayerTakeDamage's move.w #$4C,AnimationIndex(a0)
@@ -604,7 +621,8 @@ namespace
         // (the third is the same), the z reach's addi and subi for each facing (8), GetEnemyStats'
         // defence shift, FindFreeSpriteSlot's count, two of the boost's four constants, the lava's
         // strength, the routine's two bra.w and the damage pose's two towards lines (PlayerTakeDamage,
-        // playeranim.asm) and the status icon's rise (spriterender.asm): 25, and nothing else
+        // playeranim.asm), the status icon's rise (spriterender.asm) and the status gate
+        // (UpdatePlayerStatusEffects' cmpi.b, combat.asm): 26, and nothing else
         const auto after = Snapshot(copy.root);
         std::size_t lines_changed = 0;
         std::string where;
@@ -627,7 +645,7 @@ namespace
             }
         }
         CHECK_MSG(before.size() == after.size(), Name(release, "asm: no file is added"));
-        CHECK_MSG(lines_changed == 25, Name(release, "asm: only the changed operands' lines differ (" + std::to_string(lines_changed) +
+        CHECK_MSG(lines_changed == 26, Name(release, "asm: only the changed operands' lines differ (" + std::to_string(lines_changed) +
                                                          ")" + where));
     }
 
@@ -685,7 +703,8 @@ namespace
             CHECK_MSG(source->GetCombatRules().Get("sweep", "hit_sound") == 0x67 &&
                           source->GetCombatRules().GetList("charged", "boost") == std::vector<int64_t>({0x1C0, 0x180, 0x200, 0x140}) &&
                           source->GetCombatRules().GetList("status", "confusion") ==
-                              std::vector<int64_t>({0, 2, 1, 0, 8, 10, 9, 0, 4, 6, 5, 0, 0, 0, 0, 0}),
+                              std::vector<int64_t>({0, 2, 1, 0, 8, 10, 9, 0, 4, 6, 5, 0, 0, 0, 0, 0}) &&
+                          source->GetCombatRules().Get("status", "skip_anim_ctrl") == 1,
                       "the archive's combat values");
             const auto& stats = source->GetEntitySpawnRules().enemy_stats;
             CHECK_MSG(stats.invincible_health == 0xFF && stats.defence_shift == 7 && stats.attack_mask == 0x7F && stats.attack_shift == 8,
@@ -714,6 +733,8 @@ namespace
         refused(Replace(yaml, "  z_reach: 0x1f", "  z_reach: 0x1f\n  parry: 1"), "an unknown key", "parry");
         refused(yaml + "parry: {}\n", "an unknown section", "parry");
         refused(Replace(yaml, "  hit_sound: 0x67", "  hit_sound: 0x10000"), "a sound past its word", "hit_sound");
+        refused(Replace(yaml, "  skip_anim_ctrl: 0x1", "  skip_anim_ctrl: 0x100"), "a status gate past its byte", "skip_anim_ctrl");
+        refused(Replace(yaml, "  skip_anim_ctrl: 0x1\n", ""), "no status gate", "skip_anim_ctrl");
         refused(Replace(yaml, "defence_shift: 0x7", "defence_shift: 0x9"), "a shift of 9", "defence_shift");
         refused(Replace(yaml, "knockback: [0xd, 0xa, 0xc, 0xb]", "knockback: [0xd]"), "one knockback", "knockback");
         refused(Replace(yaml, "  slots: 0xf", "  slots: 0x10"), "16 spawn slots", "slots");

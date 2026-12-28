@@ -621,8 +621,10 @@ namespace cond
                     [&](std::size_t i) { return FieldName(body, fields[i].field); });
             }
 
-            // q over the bodies: the player first if with_player, then the slots given, or else
-            // every room entity in room order (no cap); as Pending decides
+            // q over the bodies: the player first if with_player, then the slots given (fixed slots:
+            // TA_00, TA_03-05, TA_22, TA_6A, past the list's end too), or else every room entity in
+            // room order to the list's end (no cap: TA_01, TA_02 and TA_62 stop at a negative X
+            // word); as Pending decides
             bool Quantify(Cond::Quantifier q, bool with_player, const std::vector<int64_t>* slots, const Cond::Test& body_test)
             {
                 if (text)
@@ -631,7 +633,7 @@ namespace cond
                 }
                 // The body result that decides: a true for any and none, a false for all
                 const bool decides = q != Cond::Quantifier::ALL;
-                const int entities = slots ? static_cast<int>(slots->size()) : reads.EntityCount();
+                const int entities = slots ? static_cast<int>(slots->size()) : reads.ListLength();
                 const int count = (with_player ? 1 : 0) + (entities > 0 ? entities : 0);
                 Pending pending;
                 bool decided = false;

@@ -1,0 +1,29 @@
+# Room 638's Key door opened without the Key (design C7): during the castle escort (CASTLE_PROGRESS_2D,
+# flag 45, clear; the scratch flag 8 set, here by a flag event on frame 5), Lord Arthur's Behaviour262
+# locks the player's input, waits 30 ticks, plays SND_DoorLock and does TriggerTileSwap 1, the Key door's
+# own swap, on frame 35: the same heightmap as the Key's (I-KEY-SWAP-638), but flag $03E stays clear, so
+# the next load (or the menu's reload) closes the door again. The census's "638 blocks the story" doesn't
+# hold: the escort opens the door at run time.
+id: I-KEY-ESCORT-638
+name: "Room 638's Key door opened by the castle escort's script (swap 1), its flag left clear"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 638
+model: false
+watch:
+  flags: [0x03E, 8, 45]
+player: {x: 296, y: 296, z: 48, facing: SE}
+flag_events:
+  - {frame: 5, set: [8]}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: flag.45, from: 0, to: 39, equals: 0}
+  - {field: flag.8, from: 5, to: 39, equals: 1}
+  - {field: heightmap_hash, from: 0, to: 34, equals: 2326571223}
+  - {field: tile_swaps, from: 0, to: 34, equals: ""}
+  - {field: sounds, from: 35, equals: "$58"}
+  - {field: tile_swaps, from: 35, equals: "1"}
+  - {field: heightmap_hash, from: 35, to: 39, equals: 4079146318}
+  - {field: flag.0x03E, from: 0, to: 39, equals: 0}
+  - {field: flags, from: 35, equals: ""}

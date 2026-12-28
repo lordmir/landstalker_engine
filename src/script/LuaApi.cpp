@@ -496,9 +496,11 @@ namespace script
             return 1;
         }
 
+        // (entity_count and entities: to the list's end, ListLength; entity(k) any body the room has,
+        // EntityCount)
         int EntityCount(lua_State* L)
         {
-            lua_pushinteger(L, NeedWorld(L, "entity_count").EntityCount());
+            lua_pushinteger(L, NeedWorld(L, "entity_count").ListLength());
             return 1;
         }
 
@@ -506,7 +508,7 @@ namespace script
         {
             const lua_Integer k = lua_tointeger(L, lua_upvalueindex(1));
             world::World& world = NeedWorld(L, "entities");
-            if (k >= world.EntityCount())
+            if (k >= world.ListLength())
             {
                 lua_pushnil(L);
                 return 1;

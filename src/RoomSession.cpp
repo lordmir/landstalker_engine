@@ -97,7 +97,7 @@ EntityBehaviours::Session RoomSession::LuaSession()
             return;
         }
         const SpriteList& bodies = player.GetSprites();
-        const std::size_t count = entities.GetEntities().size();
+        const std::size_t count = ListLength(); // (ProjectAllSprites stops at the list's end)
         for (std::size_t i = 0; i < count && i + 1 < bodies.size(); ++i)
         {
             entities.Sync(i, bodies[i + 1], room->map, false);
@@ -244,8 +244,8 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
     {
         // StartGame, after the load: the screen black (CSA_0113's FadeOutToDarkness), then
         // FadeFromBlack (screeninit.asm:29), seven steps of DarkenActivePalette and Sleep(1), as
-        // GameOver's FadeToBlack, before the game's first frame (_mainLoop)
-        pause = Pause::EFFECT;
+        // GameOver's FadeToBlack; then the rest of the frame CSA_0113 ran in (GAME_START: Tick)
+        pause = Pause::GAME_START;
         SetDarkness(BLACK, true);
         steps.push_back({Step::Kind::START_FADE, combat::FADE_TO_BLACK_STEPS * combat::FADE_TO_BLACK_STEP_FRAMES});
     }
@@ -626,8 +626,16 @@ void RoomSession::ResetEntities(EnterMode mode)
     const auto parking = spawn_rules ? std::optional<uint8_t>(spawn_rules->overlap_parking_sprite) : std::nullopt;
     for (std::size_t i = 0; i < entities.GetEntities().size(); ++i)
     {
+        // Those behind the load's end (a release that keeps them: RoomEntities::LoadEnd) as the game
+        // leaves them, InitSpritePositions stopped before them
+        if (i >= entities.LoadEnd())
+        {
+            bodies.push_back(entities.GetBody(i, *room, player.GetRules()));
+            continue;
+        }
         player.AddRoomSprite(entities.GetBody(i, *room, player.GetRules()), parking);
     }
+    projected.reset();
     // Their scripts and spawns, from the records
     behaviours.Reset(*room, entities.GetRecords(), bodies);
 }
@@ -653,11 +661,17 @@ void RoomSession::ListSprites()
     // The player, then the room's entities in order (ProjectAllSprites), each with its box and what
     // it stands on, then put in order by those (SortSpritesByDepth)
     sprites.clear();
+    // ProjectAllSprites' d6: the entities projected, to the list's end (tst.b (a6); bmi _projDone,
+    // spriterender.asm:107-108), for the next controller read's g_RNG
+    projected = ListLength();
     if (!room || !player.IsInRoom())
     {
         return;
     }
     SpriteList& bodies = player.GetSprites();
+    // The entities after the list's end are out of the room: not projected, sorted or drawn (in a
+    // bigger view, or with hidden entities shown, too), their marks left as they are
+    const std::size_t in_list = ListLength();
     std::vector<ShownSprite> listed;
     std::vector<SpriteHitbox> boxes;
     // Which of listed are shown: all but those the game lists for RF_LAYOUT_DIRTY alone, hidden or
@@ -723,7 +737,7 @@ void RoomSession::ListSprites()
         vdp_entries += burn ? 2 : pieces_of(sheet.get(), player.GetPose());
         vdp_entries += state && (state->status & combat::STATUS_ICON_AILMENTS) != 0 ? 1 : 0;
     }
-    for (std::size_t i = 0; i < all.size() && i + 1 < bodies.size(); ++i)
+    for (std::size_t i = 0; i < all.size() && i < in_list && i + 1 < bodies.size(); ++i)
     {
         const RoomEntities::Entity& entity = all[i];
         const bool sf_hidden = entity.hidden || entity.hidden_by_flags || entity.parked;
@@ -737,7 +751,7 @@ void RoomSession::ListSprites()
             vdp_entries += overlaid(bodies[i + 1]) ? 2 : pieces_of(entity.drawable ? entity.sheet.get() : nullptr, entity.pose);
         }
     }
-    for (std::size_t i = 0; i < all.size(); ++i)
+    for (std::size_t i = 0; i < all.size() && i < in_list; ++i)
     {
         const RoomEntities::Entity& entity = all[i];
         // (Parked out of the room by a pit, it shows where it was, as a hidden one)
@@ -794,10 +808,10 @@ void RoomSession::ListSprites()
         }
     }
     // LoadSprites leaves every sprite's RF_LAYOUT_DIRTY clear: _offScreen clears it for one culled
-    // or hidden, _frameLoadSprite for one shown (spriterender.asm:179, :338)
-    for (SpriteBody& body : bodies)
+    // or hidden, _frameLoadSprite for one shown (spriterender.asm:179, :338); to the list's end
+    for (std::size_t i = 0; i < bodies.size() && i <= in_list; ++i)
     {
-        body.layout_dirty = false;
+        bodies[i].layout_dirty = false;
     }
     // What each stands on (its body's, the player's body first, then the entities'), as an index
     // into boxes: one not among them past their end
@@ -827,7 +841,7 @@ void RoomSession::ListSprites()
             reloaded.push_back(*listed[index].entity);
         }
     }
-    entities.ReloadSpriteTiles(reloaded, kept);
+    entities.ReloadSpriteTiles(reloaded, kept, in_list);
     for (std::size_t k = 0; k < listed.size(); ++k)
     {
         ShownSprite& sprite = listed[k];
@@ -931,7 +945,7 @@ void RoomSession::RunGameFrame(const Joypad& pad)
     {
         // UpdateControllerInputs' adds into g_RNG: the pad as it is, d6 as the last LoadSprites
         // (ProjectAllSprites) left it, by the entities it projected (those before the list's end)
-        random.Add(ControllerEntropy::Add(controller_entropy->High(entities.GetEntities().size()), Player::PadBits(raw_pad), 0));
+        random.Add(ControllerEntropy::Add(controller_entropy->High(projected.value_or(ListLength())), Player::PadBits(raw_pad), 0));
     }
     // :27 CheckForMenuOpen: Start stops the game for the menu, the rest of the frame waiting for it
     if (buttons.start && start_pressed && CanOpenMenu())
@@ -1838,9 +1852,11 @@ void RoomSession::AfterEntities()
     }
     const SpritePose before_animate = player.GetPose();
     player.Animate(); // :43
-    // The entities are drawn where their bodies are, posed for what they did (for :44)
+    // The entities are drawn where their bodies are, posed for what they did (for :44), to the
+    // list's end (UpdateFrames' bmi): those after it keep what they had
     const auto& all = entities.GetEntities();
-    for (std::size_t i = 0; i < all.size(); ++i)
+    const std::size_t in_list = ListLength();
+    for (std::size_t i = 0; i < all.size() && i < in_list; ++i)
     {
         if (behaviours.TakeSpawnFlip(i))
         {
@@ -2587,6 +2603,15 @@ void RoomSession::Tick(const Joypad& pad)
         RunGameFrame(pad);
         return;
     }
+    if (resume == Pause::GAME_START)
+    {
+        // StartGame returned: CSA_0113's pops unwind to GameLoop after UpdateEntities (:37), so
+        // the rest of that frame runs in the new room (:38 on, as after a cutscene's load and
+        // abandon: no entity's record to resume here, the room's entities freshly loaded)
+        resume = Pause::NONE;
+        AfterEntities();
+        return;
+    }
     if (resume == Pause::RESCUE)
     {
         // The rest of the frame the rescue stopped (FadeInFromDarkness returned: :46 on), in its room
@@ -3036,7 +3061,7 @@ void RoomSession::RunStep()
             blanked = true;
             // LoadRoom's InitRoomSpriteGfx: every sprite's frame loaded again in slot order, a
             // shared slot's last one's (a pressed switch's copies' own, unpressed, until it reloads)
-            entities.LoadAllSpriteTiles();
+            entities.LoadAllSpriteTiles(ListLength());
             // LoadRoom's InitRoomSpriteGfx (the player's entry built always), then its LoadSprites
             // (as the player is listed: not IF_NO_DRAW, or RF_LAYOUT_DIRTY)
             const SpriteBody& body = player.GetSprites()[0];
@@ -3390,7 +3415,8 @@ bool RoomSession::RoomItemWorld::LifeStockNearby(uint8_t item, int slots) const
     }
     for (std::size_t k = 0; k < records.size() && k < static_cast<std::size_t>(slots) && k + 1 < bodies.size(); ++k)
     {
-        if (records[k].ends_list)
+        // tst.w (a0); bmi (IU2:302-303): the list's end, at load (the bodies' count) or at run time
+        if (PastListEnd(bodies, k + 1))
         {
             break;
         }
@@ -3457,6 +3483,71 @@ bool RoomSession::RoomItemWorld::TileSwap(uint8_t trigger)
     session->events.map_changed = true;
     session->player.SetMap(session->room->map);
     return true;
+}
+
+bool RoomSession::RoomItemWorld::LockedDoorUnlockable() const
+{
+    // CheckUnlockDoor: the room's first LockedDoorSpriteFlags entry, its flag clear
+    return session->room && session->state && GameRules::CheckUnlockDoor(session->room->entity_flags, session->state->flags);
+}
+
+void RoomSession::RoomItemWorld::UnlockDoorSprite()
+{
+    // UnlockDoor: the room's first entry (none: nothing); bset of its flag, then $FFFF over its door
+    // slot's X:Y (entity n's slot is body n + 1): the list ends there, the door and every entity
+    // after it out of the room (EndSpriteList). No ground refresh on this path (_pukScripted).
+    if (!session->room || !session->state)
+    {
+        return;
+    }
+    const RoomEntityFlags::FlagEntity* door = GameRules::FirstLockedDoor(session->room->entity_flags);
+    if (!door)
+    {
+        return;
+    }
+    session->state->flags.Set(door->flag);
+    if (door->entity >= 0)
+    {
+        session->EndSpriteList(static_cast<std::size_t>(door->entity));
+    }
+}
+
+void RoomSession::RoomItemWorld::UnlockDoorTileSwap(uint8_t id)
+{
+    // UnlockDoorTileSwap: the room's first LockedDoorGfxSwapFlags entry of the id; its flag set
+    // (bset), then DoTileSwap of its swap. None: it returns silently (Rooms 159 and 226: the Key
+    // spent, nothing opened).
+    if (!session->room || !session->state)
+    {
+        return;
+    }
+    const RoomTileSwapFlags::Entry* entry = GameRules::FindLockedDoorTileSwap(session->room->tile_swap_flags, id);
+    if (!entry)
+    {
+        session->DebugLog(session->RoomName() + ": the Key opens nothing here (no locked-door tile swap of id " + std::to_string(id) + ")");
+        return;
+    }
+    if (entry->flag)
+    {
+        session->state->flags.Set(*entry->flag);
+    }
+    else
+    {
+        // (No release has one: the flag byte's ext.w puts the game's bset below g_Flags)
+        session->DebugLog(session->RoomName() + ": a locked-door tile swap with no flag: the game's bset lands below g_Flags");
+    }
+    if (!TileSwap(entry->trigger))
+    {
+        // (AssetSource refuses an entry whose swap the room lacks: LoadTileSwap's hang)
+        session->DebugLog(session->RoomName() + ": no tile swap " + std::to_string(entry->trigger) + " (the game hangs there)");
+    }
+}
+
+void RoomSession::RoomItemWorld::RefreshPlayerGround()
+{
+    // Player_GroundHeight from (Player_HeightmapOffset): the cell's word, its type with it (the
+    // cutscene's ground_from_heightmap)
+    session->player.RefreshGround();
 }
 
 void RoomSession::ResolveStoryRoom(FloorEvent& event)
@@ -3665,6 +3756,30 @@ const RoomEntities& RoomSession::GetEntities() const
 const SpriteList& RoomSession::GetBodies() const
 {
     return player.GetSprites();
+}
+
+std::size_t RoomSession::ListLength() const
+{
+    const SpriteList& bodies = player.GetSprites();
+    const std::size_t end = bodies.empty() ? 0 : ListEnd(bodies) - 1;
+    return std::min(entities.GetEntities().size(), end);
+}
+
+void RoomSession::EndSpriteList(std::size_t entity)
+{
+    SpriteList& bodies = player.GetSprites();
+    if (entity + 1 >= bodies.size() || entity >= entities.GetEntities().size())
+    {
+        return;
+    }
+    // (A body behind an earlier end is marked too: it ends the list if that one is reopened)
+    bodies[entity + 1].list_end = true;
+    const std::size_t out = entities.GetEntities().size() - entity;
+    if (const auto& log = entities.GetData().log)
+    {
+        log(RoomName() + ": the sprite list ends at entity " + std::to_string(entity) + " (" + std::to_string(out) +
+            (out == 1 ? " entity" : " entities") + " out of the room)");
+    }
 }
 
 const std::vector<RoomSession::ShownSprite>& RoomSession::GetSprites() const

@@ -478,6 +478,10 @@ namespace
         bool LifeStockNearby(uint8_t, int) const override { return false; }
         void PlaySound(uint8_t) override {}
         bool TileSwap(uint8_t) override { return false; }
+        bool LockedDoorUnlockable() const override { return false; }
+        void UnlockDoorSprite() override {}
+        void UnlockDoorTileSwap(uint8_t) override {}
+        void RefreshPlayerGround() override {}
     };
 
     struct Engine

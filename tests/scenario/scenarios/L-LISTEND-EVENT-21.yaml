@@ -1,0 +1,25 @@
+# The sprite list ended at run time at Room 21's entity 6 on frame 20, before the tick, on both
+# sides (list_end_events, standing in for UnlockDoor's $FFFF): entities 6-11, the door (11) among
+# them, leave the room; entities 0-5 stay in it. The player, on the Key's cell north-east of the
+# door, walks SW: blocked by the door until frame 20 (CentreY 632), then on where it stood, into the
+# door cells' walk-out on frame 39 (a DOOR to Room 23). Both sides, every frame's slots (end, x, y included) and g_RNG.
+id: L-LISTEND-EVENT-21
+name: "Room 21's list ended at entity 6 on frame 20: the door and the entities after it leave the room"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 488, y: 628, z: 32, facing: SW}
+frames: 40
+list_end_events:
+  - {frame: 20, slot: 6}
+input:
+  - {frames: 40, buttons: [down, left]}
+expect:
+  - {field: player.cy, from: 1, to: 19, equals: 632}
+  - {field: player.cy, from: 35, to: 39, equals: 664}
+  - {field: floor_event, from: 39, equals: DOOR}
+  - {field: slots, from: 0, to: 39, equals: 12}
+  - {field: slot7.end, from: 0, to: 19, equals: 0}
+  - {field: slot7.end, from: 20, equals: 1}
+  - {field: slot7.y, from: 20, equals: 255}
+  - {field: slot8.end, from: 0, equals: 0}
+  - {field: slot6.end, from: 0, equals: 0}

@@ -17,6 +17,9 @@ struct PhysicsRules
     // RotationAndSize & $3E: even, 2-62), and z to z + player_height - 1
     uint8_t player_size = 0;
     uint8_t player_height = 0;
+    // InitPlayerForRoom's TileSource reset (move.w #$439E,(a1)+, mapload.asm), read-only: the word
+    // every room load gives the player, its bit 11 (the hflip) clear
+    uint16_t player_tile_source = 0;
 
     // How far a falling sprite drops on each frame of its fall, by the frames it has fallen so far
     // (FallRate & $1F), the last step repeating from frame 16 on (FallAcceleration, ProcessGravity,

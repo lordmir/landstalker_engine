@@ -174,6 +174,13 @@ namespace fuzz
         }
         world.hit.pending = gen.Chance(20);
         world.hit.strength = gen.Chance(70) ? 0 : gen.Word();
+        // Now and then the list ended at run time at a sprite (UnlockDoor's $FFFF over its X:Y): it
+        // and the sprites after it keep their bytes, and every walk that tests for the end stops
+        // before it (the model's natively, at the negative X byte)
+        if (count >= 2 && gen.Chance(20))
+        {
+            world.list[static_cast<std::size_t>(gen.Int(1, count - 1))].list_end = true;
+        }
         return world;
     }
 }

@@ -110,6 +110,10 @@ public:
     // default), nothing queued.
     virtual bool PrintTextInstantly(uint16_t) { return false; }
     virtual bool PrintsInstantly() const { return false; }
+    // A text of the engine's own, not one of the ROM's strings (a Lua body's cutscene.say): as
+    // DisplayText, LoadTextboxGraphics then the text printed. A textbox that can't: false (the
+    // default), nothing queued.
+    virtual bool DisplayCustomText(GameText) { return false; }
 
     // SetUpTextbox (CSA_0058's: textbox.asm): the box emptied and shown, its up bit not set (3
     // frames, or 4 waiting for the block copies). Queued.
@@ -194,6 +198,11 @@ public:
     // DisplayText: LoadTextboxGraphics, then the string printed (PrintString, typewriter)
     void DisplayText(uint16_t string_id) override;
     void DisplayText(GameText text);
+    bool DisplayCustomText(GameText text) override
+    {
+        DisplayText(std::move(text));
+        return true;
+    }
     // Frames waited (Sleep(n) waits n + 1)
     void Wait(int frames) override;
     // YesNoPrompt: Yes and No printed at once on the current line, the arrow cursor beside them

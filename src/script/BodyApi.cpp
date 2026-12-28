@@ -197,11 +197,19 @@ namespace script
             return lua_yieldk(L, 0, 0, WaitUntilFrame);
         }
 
-        // cutscene.dialogue(id): a cutscene dialogue at the seam (the placeholder's box); its Yes/No
+        // cutscene.dialogue(id): cutscene dialogue id's script at the seam (dialogue/cutscene_dialogue.yaml's
+        // entry, in the box as it was left); g_YesNoPromptResult after it, as a boolean
         int CutsceneDialogue(lua_State* L)
         {
             NeedBody(L, "cutscene.dialogue", CUTSCENE);
-            Ask(L, Request::Kind::DIALOGUE).value = CheckRange(L, 1, 0, 0xFFFF, "cutscene.dialogue");
+            const int64_t id = CheckRange(L, 1, 0, 0xFFFF, "cutscene.dialogue");
+            if (const std::optional<int64_t> count = HostOf(L).cutscene_dialogues; count && id >= *count)
+            {
+                // (API 15) An id past the archive's table
+                return luaL_error(L, "cutscene.dialogue: no cutscene dialogue %I (dialogue/cutscene_dialogue.yaml has %I)",
+                                  static_cast<LUAI_UACINT>(id), static_cast<LUAI_UACINT>(*count));
+            }
+            Ask(L, Request::Kind::DIALOGUE).value = id;
             return Yield(L, "cutscene.dialogue");
         }
 
@@ -213,14 +221,28 @@ namespace script
             return std::string(text, std::min<std::size_t>(length, 1024));
         }
 
-        // cutscene.say(text): an engine textbox in the placeholder's style, until it's answered
+        // cutscene.say(text [, {keep = true}]): text in the game's box (its {CODES}, the speaker and
+        // voice as left), until it's answered; then the box closed, unless kept (API 15)
         int CutsceneSay(lua_State* L)
         {
             NeedBody(L, "cutscene.say", CUTSCENE);
             std::string text = CheckText(L, 1);
+            bool keep = false;
+            if (!lua_isnoneornil(L, 2))
+            {
+                luaL_checktype(L, 2, LUA_TTABLE);
+                OnlyKeys(L, 2, {"keep"}, "cutscene.say");
+                lua_getfield(L, 2, "keep");
+                if (!lua_isnil(L, -1) && !lua_isboolean(L, -1))
+                {
+                    return luaL_error(L, "cutscene.say: keep is a boolean");
+                }
+                keep = lua_toboolean(L, -1) != 0;
+                lua_pop(L, 1);
+            }
             Request& request = Ask(L, Request::Kind::SAY);
             request.text = std::move(text);
-            request.flag = true;
+            request.flag = keep;
             return Yield(L, "cutscene.say");
         }
 

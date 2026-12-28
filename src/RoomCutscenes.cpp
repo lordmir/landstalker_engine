@@ -8,6 +8,7 @@
 #include "TileSwaps.h"
 #include "cutscenes/CutsceneDialogue.h"
 #include "cutscenes/CutsceneRunner.h"
+#include "dialogue/TextPrinter.h"
 #include "state/GameRules.h"
 
 #include <landstalker/cutscenes/Cutscenes.h>
@@ -75,7 +76,7 @@ namespace
 } // namespace
 
 // The running cutscene's own state: who started it, its frames, and the RAM it keeps that the
-// engine doesn't (the latch, the number, g_CurrentRoom as it writes it before a load)
+// engine doesn't (g_CurrentRoom as it writes it before a load)
 struct RoomSession::Cutscene
 {
     uint16_t id = 0;
@@ -84,10 +85,9 @@ struct RoomSession::Cutscene
     int frame = 0;                // Its frames so far (the first, where it started, 0)
     bool loaded_room = false;     // A load_room ran: its caller's room is gone
     uint16_t current_room = 0;    // g_CurrentRoom (set: {room}), loaded by load_room
-    uint32_t number = 0;          // g_PrintNumericDwordValue
     uint8_t player_anim_ctrl = 0; // Player_AnimCtrl as it writes it (AC_FRAME_DIRTY: the pose's refresh)
     std::vector<bool> frame_dirty; // AnimCtrl's AC_FRAME_DIRTY written, by entity: posed afresh at the next redraw
-    bool box_up = false;          // A placeholder box has shown since the last `textbox: clear`
+    bool text_wait = false;       // A `textbox:` step's frames on the script textbox, until it's idle
     // The colours: a fade's steps (from a level, a step each step_frames, steps of them, up or down:
     // RoomSession::GetDarkness' levels), from frame start; and _fadeSteps' count since InitFadeToBlackParams
     int shade_from = 0, shade_dir = 0, shade_steps = 0, shade_step_frames = 1, shade_start = 0;
@@ -186,6 +186,8 @@ public:
     std::string Unsupported(std::string_view event, const Value& operand) const override;
     cutscene::EventResult Event(std::string_view event, const Value& operand) override;
     bool Waiting() override;
+    // The script textbox's next frame (a `textbox:` step's): whether it took one
+    bool StepText();
 
 private:
     // The entity's index among the room's, or none for the player (or for a slot past the room's:
@@ -462,8 +464,9 @@ uint8_t RoomSession::CutsceneWorld::EntityByte(std::size_t index, int offset)
     const bool parked_x = body.parked != SpriteBody::Parked::NO;
     switch (offset)
     {
-    case 0x00: return parked_x ? 0x7F : static_cast<uint8_t>(body.cell_x);
-    case 0x01: return body.parked == SpriteBody::Parked::XY ? 0x7F : static_cast<uint8_t>(body.cell_y);
+    // (The list's end there: the X:Y word $FFFF, as UnlockDoor writes it)
+    case 0x00: return body.list_end ? 0xFF : parked_x ? 0x7F : static_cast<uint8_t>(body.cell_x);
+    case 0x01: return body.list_end ? 0xFF : body.parked == SpriteBody::Parked::XY ? 0x7F : static_cast<uint8_t>(body.cell_y);
     case 0x02: return static_cast<uint8_t>(body.centre_x - body.cell_x * 16);
     case 0x03: return static_cast<uint8_t>(body.centre_y - body.cell_y * 16);
     case 0x04: return static_cast<uint8_t>(body.facing | body.size);
@@ -514,16 +517,20 @@ void RoomSession::CutsceneWorld::SetEntityByte(std::size_t index, int offset, ui
     {
     case 0x00:
         // X: $7F parks it (as the game's UpdateEntities, gravity and the frame updates skip it); any
-        // other with bit 7 set ends the game's sprite list there, which the engine keeps only for
-        // the shops' speaker scan (GetSpriteDialogue stops at it): it is parked (logged)
-        body.list_end = (value & 0x80) != 0;
+        // other with bit 7 set ends the game's sprite list there, as UnlockDoor's $FFFF does
+        // (RoomSession::EndSpriteList: the walks that test for the end stop before it, the body and
+        // its cell kept; its X and Y read $FF): Cutscene234's (CSA_00EA, dialogueactions.asm:3294-
+        // 3296, move.w #$FFFF,(Sprite2_X)), Room 488's rafts, Duke Chair and soldiers out of the
+        // room with slot 1. $7F or less over an end reopens the list
         if (value & 0x80)
         {
             Log(session->RoomName() + "'s entity " + std::to_string(index) + ": a cutscene writes X " + Hex(value, 2) +
-                ", which ends the game's sprite list there; the engine parks the entity instead (the shop speaker's scan "
-                "stops at it, as the game's)");
+                ", which ends the sprite list there");
+            session->EndSpriteList(index);
+            return;
         }
-        if (value == 0x7F || (value & 0x80))
+        body.list_end = false;
+        if (value == 0x7F)
         {
             body.parked = body.parked == SpriteBody::Parked::XY ? SpriteBody::Parked::XY : SpriteBody::Parked::X;
             return;
@@ -534,6 +541,18 @@ void RoomSession::CutsceneWorld::SetEntityByte(std::size_t index, int offset, ui
         body.parked = SpriteBody::Parked::NO;
         return;
     case 0x01:
+        if (body.list_end)
+        {
+            // Y of the list's end (CSA_00EA's word's low byte): the end reads $FF/$FF and the body
+            // keeps its cell and centre, as after UnlockDoor's write (the game's CentreY isn't
+            // written); a Y other than $FF isn't kept (logged)
+            if (value != 0xFF)
+            {
+                Log(session->RoomName() + "'s entity " + std::to_string(index) + ": a cutscene writes Y " + Hex(value, 2) +
+                    " at the end of the sprite list, which reads $FF (not kept)");
+            }
+            return;
+        }
         if (value == 0x7F && body.parked != SpriteBody::Parked::NO)
         {
             body.parked = SpriteBody::Parked::XY;
@@ -642,7 +661,9 @@ uint32_t RoomSession::CutsceneWorld::ReadVar(std::string_view name, int size)
     }
     else if (name == "g_PrintNumericDwordValue")
     {
-        value = c ? c->number : 0;
+        // The script textbox's number (the talks' and the cutscene dialogues' one RAM value)
+        const dialogue::ScriptText* text = session->ScriptTextbox();
+        value = text ? text->GetNumber() : 0;
     }
     else if (name == "g_PlayerHurtTimer")
     {
@@ -703,9 +724,13 @@ void RoomSession::CutsceneWorld::WriteVar(std::string_view name, int size, uint3
     {
         state->original_room = static_cast<uint16_t>(value);
     }
-    else if (name == "g_PrintNumericDwordValue" && c)
+    else if (name == "g_PrintNumericDwordValue")
     {
-        c->number = value;
+        // move.l d0,(g_PrintNumericDwordValue): at once (a CSA writes it between dialogues)
+        if (dialogue::ScriptText* text = session->ScriptTextbox())
+        {
+            text->SetNumberNow(value);
+        }
     }
     else if (name == "g_PlayerHurtTimer" && state)
     {
@@ -785,9 +810,31 @@ std::string RoomSession::CutsceneWorld::Unsupported(std::string_view event, cons
     return {};
 }
 
+bool RoomSession::CutsceneWorld::StepText()
+{
+    // A frame of the script textbox (no pad: the `textbox:` steps read none): whether it took one
+    dialogue::ScriptText* text = session->ScriptTextbox();
+    bool took = false;
+    while (text && !took && text->Busy())
+    {
+        took = text->Step({});
+    }
+    return took;
+}
+
 bool RoomSession::CutsceneWorld::Waiting()
 {
     Cutscene* c = session->cutscene.get();
+    // A `textbox:` step's next frame, until the box is idle
+    if (c && c->text_wait)
+    {
+        if (StepText())
+        {
+            return true;
+        }
+        c->text_wait = false;
+        return false;
+    }
     // (CB12A) A motion_program's next frame: its step, until the program's end
     if (c && c->motion)
     {
@@ -1200,22 +1247,36 @@ cutscene::EventResult RoomSession::CutsceneWorld::Event(std::string_view event, 
     }
     if (event == "textbox")
     {
+        // On the script textbox, which the cutscene holds: j_ClearTextbox (its frames if the box is
+        // up, none if it's down), CSA_0058's SetUpTextbox and CSA_0059's SetUpTextDisplay (textbox.asm:
+        // shown and hidden past the up bit), each a frame at a time until the box is idle (none of
+        // them reads the pad). The first frame is this step's, the rest World::Waiting's.
+        dialogue::ScriptText* text = session->ScriptTextbox();
+        if (!text)
+        {
+            // (A session without the dialogue scripts: its cutscenes with a dialogue are refused)
+            Log(Label(c.id) + "'s textbox: " + (operand.IsStr() ? operand.text : std::string("?")) +
+                " has no script textbox: no frames");
+            return {};
+        }
         if (Is(operand, "clear"))
         {
-            // ClearTextbox: SetUpTextDisplay's frames if the box is up
-            const bool up = c.box_up;
-            c.box_up = false;
-            if (session->cutscene_dialogue)
-            {
-                session->cutscene_dialogue->CloseText();
-            }
-            return {up ? ActionSequence::TEXT_CLOSE_FRAMES : 0};
+            text->ClearTextbox();
         }
-        if (Is(operand, "open"))
+        else if (Is(operand, "open"))
         {
-            return {ActionSequence::TEXT_OPEN_FRAMES};
+            text->SetUpTextbox();
         }
-        return {ActionSequence::TEXT_CLOSE_FRAMES};
+        else
+        {
+            text->SetUpTextDisplay();
+        }
+        if (!StepText())
+        {
+            return {};
+        }
+        c.text_wait = true;
+        return {1, 0, true};
     }
     if (event == "load_room")
     {
@@ -1237,7 +1298,7 @@ void RoomSession::CutsceneWorld::Redraw()
 {
     Cutscene& c = *session->cutscene;
     SpriteList& bodies = session->player.GetSprites();
-    const std::size_t count = session->entities.GetEntities().size();
+    const std::size_t count = session->ListLength(); // (ProjectAllSprites stops at the list's end)
     for (std::size_t i = 0; i < count && i + 1 < bodies.size(); ++i)
     {
         const bool dirty = i < c.frame_dirty.size() && c.frame_dirty[i];
@@ -1652,7 +1713,6 @@ cutscene::EventResult RoomSession::CutsceneWorld::LoadRoom(const Value& operand)
     }
     c.loaded_room = true;
     c.frame_dirty.clear();
-    c.box_up = false;
     const Value* display = Key(operand, "display");
     const int load_frames = session->load_frames + session->load_beeps;
     if (display && Is(*display, "fade_in"))
@@ -1813,6 +1873,9 @@ void RoomSession::CutsceneStarted(uint16_t id, int64_t caller)
     if (script::ScriptHost* host = scripts ? scripts->Peek() : nullptr)
     {
         host->SetRunningCutscene(id);
+        // (API 15) cutscene.dialogue's ids: the archive's table
+        const std::optional<std::size_t> dialogues = CutsceneDialogueCount();
+        host->SetCutsceneDialogues(dialogues ? std::optional<int64_t>(static_cast<int64_t>(*dialogues)) : std::nullopt);
         DispatchHook("cutscene", {id, caller});
     }
 }
@@ -1859,9 +1922,7 @@ void RoomSession::MakeCutsceneRunner()
     }
     const auto& log = entities.GetData().log;
     cutscene_world.reset(new CutsceneWorld(this));
-    cutscene_dialogue.reset(new cutscene::PlaceholderCutsceneDialogue(nullptr, cutscene_dialogue_frames, log));
-    cutscene_dialogue->SetAnswerYes(cutscene_answer_yes);
-    cutscene_runner.reset(new cutscene::Runner(*cutscene_set, *cutscene_world, *cutscene_dialogue, log));
+    cutscene_runner.reset(new cutscene::Runner(*cutscene_set, *cutscene_world, DialogueSeam(), log));
     if (scripts)
     {
         cutscene_runner->SetLua(cutscene_world.get());
@@ -1999,37 +2060,6 @@ std::optional<uint16_t> RoomSession::GetCutsceneId() const
     return cutscene->id;
 }
 
-void RoomSession::SetCutsceneAnswerYes(bool yes)
-{
-    if (yes == cutscene_answer_yes)
-    {
-        return;
-    }
-    cutscene_answer_yes = yes;
-    if (cutscene_dialogue)
-    {
-        cutscene_dialogue->SetAnswerYes(yes);
-    }
-    else if (const auto& log = entities.GetData().log)
-    {
-        log(std::string("Cutscene dialogue placeholder: Yes/No questions now answered ") + (yes ? "Yes" : "No") + " (debug)");
-    }
-}
-
-bool RoomSession::GetCutsceneAnswerYes() const
-{
-    return cutscene_answer_yes;
-}
-
-void RoomSession::SetCutsceneDialogueFrames(int frames)
-{
-    cutscene_dialogue_frames = std::max(frames, 1);
-    if (cutscene_dialogue)
-    {
-        cutscene_dialogue->SetFrames(cutscene_dialogue_frames);
-    }
-}
-
 std::string RoomSession::DescribeCutscene() const
 {
     if (!cutscene || !cutscene_runner)
@@ -2038,11 +2068,10 @@ std::string RoomSession::DescribeCutscene() const
     }
     std::string text = Label(cutscene->id) + " at " + cutscene_runner->Where() + ", frame " + std::to_string(cutscene->frame) +
                         ", for " + cutscene->room_name + "'s entity " + std::to_string(cutscene->entity);
-    if (cutscene_dialogue && cutscene_dialogue->Current())
+    if (const std::optional<uint16_t> dialogue = CutsceneDialogueId())
     {
-        text += "; dialogue " + Hex(cutscene_dialogue->Current()->id, 3);
+        text += "; dialogue " + Hex(*dialogue, 3);
     }
-    text += cutscene_answer_yes ? "; Yes/No: Yes" : "; Yes/No: No";
     return text;
 }
 
@@ -2051,8 +2080,7 @@ void RoomSession::StartCutscene(std::size_t index)
     const uint16_t id = behaviours.GetSuspended()->cutscene;
     MakeCutsceneRunner();
     cutscene_world->session = this;
-    cutscene_dialogue->SetTextHost(text_host);
-    cutscene.reset(new Cutscene());
+    NewCutscene();
     cutscene->id = id;
     cutscene->entity = index;
     cutscene->room_name = RoomName();
@@ -2075,7 +2103,7 @@ void RoomSession::StartCutscene(std::size_t index)
         OnCutsceneStatus(static_cast<int>(started));
         return;
     }
-    OnCutsceneStatus(static_cast<int>(cutscene_runner->Step(live_pad)));
+    OnCutsceneStatus(static_cast<int>(cutscene_runner->Step(raw_pad)));
 }
 
 bool RoomSession::StartCollapseCutscene(uint16_t id)
@@ -2107,8 +2135,7 @@ bool RoomSession::StartCollapseCutscene(uint16_t id)
     }
     MakeCutsceneRunner();
     cutscene_world->session = this;
-    cutscene_dialogue->SetTextHost(text_host);
-    cutscene.reset(new Cutscene());
+    NewCutscene();
     cutscene->id = id;
     cutscene->collapse = true;
     cutscene->entity = end;
@@ -2129,7 +2156,7 @@ bool RoomSession::StartCollapseCutscene(uint16_t id)
     cutscene::Runner::Status status = cutscene_runner->Start(id);
     if (status != cutscene::Runner::Status::UNSUPPORTED)
     {
-        status = cutscene_runner->Step(live_pad);
+        status = cutscene_runner->Step(raw_pad);
     }
     return !OnCutsceneStatus(static_cast<int>(status));
 }
@@ -2139,7 +2166,8 @@ void RoomSession::StepCutscene()
     // A frozen frame: the runner's next steps, up to its next wait or its end
     cutscene_world->session = this;
     ++cutscene->frame;
-    OnCutsceneStatus(static_cast<int>(cutscene_runner->Step(live_pad)));
+    // (The dialogue reads the hardware pad, UpdateControllerInputs': not through the menu's mask)
+    OnCutsceneStatus(static_cast<int>(cutscene_runner->Step(raw_pad)));
 }
 
 void RoomSession::CutsceneColours()
@@ -2177,12 +2205,8 @@ bool RoomSession::OnCutsceneStatus(int status_value)
     if (!room)
     {
         // A load failed (Load said why): the cutscene and the frame are over
-        cutscene.reset();
+        ClearCutscene(true);
         return false;
-    }
-    if (cutscene_dialogue && cutscene_dialogue->Current() && status == Status::FRAME)
-    {
-        cutscene->box_up = true;
     }
     CutsceneColours();
     if (status == Status::FRAME)
@@ -2198,14 +2222,14 @@ void RoomSession::EndCutscene()
     // The runner returned (or faulted: what ran stays): the step over, the frame goes on in this tick
     const Cutscene ended = *cutscene;
     const bool abandoned = cutscene_runner->Abandoned() || !cutscene_runner->Error().empty();
-    cutscene.reset();
+    // (The box as the cutscene left it: the game closes nothing at a CSA's return)
+    ClearCutscene(false);
     if (!steps.empty() && steps.front().kind == Step::Kind::CUTSCENE)
     {
         steps.pop_front();
     }
     step_frame = 0;
     pause = Pause::NONE;
-    cutscene_dialogue->CloseText();
     events.cutscene_ended = std::make_pair(ended.id, abandoned);
     if (!cutscene_runner->Error().empty())
     {
@@ -2393,17 +2417,23 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
         return {};
     }
     auto started = std::make_shared<bool>(false);
-    return [this, id, started, abandoned, queued](const Joypad&, ActionSequence::Frame&) {
+    return [this, id, started, abandoned, queued](const Joypad&, ActionSequence::Frame& frame) {
         using Status = cutscene::Runner::Status;
         Status status = Status::FRAME;
+        // Its dialogue's strings in the talk's frame, after the talk's own (StepAction's order)
+        struct Route
+        {
+            RoomSession* session;
+            ~Route() { session->RouteCutsceneTexts(nullptr); }
+        } route{this};
+        RouteCutsceneTexts(&frame);
         if (!*started)
         {
             // As StartCutscene, in the talk's frames (the ACTION step): ProcessDialogueScriptAction
             *started = true;
             MakeCutsceneRunner();
             cutscene_world->session = this;
-            cutscene_dialogue->SetTextHost(text_host);
-            cutscene.reset(new Cutscene());
+            NewCutscene();
             cutscene->id = id;
             cutscene->talk = true;
             const std::optional<int> talker = actions.TalkingEntity();
@@ -2421,23 +2451,19 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
             status = cutscene_runner->Start(id);
             if (status != Status::UNSUPPORTED)
             {
-                status = cutscene_runner->Step(live_pad);
+                status = cutscene_runner->Step(raw_pad);
             }
         }
         else
         {
             cutscene_world->session = this;
             ++cutscene->frame;
-            status = cutscene_runner->Step(live_pad);
+            status = cutscene_runner->Step(raw_pad);
         }
         if (!room || !cutscene)
         {
-            cutscene.reset();
+            ClearCutscene(true);
             return false;
-        }
-        if (cutscene_dialogue && cutscene_dialogue->Current() && status == Status::FRAME)
-        {
-            cutscene->box_up = true;
         }
         CutsceneColours();
         if (status == Status::FRAME)
@@ -2448,8 +2474,7 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
         // at :32
         const bool abandon = cutscene_runner->Abandoned();
         const std::string error = cutscene_runner->Error();
-        cutscene.reset();
-        cutscene_dialogue->CloseText();
+        ClearCutscene(false);
         events.cutscene_ended = std::make_pair(id, abandon || !error.empty());
         CutsceneEnded(id, abandon || !error.empty());
         if (!error.empty())
@@ -2467,15 +2492,42 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
     };
 }
 
+void RoomSession::NewCutscene()
+{
+    // The script textbox the cutscene's: the session steps it from here to the cutscene's end
+    cutscene.reset(new Cutscene());
+    HoldTextbox(true);
+}
+
+void RoomSession::ClearCutscene(bool cut)
+{
+    // A dialogue under way only when the cutscene is cut off (a load that failed, a drop): its hold
+    // let go too
+    const bool dropped = DropCutsceneDialogue();
+    cutscene.reset();
+    HoldTextbox(false);
+    if (cut && dropped)
+    {
+        if (const auto& log = entities.GetData().log)
+        {
+            log(RoomName() + ": a cutscene dialogue was cut off with its cutscene");
+        }
+    }
+}
+
 void RoomSession::DropCutscene()
 {
-    if (cutscene)
+    // (The engine's only: a room entered from outside the game, the debug keys.) A cutscene cut
+    // off leaves no box behind, as a fresh room shows it: the printer's queue, its string and its box
+    // dropped at once (Abort), with no frames
+    if (!cutscene)
     {
-        cutscene.reset();
-        if (cutscene_dialogue)
-        {
-            cutscene_dialogue->CloseText();
-        }
+        return;
+    }
+    ClearCutscene(false);
+    if (dialogue::ScriptText* text = ScriptTextbox())
+    {
+        text->Abort();
     }
 }
 
@@ -2553,5 +2605,4 @@ void RoomSession::LookAheadFriday()
 
 void RoomSession::CutsceneDelete::operator()(CutsceneWorld* p) const { delete p; }
 void RoomSession::CutsceneDelete::operator()(Cutscene* p) const { delete p; }
-void RoomSession::CutsceneDelete::operator()(cutscene::PlaceholderCutsceneDialogue* p) const { delete p; }
 void RoomSession::CutsceneDelete::operator()(cutscene::Runner* p) const { delete p; }

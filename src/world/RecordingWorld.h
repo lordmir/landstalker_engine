@@ -18,6 +18,7 @@ namespace world
 
         uint32_t Available() const override { return inner.Available(); }
         int EntityCount() const override { return Note("entity_count", inner.EntityCount()); }
+        int ListLength() const override { return Note("list_length", inner.ListLength()); }
         int64_t Read(int body, Field field) const override
         {
             return Note(Body(body) + "." + std::string(GetField(field).name), inner.Read(body, field));

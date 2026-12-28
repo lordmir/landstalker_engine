@@ -16,9 +16,11 @@
 // reads them through EngineWorld, and the WaitForCondition evaluator is to read the same accessors.
 namespace body_fields
 {
-    // X, Y: the cell bytes (CalcSpriteHitbox's, moved by a step's crossing)
-    inline int64_t X(const SpriteBody& body) { return body.cell_x; }
-    inline int64_t Y(const SpriteBody& body) { return body.cell_y; }
+    // X, Y: the cell bytes (CalcSpriteHitbox's, moved by a step's crossing); $FF each where the
+    // sprite list ends (UnlockDoor's $FFFF over the X:Y word: SpriteBody::list_end)
+    constexpr int64_t LIST_END_BYTE = 0xFF;
+    inline int64_t X(const SpriteBody& body) { return body.list_end ? LIST_END_BYTE : body.cell_x; }
+    inline int64_t Y(const SpriteBody& body) { return body.list_end ? LIST_END_BYTE : body.cell_y; }
     // SubX, SubY: CentreX & $F (MoveSpriteForward keeps SubX so)
     inline int64_t SubX(const SpriteBody& body) { return body.centre_x & 0x0F; }
     inline int64_t SubY(const SpriteBody& body) { return body.centre_y & 0x0F; }
@@ -39,10 +41,11 @@ namespace body_fields
     inline int64_t FallJumpRate(const SpriteBody& body) { return body.fall_rate << 8 | body.jump_rate; }
     // InteractFlags bit 7
     inline int64_t Hostile(const SpriteBody& body) { return (body.interact & SpriteBody::IF_HOSTILE) ? 1 : 0; }
-    // world::PARKED_NO, _X (X byte $7F) or _XY (X/Y word $7F7F)
+    // world::PARKED_NO, _X (X byte $7F) or _XY (X/Y word $7F7F); the list's end ($FFFF) is neither
     inline int64_t Parked(const SpriteBody& body)
     {
-        return body.parked == SpriteBody::Parked::XY ? world::PARKED_XY
+        return body.list_end                        ? world::PARKED_NO
+               : body.parked == SpriteBody::Parked::XY ? world::PARKED_XY
                : body.parked == SpriteBody::Parked::X ? world::PARKED_X
                                                       : world::PARKED_NO;
     }
@@ -92,6 +95,7 @@ public:
 
     uint32_t Available() const override;
     int EntityCount() const override;
+    int ListLength() const override;
     int64_t Read(int body, world::Field field) const override;
     void Write(int body, world::Field field, int64_t value) override;
     void Hide(int body) override;

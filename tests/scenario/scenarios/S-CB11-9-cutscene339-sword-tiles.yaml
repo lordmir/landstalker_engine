@@ -7,6 +7,12 @@
 # CopyBasePaletteToActivePalette keep them (the base has them); UpdateEquipPal ("palette:
 # equipment", after the dialogue) puts the equipment's back (frame 125); the cutscene ends on 125.
 # The same in every release. The engine's alone (cutscenes).
+# Re-baselined with the real cutscene dialogue (it was the placeholder's box, frames 123-124): Duke's
+# dialogue ($143) prints in the script textbox and waits for the button, so A is pressed every other
+# frame from frame 3 to two frames before the cutscene's end, each release's own (its text's
+# length). The run to the dialogue is the old one; UpdateEquipPal and the end, and what follows,
+# are the old run's 34 frames later (28 in the German release, 22 in the Japanese): frame 159
+# (153, 147).
 id: S-CB11-9-cutscene339-sword-tiles
 name: Cutscene 339 loads the Magic Sword's tiles and the player's line's colours until UpdateEquipPal
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -17,19 +23,51 @@ entities:
 scripts:
   14: [{Pause: {Ticks: 2}}, {StartHiCutscene: {Cutscene: 339}}, {Pause: {Ticks: 60}}]
 player: {x: 392, y: 392, z: 32, facing: NE}
-frames: 130
+frames: 165
 input:
-  - {frames: 130, buttons: []}
+  - {frames: 3, buttons: []}
+  - {release: US, frames: 155, buttons: [a], every: 2}
+  - {release: EUR, frames: 155, buttons: [a], every: 2}
+  - {release: DE, frames: 149, buttons: [a], every: 2}
+  - {release: FR, frames: 155, buttons: [a], every: 2}
+  - {release: JP, frames: 143, buttons: [a], every: 2}
+  - {release: BETA, frames: 155, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
 watch: {quake: true, cutscene: true}
 expect:
-  - {field: frames, equals: 130}
+  - {field: frames, equals: 165}
   - {field: cutscene.started, from: 2, equals: 339}
-  - {field: cutscene.ended, from: 125, equals: 339}
+  - {release: US, field: cutscene.ended, from: 159, equals: 339}
+  - {release: EUR, field: cutscene.ended, from: 159, equals: 339}
+  - {release: FR, field: cutscene.ended, from: 159, equals: 339}
+  - {release: BETA, field: cutscene.ended, from: 159, equals: 339}
+  - {release: DE, field: cutscene.ended, from: 153, equals: 339}
+  - {release: JP, field: cutscene.ended, from: 147, equals: 339}
   - {field: effect.f180, from: 2, values: [0, 1]}
-  - {field: effect.f180, from: 3, to: 129, equals: 1}
-  - {field: effect.9880, from: 0, to: 129, equals: 0}
+  - {release: US, field: effect.f180, from: 3, to: 163, equals: 1}
+  - {release: EUR, field: effect.f180, from: 3, to: 163, equals: 1}
+  - {release: FR, field: effect.f180, from: 3, to: 163, equals: 1}
+  - {release: BETA, field: effect.f180, from: 3, to: 163, equals: 1}
+  - {release: DE, field: effect.f180, from: 3, to: 157, equals: 1}
+  - {release: JP, field: effect.f180, from: 3, to: 151, equals: 1}
+  - {release: US, field: effect.9880, from: 0, to: 163, equals: 0}
+  - {release: EUR, field: effect.9880, from: 0, to: 163, equals: 0}
+  - {release: FR, field: effect.9880, from: 0, to: 163, equals: 0}
+  - {release: BETA, field: effect.9880, from: 0, to: 163, equals: 0}
+  - {release: DE, field: effect.9880, from: 0, to: 157, equals: 0}
+  - {release: JP, field: effect.9880, from: 0, to: 151, equals: 0}
   - {field: palette2.13, from: 2, values: [-1, 0x8C]}
-  - {field: palette2.13, from: 3, to: 124, equals: 0x8C}
-  - {field: palette2.13, from: 125, to: 129, equals: -1}
+  - {release: US, field: palette2.13, from: 3, to: 158, equals: 0x8C}
+  - {release: EUR, field: palette2.13, from: 3, to: 158, equals: 0x8C}
+  - {release: DE, field: palette2.13, from: 3, to: 152, equals: 0x8C}
+  - {release: FR, field: palette2.13, from: 3, to: 158, equals: 0x8C}
+  - {release: JP, field: palette2.13, from: 3, to: 146, equals: 0x8C}
+  - {release: BETA, field: palette2.13, from: 3, to: 158, equals: 0x8C}
+  - {release: US, field: palette2.13, from: 159, to: 163, equals: -1}
+  - {release: EUR, field: palette2.13, from: 159, to: 163, equals: -1}
+  - {release: FR, field: palette2.13, from: 159, to: 163, equals: -1}
+  - {release: BETA, field: palette2.13, from: 159, to: 163, equals: -1}
+  - {release: DE, field: palette2.13, from: 153, to: 157, equals: -1}
+  - {release: JP, field: palette2.13, from: 147, to: 151, equals: -1}
   - {field: slot3.interact, from: 2, values: [0x80, 0x82]}
   - {field: overlay.3, from: 3, values: [1]}

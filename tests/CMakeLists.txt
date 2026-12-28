@@ -13,6 +13,18 @@ add_executable(collision_tests
 target_include_directories(collision_tests PRIVATE ${CMAKE_SOURCE_DIR}/src reference)
 add_test(NAME collision COMMAND collision_tests)
 
+# The sprite list's run-time end (SpriteBody::list_end: UnlockDoor's $FFFF) at each walk of the
+# table, as a table: which walks stop at it and which run on, where the end test sits against each
+# walk's other steps, and the list's helpers (ListEnd, CloseListAfterSpawn, the hide's reopening).
+# Needs no ROM or archive.
+add_executable(sprite_list_end_sites_test collision/ListEndSites.cpp)
+target_include_directories(sprite_list_end_sites_test PRIVATE collision reference)
+target_link_libraries(sprite_list_end_sites_test PRIVATE dds520_core)
+add_test(NAME sprite_list_end_sites COMMAND sprite_list_end_sites_test)
+if(NOT MSVC)
+    target_compile_options(sprite_list_end_sites_test PRIVATE -Wall -Wextra)
+endif()
+
 # The reference model's own self-test
 add_executable(reference_model_test reference/model_test.cpp)
 add_test(NAME reference_model COMMAND reference_model_test)
@@ -152,6 +164,24 @@ target_link_libraries(elevator_rooms_test PRIVATE dds520_core)
 add_executable(scratch_flag_rooms_test ScratchFlagRooms.cpp)
 target_include_directories(scratch_flag_rooms_test PRIVATE collision)
 target_link_libraries(scratch_flag_rooms_test PRIVATE dds520_core)
+
+# The sprite list ended at run time (RoomSession::EndSpriteList, UnlockDoor's $FFFF) right after a
+# room loads against the list ended by the load (the door's flag set before it), in the sprite door
+# rooms and two enemy rooms: the bodies before the end, their scripts, the sprites shown, the sounds
+# and g_RNG the same each frame; the controller read's d6 the last LoadSprites'. The archives are
+# the user's, given as arguments: not run by ctest.
+add_executable(sprite_list_end_test SpriteListEnd.cpp)
+target_include_directories(sprite_list_end_test PRIVATE collision)
+target_link_libraries(sprite_list_end_test PRIVATE dds520_core)
+
+# The session's own Key doors (RoomSession's ItemWorld, through the menu's MenuWorld): Room 21's
+# and 228's sprite doors (the entry's slot n ends the list at body n + 1, its flag set), Room 1's
+# and 638's tile-swap doors (the id to the entry's trigger and flag), Room 226's floor with no entry
+# (nothing), and the ground refreshed from the swapped heightmap. The archives are the user's, given
+# as arguments: not run by ctest.
+add_executable(key_doors_test items/KeyDoors.cpp)
+target_include_directories(key_doors_test PRIVATE collision ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(key_doors_test PRIVATE dds520_core)
 
 # Every new game's start, where the intro's end leaves the player (Room148 at $2026, sub $0808,
 # facing SW), entered as CSA_0113 enters it, through main's code (MakeNewGame, MakeGameStart,
@@ -765,7 +795,8 @@ endif()
 # The dialogue textbox printer and script runner (dialogue scripts design DS4, DS5: src/dialogue/),
 # headless, on each release's archive (REL=ARCHIVE): the printer's frames, the Yes/No prompt's input
 # rules and layout, the speaker name per release, the runner's semantics on made-up scripts, and
-# every table entry of the archive run to its end or refused by the capability check. The archives
+# every table entry of the archive run to its end or refused by the capability check, and every
+# cutscene dialogue through the cutscene runner's seam (ScriptedCutsceneDialogue). The archives
 # are the user's, given as arguments: not run by ctest.
 add_executable(dialogue_test dialogue/DialogueTest.cpp)
 target_include_directories(dialogue_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -820,7 +851,7 @@ endforeach()
 # (Not equipment_test, room_view_sprites_test, room_view_refresh_test, room_view_colours_test or room_view_mask_test: they build the engine's drawing sources, which the
 # engine builds without these)
 foreach(target IN ITEMS collision_tests reference_model_test arrival_rom_test reference_behaviour_test reference_behaviour_commands_test model_trace scenario_test physics_read_test code_tables_read_test
-        archive_check elevator_rooms_test scratch_flag_rooms_test effects_tests warp_pads_test room_changes_test room_load_passes_test room_actions_test room_action_load_test unrun_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_frames_test sprite_order_rom_test behaviour_program_tests behaviour_read_test
+        archive_check elevator_rooms_test scratch_flag_rooms_test sprite_list_end_test key_doors_test effects_tests warp_pads_test room_changes_test room_load_passes_test room_actions_test room_action_load_test unrun_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_frames_test sprite_order_rom_test behaviour_program_tests behaviour_read_test
         entity_behaviours_test behaviour_commands_test carry_commands_test state_commands_test tile_swaps_test view_mask_files_test view_masks_model view_masks_model_test view_masks_check state_tests state_menu_test state_session_test state_data_test ll_state_read_test
         combat_state_test player_actions_test player_damage_test faint_test status_test ai_oracle_test enemy_ai_engine_test)
     if(NOT MSVC)
@@ -853,8 +884,10 @@ endif()
 
 # The cutscene runner against each ROM's own handlers (cutscenes/CutsceneOracle.cpp, the cutscene
 # design §8.4): every cutscene action on random RAM, both answers, the same stubs on both sides;
-# frames, the trace of the stubbed calls, the abandon and RAM agree. Data: archives and ROMs
-# (cutscene_oracle_test [--quick] ARCHIVE --rom ROM ...), run by the data checks.
+# frames, the trace of the stubbed calls, the abandon and RAM agree. With --composed, the dialogue
+# isn't stubbed: the game's PlayCutsceneScript inside the CSA against the engine's
+# ScriptedCutsceneDialogue over the same RAM, three answer patterns. Data: archives and ROMs
+# (cutscene_oracle_test [--quick] [--composed] ARCHIVE --rom ROM ...), run by the data checks.
 add_executable(cutscene_oracle_test cutscenes/CutsceneOracle.cpp)
 target_include_directories(cutscene_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(cutscene_oracle_test PRIVATE dds520_core)

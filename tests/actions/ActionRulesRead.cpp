@@ -182,6 +182,11 @@ namespace
         {"shop", "lifestock", {0x3E}},              // ITM_LIFESTOCK
         {"shop", "price_shift", {4}},
         {"shop", "item_mask", {0x3F}},
+        // UpdatePlayerSprite (playeranim.asm): cmpi.b #SpriteB_Nigel,Player_SpriteGraphic-Player_X(a0)
+        // (the player's own graphic, whose frames UpdatePlayerSpriteFrame runs); UpdateSpriteFrame
+        // (spriteanimation.asm): andi.b #7,d1 (the hit effect bits that stop the hurt flicker)
+        {"sprite", "own_graphic", {0}},
+        {"sprite", "hurt_flicker_mask", {7}},
     };
 
     std::string Name(const std::string& release, const std::string& what)
@@ -310,6 +315,7 @@ namespace
         changed = Replace(changed, "  consumed_head: 0x10", "  consumed_head: 0x12");
         changed = Replace(changed, "  hide_at: 0x1e", "  hide_at: 0x20");
         changed = Replace(changed, "  intro_sleep: 0x77", "  intro_sleep: 0x78");
+        changed = Replace(changed, "  own_graphic: 0x0", "  own_graphic: 0x1");
         return changed;
     }
 
@@ -349,6 +355,11 @@ namespace
                        "sword_pose.away");
             CheckApply(data, Replace(base, "primes: [0x1, 0x4, 0x3]", "primes: [0x1, 0x4]"), false, who + "two primed swords",
                        "sword.primes");
+            CheckApply(data, Replace(base, "  hurt_flicker_mask: 0x7", "  hurt_flicker_mask: 0x3"), false, who + "the sprite flicker mask changed",
+                       "sprite.hurt_flicker_mask");
+            CheckApply(data, Replace(base, "  own_graphic: 0x0", "  own_graphic: 0x100"), false, who + "an own graphic past its byte",
+                       "sprite.own_graphic");
+            CheckApply(data, Replace(base, "  own_graphic: 0x0\n", ""), false, who + "no own graphic", "own_graphic");
             CheckApply(data, "", false, who + "no rules");
             CHECK_MSG(!data.SetPlayerActionRules(std::nullopt), who + "nullopt is refused while the code has rules");
         }
@@ -363,6 +374,12 @@ namespace
         CHECK_MSG(jingle && *jingle == std::vector<int64_t>{6}, who + "the changed jingle is in the ROM");
         const auto* reach = reread.GetPlayerActionRules() ? reread.GetPlayerActionRules()->Find("sword", "wall_reach") : nullptr;
         CHECK_MSG(reach && *reach == std::vector<int64_t>{0x0C}, who + "the changed wall reach is in the ROM");
+        // UpdatePlayerSprite's cmpi.b #1,$B(a0), the rest of it as it was
+        const uint32_t sprite = copy.get_section(A::PLAYER_SPRITE_CODE).begin;
+        CHECK_MSG(copy.read<uint16_t>(sprite + 6) == 0x0C28 && copy.read<uint16_t>(sprite + 8) == 0x0001 &&
+                      copy.read<uint16_t>(sprite + 10) == 0x000B &&
+                      copy.read_array<uint8_t>(sprite + 12, 10) == rom.read_array<uint8_t>(sprite + 12, 10),
+                  who + "the own graphic is written into UpdatePlayerSprite's cmpi.b");
     }
 
     class DisassemblyCopy
@@ -409,7 +426,7 @@ namespace
                                             "code/text/textbox.asm", "code/gamelogic/playerstats.asm", "code/gamelogic/playeranim.asm",
                                             "code/gamelogic/playerjump.asm", "code/sprites/spritebehaviours.asm",
                                             "code/scripthandling/shops/shopactions.asm", "code/scripthandling/shops/shoppricing.asm",
-                                            "code/inventory/inventorymenu.asm"};
+                                            "code/inventory/inventorymenu.asm", "code/sprites/spriteanimation.asm"};
 
     std::map<std::string, std::string> Snapshot(const std::filesystem::path& root)
     {
@@ -459,7 +476,7 @@ namespace
         // offset's addq, the wall reach's six subi/addi, the cost's move.w, the base rate's move.w,
         // the towards animation's two move.w: 11 more; the lift's addi.w, the drop sound's dc.w,
         // ThrowSpeedTable's first dc.b line, EB_Item's subi.w, EB_SpecialAnimation's cmpi.b and
-        // GainItem's ScriptSleep word: 6 more
+        // GainItem's ScriptSleep word: 6 more; UpdatePlayerSprite's cmpi.b: 1 more
         const auto after = Snapshot(copy.root);
         std::size_t lines_changed = 0;
         std::string where;
@@ -476,7 +493,7 @@ namespace
                 }
             }
         }
-        CHECK_MSG(lines_changed == 25, Name(release, "asm: only the changed operands' lines differ (" + std::to_string(lines_changed) + ")" + where));
+        CHECK_MSG(lines_changed == 26, Name(release, "asm: only the changed operands' lines differ (" + std::to_string(lines_changed) + ")" + where));
     }
 
     // The release an archive was extracted from, by its manifest's region
@@ -526,6 +543,8 @@ namespace
             const bool shop = rules.shop.door_events && rules.shop.steal_pose == 0xC0 && rules.shop.stairs_farewell_room == 0x295 &&
                               rules.shop.lifestock == 0x3E && rules.shop.price_shift == 4 && rules.shop.item_mask == 0x3F;
             CHECK_MSG(shop, Name(release, "the archive's shop values"));
+            CHECK_MSG(rules.sprite.own_graphic == 0 && rules.sprite.hurt_flicker_mask == 7,
+                      Name(release, "the archive's player graphic and hurt flicker mask"));
             const bool loot = rules.thrown.hit_knockback == 0x0A && rules.thrown.hit_sound == 0x67 &&
                               (german ? rules.loot.found_article == 2 && !rules.loot.found : rules.loot.found == 0x13 && !rules.loot.found_article);
             CHECK_MSG(loot, Name(release, "the archive's thrown hit and loot string values"));
@@ -553,6 +572,8 @@ namespace
         }
         const auto changed = open(Replace(yaml, "  inset: 0x3", "  inset: 0x2"));
         CHECK_MSG(changed->GetActionRulesError().empty() && changed->GetActionRules().probe.inset == 2, "a changed inset is read");
+        const auto graphic = open(Replace(yaml, "  own_graphic: 0x0", "  own_graphic: 0x1"));
+        CHECK_MSG(graphic->GetActionRulesError().empty() && graphic->GetActionRules().sprite.own_graphic == 1, "a changed own graphic is read");
         const auto refused = [&](const std::string& text, const std::string& what, const std::string& names) {
             const auto broken = open(text);
             const std::string error = broken->GetActionRulesError();
@@ -562,6 +583,9 @@ namespace
         refused(Replace(yaml, "  inset: 0x3\n", ""), "a missing key", "inset");
         refused(Replace(yaml, "  inset: 0x3", "  inset: 0x3\n  outset: 0x2"), "an unknown key", "outset");
         refused(Replace(yaml, "  jingle: 0x5", "  jingle: 0x10000"), "a jingle past its word", "jingle");
+        refused(Replace(yaml, "  own_graphic: 0x0", "  own_graphic: 0x100"), "an own graphic past its byte", "own_graphic");
+        refused(Replace(yaml, "  own_graphic: 0x0\n", ""), "no own graphic", "own_graphic");
+        refused(Replace(yaml, "  hurt_flicker_mask: 0x7", ""), "no hurt flicker mask", "hurt_flicker_mask");
         refused(Replace(yaml, "  wall_reach: 0x10", "  wall_reach: 0x10000"), "a wall reach past its word", "wall_reach");
         refused(Replace(yaml, "  towards: 0xf\n", ""), "no towards animation", "towards");
         refused(german ? Replace(yaml, "  found_article: 0x0  # read-only\n", "") : Replace(yaml, "  found: 0x11\n", ""), "neither found string",

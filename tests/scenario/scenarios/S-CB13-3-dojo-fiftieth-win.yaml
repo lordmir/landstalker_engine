@@ -5,6 +5,14 @@
 # ($02F) and FAHL_DUEL_AFTERMATH ($066) cleared, health back from TempHealth ($2000), NOHEAL cleared,
 # Sprite1's and Sprite2's BehavParam cleared (their scripts stopped: CSA_0077 never runs), and the
 # four pops (abandoned, frame 276). The same in every release.
+# Re-baselined with the real cutscene dialogue (it was the stub's, answered Yes): the talk's
+# Dialogue037 (the fight, the fee of 20 from the player's 100 golds, the rules) answered by the A
+# pressed every other frame, to its end each release's own (frame 714 in the US release), so the
+# wins byte's stand-in is set 2 frames after CSA_0031 (as on 130 above). The random numbers have gone
+# on through the dialogue's frames, so Orc1's death is each run's; CSA_0032 30 frames after it as
+# above. Fahl's last dialogue is now the game's: $03D's script sets flag $0E4 (the frame after) and
+# gives the Pawn Ticket (item $29, GiveItem), held to the button, then the end as above (343 frames
+# after CSA_0032 in the US release).
 id: S-CB13-3-dojo-fiftieth-win
 name: The fiftieth win ends Fahl's duels
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -14,34 +22,176 @@ model: false
 player: {x: 320, y: 336, z: 16, facing: NW}
 max_health: 0x2000
 health: 0x2000
-cutscene_answer: yes
-frames: 290
+gold: 100
+frames: 1500
 flag_events:
-  - {frame: 130, set: [0x1D0, 0x1D4, 0x1D5], clear: []}
+  - {release: US, frame: 840, set: [0x1D0, 0x1D4, 0x1D5], clear: []}
+  - {release: EUR, frame: 840, set: [0x1D0, 0x1D4, 0x1D5], clear: []}
+  - {release: DE, frame: 1024, set: [0x1D0, 0x1D4, 0x1D5], clear: []}
+  - {release: FR, frame: 904, set: [0x1D0, 0x1D4, 0x1D5], clear: []}
+  - {release: JP, frame: 618, set: [0x1D0, 0x1D4, 0x1D5], clear: []}
+  - {release: BETA, frame: 728, set: [0x1D0, 0x1D4, 0x1D5], clear: []}
 input:
   - {frames: 1, buttons: []}
   - {frames: 1, buttons: [a]}
-  - {frames: 288, buttons: [a], every: 2}
-watch: {cutscene: true, faint: true, flags: [0x2F, 0x66]}
+  - {frames: 1498, buttons: [a], every: 2}
+watch: {cutscene: true, faint: true, flags: [0x2F, 0x66], action: true, items: [0x29]}
 expect:
-  - {field: frames, equals: 290}
-  - {field: cutscene.started, from: 128, values: [49]}
-  - {field: flags, from: 244, values: ["+8"]}
-  - {field: health, from: 4, to: 275, equals: 0xFF}
-  - {field: cutscene.started, from: 274, values: [50, -1, -1]}
-  - {field: cutscene, from: 274, values: [50, 50, -1]}
-  - {field: flags, from: 274, values: ["-464 +465", "", "-47"]}
-  - {field: action_sound, from: 274, values: [0x67, -1, -1]}
-  - {field: cutscene.ended, from: 276, values: [50]}
-  - {field: cutscene.abandoned, from: 276, values: [1]}
-  - {field: health, from: 276, to: 289, equals: 0x2000}
-  - {field: status, from: 276, to: 289, equals: 0}
-  - {field: flag.0x2F, from: 276, to: 289, equals: 0}
-  - {field: flag.0x66, from: 0, to: 289, equals: 0}
-  - {field: slot1.interact, from: 274, to: 289, equals: 0}
-  - {field: slot1.cmd, from: 274, to: 289, equals: 0}
-  - {field: slot1.param, from: 274, to: 289, equals: 0}
-  - {field: slot2.cmd, from: 273, values: [78, 78, 78, 0]}
-  - {field: slot2.param, from: 276, to: 289, equals: 0}
-  - {field: slot1.script, from: 274, to: 289, equals: 6}
-  - {field: slot2.script, from: 274, to: 289, equals: 332}
+  - {field: frames, equals: 1500}
+  - {field: flag.0x66, from: 0, to: 1499, equals: 0}
+  - {release: US, field: gold, from: 0, to: 167, equals: 100}
+  - {release: US, field: gold, from: 168, to: 1499, equals: 80}
+  - {release: US, field: cutscene.started, from: 838, values: [49]}
+  - {release: US, field: flags, from: 895, values: ["+8"]}
+  - {release: US, field: health, from: 714, to: 1267, equals: 0xFF}
+  - {release: US, field: cutscene.started, from: 925, values: [50, -1, -1]}
+  - {release: US, field: cutscene, from: 925, to: 1267, equals: 50}
+  - {release: US, field: cutscene, from: 1268, values: [-1]}
+  - {release: US, field: flags, from: 925, values: ["-464 +465", "+228", ""]}
+  - {release: US, field: flags, from: 1268, values: ["-47"]}
+  - {release: US, field: action_sound, from: 925, values: [0x67, -1, -1]}
+  - {release: US, field: item.41, from: 0, to: 1097, equals: -1}
+  - {release: US, field: item.41, from: 1098, to: 1499, equals: 1}
+  - {release: US, field: cutscene.ended, from: 1268, values: [50]}
+  - {release: US, field: cutscene.abandoned, from: 1268, values: [1]}
+  - {release: US, field: health, from: 1268, to: 1499, equals: 0x2000}
+  - {release: US, field: status, from: 1268, to: 1499, equals: 0}
+  - {release: US, field: flag.0x2F, from: 1268, to: 1499, equals: 0}
+  - {release: US, field: slot1.interact, from: 925, to: 1499, equals: 0}
+  - {release: US, field: slot1.cmd, from: 925, to: 1499, equals: 0}
+  - {release: US, field: slot1.param, from: 925, to: 1499, equals: 0}
+  - {release: US, field: slot2.cmd, from: 924, to: 1267, equals: 78}
+  - {release: US, field: slot2.cmd, from: 1268, to: 1499, equals: 0}
+  - {release: US, field: slot2.param, from: 1268, to: 1499, equals: 0}
+  - {release: US, field: slot1.script, from: 925, to: 1499, equals: 6}
+  - {release: US, field: slot2.script, from: 925, to: 1499, equals: 332}
+  - {release: EUR, field: gold, from: 0, to: 167, equals: 100}
+  - {release: EUR, field: gold, from: 168, to: 1499, equals: 80}
+  - {release: EUR, field: cutscene.started, from: 838, values: [49]}
+  - {release: EUR, field: flags, from: 895, values: ["+8"]}
+  - {release: EUR, field: health, from: 714, to: 1267, equals: 0xFF}
+  - {release: EUR, field: cutscene.started, from: 925, values: [50, -1, -1]}
+  - {release: EUR, field: cutscene, from: 925, to: 1267, equals: 50}
+  - {release: EUR, field: cutscene, from: 1268, values: [-1]}
+  - {release: EUR, field: flags, from: 925, values: ["-464 +465", "+228", ""]}
+  - {release: EUR, field: flags, from: 1268, values: ["-47"]}
+  - {release: EUR, field: action_sound, from: 925, values: [0x67, -1, -1]}
+  - {release: EUR, field: item.41, from: 0, to: 1097, equals: -1}
+  - {release: EUR, field: item.41, from: 1098, to: 1499, equals: 1}
+  - {release: EUR, field: cutscene.ended, from: 1268, values: [50]}
+  - {release: EUR, field: cutscene.abandoned, from: 1268, values: [1]}
+  - {release: EUR, field: health, from: 1268, to: 1499, equals: 0x2000}
+  - {release: EUR, field: status, from: 1268, to: 1499, equals: 0}
+  - {release: EUR, field: flag.0x2F, from: 1268, to: 1499, equals: 0}
+  - {release: EUR, field: slot1.interact, from: 925, to: 1499, equals: 0}
+  - {release: EUR, field: slot1.cmd, from: 925, to: 1499, equals: 0}
+  - {release: EUR, field: slot1.param, from: 925, to: 1499, equals: 0}
+  - {release: EUR, field: slot2.cmd, from: 924, to: 1267, equals: 78}
+  - {release: EUR, field: slot2.cmd, from: 1268, to: 1499, equals: 0}
+  - {release: EUR, field: slot2.param, from: 1268, to: 1499, equals: 0}
+  - {release: EUR, field: slot1.script, from: 925, to: 1499, equals: 6}
+  - {release: EUR, field: slot2.script, from: 925, to: 1499, equals: 332}
+  - {release: DE, field: gold, from: 0, to: 203, equals: 100}
+  - {release: DE, field: gold, from: 204, to: 1499, equals: 80}
+  - {release: DE, field: cutscene.started, from: 1022, values: [49]}
+  - {release: DE, field: flags, from: 1078, values: ["+8"]}
+  - {release: DE, field: health, from: 898, to: 1477, equals: 0xFF}
+  - {release: DE, field: cutscene.started, from: 1108, values: [50, -1, -1]}
+  - {release: DE, field: cutscene, from: 1108, to: 1477, equals: 50}
+  - {release: DE, field: cutscene, from: 1478, values: [-1]}
+  - {release: DE, field: flags, from: 1108, values: ["-464 +465", "+228", ""]}
+  - {release: DE, field: flags, from: 1478, values: ["-47"]}
+  - {release: DE, field: action_sound, from: 1108, values: [0x67, -1, -1]}
+  - {release: DE, field: item.41, from: 0, to: 1283, equals: -1}
+  - {release: DE, field: item.41, from: 1284, to: 1499, equals: 1}
+  - {release: DE, field: cutscene.ended, from: 1478, values: [50]}
+  - {release: DE, field: cutscene.abandoned, from: 1478, values: [1]}
+  - {release: DE, field: health, from: 1478, to: 1499, equals: 0x2000}
+  - {release: DE, field: status, from: 1478, to: 1499, equals: 0}
+  - {release: DE, field: flag.0x2F, from: 1478, to: 1499, equals: 0}
+  - {release: DE, field: slot1.interact, from: 1108, to: 1499, equals: 0}
+  - {release: DE, field: slot1.cmd, from: 1108, to: 1499, equals: 0}
+  - {release: DE, field: slot1.param, from: 1108, to: 1499, equals: 0}
+  - {release: DE, field: slot2.cmd, from: 1107, to: 1477, equals: 78}
+  - {release: DE, field: slot2.cmd, from: 1478, to: 1499, equals: 0}
+  - {release: DE, field: slot2.param, from: 1478, to: 1499, equals: 0}
+  - {release: DE, field: slot1.script, from: 1108, to: 1499, equals: 6}
+  - {release: DE, field: slot2.script, from: 1108, to: 1499, equals: 332}
+  - {release: FR, field: gold, from: 0, to: 173, equals: 100}
+  - {release: FR, field: gold, from: 174, to: 1499, equals: 80}
+  - {release: FR, field: cutscene.started, from: 902, values: [49]}
+  - {release: FR, field: flags, from: 1018, values: ["+8"]}
+  - {release: FR, field: health, from: 778, to: 1423, equals: 0xFF}
+  - {release: FR, field: cutscene.started, from: 1048, values: [50, -1, -1]}
+  - {release: FR, field: cutscene, from: 1048, to: 1423, equals: 50}
+  - {release: FR, field: cutscene, from: 1424, values: [-1]}
+  - {release: FR, field: flags, from: 1048, values: ["-464 +465", "+228", ""]}
+  - {release: FR, field: flags, from: 1424, values: ["-47"]}
+  - {release: FR, field: action_sound, from: 1048, values: [0x67, -1, -1]}
+  - {release: FR, field: item.41, from: 0, to: 1243, equals: -1}
+  - {release: FR, field: item.41, from: 1244, to: 1499, equals: 1}
+  - {release: FR, field: cutscene.ended, from: 1424, values: [50]}
+  - {release: FR, field: cutscene.abandoned, from: 1424, values: [1]}
+  - {release: FR, field: health, from: 1424, to: 1499, equals: 0x2000}
+  - {release: FR, field: status, from: 1424, to: 1499, equals: 0}
+  - {release: FR, field: flag.0x2F, from: 1424, to: 1499, equals: 0}
+  - {release: FR, field: slot1.interact, from: 1048, to: 1499, equals: 0}
+  - {release: FR, field: slot1.cmd, from: 1048, to: 1499, equals: 0}
+  - {release: FR, field: slot1.param, from: 1048, to: 1499, equals: 0}
+  - {release: FR, field: slot2.cmd, from: 1047, to: 1423, equals: 78}
+  - {release: FR, field: slot2.cmd, from: 1424, to: 1499, equals: 0}
+  - {release: FR, field: slot2.param, from: 1424, to: 1499, equals: 0}
+  - {release: FR, field: slot1.script, from: 1048, to: 1499, equals: 6}
+  - {release: FR, field: slot2.script, from: 1048, to: 1499, equals: 332}
+  - {release: JP, field: gold, from: 0, to: 163, equals: 100}
+  - {release: JP, field: gold, from: 164, to: 1499, equals: 80}
+  - {release: JP, field: cutscene.started, from: 616, values: [49]}
+  - {release: JP, field: flags, from: 792, values: ["+8"]}
+  - {release: JP, field: health, from: 492, to: 1089, equals: 0xFF}
+  - {release: JP, field: cutscene.started, from: 822, values: [50, -1, -1]}
+  - {release: JP, field: cutscene, from: 822, to: 1089, equals: 50}
+  - {release: JP, field: cutscene, from: 1090, values: [-1]}
+  - {release: JP, field: flags, from: 822, values: ["-464 +465", "+228", ""]}
+  - {release: JP, field: flags, from: 1090, values: ["-47"]}
+  - {release: JP, field: action_sound, from: 822, values: [0x67, -1, -1]}
+  - {release: JP, field: item.41, from: 0, to: 937, equals: -1}
+  - {release: JP, field: item.41, from: 938, to: 1499, equals: 1}
+  - {release: JP, field: cutscene.ended, from: 1090, values: [50]}
+  - {release: JP, field: cutscene.abandoned, from: 1090, values: [1]}
+  - {release: JP, field: health, from: 1090, to: 1499, equals: 0x2000}
+  - {release: JP, field: status, from: 1090, to: 1499, equals: 0}
+  - {release: JP, field: flag.0x2F, from: 1090, to: 1499, equals: 0}
+  - {release: JP, field: slot1.interact, from: 822, to: 1499, equals: 0}
+  - {release: JP, field: slot1.cmd, from: 822, to: 1499, equals: 0}
+  - {release: JP, field: slot1.param, from: 822, to: 1499, equals: 0}
+  - {release: JP, field: slot2.cmd, from: 821, to: 1089, equals: 78}
+  - {release: JP, field: slot2.cmd, from: 1090, to: 1499, equals: 0}
+  - {release: JP, field: slot2.param, from: 1090, to: 1499, equals: 0}
+  - {release: JP, field: slot1.script, from: 822, to: 1499, equals: 6}
+  - {release: JP, field: slot2.script, from: 822, to: 1499, equals: 332}
+  - {release: BETA, field: gold, from: 0, to: 167, equals: 100}
+  - {release: BETA, field: gold, from: 168, to: 1499, equals: 80}
+  - {release: BETA, field: cutscene.started, from: 726, values: [49]}
+  - {release: BETA, field: flags, from: 950, values: ["+8"]}
+  - {release: BETA, field: health, from: 602, to: 1321, equals: 0xFF}
+  - {release: BETA, field: cutscene.started, from: 980, values: [50, -1, -1]}
+  - {release: BETA, field: cutscene, from: 980, to: 1321, equals: 50}
+  - {release: BETA, field: cutscene, from: 1322, values: [-1]}
+  - {release: BETA, field: flags, from: 980, values: ["-464 +465", "+228", ""]}
+  - {release: BETA, field: flags, from: 1322, values: ["-47"]}
+  - {release: BETA, field: action_sound, from: 980, values: [0x67, -1, -1]}
+  - {release: BETA, field: item.41, from: 0, to: 1151, equals: -1}
+  - {release: BETA, field: item.41, from: 1152, to: 1499, equals: 1}
+  - {release: BETA, field: cutscene.ended, from: 1322, values: [50]}
+  - {release: BETA, field: cutscene.abandoned, from: 1322, values: [1]}
+  - {release: BETA, field: health, from: 1322, to: 1499, equals: 0x2000}
+  - {release: BETA, field: status, from: 1322, to: 1499, equals: 0}
+  - {release: BETA, field: flag.0x2F, from: 1322, to: 1499, equals: 0}
+  - {release: BETA, field: slot1.interact, from: 980, to: 1499, equals: 0}
+  - {release: BETA, field: slot1.cmd, from: 980, to: 1499, equals: 0}
+  - {release: BETA, field: slot1.param, from: 980, to: 1499, equals: 0}
+  - {release: BETA, field: slot2.cmd, from: 979, to: 1321, equals: 78}
+  - {release: BETA, field: slot2.cmd, from: 1322, to: 1499, equals: 0}
+  - {release: BETA, field: slot2.param, from: 1322, to: 1499, equals: 0}
+  - {release: BETA, field: slot1.script, from: 980, to: 1499, equals: 6}
+  - {release: BETA, field: slot2.script, from: 980, to: 1499, equals: 332}

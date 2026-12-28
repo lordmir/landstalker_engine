@@ -50,7 +50,7 @@ namespace
     constexpr uint8_t FLOOR_LADDER_NE = 0x0C;        // ...or north-east
     constexpr uint8_t FLOOR_EXIT_NE = 0x0D;
     constexpr uint8_t FLOOR_ELEVATOR = 0x0F;         // Where a platform can carry them to the room above
-    constexpr uint8_t FLOOR_LOCKED_DOOR_SE = 0x26;   // As FLOOR_DOOR_SE, but a door (not done yet) may block it
+    constexpr uint8_t FLOOR_LOCKED_DOOR_SE = 0x26;   // As FLOOR_DOOR_SE (a Locked Door sprite in its way)
     constexpr uint8_t FLOOR_LOCKED_DOOR_SW = 0x27;
     // And two that move or heal the player
     constexpr uint8_t FLOOR_NOLE_STAIRCASE = 0x28;   // The spiral staircase in King Nole's palace

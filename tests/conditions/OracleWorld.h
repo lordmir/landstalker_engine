@@ -49,6 +49,8 @@ namespace oracle_world
             }
             return count;
         }
+        // (EntityCount already stops at the first negative X word: the RAM has no bodies kept after it)
+        int ListLength() const override { return EntityCount(); }
 
         int64_t Read(int body, world::Field f) const override
         {

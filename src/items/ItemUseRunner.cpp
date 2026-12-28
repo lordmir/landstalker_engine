@@ -195,6 +195,9 @@ Capabilities EngineCapabilities()
     have.set(static_cast<std::size_t>(Capability::CHURCH_CURE));
     // (CB11) The Statue of Gaia's quake: queued, HandleAttack runs it (_GaiaStatueQuake)
     have.set(static_cast<std::size_t>(Capability::GAIA_QUAKE));
+    // The Key's doors: the locked_door test, both unlock_door forms and the ground's refresh (the
+    // world's: ItemWorld)
+    have.set(static_cast<std::size_t>(Capability::DOOR_UNLOCK));
     return have;
 }
 
@@ -409,9 +412,11 @@ bool ItemPass::Holds(const IU::Test& test, GameState& state, ItemWorld& world)
         return true;
     }
     case TestKind::LOCKED_DOOR:
+        // j_CheckUnlockDoor's carry (ItemUseKey, itemuse2.asm:279)
+        return world.LockedDoorUnlockable();
     case TestKind::LANTERN_UNLIT:
-        // Never started without their capability (FindMissing)
-        Log("Item " + std::to_string(item) + ": " + (test.kind == TestKind::LOCKED_DOOR ? "locked_door" : "lantern") + " isn't built");
+        // Never started without its capability (FindMissing)
+        Log("Item " + std::to_string(item) + ": lantern isn't built");
         return false;
     }
     return false;
@@ -527,6 +532,11 @@ bool ItemPass::Step(const IU::Step& step, GameState& state, ItemWorld& world, Ga
             case Target::GOLDEN_STATUE_TIMER:
                 state.transient.combat.golden_statue_timer = static_cast<uint16_t>(Evaluate(a.value, state, world, random));
                 break;
+            case Target::PLAYER_GROUND_HEIGHT:
+                // move.w (Player_HeightmapOffset),(Player_GroundHeight) (PostUseKey's, after the
+                // tile swap: itempostuse.asm:112-115)
+                world.RefreshPlayerGround();
+                break;
             default:
                 Log("Item " + std::to_string(item) + ": set " + std::to_string(static_cast<int>(a.target)) + " isn't built");
                 break;
@@ -571,8 +581,21 @@ bool ItemPass::Step(const IU::Step& step, GameState& state, ItemWorld& world, Ga
         // (CB11) bset #0,(g_GaiaAttackQueued).l: the next HandleAttack's quake
         state.transient.combat.gaia_attack_queued = static_cast<uint8_t>(state.transient.combat.gaia_attack_queued | 1);
         return true;
-    case Kind::LIGHT_ROOM:
     case Kind::UNLOCK_DOOR:
+        if (step.value == 0)
+        {
+            // j_UnlockDoor (PostUseKey's _pukScripted)
+            world.UnlockDoorSprite();
+        }
+        else
+        {
+            // UnlockDoorTileSwap with d2 = the ground type less the step's base (subi.b #$1A,d2),
+            // as the scan's byte id (lsl.b #3, addq.b #8)
+            world.UnlockDoorTileSwap(GameRules::LockedDoorSwapId(static_cast<uint8_t>(world.GetPlayer(IU::PlayerField::GROUND_TYPE)),
+                                                                 static_cast<uint8_t>(step.value)));
+        }
+        return true;
+    case Kind::LIGHT_ROOM:
     case Kind::FADE_OUT:
     case Kind::LOAD_ROOM:
     case Kind::RESTART_BGM:

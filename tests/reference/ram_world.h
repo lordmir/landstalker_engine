@@ -38,6 +38,19 @@ namespace reference
 
         uint32_t Available() const override { return available; }
         int EntityCount() const override { return count; }
+        // The slots before the first whose X byte is negative (a run-time end: UnlockDoor's $FFFF,
+        // Ram::Terminate), at most count
+        int ListLength() const override
+        {
+            for (int k = 0; k < count; ++k)
+            {
+                if (sprites[Address(k)] & 0x80)
+                {
+                    return k;
+                }
+            }
+            return count;
+        }
 
         int64_t Read(int body, world::Field field) const override
         {

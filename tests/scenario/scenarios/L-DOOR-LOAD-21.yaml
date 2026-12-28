@@ -4,6 +4,8 @@
 # the list there: entities 0-10 stay, the door is gone. The player stands on the Key's cell (30,39),
 # floor $27, SubY 4 (outside the door's walk-out zone). Both sides (the model's tables_end is the
 # engine's; check_flags_oracle_test checks the pass against each ROM's own CheckFlags).
+# Without FIX_SPRITE_HIDE (JP, BETA) the door's slot stays, its X:Y $FFFF: the list ends there all
+# the same (slot12.end), and nothing comes after it.
 id: L-DOOR-LOAD-21
 name: "Room 21 entered with its door's flag set: the list ends at the door (slot 11)"
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -14,4 +16,11 @@ frames: 4
 input:
   - {frames: 4, buttons: []}
 expect:
-  - {field: slots, from: 0, to: 3, equals: 11}
+  - {release: US, field: slots, from: 0, to: 3, equals: 11}
+  - {release: EUR, field: slots, from: 0, to: 3, equals: 11}
+  - {release: DE, field: slots, from: 0, to: 3, equals: 11}
+  - {release: FR, field: slots, from: 0, to: 3, equals: 11}
+  - {release: JP, field: slots, from: 0, to: 3, equals: 12}
+  - {release: JP, field: slot12.end, from: 0, to: 3, equals: 1}
+  - {release: BETA, field: slots, from: 0, to: 3, equals: 12}
+  - {release: BETA, field: slot12.end, from: 0, to: 3, equals: 1}

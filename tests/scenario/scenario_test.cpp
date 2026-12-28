@@ -46,6 +46,7 @@
 #include "dialogue/TextPrinter.h"
 #include "conditions/ConditionEval.h"
 #include "items/ItemUseRunner.h"
+#include "items/MenuWorld.h"
 #include "conditions/RamWorld.h"
 #include "conditions/m68k/ConditionOracle.h"
 #include "combat/AiRom.h"
@@ -988,6 +989,7 @@ namespace
             slot.combat = body.combat_flags;
             slot.ai_state = body.ai_state;
             slot.ai_counter = body.ai_counter;
+            slot.end = body.list_end ? 1 : 0;
             t.slots.push_back(slot);
         }
         t.controls = hooks::Controls(session);
@@ -1067,6 +1069,11 @@ namespace
         uint16_t loaded_playback = 0; // g_ControllerPlayback as the load left it
         // The sprite (1-based) the flag tables' multiple hides ended the list at, if they did
         std::optional<int> tables_end;
+        // The later sprites (1-based) the other flag pass ended the list at too (its $FFFF), and
+        // whether _checkAndHide clears every later slot (spawn_rules.yaml's
+        // flag_hides_clear_later_slots: FIX_SPRITE_HIDE) or keeps them behind the end
+        std::vector<int> later_ends;
+        bool hide_clears_later = true;
         // The room's permanent switches (flags.permanent_switches: a flag and the sprite, 1-based),
         // which the model's CheckPermanentSwitchFlags tests against its own flags
         std::vector<std::pair<uint16_t, int>> permanent_switches;
@@ -1186,12 +1193,11 @@ namespace
         // Friday's animation at each frame's end, by the archive's rules
         session.SetFridayRules(&assets->GetFridayRules());
         // The cutscene actions the entities' scripts start (cutscenes/), as main runs them (unless
-        // the scenario says none): the dialogue the placeholder's, a frame a box, its Yes/No the
-        // scenario's (No by default)
+        // the scenario says none): their dialogue the archive's scripts in the script textbox below,
+        // answered by the scenario's input as the player's pad answers it
         if (s.cutscenes && assets->GetCutscenesError().empty())
         {
             session.SetCutscenes(std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet>(assets, &assets->GetCutscenes()));
-            session.SetCutsceneAnswerYes(s.cutscene_answer_yes);
         }
         // The talks', signs' and shops' scripts (dialogue/), as main runs them (unless the scenario
         // says none), printed in a headless TextPrinter of the archive's font
@@ -1356,10 +1362,17 @@ namespace
                                                   : records[k].hidden_by_items;
             if (records[k].ends_list && !ended_before)
             {
-                load.tables_end = static_cast<int>(k) + 1;
-                break;
+                if (!load.tables_end)
+                {
+                    load.tables_end = static_cast<int>(k) + 1;
+                }
+                else
+                {
+                    load.later_ends.push_back(static_cast<int>(k) + 1);
+                }
             }
         }
+        load.hide_clears_later = assets->GetEntitySpawnRules().flag_hides_clear_later_slots;
         for (const RoomEntityFlags::FlagEntity& entry : session.GetRoom()->entity_flags.permanent_switches)
         {
             load.permanent_switches.emplace_back(entry.flag, entry.entity + 1);
@@ -1397,6 +1410,13 @@ namespace
                     {
                         state->flags.Clear(static_cast<uint16_t>(flag));
                     }
+                }
+            }
+            for (const scenario::ListEndEvent& event : s.list_end_events)
+            {
+                if (event.frame == frame)
+                {
+                    session.EndSpriteList(static_cast<std::size_t>(event.slot));
                 }
             }
             for (const scenario::FridayEvent& event : s.friday_events)
@@ -1572,13 +1592,17 @@ namespace
                 items::ItemUseMenu use(item_program, static_cast<uint8_t>(s.item_use->item));
                 // (skip: B held as the extra text is answered; an item without one has nothing to skip)
                 use.Skip(s.item_use->skip && use.GetExtraText().has_value());
+                // The menu's world (InventoryMenu::TickUse's): the room's, every call forwarded (the
+                // doors' and the inflict's included), its sounds the menu's (not traced)
+                std::vector<int> menu_sounds;
+                items::MenuWorld menu_world(session.GetItemWorld(), menu_sounds);
                 for (int guard = 0;; ++guard)
                 {
                     if (guard > 10000)
                     {
                         throw std::runtime_error("item " + std::to_string(s.item_use->item) + "'s use didn't end");
                     }
-                    const auto status = use.Tick(*state, session.GetItemWorld(), session.GetRandom());
+                    const auto status = use.Tick(*state, menu_world, session.GetRandom());
                     if (status == items::ItemUseMenu::Status::DONE)
                     {
                         break;
@@ -1717,6 +1741,14 @@ namespace
                 load.tables_end = to;
             }
         }
+        for (const int end : engine.later_ends)
+        {
+            if (const int to = ToModelSlot(end, s.model_slots, model_slots); to >= 1)
+            {
+                load.later_ends.push_back(to);
+            }
+        }
+        load.hide_clears_later = engine.hide_clears_later;
         for (const auto& [flag, slot] : engine.permanent_switches)
         {
             const int to = ToModelSlot(slot, s.model_slots, model_slots);
@@ -1891,6 +1923,15 @@ namespace
                     {
                         world.state.flagRam.at(static_cast<std::size_t>(flag >> 3)) &= static_cast<uint8_t>(~(1u << (flag & 7)));
                     }
+                }
+            }
+            for (const scenario::ListEndEvent& event : s.list_end_events)
+            {
+                // UnlockDoor's move.w #$FFFF over the slot's X:Y (the engine's slot as the model's)
+                const int to = event.frame == frame ? ToModelSlot(event.slot + 1, s.model_slots, model_slots) : -1;
+                if (to >= 1 && to < world.count)
+                {
+                    world.r.Terminate(to);
                 }
             }
             // A frame for the model's host too (its Lua conditions' total, limits.dispatch), as the
@@ -2078,10 +2119,26 @@ int main(int argc, char** argv)
             ++failed;
             continue;
         }
+        const std::vector<scenario::FlagEvent> every_release_flag_events = s.flag_events;
         for (const std::string& release : s.releases)
         {
             ++runs;
             const std::string label = s.id + " " + release;
+            // (Input runs, flag events and item_use with a release) the release's own
+            if (const auto own = s.release_pads.find(release); own != s.release_pads.end())
+            {
+                s.pads = own->second;
+            }
+            s.flag_events = every_release_flag_events;
+            if (const auto own = s.release_flag_events.find(release); own != s.release_flag_events.end())
+            {
+                s.flag_events.insert(s.flag_events.end(), own->second.begin(), own->second.end());
+            }
+            if (!s.release_item_use.empty())
+            {
+                const auto own = s.release_item_use.find(release);
+                s.item_use = own != s.release_item_use.end() ? std::optional(own->second) : std::nullopt;
+            }
             std::vector<std::string> problems;
             std::size_t engine_frames = 0;
             std::string model_note = "no model run";

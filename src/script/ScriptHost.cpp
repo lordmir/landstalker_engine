@@ -1736,6 +1736,11 @@ namespace script
         impl->running_cutscene = id;
     }
 
+    void ScriptHost::SetCutsceneDialogues(std::optional<int64_t> count)
+    {
+        impl->cutscene_dialogues = count;
+    }
+
     void ScriptHost::BeginOneShot()
     {
         if (impl->one_shot++ == 0)

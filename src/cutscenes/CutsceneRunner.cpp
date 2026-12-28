@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -575,7 +576,9 @@ std::optional<Runner::Status> Runner::StepLua()
         request.id = static_cast<uint16_t>(segment.value);
         if (segment.kind == Kind::SAY)
         {
+            // (API 15) {keep = true}: the box left up for the next say or dialogue
             request.text = segment.text;
+            request.keep = segment.flag;
         }
         phase = Phase::FLUSHED;
         pending = 1;
@@ -724,6 +727,29 @@ void Runner::Need(const Value& body, std::vector<std::string>& seen, std::string
                     return;
                 }
                 Need(*b, seen, out);
+            }
+            return;
+        }
+        if (op == "dialogue")
+        {
+            // The cutscene dialogue's own capability check (the seam's): an id's entry, or for a
+            // computed one ({local}) every entry
+            const Value* id = s.IsMap() ? &s.fields[0].second : nullptr;
+            if (id && id->IsMap() && id->Find("id"))
+            {
+                id = id->Find("id");
+            }
+            std::optional<uint16_t> fixed;
+            if (id && id->IsInt())
+            {
+                fixed = static_cast<uint16_t>(id->number);
+            }
+            const std::string why = dialogue.Missing(fixed);
+            if (!why.empty())
+            {
+                char name[32];
+                std::snprintf(name, sizeof name, "$%03X", fixed ? static_cast<unsigned>(*fixed) : 0u);
+                out = "cutscene dialogue " + (fixed ? std::string(name) : std::string("{local}")) + " (" + why + ")";
             }
             return;
         }
@@ -1003,8 +1029,9 @@ Runner::Status Runner::Step(const Joypad& pad)
         {
             world.WriteVar("g_YesNoPromptResult", 1, *result.yes_no);
         }
-        if (!stack.empty() && stack.back().kind == Frame::Kind::LUA)
+        if (!stack.empty() && stack.back().kind == Frame::Kind::LUA && !request.text)
         {
+            // cutscene.dialogue's value: the latch as the entry left it (a say answers nothing)
             lua_answer = world.ReadVar("g_YesNoPromptResult", 1) != 0;
         }
         if (request.hold)

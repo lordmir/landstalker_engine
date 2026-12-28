@@ -128,6 +128,15 @@ struct EntitySpawnRules
     int life_stock_alarm_beeps = 0;
     uint8_t life_stock_alarm_sound = 0;
 
+    // As the room loads, a flag pass that ends the list (the cleared room's
+    // multiple_entity_hides and the opened sprite door's locked_doors: _checkAndHide,
+    // roomspriteflags.asm:177-195) writes $FFFF over the named slot's X:Y and, with this, every
+    // later slot's too (the FIX_SPRITE_HIDE build: the US, European, German and French releases).
+    // Without it (the Japanese release and the beta) the later slots keep their sprites behind the
+    // end, and a spawn into the end slot (FindFreeSpriteSlot; InitSpawnedSprite keeps a non-zero
+    // next slot) brings them back (RoomEntities::KeptAfterEnd)
+    bool flag_hides_clear_later_slots = true;
+
     // How GetEnemyStats (loadroomsprites.asm:468-512) decodes an enemy's stats, from
     // entities/combat.yaml's enemy_stats (not spawn_rules.yaml): health invincible_health makes it
     // invincible (CF_INVINCIBLE); its attack is (attack & attack_mask) << attack_shift

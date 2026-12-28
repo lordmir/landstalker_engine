@@ -70,7 +70,7 @@
 namespace cutscene
 {
 class Runner;
-class PlaceholderCutsceneDialogue;
+class CutsceneDialogue;
 }
 namespace Landstalker::Cutscenes
 {
@@ -129,7 +129,9 @@ public:
     // playback word the intro left, if any, held through the load (LoadRoom_0 doesn't clear it) for
     // the room's actions to read. Then StartGame (screeninit.asm): the screen black until
     // FadeFromBlack lights all 64 colours, the HUD's included, from 6 levels dark, a level every
-    // 2 frames, before the first game frame.
+    // 2 frames. CSA_0113's pops then return to GameLoop after its UpdateEntities (gameloop.asm:37,
+    // as a cutscene's load and abandon do): the next tick is the rest of that frame in this room
+    // (:38 on, its Sleep a VBlank), and the one after it the first whole game frame.
     struct GameStart
     {
         uint16_t room = 0;
@@ -337,6 +339,19 @@ public:
     // The sprites' bodies, as the game's sprite table has them (Player::GetSprites): the player's,
     // then each of the room's entities' in room order, GetEntities()' index + 1
     const SpriteList& GetBodies() const;
+    // The entities in the sprite list: those before its first end (SpriteBody::list_end: made at run
+    // time, or as the room loaded where the release keeps the slots after a flag pass's end,
+    // RoomEntities::KeptAfterEnd; any other load-time end is GetEntities()' size), which every walk
+    // that tests for the end visits.
+    // The bodies after it keep everything (GetBodies, GetEntities: they exist, and come back if a
+    // spawn reopens the list).
+    std::size_t ListLength() const;
+    // The sprite list ends at the entity (UnlockDoor's move.w #$FFFF over its X:Y, roomspriteflags.asm:
+    // 246-254; a cutscene's X write with bit 7, Cutscene234's CSA_00EA): its body's list_end (its X
+    // and Y read $FF; nothing else changes), so it and every later entity are out of the room until
+    // a spawn into its slot reopens the list. None there: nothing (the list already ended before
+    // it). Logged.
+    void EndSpriteList(std::size_t entity);
     // The room's entities' behaviour scripts, in the same order as GetEntities()
     const EntityBehaviours& GetBehaviours() const { return behaviours; }
     // The room actions (RoomEntities::Data::room_actions) as the room last loaded ran them, at
@@ -629,9 +644,12 @@ public:
     // drawn as the last LoadSprites listed them until a `redraw` lists them again; the steps after
     // its last wait run in the frame it ends in, then the entity's script goes on (its record done)
     // and the entities after it, or after an `abandon` the frame goes on at :38 (the record kept).
-    // Its dialogue is the placeholder's (cutscene::PlaceholderCutsceneDialogue: a box with the
-    // dialogue's id, every Yes/No answered No unless SetCutsceneAnswerYes; the dialogue's script not
-    // run), in the text host (SetTextHost) if there is one, else for SetCutsceneDialogueFrames each.
+    // Its dialogue is the game's (cutscene::ScriptedCutsceneDialogue: the archive's
+    // dialogue/cutscene_dialogue.yaml entry run by the talks' script world, in the script textbox,
+    // SetDialogue and SetScriptText; a cutscene with a dialogue isn't run without them): the box is
+    // the talks' one, held by the session from the cutscene's start to its end and left as the
+    // cutscene leaves it (the speaker, the items, the number, the up bit and the Yes/No latch carry
+    // over, as the game's RAM does), and its `textbox:` steps run on it.
     // A cutscene the engine can't run whole (a step, a field or a form of a step its world hasn't:
     // the capability check, before anything of it runs) isn't started: the entity's script stops on
     // the record (logged once), as for a command the engine doesn't run. A room it loads (`load_room`)
@@ -644,11 +662,6 @@ public:
     std::string DescribeCutscene() const;
     // The cutscene running (its index), if one is
     std::optional<uint16_t> GetCutsceneId() const;
-    // The placeholder's Yes/No answer (the debug key: logged, never saved), and its frames a box
-    // without a text host (at least 1)
-    void SetCutsceneAnswerYes(bool yes);
-    bool GetCutsceneAnswerYes() const;
-    void SetCutsceneDialogueFrames(int frames);
     // Why cutscene id wouldn't run now (the capability check's reason), or "" if it would
     std::string CutsceneMissing(uint16_t id) const;
     // The same for a talk's (sign's) queued cutscene action and cutscene.start's: also a step a
@@ -710,7 +723,8 @@ private:
             // tick it's over in
             SHAKE,
             // StartGame's FadeFromBlack (StartGame): all 64 colours from 6 levels dark to the room's,
-            // a level every FadeToBlack step's frames; no game code runs, Friday does
+            // a level every FadeToBlack step's frames; no game code runs, Friday does. Then the rest
+            // of the frame CSA_0113 ran in (Pause::GAME_START: :38 on, in the next tick)
             START_FADE,
         };
         Kind kind;
@@ -969,6 +983,7 @@ private:
         CUTSCENE,   // A cutscene action inside UpdateEntities (the rest of the frame: :37's entities, or :38)
         QUAKE,      // (CB11) GaiaEffect, from HandleAttack (the rest of the frame: :34)
         SHAKE,      // (CB12B) A boss's ScreenShake (the rest of the frame: :37's entities after it)
+        GAME_START, // StartGame's fade (the rest of the frame CSA_0113 ran in: :38, in the next tick)
     };
     Pause pause = Pause::NONE;
     // The room change, the menu or the statue's effect is over, but the rest of the frame that
@@ -1011,6 +1026,10 @@ private:
         bool TileSwap(uint8_t trigger) override;
         bool Inflict(uint8_t bit, std::optional<uint8_t>& sound) override;
         bool AnyHostileEnemies() const override;
+        bool LockedDoorUnlockable() const override;
+        void UnlockDoorSprite() override;
+        void UnlockDoorTileSwap(uint8_t id) override;
+        void RefreshPlayerGround() override;
 
     private:
         RoomSession* session;
@@ -1094,6 +1113,9 @@ private:
     std::vector<std::pair<std::size_t, std::optional<RoomEntities::Slot>>> spawn_undo;
     bool player_listed = false;
     bool player_drawn = false;
+    // The entities the last ListSprites projected (ProjectAllSprites' d6, to the list's end), which
+    // the next controller read adds into g_RNG (ControllerEntropy::High); none until the room's first
+    std::optional<std::size_t> projected;
     bool logged_status = false;
     friday::Frame friday_frame;
     // Her next step's CRAM writes to line 0 (LookAheadFriday): entry and colour
@@ -1103,26 +1125,27 @@ private:
     bool window = false;
     std::optional<FridayPose> friday_pose; // GetFridayPose
 
-    // The cutscenes (RoomCutscenes.cpp): the set, the runner, its world and the placeholder, and the
+    // The cutscenes (RoomCutscenes.cpp): the set, the runner, its world and its dialogue, and the
     // running one's state (Cutscene)
     class CutsceneWorld;
     struct Cutscene;
+    class CutsceneBox;
     // (Their types are RoomCutscenes.cpp's alone)
     struct CutsceneDelete
     {
         void operator()(CutsceneWorld* p) const;
         void operator()(Cutscene* p) const;
-        void operator()(cutscene::PlaceholderCutsceneDialogue* p) const;
+        void operator()(CutsceneBox* p) const;
         void operator()(cutscene::Runner* p) const;
     };
     std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet> cutscene_set;
     std::unique_ptr<CutsceneWorld, CutsceneDelete> cutscene_world;
-    std::unique_ptr<cutscene::PlaceholderCutsceneDialogue, CutsceneDelete> cutscene_dialogue;
+    // The cutscene dialogue at the runner's seam (RoomDialogue.cpp): made with the dialogue scripts'
+    // world, not the runner, so that item post-use has it too; it outlives the runner
+    std::unique_ptr<CutsceneBox, CutsceneDelete> cutscene_box;
     std::unique_ptr<cutscene::Runner, CutsceneDelete> cutscene_runner;
     std::unique_ptr<Cutscene, CutsceneDelete> cutscene;
-    bool cutscene_answer_yes = false;
-    int cutscene_dialogue_frames = 1;
-    // Made on first need (the runner holds the set, the world and the placeholder)
+    // Made on first need (the runner holds the set, the world and the dialogue)
     void MakeCutsceneRunner();
     // (API 12) The cutscene hooks (cutscene, cutscene_end) and cutscene.running; cutscene.start's
     // requests run at the ACTION point
@@ -1138,6 +1161,25 @@ private:
         void operator()(DialogueScripts* p) const;
     };
     std::unique_ptr<DialogueScripts, DialogueDelete> dialogue_scripts;
+    // (RoomDialogue.cpp) The dialogue scripts made if there are none yet (SetDialogue's, SetScriptText's)
+    DialogueScripts& EnsureDialogueScripts();
+    // The cutscene dialogue at the seam (made on first need: CutsceneBox)
+    cutscene::CutsceneDialogue& DialogueSeam();
+    // The script textbox (SetScriptText's), or none
+    dialogue::ScriptText* ScriptTextbox() const;
+    // A cutscene's hold on the script textbox, from its start to its end (the session steps the box
+    // in its frozen frames: the dialogues', and the `textbox:` steps' between them)
+    void HoldTextbox(bool hold);
+    // The cutscene dialogue under way dropped (a cutscene cut off from outside the game): its hold let
+    // go; true if one was
+    bool DropCutsceneDialogue();
+    // The cutscene dialogue under way (its id), for the overlay
+    std::optional<uint16_t> CutsceneDialogueId() const;
+    // The archive's cutscene dialogues (dialogue/cutscene_dialogue.yaml's table), if the session has them
+    std::optional<std::size_t> CutsceneDialogueCount() const;
+    // Where the cutscene dialogue's strings go: a talk-queued cutscene's into the talk's frame (its
+    // order with the talk's own), none: the tick's events
+    void RouteCutsceneTexts(ActionSequence::Frame* frame);
     // CurePaletteEffect's steps done (GetPlayerPaletteFx), while it runs
     std::optional<int> cure_palette_steps;
     // (CB11) A cutscene's sword_effect_tiles colours in line 2's 13-14 (GetPlayerPaletteFx), and
@@ -1170,8 +1212,13 @@ private:
     // goes on (it returned, or didn't run: refused, logged once), false while it holds frames: at its
     // end, the rest of the frame from :46 (FinishFromSprites)
     bool StartCollapseCutscene(uint16_t id);
-    // A room entered or left from outside the game while one runs: it's gone (its box closed)
+    // A room entered or left from outside the game while one runs: it's gone, and so is its box (the
+    // script textbox aborted: nothing of it shows or prints in the next room)
     void DropCutscene();
+    // The running cutscene's state made (the script textbox held for it), and dropped (its hold let
+    // go; cut: cut off, its dialogue under way dropped with it, logged)
+    void NewCutscene();
+    void ClearCutscene(bool cut);
     // After a step's frame: the colours of the cutscene's fades
     void CutsceneColours();
     // UpdateEntities' stop at entity stopped (Run's or Resume's): a cutscene, an action's sequence,

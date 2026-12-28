@@ -13,6 +13,7 @@ const char* KindName(TextRequest::Kind kind)
     case TextRequest::Kind::GAIN_ITEM: return "gain_item";
     case TextRequest::Kind::DEBUG: return "debug";
     case TextRequest::Kind::CUTSCENE: return "cutscene";
+    case TextRequest::Kind::PRINT_TEXT: return "print_text";
     }
     return "?";
 }

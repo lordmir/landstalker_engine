@@ -1,0 +1,251 @@
+# Cutscene234 (CSA_00EA, dialogueactions.asm:3294-3296: move.w #$FFFF,(Sprite2_X)) ends the sprite
+# list at Room 488's entity 1 (the first Raft) at run time, as the game's $FFFF does (RoomSession::
+# EndSpriteList, the cutscene world's X write with bit 7): the other rafts, the Duke Chair and the
+# four soldiers (entities 2-10) leave the room with it. The player stands on Condition103's cell
+# (PlayerX2B_2CRow17) from frame 0: the Duke Chair's Behaviour558 locks the pad (LockPlayerInput,
+# playback $FE), turns him and starts Cutscene233 on frame 16 (the Duke's dialogue $0D6, answered with
+# A every other frame from frame 20 to 449, each release's text its own length), sets ROOM_488
+# (flag 327: the rafts' Behaviour559 MoveNoClip 128) as it ends, pauses 128 and starts Cutscene234:
+# frame 508 (522 in the German release, 552 in the French, 474 in the Japanese). That frame the list
+# ends at slot 2 (entity 1): its X and Y read $FF, its centre kept (the Y write isn't the centre's);
+# the Duke Chair's script, behind the end, goes on in the same tick (ProcessNextCmdImmediately):
+# ResetPlayback (the pad free, playback 0) and its Pause 0; from then on nothing from slot 2 on is
+# drawn, moves or runs (the rafts stop short of their DespawnEntity, at MoveNoClip). Slot 1 (the
+# chest, entity 0) stays in the room. The room's multiple_entity_hides entry {327, 1} ends the list
+# at the same entity as the room next loads. The same in every release but the frames. Engine only
+# (cutscenes; model: false).
+id: L-LISTEND-CUTSCENE-488
+name: "Cutscene234's $FFFF over Sprite2_X ends Room 488's list at entity 1: the rafts, Duke Chair and soldiers leave"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 488
+model: false
+player: {x: 712, y: 376, z: 128, facing: NW}
+watch: {cutscene: true, flags: [327], draw: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}
+frames: 600
+input:
+  - {frames: 20, buttons: []}
+  - {frames: 430, buttons: [a], every: 2}
+  - {frames: 150, buttons: []}
+expect:
+  - {field: frames, equals: 600}
+  - {field: slots, from: 0, to: 599, equals: 11}
+  - {field: cutscene.started, from: 16, values: [233]}
+  - {field: player.cx, from: 0, to: 599, equals: 712}
+  - {field: player.cy, from: 0, to: 599, equals: 376}
+  - {field: sounds, from: 0, to: 599, equals: ""}
+  - {field: playback.word, from: 0, to: 473, equals: 0xFE}
+  - {field: slot3.cy, from: 0, to: 345, equals: 320}
+  - {field: draw.2, from: 0, values: [6]}
+  - {field: draw.3, from: 0, values: [7]}
+  - {field: draw.4, from: 0, values: [1]}
+  - {field: draw.5, from: 0, values: [9]}
+  - {field: draw.6, from: 0, values: [3]}
+  - {field: draw.7, from: 0, values: [4]}
+  - {field: draw.8, from: 0, values: [8]}
+  - {field: draw.9, from: 0, values: [5]}
+  - {field: draw.10, from: 0, values: [2]}
+  - {field: draw.11, from: 0, values: [0]}
+  - {field: slot1.end, from: 0, to: 599, equals: 0}
+  - {field: slot2.end, from: 0, to: 473, equals: 0}
+  - {field: slot2.end, from: 552, to: 599, equals: 1}
+  - {field: slot3.end, from: 0, to: 599, equals: 0}
+  - {field: slot4.end, from: 0, to: 599, equals: 0}
+  - {field: slot5.end, from: 0, to: 599, equals: 0}
+  - {field: slot6.end, from: 0, to: 599, equals: 0}
+  - {field: slot7.end, from: 0, to: 599, equals: 0}
+  - {field: slot8.end, from: 0, to: 599, equals: 0}
+  - {field: slot9.end, from: 0, to: 599, equals: 0}
+  - {field: slot10.end, from: 0, to: 599, equals: 0}
+  - {field: slot11.end, from: 0, to: 599, equals: 0}
+  - {release: US, field: cutscene.ended, from: 380, values: [233]}
+  - {release: US, field: flag.327, from: 0, to: 379, equals: 0}
+  - {release: US, field: flag.327, from: 380, to: 599, equals: 1}
+  - {release: US, field: cutscene, from: 17, to: 379, equals: 233}
+  - {release: US, field: cutscene, from: 380, to: 599, equals: -1}
+  - {release: US, field: cutscene.started, from: 508, values: [234]}
+  - {release: US, field: cutscene.ended, from: 508, values: [234]}
+  - {release: US, field: playback.word, from: 507, values: [0xFE, 0, 0]}
+  - {release: US, field: slot7.cmd, from: 507, values: [0x4E, 0]}
+  - {release: US, field: slot2.end, from: 0, to: 507, equals: 0}
+  - {release: US, field: slot2.end, from: 508, to: 599, equals: 1}
+  - {release: US, field: slot2.x, from: 508, to: 599, equals: 255}
+  - {release: US, field: slot2.y, from: 508, to: 599, equals: 255}
+  - {release: US, field: slot2.cx, from: 508, to: 599, equals: 704}
+  - {release: US, field: slot2.cy, from: 508, to: 599, equals: 160}
+  - {release: US, field: slot3.cy, from: 508, to: 599, equals: 192}
+  - {release: US, field: slot5.cy, from: 508, to: 599, equals: 144}
+  - {release: US, field: slot7.cy, from: 508, to: 599, equals: 199}
+  - {release: US, field: slot9.cy, from: 508, to: 599, equals: 214}
+  - {release: US, field: slot11.cy, from: 508, to: 599, equals: 214}
+  - {release: US, field: slot3.cmd, from: 508, to: 599, equals: 0x3E}
+  - {release: US, field: slot3.script, from: 508, to: 599, equals: 559}
+  - {release: US, field: draw.2, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.3, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.4, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.5, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.6, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.7, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.8, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.9, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.10, from: 508, to: 599, equals: -1}
+  - {release: US, field: draw.11, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 380, values: [233]}
+  - {release: EUR, field: flag.327, from: 0, to: 379, equals: 0}
+  - {release: EUR, field: flag.327, from: 380, to: 599, equals: 1}
+  - {release: EUR, field: cutscene, from: 17, to: 379, equals: 233}
+  - {release: EUR, field: cutscene, from: 380, to: 599, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 508, values: [234]}
+  - {release: EUR, field: cutscene.ended, from: 508, values: [234]}
+  - {release: EUR, field: playback.word, from: 507, values: [0xFE, 0, 0]}
+  - {release: EUR, field: slot7.cmd, from: 507, values: [0x4E, 0]}
+  - {release: EUR, field: slot2.end, from: 0, to: 507, equals: 0}
+  - {release: EUR, field: slot2.end, from: 508, to: 599, equals: 1}
+  - {release: EUR, field: slot2.x, from: 508, to: 599, equals: 255}
+  - {release: EUR, field: slot2.y, from: 508, to: 599, equals: 255}
+  - {release: EUR, field: slot2.cx, from: 508, to: 599, equals: 704}
+  - {release: EUR, field: slot2.cy, from: 508, to: 599, equals: 160}
+  - {release: EUR, field: slot3.cy, from: 508, to: 599, equals: 192}
+  - {release: EUR, field: slot5.cy, from: 508, to: 599, equals: 144}
+  - {release: EUR, field: slot7.cy, from: 508, to: 599, equals: 199}
+  - {release: EUR, field: slot9.cy, from: 508, to: 599, equals: 214}
+  - {release: EUR, field: slot11.cy, from: 508, to: 599, equals: 214}
+  - {release: EUR, field: slot3.cmd, from: 508, to: 599, equals: 0x3E}
+  - {release: EUR, field: slot3.script, from: 508, to: 599, equals: 559}
+  - {release: EUR, field: draw.2, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.3, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.4, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.5, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.6, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.7, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.8, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.9, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.10, from: 508, to: 599, equals: -1}
+  - {release: EUR, field: draw.11, from: 508, to: 599, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 394, values: [233]}
+  - {release: DE, field: flag.327, from: 0, to: 393, equals: 0}
+  - {release: DE, field: flag.327, from: 394, to: 599, equals: 1}
+  - {release: DE, field: cutscene, from: 17, to: 393, equals: 233}
+  - {release: DE, field: cutscene, from: 394, to: 599, equals: -1}
+  - {release: DE, field: cutscene.started, from: 522, values: [234]}
+  - {release: DE, field: cutscene.ended, from: 522, values: [234]}
+  - {release: DE, field: playback.word, from: 521, values: [0xFE, 0, 0]}
+  - {release: DE, field: slot7.cmd, from: 521, values: [0x4E, 0]}
+  - {release: DE, field: slot2.end, from: 0, to: 521, equals: 0}
+  - {release: DE, field: slot2.end, from: 522, to: 599, equals: 1}
+  - {release: DE, field: slot2.x, from: 522, to: 599, equals: 255}
+  - {release: DE, field: slot2.y, from: 522, to: 599, equals: 255}
+  - {release: DE, field: slot2.cx, from: 522, to: 599, equals: 704}
+  - {release: DE, field: slot2.cy, from: 522, to: 599, equals: 160}
+  - {release: DE, field: slot3.cy, from: 522, to: 599, equals: 192}
+  - {release: DE, field: slot5.cy, from: 522, to: 599, equals: 144}
+  - {release: DE, field: slot7.cy, from: 522, to: 599, equals: 199}
+  - {release: DE, field: slot9.cy, from: 522, to: 599, equals: 214}
+  - {release: DE, field: slot11.cy, from: 522, to: 599, equals: 214}
+  - {release: DE, field: slot3.cmd, from: 522, to: 599, equals: 0x3E}
+  - {release: DE, field: slot3.script, from: 522, to: 599, equals: 559}
+  - {release: DE, field: draw.2, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.3, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.4, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.5, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.6, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.7, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.8, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.9, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.10, from: 522, to: 599, equals: -1}
+  - {release: DE, field: draw.11, from: 522, to: 599, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 424, values: [233]}
+  - {release: FR, field: flag.327, from: 0, to: 423, equals: 0}
+  - {release: FR, field: flag.327, from: 424, to: 599, equals: 1}
+  - {release: FR, field: cutscene, from: 17, to: 423, equals: 233}
+  - {release: FR, field: cutscene, from: 424, to: 599, equals: -1}
+  - {release: FR, field: cutscene.started, from: 552, values: [234]}
+  - {release: FR, field: cutscene.ended, from: 552, values: [234]}
+  - {release: FR, field: playback.word, from: 551, values: [0xFE, 0, 0]}
+  - {release: FR, field: slot7.cmd, from: 551, values: [0x4E, 0]}
+  - {release: FR, field: slot2.end, from: 0, to: 551, equals: 0}
+  - {release: FR, field: slot2.end, from: 552, to: 599, equals: 1}
+  - {release: FR, field: slot2.x, from: 552, to: 599, equals: 255}
+  - {release: FR, field: slot2.y, from: 552, to: 599, equals: 255}
+  - {release: FR, field: slot2.cx, from: 552, to: 599, equals: 704}
+  - {release: FR, field: slot2.cy, from: 552, to: 599, equals: 160}
+  - {release: FR, field: slot3.cy, from: 552, to: 599, equals: 192}
+  - {release: FR, field: slot5.cy, from: 552, to: 599, equals: 144}
+  - {release: FR, field: slot7.cy, from: 552, to: 599, equals: 199}
+  - {release: FR, field: slot9.cy, from: 552, to: 599, equals: 214}
+  - {release: FR, field: slot11.cy, from: 552, to: 599, equals: 214}
+  - {release: FR, field: slot3.cmd, from: 552, to: 599, equals: 0x3E}
+  - {release: FR, field: slot3.script, from: 552, to: 599, equals: 559}
+  - {release: FR, field: draw.2, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.3, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.4, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.5, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.6, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.7, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.8, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.9, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.10, from: 552, to: 599, equals: -1}
+  - {release: FR, field: draw.11, from: 552, to: 599, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 346, values: [233]}
+  - {release: JP, field: flag.327, from: 0, to: 345, equals: 0}
+  - {release: JP, field: flag.327, from: 346, to: 599, equals: 1}
+  - {release: JP, field: cutscene, from: 17, to: 345, equals: 233}
+  - {release: JP, field: cutscene, from: 346, to: 599, equals: -1}
+  - {release: JP, field: cutscene.started, from: 474, values: [234]}
+  - {release: JP, field: cutscene.ended, from: 474, values: [234]}
+  - {release: JP, field: playback.word, from: 473, values: [0xFE, 0, 0]}
+  - {release: JP, field: slot7.cmd, from: 473, values: [0x4E, 0]}
+  - {release: JP, field: slot2.end, from: 0, to: 473, equals: 0}
+  - {release: JP, field: slot2.end, from: 474, to: 599, equals: 1}
+  - {release: JP, field: slot2.x, from: 474, to: 599, equals: 255}
+  - {release: JP, field: slot2.y, from: 474, to: 599, equals: 255}
+  - {release: JP, field: slot2.cx, from: 474, to: 599, equals: 704}
+  - {release: JP, field: slot2.cy, from: 474, to: 599, equals: 160}
+  - {release: JP, field: slot3.cy, from: 474, to: 599, equals: 192}
+  - {release: JP, field: slot5.cy, from: 474, to: 599, equals: 144}
+  - {release: JP, field: slot7.cy, from: 474, to: 599, equals: 199}
+  - {release: JP, field: slot9.cy, from: 474, to: 599, equals: 214}
+  - {release: JP, field: slot11.cy, from: 474, to: 599, equals: 214}
+  - {release: JP, field: slot3.cmd, from: 474, to: 599, equals: 0x3E}
+  - {release: JP, field: slot3.script, from: 474, to: 599, equals: 559}
+  - {release: JP, field: draw.2, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.3, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.4, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.5, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.6, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.7, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.8, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.9, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.10, from: 474, to: 599, equals: -1}
+  - {release: JP, field: draw.11, from: 474, to: 599, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 380, values: [233]}
+  - {release: BETA, field: flag.327, from: 0, to: 379, equals: 0}
+  - {release: BETA, field: flag.327, from: 380, to: 599, equals: 1}
+  - {release: BETA, field: cutscene, from: 17, to: 379, equals: 233}
+  - {release: BETA, field: cutscene, from: 380, to: 599, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 508, values: [234]}
+  - {release: BETA, field: cutscene.ended, from: 508, values: [234]}
+  - {release: BETA, field: playback.word, from: 507, values: [0xFE, 0, 0]}
+  - {release: BETA, field: slot7.cmd, from: 507, values: [0x4E, 0]}
+  - {release: BETA, field: slot2.end, from: 0, to: 507, equals: 0}
+  - {release: BETA, field: slot2.end, from: 508, to: 599, equals: 1}
+  - {release: BETA, field: slot2.x, from: 508, to: 599, equals: 255}
+  - {release: BETA, field: slot2.y, from: 508, to: 599, equals: 255}
+  - {release: BETA, field: slot2.cx, from: 508, to: 599, equals: 704}
+  - {release: BETA, field: slot2.cy, from: 508, to: 599, equals: 160}
+  - {release: BETA, field: slot3.cy, from: 508, to: 599, equals: 192}
+  - {release: BETA, field: slot5.cy, from: 508, to: 599, equals: 144}
+  - {release: BETA, field: slot7.cy, from: 508, to: 599, equals: 199}
+  - {release: BETA, field: slot9.cy, from: 508, to: 599, equals: 214}
+  - {release: BETA, field: slot11.cy, from: 508, to: 599, equals: 214}
+  - {release: BETA, field: slot3.cmd, from: 508, to: 599, equals: 0x3E}
+  - {release: BETA, field: slot3.script, from: 508, to: 599, equals: 559}
+  - {release: BETA, field: draw.2, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.3, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.4, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.5, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.6, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.7, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.8, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.9, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.10, from: 508, to: 599, equals: -1}
+  - {release: BETA, field: draw.11, from: 508, to: 599, equals: -1}

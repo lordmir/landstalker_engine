@@ -22,9 +22,16 @@
 //   over, ReceiveItem/ReceiveGold, Sleep n = n + 1 frames, RestoreBGM's wait, the capability check;
 // - every entry of the archive (the characters, the cutscene dialogues, each shop's five actions,
 //   each special record's three) run to its end, or refused by the capability check, under answer
-//   patterns, with each ProgressDependent record's state.
+//   patterns, with each ProgressDependent record's state;
+// - the cutscene dialogue behind the cutscene runner's seam (src/cutscenes/ScriptedCutsceneDialogue.h):
+//   every cutscene dialogue of the archive takes the frames its ScriptRunner alone takes (K Ticks
+//   false, then true with no frame), with the same strings, state and latch, the printer held from
+//   Begin to the end and the hook fired once; nothing set up before the entry (the speaker, items,
+//   number, voice, box and latch as left); an id past the table, a refused entry and EndGame as
+//   errors; cutscene.say's text, its input wait, the box closed unless kept, no hook, no latch.
 //
 // Usage: dialogue_test REL=ARCHIVE... (REL: US EUR DE FR JP BETA)
+#include "cutscenes/ScriptedCutsceneDialogue.h"
 #include "dialogue/ScriptRunner.h"
 #include "dialogue/TextPrinter.h"
 
@@ -1168,6 +1175,255 @@ void CheckEveryEntry(const Release& r)
         std::printf("  refused %d: %s\n", n, why.c_str());
     }
 }
+// The cutscene dialogue's host, as the session's will be: the printer's holds, the hooks, the
+// frames' strings, the log
+struct DialogueHost : cutscene::ScriptedCutsceneDialogue::Host
+{
+    int held = 0, acquires = 0, releases = 0, records = 0;
+    std::vector<std::pair<uint16_t, int>> hooks;
+    std::vector<TextRequest> texts;
+    std::vector<std::string> logs;
+    void Acquire() override
+    {
+        ++held;
+        ++acquires;
+    }
+    void Release() override
+    {
+        --held;
+        ++releases;
+    }
+    void Hook(uint16_t id, int item) override { hooks.push_back({id, item}); }
+    void Record(std::vector<TextRequest> frame) override
+    {
+        ++records;
+        for (TextRequest& t : frame) texts.push_back(std::move(t));
+    }
+    void Log(const std::string& message) override { logs.push_back(message); }
+};
+
+// The pad the runs read: A on every other frame, B instead while the prompt waits (No)
+Joypad PadFor(int frame, const TextPrinter& printer)
+{
+    Joypad pad;
+    if (frame % 2 == 0)
+    {
+        (printer.InYesNo() ? pad.b : pad.a) = true;
+    }
+    return pad;
+}
+TextPad TextPadOf(const Joypad& pad)
+{
+    return TextPad{pad.a, pad.b, pad.c, pad.left, pad.right, pad.up, pad.down, pad.start};
+}
+
+// Ticks a cutscene dialogue until it is over (or limit): the Ticks that returned false
+int RunDialogue(cutscene::ScriptedCutsceneDialogue& d, const TextPrinter& printer, int limit = 20000,
+                const std::function<Joypad(int)>& pad = {})
+{
+    int n = 0;
+    while (n < limit && !d.Tick(pad ? pad(n) : PadFor(n, printer)))
+    {
+        ++n;
+    }
+    return n;
+}
+
+void CheckScriptedCutsceneDialogue(const Release& r)
+{
+    current = r.name + " scripted cutscene dialogue";
+    using A = D::Action;
+    const D::DialogueData& data = r.assets->GetDialogue();
+    const dialogue::GainItemRules gain = dialogue::MakeGainItemRules(r.assets->GetActionRules().gain_item);
+    const auto make_world = [&](TestWorld& w) {
+        w.state = MakeNewGame(*r.assets);
+        w.assets = r.assets.get();
+        w.state->gold = 500;
+        if (data.item_found_offsets.empty()) w.capabilities.reset(static_cast<std::size_t>(dialogue::Capability::ITEM_FOUND_STRING));
+        if (data.item_articles.empty()) w.capabilities.reset(static_cast<std::size_t>(dialogue::Capability::ITEM_ARTICLES));
+    };
+    // Every entry: through the seam as by its ScriptRunner alone
+    int compared = 0, frames = 0;
+    for (uint16_t id = 0; id < data.cutscenes.size(); ++id)
+    {
+        const std::string what = "cutscene dialogue " + std::to_string(id);
+        TestWorld alone_world;
+        make_world(alone_world);
+        TextPrinter alone_printer(r.assets, r.font);
+        ScriptRunner alone(data, gain, alone_printer, alone_world);
+        TestWorld world;
+        make_world(world);
+        TextPrinter printer(r.assets, r.font);
+        DialogueHost host;
+        cutscene::ScriptedCutsceneDialogue d(data, gain, printer, world, &host);
+        cutscene::DialogueRequest request;
+        request.id = id;
+        request.item = id % 2 ? 54 : -1;
+        if (!alone.StartCutscene(id))
+        {
+            d.Begin(request);
+            CHECK_MSG(d.Tick({}) && !d.Result().error.empty() && host.hooks.empty() && host.held == 0, what + ": refused, but not by the seam");
+            continue;
+        }
+        int k = 0;
+        std::vector<dialogue::ScriptEvent> events;
+        ScriptRunner::Yield y = ScriptRunner::Yield::FRAME;
+        for (; k < 20000; ++k)
+        {
+            y = alone.Tick(TextPadOf(PadFor(k, alone_printer)));
+            for (auto& e : alone.TakeEvents()) events.push_back(e);
+            if (y != ScriptRunner::Yield::FRAME) break;
+        }
+        d.Begin(request);
+        CHECK_MSG(host.held == 1 && host.acquires == 1, what + ": the printer not held at Begin");
+        CHECK_MSG(host.hooks == (std::vector<std::pair<uint16_t, int>>{{id, request.item}}), what + ": the hook");
+        const int n = RunDialogue(d, printer);
+        CHECK_MSG(n == k, what + ": " + std::to_string(n) + " frames through the seam, " + std::to_string(k) + " alone");
+        CHECK_MSG(host.records == n + 1, what + ": a record each Tick");
+        CHECK_MSG(host.held == 0 && host.releases == 1 && !d.Running(), what + ": the printer not let go once at the end");
+        CHECK_MSG(d.Result().error.empty() == (y == ScriptRunner::Yield::DONE), what + ": " + d.Result().error);
+        CHECK_MSG(!d.Result().yes_no, what + ": a latch in the Result (the world's is written)");
+        std::vector<dialogue::ScriptEvent> strings;
+        for (const auto& e : events)
+        {
+            if (e.kind == dialogue::ScriptEvent::Kind::STRING) strings.push_back(e);
+        }
+        bool same = host.texts.size() == strings.size();
+        for (std::size_t i = 0; same && i < strings.size(); ++i)
+        {
+            const TextRequest& t = host.texts[i];
+            same = t.kind == TextRequest::Kind::CUTSCENE && t.string_id == strings[i].value && t.speaker == strings[i].items[0] &&
+                   t.talk_sfx == strings[i].sfx && t.number == (strings[i].number ? std::optional<uint32_t>(strings[i].number) : std::nullopt);
+        }
+        CHECK_MSG(same, what + ": the recorded strings");
+        CHECK_MSG(world.ram.yes_no == alone_world.ram.yes_no && world.ram.pending_cutscene == alone_world.ram.pending_cutscene &&
+                      world.state->gold == alone_world.state->gold && world.state->inventory == alone_world.state->inventory &&
+                      printer.BoxUp() == alone_printer.BoxUp() && printer.GetTextItem(0) == alone_printer.GetTextItem(0) &&
+                      printer.GetTalkSound() == alone_printer.GetTalkSound() && printer.GetNumber() == alone_printer.GetNumber(),
+                  what + ": the state left");
+        bool flags = true;
+        for (std::size_t b = 0; b < 0x40; ++b) flags = flags && world.state->flags.Byte(b) == alone_world.state->flags.Byte(b);
+        CHECK_MSG(flags, what + ": the flags left");
+        CHECK_MSG(d.Tick({}) && host.records == n + 1 && host.releases == 1, what + ": a Tick after the end did something");
+        ++compared;
+        frames += n;
+    }
+    std::printf("%s: %d cutscene dialogues through the seam (%d frames), as by their runners alone\n", r.name.c_str(), compared, frames);
+
+    const uint16_t s0 = static_cast<uint16_t>(data.rules.strings_begin);
+    {
+        // Nothing set up before the entry: the box up with the last speaker's name, voice, number
+        // and latch, the text going on in it
+        auto dd = BaseData(r);
+        dd.script = {Str(s0, false, true)};
+        dd.cutscenes = {A::Script(0)};
+        TestWorld world;
+        make_world(world);
+        TextPrinter printer(r.assets, r.font);
+        DialogueHost host;
+        printer.SetTextItem(0, 0x123);
+        printer.SetNumber(77);
+        printer.SetTalkSound(0x44);
+        printer.DisplayText(s0);
+        Run(printer, [](int f) { TextPad p; p.a = f % 2 == 0; return p; });
+        CHECK(printer.BoxUp() && !printer.Busy());
+        world.ram.yes_no = 0xFF;
+        cutscene::ScriptedCutsceneDialogue d(dd, gain, printer, world, &host);
+        cutscene::DialogueRequest request;
+        d.Begin(request);
+        CHECK(!printer.Busy()); // (Nothing queued by Begin)
+        RunDialogue(d, printer);
+        CHECK(host.texts.size() == 1 && host.texts[0].speaker == 0x123 && host.texts[0].number == 77u && host.texts[0].talk_sfx == 0x44);
+        CHECK(world.ram.yes_no == 0xFF && printer.BoxUp());
+        CHECK(d.Result().error.empty() && host.logs.empty());
+    }
+    {
+        // An id past the table, an entry the capabilities refuse, one stopping on what can't run,
+        // EndGame: errors, the printer let go once, the hook only for an entry started
+        auto dd = BaseData(r);
+        dd.script = {Str(s0, false, true)};
+        auto end = St(D::Statement::Kind::END_GAME);
+        dd.cutscene_functions = {Fn("Ender", {end})};
+        dd.cutscenes = {A::Script(0), A::Jump("NoSuchFunction"), A::Jump("Ender")};
+        TestWorld world;
+        make_world(world);
+        TextPrinter printer(r.assets, r.font);
+        DialogueHost host;
+        cutscene::ScriptedCutsceneDialogue d(dd, gain, printer, world, &host);
+        cutscene::DialogueRequest request;
+        request.id = 3;
+        CHECK(d.Missing(0).empty() && d.Missing(3) == std::vector<std::string>{"no cutscene dialogue 3 (dialogue/cutscene_dialogue.yaml has 3)"});
+        d.Begin(request);
+        CHECK(host.held == 1);
+        CHECK(d.Tick({}) && d.Result().error == "no cutscene dialogue 3 (dialogue/cutscene_dialogue.yaml has 3)");
+        CHECK(host.held == 0 && host.releases == 1 && host.hooks.empty() && host.logs.size() == 1 && !printer.Busy());
+        request.id = 2;
+        world.capabilities.reset(static_cast<std::size_t>(dialogue::Capability::END_GAME));
+        d.Begin(request);
+        CHECK(d.Tick({}) && d.Result().error == "cutscene dialogue $002 can't run: needs end_game");
+        CHECK(host.held == 0 && host.releases == 2 && host.hooks.empty());
+        world.capabilities.set(static_cast<std::size_t>(dialogue::Capability::END_GAME));
+        request.id = 1;
+        d.Begin(request);
+        CHECK(host.hooks.size() == 1);
+        CHECK(RunDialogue(d, printer) == 0 && d.Result().error == "cutscene dialogue $001 stopped: no function NoSuchFunction");
+        request.id = 2;
+        request.item = 54;
+        d.Begin(request);
+        CHECK(host.hooks.size() == 2 && host.hooks[1] == std::make_pair(uint16_t{2}, 54));
+        CHECK(RunDialogue(d, printer) == 0 && d.Result().error == "cutscene dialogue $002 ends the game (EndGame), which the engine doesn't");
+        CHECK(host.held == 0 && host.releases == 4 && host.logs.size() == 4);
+        // A run dropped from outside: its hold let go, nothing after
+        request.id = 0;
+        d.Begin(request);
+        CHECK(!d.Tick({}) && d.Running() && host.held == 1);
+        d.Drop();
+        CHECK(!d.Running() && host.held == 0 && d.Tick({}));
+        CHECK(host.held == 0 && host.releases == 5);
+    }
+    {
+        // cutscene.say: the text in the box ({CODES} parsed), its input wait (added unless it ends
+        // with one), the box closed unless kept; no hook, no latch
+        const auto say = [&](const std::string& text, bool keep, int& frames, bool& up, std::size_t& hooks, uint8_t& latch, std::string& shown) {
+            TestWorld world;
+            make_world(world);
+            world.ram.yes_no = 0x5A;
+            TextPrinter printer(r.assets, r.font);
+            DialogueHost host;
+            cutscene::ScriptedCutsceneDialogue d(data, gain, printer, world, &host);
+            cutscene::DialogueRequest request;
+            request.text = text;
+            request.keep = keep;
+            d.Begin(request);
+            // No input for 300 frames (it waits), then A every other frame
+            frames = RunDialogue(d, printer, 20000, [](int f) { Joypad p; p.a = f >= 300 && f % 2 == 0; return p; });
+            up = printer.BoxUp();
+            hooks = host.hooks.size();
+            latch = world.ram.yes_no;
+            shown = host.texts.size() == 1 ? host.texts[0].text : "";
+            CHECK(host.held == 0 && host.releases == 1 && d.Result().error.empty());
+        };
+        // The same text printed by the printer alone, its wait answered as above
+        const auto alone = [&](const std::string& text) {
+            TextPrinter printer(r.assets, r.font);
+            printer.DisplayText(TextFromCodes(text));
+            return Run(printer, [](int f) { TextPad p; p.a = f >= 300 && f % 2 == 0; return p; });
+        };
+        int frames = 0;
+        bool up = false;
+        std::size_t hooks = 0;
+        uint8_t latch = 0;
+        std::string shown;
+        say("Hi{NEWLINE}there", false, frames, up, hooks, latch, shown);
+        const int printed = alone("Hi{NEWLINE}there{WAIT_FOR_INPUT}");
+        CHECK_MSG(printed == 300, std::to_string(printed)); // (The frame A is read in takes none)
+        CHECK_EQ(frames, printed + 2); // ClearTextbox's 2
+        CHECK(!up && hooks == 0 && latch == 0x5A && shown == "Hi{NEWLINE}there");
+        say("Hi{NEWLINE}there{WAIT_FOR_INPUT}", true, frames, up, hooks, latch, shown);
+        CHECK_EQ(frames, printed); // (One wait, not two; the box kept up)
+        CHECK(up && hooks == 0 && latch == 0x5A);
+    }
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1209,6 +1465,7 @@ int main(int argc, char** argv)
         CheckRunnerSemantics(r);
         CheckGainItemStrings(r);
         CheckEveryEntry(r);
+        CheckScriptedCutsceneDialogue(r);
     }
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

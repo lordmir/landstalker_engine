@@ -24,6 +24,10 @@ public:
     void PlaySound(uint8_t sound) override { sounds.push_back(sound); }
     bool TileSwap(uint8_t trigger) override { return room.TileSwap(trigger); }
     bool Inflict(uint8_t bit, std::optional<uint8_t>& sound) override { return room.Inflict(bit, sound); }
+    bool LockedDoorUnlockable() const override { return room.LockedDoorUnlockable(); }
+    void UnlockDoorSprite() override { room.UnlockDoorSprite(); }
+    void UnlockDoorTileSwap(uint8_t id) override { room.UnlockDoorTileSwap(id); }
+    void RefreshPlayerGround() override { room.RefreshPlayerGround(); }
 
 private:
     ItemWorld& room;

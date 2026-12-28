@@ -76,6 +76,10 @@ namespace
         s.life_stock_health_gain = 0x100;
         s.hud_item = 0;           // move.b #ITM_EKEEKE,d0 (UpdateEkeEkeHUD)
         s.debug_mode_enable = 0xFFFF; // The ROM header's DebugModeEnable (header_<release>.asm: dc.w $FFFF)
+        // CheckPocketsTransform (mapload.asm): TestFlag FLAG_PLAYER_IS_POCKETS, move.w #$141 and
+        // move.b #SPR_POCKETS; RoomsPocketsXformReversed's $0276, $027E and $01C6; move.w #0,
+        // move.b #$00 and andi.b #($FF-LPABF_ALL)
+        s.pockets = {0x01C, 0x0141, 0x7A, {630, 638, 454}, 0x0000, 0x00, 0xF8};
         return s;
     }
     NewGame StockNewGame()
@@ -175,6 +179,7 @@ namespace
             {LR::STATE_LOAD_GAME_NEW, 0, false, true},
             {LR::STATE_INIT_LOAD_GAME, 0x10, false, true},
             {LR::STATE_HUD_ITEM, 0, true, false},
+            {LR::STATE_POCKETS_TRANSFORM, 0x0A, true, false},
         };
         for (const auto& c : cases)
         {
@@ -183,6 +188,36 @@ namespace
                       Name(release, c.label + " changed: the rules that read it have none"));
             const std::string& error = c.state ? rooms.GetGameStateRulesError() : rooms.GetNewGameRulesError();
             CHECK_MSG(error.find("isn't the code this library knows") != std::string::npos, Name(release, c.label + " changed: says why (" + error + ")"));
+        }
+        {
+            // InitPlayerForRoom not calling CheckPocketsTransform first: the rule wouldn't run at
+            // every room load, so no state rules
+            Rom copy(rom);
+            const uint32_t call = copy.get_address(LR::STATE_INIT_PLAYER_FOR_ROOM);
+            copy.write<uint16_t>(NOP, call);
+            copy.write<uint16_t>(NOP, call + 2);
+            const RoomData rooms(copy);
+            CHECK_MSG(!rooms.GetGameStateRules() && rooms.GetGameStateRulesError().find("bsr.w CheckPocketsTransform") != std::string::npos,
+                      Name(release, "InitPlayerForRoom without its call: no state rules (" + rooms.GetGameStateRulesError() + ")"));
+            // ...nor calling it from elsewhere (the call's displacement 2 bytes off)
+            Rom off(rom);
+            off.write<uint16_t>(static_cast<uint16_t>(off.read<uint16_t>(call + 2) + 2), call + 2);
+            CHECK_MSG(!RoomData(off).GetGameStateRules(), Name(release, "InitPlayerForRoom calling past CheckPocketsTransform: no state rules"));
+            // A revert room past the rooms: no state rules; another room: read as it is
+            Rom far(rom);
+            far.write<uint16_t>(0x03FF, far.get_section(LR::STATE_POCKETS_ROOMS).begin + 2);
+            const RoomData far_rooms(far);
+            CHECK_MSG(!far_rooms.GetGameStateRules() && far_rooms.GetGameStateRulesError().find("revert room") != std::string::npos,
+                      Name(release, "a Pockets revert room past the rooms: no state rules (" + far_rooms.GetGameStateRulesError() + ")"));
+            Rom other(rom);
+            other.write<uint16_t>(0x0001, other.get_section(LR::STATE_POCKETS_ROOMS).begin + 4);
+            const RoomData other_rooms(other);
+            CHECK_MSG(other_rooms.GetGameStateRules() && other_rooms.GetGameStateRules()->pockets.revert_rooms[2] == 1,
+                      Name(release, "another Pockets revert room is read"));
+            // The flag CheckPocketsTransform clears is the one it tests (ClearFlag's bit changed)
+            Rom split(rom);
+            split.write<uint16_t>(0x0005, split.get_section(LR::STATE_POCKETS_TRANSFORM).begin + 0x42);
+            CHECK_MSG(!RoomData(split).GetGameStateRules(), Name(release, "a Pockets revert clearing another flag: no state rules"));
         }
         {
             // SaveGameRamPtrs without its end: no sizes, so no state rules
@@ -254,7 +289,8 @@ namespace
         for (const auto& label : {LR::ROOM_MUSIC_CODE, LR::STATE_LOAD_GAME_NEW, LR::STATE_CLEAR_GAME_DATA, LR::STATE_LOAD_ROOM,
                  LR::STATE_SET_ROOM_VISITED, LR::STATE_TEMP_HEALTH_RESTORE, LR::STATE_GET_ITEM_QTY, LR::STATE_SET_ITEM_QTY,
                  LR::STATE_ADD_GOLD, LR::STATE_SWORD_CHARGE, LR::STATE_GET_ITEM,
-                 LR::STATE_INIT_LOAD_GAME, LR::STATE_HUD_ITEM, LR::STATE_DEBUG_MODE_ENABLE, LS::SPAWN_ITEM_LIMIT_CODE, LS::SPAWN_OVERLAP_CODE})
+                 LR::STATE_INIT_LOAD_GAME, LR::STATE_HUD_ITEM, LR::STATE_DEBUG_MODE_ENABLE, LR::STATE_POCKETS_TRANSFORM, LR::STATE_POCKETS_ROOMS,
+                 LS::SPAWN_ITEM_LIMIT_CODE, LS::SPAWN_OVERLAP_CODE})
         {
             const auto section = rom.get_section(label);
             CHECK_MSG(copy.read_array<uint8_t>(section.begin, section.size()) == rom.read_array<uint8_t>(section.begin, section.size()),
@@ -273,6 +309,7 @@ namespace
         s.life_stock_max_health_gain = 0x200;
         s.life_stock_health_gain = 0x180;
         s.debug_mode_enable = 0x0000; // The debug mode
+        s.pockets = {0x1FC, 0x8142, 0x7B, {631, 1, 454}, 0x0100, 0x03, 0xFC}; // (0x1FC: no flags.inc name)
         return s;
     }
     NewGame ChangedNewGame()
@@ -330,6 +367,22 @@ namespace
         // The flag operand is the bit and its byte's address (bclr #b,(g_Flags+n).l)
         const uint32_t duel = copy.get_section(LR::STATE_TEMP_HEALTH_RESTORE).begin;
         CHECK_MSG(copy.read<uint16_t>(duel + 2) == 5 && copy.read<uint32_t>(duel + 4) == 0xFF103F, "us: the duel flag is written as bit 5 of $FF103F");
+        // The Pockets flag into TestFlag and ClearFlag alike, the words and bytes into their
+        // immediates, the rooms into RoomsPocketsXformReversed; the code around them as it was
+        const uint32_t pockets = copy.get_section(LR::STATE_POCKETS_TRANSFORM).begin;
+        CHECK_MSG(copy.read<uint16_t>(pockets + 2) == 4 && copy.read<uint32_t>(pockets + 4) == 0xFF103F &&
+                      copy.read<uint16_t>(pockets + 0x42) == 4 && copy.read<uint32_t>(pockets + 0x44) == 0xFF103F,
+                  "us: the Pockets flag is written as bit 4 of $FF103F, tested and cleared");
+        CHECK_MSG(copy.read<uint16_t>(pockets + 0x20) == 0x8142 && copy.read<uint16_t>(pockets + 0x28) == 0x007B &&
+                      copy.read<uint16_t>(pockets + 0x32) == 0x0100 && copy.read<uint16_t>(pockets + 0x3A) == 0x0003 &&
+                      copy.read<uint16_t>(pockets + 0x4A) == 0x00FC,
+                  "us: the Pockets form, SpriteType, revert word, AnimFlags and lock mask are written into their immediates");
+        const uint32_t table = copy.get_section(LR::STATE_POCKETS_ROOMS).begin;
+        CHECK_MSG(table == pockets + 0x56 && copy.read<uint16_t>(table) == 631 && copy.read<uint16_t>(table + 2) == 1 &&
+                      copy.read<uint16_t>(table + 4) == 454, "us: the Pockets revert rooms are written into RoomsPocketsXformReversed");
+        CHECK_MSG(copy.read_array<uint8_t>(pockets + 8, 0x18) == rom.read_array<uint8_t>(pockets + 8, 0x18) &&
+                      copy.read_array<uint8_t>(pockets + 0x50, 6) == rom.read_array<uint8_t>(pockets + 0x50, 6),
+                  "us: CheckPocketsTransform's other bytes are as they were");
         // DebugModeEnable is the header's word at $210, the bytes around it as they were
         CHECK_MSG(copy.read<uint16_t>(0x210) == 0x0000 && copy.read_array<uint8_t>(0x200, 0x10) == rom.read_array<uint8_t>(0x200, 0x10) &&
                       copy.read<uint16_t>(0x212) == rom.read<uint16_t>(0x212),
@@ -387,6 +440,12 @@ namespace
         state.hud_item = 1;
         CHECK_MSG(!rooms.SetGameStateRules(state), "us: another HUD item (read only) is refused");
         CHECK_MSG(!rooms.SetGameStateRules(std::nullopt), "us: no state rules is refused");
+        state = StockState();
+        state.pockets.flag = 0x200;
+        CHECK_MSG(!rooms.SetGameStateRules(state), "us: a Pockets flag past the game's is refused");
+        state = StockState();
+        state.pockets.revert_rooms[1] = 2000;
+        CHECK_MSG(!rooms.SetGameStateRules(state), "us: a Pockets revert room there isn't is refused");
         auto start = StockNewGame();
         start.flags_set = {0x200};
         CHECK_MSG(!rooms.SetNewGameRules(start), "us: a new game flag past the game's is refused");
@@ -456,6 +515,28 @@ namespace
                    "the debug mode's DebugModeEnable");
         CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "scratch_flags: 0x01", "scratch_flags: 0x40"), false,
                    "a scratch byte past the flags");
+        const std::string revert = "revert_rooms: [Room630, Room638, Room454]";
+        CHECK_MSG(state_yaml.find("  pockets:\n    flag: 0x01C  #") != std::string::npos && state_yaml.find("(PLAYER_IS_POCKETS)") != std::string::npos &&
+                      state_yaml.find("form: 0x0141  #") != std::string::npos && state_yaml.find("sprite_type: 0x7A  #") != std::string::npos &&
+                      state_yaml.find(revert) != std::string::npos && state_yaml.find("revert_form: 0x0000  #") != std::string::npos &&
+                      state_yaml.find("revert_anim_flags: 0x00  #") != std::string::npos && state_yaml.find("revert_locks_and: 0xF8  #") != std::string::npos,
+                  "us: the state YAML gives the Pockets rule, its rooms by name (" + state_yaml + ")");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, revert, "revert_rooms: [Room630, Room638]"), false,
+                   "two Pockets revert rooms (the table and its moveq hold three)");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, revert, "revert_rooms: [Room630, Room638, Room454, Room001]"), false,
+                   "four Pockets revert rooms");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, revert, "revert_rooms: [Room630, NoSuchRoom, Room454]"), false,
+                   "a Pockets revert room there isn't");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, revert, "revert_rooms: [630, 638, 454]"), false,
+                   "Pockets revert rooms by number");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "    flag: 0x01C", "    flag: 0x200"), false, "a Pockets flag past the game's");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "sprite_type: 0x7A", "sprite_type: 0x100"), false,
+                   "a Pockets SpriteType past a byte");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "revert_locks_and: 0xF8", "revert_locks: 0xF8"), false,
+                   "the Pockets rule with an unknown key");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, revert, "revert_rooms: [Room630, Room638, Room001]"), true,
+                   "another Pockets revert room");
+        CheckApply(rooms, apply_state, get_state, Replace(state_yaml, "form: 0x0141", "form: 0x014D"), true, "another Pockets form");
         CheckApply(rooms, apply_new, get_new, Replace(new_yaml, "health: 0x3FF  #", "health: 0x400  #"), true, "a new game's health");
         CheckApply(rooms, apply_music, get_music, Replace(music_yaml, "silent_while_flag: 0x13B", "silent_while_flag: 0x200"), false,
                    "a silent flag past the game's");
@@ -621,6 +702,17 @@ namespace
             CHECK_MSG(std::regex_search(mapload, flag_set), "us asm: the new game's flag is written as its constant");
             const std::regex duel(R"(clearflag\s+\$1FD\b)", std::regex::icase);
             CHECK_MSG(std::regex_search(mapload, duel), "us asm: a flag without a name is written in hex");
+            // The Pockets rule: its flag in hex in both macros (no flags.inc name), SpriteType $7B
+            // as its SPR_ constant, the rest in hex (the rooms as numbers)
+            const std::regex pockets_flag(R"(testflag\s+\$1FC\b[\s\S]*clearflag\s+\$1FC\b)", std::regex::icase);
+            CHECK_MSG(std::regex_search(mapload, pockets_flag), "us asm: the Pockets flag is written into TestFlag and ClearFlag");
+            CHECK_MSG(mapload.find("#$8142,(Player_AnimCtrl).l") != std::string::npos && mapload.find("#$0100,(Player_AnimCtrl).l") != std::string::npos &&
+                          mapload.find("#$03,(Player_AnimFlags).l") != std::string::npos && mapload.find("#SPR_SKELETONPRIEST,(Player_SpriteType).l") != std::string::npos &&
+                          mapload.find("#$FC,(g_LockPlayerActions).l") != std::string::npos,
+                      "us asm: the Pockets words and bytes are written into CheckPocketsTransform (SpriteType as SPR_SKELETONPRIEST)");
+            CHECK_MSG(mapload.find("RoomsPocketsXformReversed:dc.w $0277") != std::string::npos && mapload.find("dc.w $0001") != std::string::npos &&
+                          mapload.find("dc.w $01C6") != std::string::npos,
+                      "us asm: the Pockets revert rooms are written into RoomsPocketsXformReversed");
             CHECK_MSG(mapload.find("#$04,(Player_SubX).l") != std::string::npos && mapload.find("#$0B,(Player_SubY).l") != std::string::npos,
                       "us asm: the new game's sub-position is written into InitLoadGameState");
             CHECK_MSG(spawn_code.find("#$0007,(g_CurrentRoom).l") != std::string::npos, "us asm: the exempt room is written in hex");
@@ -660,6 +752,26 @@ namespace
         const RoomData rooms(copy.root / "landstalker_us.asm");
         CHECK_MSG(!rooms.GetNewGameRules() && rooms.GetNewGameRulesError().find("DISABLE_INTRO") != std::string::npos,
                   "us asm: a DISABLE_INTRO build has no new game (" + rooms.GetNewGameRulesError() + ")");
+    }
+
+    // A disassembly whose InitPlayerForRoom doesn't start with bsr.w CheckPocketsTransform (the rule
+    // wouldn't run as every room loads) has no state rules, saying why
+    void CheckAsmPocketsCall(const std::filesystem::path& dir)
+    {
+        const DisassemblyCopy copy(dir, "landstalker_us");
+        const auto file = copy.root / "code" / "maps" / "mapload.asm";
+        const std::string text = ReadText(file);
+        const std::string call = "InitPlayerForRoom:\n\t\tbsr.w\tCheckPocketsTransform\n";
+        const auto at = text.find(call);
+        CHECK_MSG(at != std::string::npos, "us asm: InitPlayerForRoom starts with bsr.w CheckPocketsTransform");
+        if (at == std::string::npos)
+        {
+            return;
+        }
+        std::ofstream(file, std::ios::binary) << std::string(text).replace(at, call.size(), "InitPlayerForRoom:\n\t\tnop\n\t\tnop\n");
+        const RoomData rooms(copy.root / "landstalker_us.asm");
+        CHECK_MSG(!rooms.GetGameStateRules() && rooms.GetGameStateRulesError().find("bsr.w CheckPocketsTransform") != std::string::npos,
+                  "us asm: InitPlayerForRoom without its call: no state rules (" + rooms.GetGameStateRulesError() + ")");
     }
 
     // The "flags" labels are flags.inc's, without their prefix
@@ -708,6 +820,8 @@ namespace
                       state.life_stock_max_health_gain == stock.life_stock_max_health_gain &&
                       state.life_stock_health_gain == stock.life_stock_health_gain && state.hud_item == stock.hud_item,
                   where + "the state's rules are the game's");
+        CHECK_MSG(state.pockets == (GameStateRules::PocketsRule{0x01C, 0x0141, 0x7A, {630, 638, 454}, 0x0000, 0x00, 0xF8}),
+                  where + "the Pockets rule is the game's");
         const auto& start = assets->GetNewGameRules();
         CHECK_MSG(start.location.room == 139 && start.location.position.x == 0x3E && start.location.position.y == 0x18 &&
                       start.location.position.sub_x == 8 && start.location.position.sub_y == 8 && start.location.position.z == 0x90 &&
@@ -766,6 +880,48 @@ namespace
         state_refused({{state_file, Replace(state_text, "hud_item: 0", "hud_item: 64")}}, state_file, "a HUD item past the items");
         state_refused({{state_file, Replace(state_text, "scratch_flags: 0x01", "scratch_flags: 0x40")}}, state_file,
                       "a scratch byte past the flags");
+        // The Pockets rule: its flag among the flags, its rooms by name, its values in their operands
+        const std::string revert = "revert_rooms: [Room630, Room638, Room454]";
+        state_refused({{state_file, Replace(state_text, revert, "revert_rooms: [Room630, NoSuchRoom, Room454]")}}, state_file,
+                      "a Pockets revert room there isn't");
+        state_refused({{state_file, Replace(state_text, revert, "revert_rooms: [630, 638, 454]")}}, state_file, "Pockets revert rooms by number");
+        {
+            // room_load without the rule (its block, up to the next top-level key)
+            const auto from = state_text.find("  pockets:\n"), to = state_text.find("\ngold_limit:");
+            CHECK_MSG(from != std::string::npos && to != std::string::npos && from < to, where + "state.yaml's room_load ends with the Pockets rule");
+            if (from != std::string::npos && to != std::string::npos && from < to)
+            {
+                state_refused({{state_file, std::string(state_text).erase(from, to + 1 - from)}}, state_file, "no Pockets rule");
+            }
+        }
+        state_refused({{state_file, Replace(state_text, "    revert_form: 0x0000", "    revert_formx: 0x0000")}}, state_file,
+                      "the Pockets rule without its revert form");
+        state_refused({{state_file, Replace(state_text, "    flag: 0x01C", "    flag: 0x200")}}, state_file, "a Pockets flag past the flags");
+        state_refused({{state_file, Replace(state_text, "sprite_type: 0x7A", "sprite_type: 0x100")}}, state_file, "a Pockets SpriteType past a byte");
+        state_refused({{state_file, Replace(state_text, "form: 0x0141", "form: 0x10000")}}, state_file, "a Pockets form past a word");
+        state_refused({{state_file, Replace(state_text, "revert_locks_and: 0xF8", "revert_locks: 0xF8")}}, state_file,
+                      "the Pockets rule with an unknown key");
+        state_refused({{state_file, Replace(state_text, "revert_locks_and: 0xF8", "revert_locks_and: 0xF8\n    revert_locks_and: 0xF8")}},
+                      state_file, "a Pockets key twice");
+        {
+            // Another list of rooms (the engine's data: liblandstalker writes three into the ROM)
+            const auto two = ArchiveOverlay::Open(zip, {{state_file, Replace(state_text, revert, "revert_rooms: [Room001, Room002]")}});
+            CHECK_MSG(two->GetGameStateError().empty() && two->GetGameStateRules().pockets.revert_rooms == std::vector<uint16_t>({1, 2}),
+                      where + "two Pockets revert rooms read (" + two->GetGameStateError() + ")");
+            // Every value read as given (the game's revert values are 0)
+            std::string other = Replace(state_text, "    flag: 0x01C", "    flag: 0x1FC");
+            for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{{"form: 0x0141", "form: 0x8142"},
+                     {"sprite_type: 0x7A", "sprite_type: 0x7B"}, {"revert_form: 0x0000", "revert_form: 0x0100"},
+                     {"revert_anim_flags: 0x00", "revert_anim_flags: 0x03"}, {"revert_locks_and: 0xF8", "revert_locks_and: 0xFC"}})
+            {
+                other = Replace(other, from, to);
+            }
+            const auto changed = ArchiveOverlay::Open(zip, {{state_file, other}});
+            CHECK_MSG(changed->GetGameStateError().empty() &&
+                          changed->GetGameStateRules().pockets ==
+                              (GameStateRules::PocketsRule{0x1FC, 0x8142, 0x7B, {630, 638, 454}, 0x0100, 0x03, 0xFC}),
+                      where + "a changed Pockets rule reads (" + changed->GetGameStateError() + ")");
+        }
         // Fewer items than the item entities (types first_item_type up) and the spawn rules' Life
         // Stock name: the inventory would be indexed past its end
         state_refused({{state_file, Replace(Replace(state_text, "inventory_items: 64", "inventory_items: 32"), "  item: 62", "  item: 30")}},
@@ -792,6 +948,23 @@ namespace
             CHECK_MSG(moved->GetGameStateError().empty() && moved->GetCutscenesError().empty(), where + "a cutscene's room edited reads");
             CHECK_MSG(Thrown([&] { CHECK_MSG(moved->GetNewGameRules().intro_end.location.room == 149, where + "the intro's end moves with Cutscene275's room"); })
                           .empty(), where + "the moved intro's end reads");
+        }
+        {
+            // A call's steps are read in its place (Cutscene274's call: Cutscene346): its last Friday
+            // state counts, and a flag it sets is refused
+            const std::string caller = "cutscenes/Cutscene274.yaml";
+            const std::string called = "cutscenes/Cutscene346.yaml";
+            const std::string caller_text = files.ReadText(caller);
+            const std::string perch = "friday: {current: PERCH, next: PERCH}";
+            const auto via_call = ArchiveOverlay::Open(zip, {{caller, Replace(caller_text, perch, "call: Cutscene346")}});
+            CHECK_MSG(via_call->GetGameStateError().empty() && via_call->GetCutscenesError().empty(), where + "a Friday step through a call reads");
+            CHECK_MSG(Thrown([&] {
+                          const auto& called_end = via_call->GetNewGameRules().intro_end;
+                          CHECK_MSG(called_end.friday_current == std::optional<uint8_t>(0x01) && called_end.friday_next == std::optional<uint8_t>(0x21),
+                                    where + "the intro's end reads Friday's FLY_UP, PERCH from Cutscene346 called in PERCH, PERCH's place");
+                      }).empty(),
+                      where + "the intro's end with a called Friday step reads");
+            state_refused({{called, std::string("Index: 346\nDo:\n  - set_flag: 0x13B\n")}}, called, "a flag set by a cutscene the intro's end calls");
         }
         state_refused({{names_file, names_text + "0x200: PAST\n"}}, names_file, "a name for a flag past the flags");
         state_refused({{names_file, names_text + "0x001: lower_case\n"}}, names_file, "a name that isn't one");
@@ -873,6 +1046,7 @@ int main(int argc, char** argv)
     for (const auto& [what, run] : std::vector<std::pair<std::string, std::function<void()>>>{
              {"the disassembly write back", [&] { CheckAsmWriteBack(dir); }},
              {"the DISABLE_INTRO build", [&] { CheckDisableIntro(dir); }},
+             {"the asm's InitPlayerForRoom call", [&] { CheckAsmPocketsCall(dir); }},
              {"the flag labels", [&] { CheckFlagLabels(dir); }}})
     {
         try

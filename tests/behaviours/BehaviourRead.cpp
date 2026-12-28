@@ -3,7 +3,9 @@
 // - liblandstalker reads each release's ROM and the disassembly's entry point for it alike: the
 //   spawn code's behaviours (the item's script 2, the stagger on script 1, step 3, mask $0F) and the
 //   EnemyTable (70 entity types, in the ROM's order); its scripts pack into the disassembly's own
-//   behaviour tables (assets_packed/spritedata);
+//   behaviour tables (assets_packed/spritedata); and _checkAndHide's FIX_SPRITE_HIDE, the spawn
+//   rules' flag_hides_clear_later_slots (the build.yaml's: all but the Japanese release and the
+//   beta), from either build's code, the disassembly's from its build options;
 // - a ROM whose code the read doesn't know (a changed byte in each place it checks) gives no
 //   spawn rules, or no enemy AI types, saying why; one whose script tables can't be unpacked (a goto
 //   into a record, a script's length a byte longer) has no scripts, saying why, the rest of its
@@ -46,6 +48,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -147,6 +150,11 @@ namespace
             CHECK_MSG(rules->item_behaviour == ITEM_BEHAVIOUR && rules->stagger_behaviour == STAGGER_BEHAVIOUR &&
                           rules->stagger_step == STAGGER_STEP && rules->stagger_mask == STAGGER_MASK,
                       Name(release, what + ": the spawn code's behaviours"));
+            // FIX_SPRITE_HIDE (build.yaml): a flag pass's end of the list is written over every
+            // later slot too in all but the Japanese release and the beta
+            const bool later = release != "jp" && release != "beta";
+            CHECK_MSG(rules->flag_hides_clear_later_slots == later,
+                      Name(release, what + std::string(": a flag pass's end ") + (later ? "clears" : "keeps") + " the later slots"));
         }
         const auto& types = data.GetEnemyAiTypes();
         CHECK_MSG(types.has_value() && data.GetEnemyAiTypesError().empty(), Name(release, what + " has enemy AI types (" + data.GetEnemyAiTypesError() + ")"));
@@ -215,6 +223,49 @@ namespace
                      [&](Rom& r) { r.write<uint16_t>(0x002B, stagger + 0x0C); }, NoSpawnRules);
         CheckRefused(rom, release, "a stagger not cleared as the room loads gives no spawn rules",
                      [&](Rom& r) { r.write<uint16_t>(NOP, clear); }, NoSpawnRules);
+        // _checkAndHide (roomspriteflags.asm), from CheckFlagsToHideMultipleSprites' lea (+0): bsr.s
+        // (+4), bcc.s _hideDone (+6), btst (+8), beq.s _hideDone (+12), _hideLoop's move.w #$FFFF
+        // (+14), then FIX_SPRITE_HIDE's addi.w, cmpi.w #ALL_SPRITES_SIZE (+24), bne.s and rts (+30),
+        // or the rts alone (+20); CheckLockedDoorSpriteFlags' lea, then bra.s _checkAndHide (+4)
+        {
+            const uint32_t hide = rom.get_address(LS::ROOM_CLEAR_FLAGS);
+            const uint32_t door = rom.get_address(LS::LOCKED_DOOR_SPRITE_FLAGS);
+            const bool later = rom.read<uint16_t>(hide + 20) == 0x0642;
+            CHECK_MSG(rom.read<uint16_t>(hide + 14) == 0x31BC && rom.read<uint16_t>(hide + (later ? 30 : 20)) == 0x4E75,
+                      Name(release, "_checkAndHide's move.w #$FFFF and rts"));
+            CheckRefused(rom, release, "a flag pass hide without its $FFFF gives no spawn rules",
+                         [&](Rom& r) { r.write<uint16_t>(NOP, hide + 14); }, NoSpawnRules);
+            CheckRefused(rom, release, "a door hide that doesn't branch to _checkAndHide gives no spawn rules",
+                         [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(r.read<uint16_t>(door + 4) + 2), door + 4); }, NoSpawnRules);
+            CheckRefused(rom, release, "a hide on the flag clear (bne.s) gives no spawn rules",
+                         [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(0x6600 | (r.read<uint16_t>(hide + 12) & 0xFF)), hide + 12); },
+                         NoSpawnRules);
+            const auto reads = [](bool clears)
+            {
+                return [clears](const SpriteData& s)
+                { return s.GetEntitySpawnRules() && s.GetEntitySpawnRules()->flag_hides_clear_later_slots == clears; };
+            };
+            if (later)
+            {
+                CheckRefused(rom, release, "a hide loop ending at the 15th slot gives no spawn rules",
+                             [&](Rom& r) { r.write<uint16_t>(0x0780, hide + 26); }, NoSpawnRules);
+                // The code's, not the release's: the other build's shape (rts after the $FFFF, the
+                // branches to it) reads as that build
+                CheckRefused(rom, release, "a hide without the loop reads as keeping the later slots",
+                             [&](Rom& r) { r.write<uint16_t>(0x4E75, hide + 20); r.write<uint16_t>(0x640C, hide + 6); r.write<uint16_t>(0x6706, hide + 12); },
+                             reads(false));
+            }
+            else
+            {
+                // (The other build's loop has no room here: CheckPermanentSwitchFlags follows the rts.
+                // The disassembly's build option is CheckAsmSpriteHideBuildOption's.)
+                CheckRefused(rom, release, "a hide without the rts after its $FFFF gives no spawn rules",
+                             [&](Rom& r) { r.write<uint16_t>(NOP, hide + 20); }, NoSpawnRules);
+                CheckRefused(rom, release, "a hide whose flag test skips to after the rts gives no spawn rules",
+                             [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(r.read<uint16_t>(hide + 12) + 2), hide + 12); },
+                             NoSpawnRules);
+            }
+        }
         // Values the code may hold
         CheckRefused(rom, release, "a stagger on script 5, step 8 and mask $07 are read",
                      [&](Rom& r) { r.write<uint16_t>(5, stagger); r.write<uint16_t>(0x5039, step); r.write<uint8_t>(0x07, mask + 1); },
@@ -366,6 +417,23 @@ namespace
         CheckApply(data, apply_rules, rules, Replace(base_rules, item, item + "\n  extra: 1"), false, "an unknown behaviours key");
         CheckApply(data, apply_rules, rules, Replace(base_rules, item, item + "\n  item: 3"), false, "the item script given twice");
         CheckApply(data, apply_rules, rules, Without(base_rules, item), false, "a missing item script");
+        // FIX_SPRITE_HIDE: read-only, the code's shape
+        const std::string hide = "flag_hides_clear_later_slots: true";
+        CHECK_MSG(base_rules.find(hide + "  # read-only: FIX_SPRITE_HIDE") != std::string::npos,
+                  "us: the spawn rules YAML gives FIX_SPRITE_HIDE, read-only (" + base_rules + ")");
+        CheckApply(data, apply_rules, rules, Replace(base_rules, hide, "flag_hides_clear_later_slots: false"), false,
+                   "another FIX_SPRITE_HIDE (read-only)");
+        CheckApply(data, apply_rules, rules, Without(base_rules, hide), false, "no FIX_SPRITE_HIDE");
+        CheckApply(data, apply_rules, rules, Replace(base_rules, hide, "flag_hides_clear_later_slots: 2"), false,
+                   "a FIX_SPRITE_HIDE that isn't true or false");
+        {
+            SpriteData other(rom);
+            auto changed = *other.GetEntitySpawnRules();
+            changed.flag_hides_clear_later_slots = false;
+            CHECK_MSG(!other.SetEntitySpawnRules(changed) && other.CheckEntitySpawnRules(changed) &&
+                          other.GetEntitySpawnRules()->flag_hides_clear_later_slots,
+                      "us: SetEntitySpawnRules refuses another FIX_SPRITE_HIDE");
+        }
 
         const std::string base_types = types(data);
         CHECK_MSG(base_types.find("types:\n  - 4  # ") != std::string::npos, "us: the enemy AI YAML lists the types (" + base_types + ")");
@@ -495,6 +563,76 @@ namespace
                   "us asm: the enemy AI types are written as their constants, in order");
     }
 
+    // FIX_SPRITE_HIDE in the disassembly: the build list's, else the entry point's header; a build
+    // that gives it nowhere, or a hide whose loop isn't under if FIX_SPRITE_HIDE, has no spawn rules
+    void CheckAsmSpriteHideBuildOption(const std::filesystem::path& dir)
+    {
+        namespace fs = std::filesystem;
+        const auto clears = [](const fs::path& asm_file) -> std::optional<bool>
+        {
+            const SpriteData sprites(asm_file);
+            const auto& rules = sprites.GetEntitySpawnRules();
+            return rules ? std::optional<bool>(rules->flag_hides_clear_later_slots) : std::nullopt;
+        };
+        const std::string stem = "landstalker_us";
+        {
+            const DisassemblyCopy copy(dir, stem);
+            const auto entry = copy.root / (stem + ".asm");
+            CHECK_MSG(clears(entry) == true, "us asm: FIX_SPRITE_HIDE 1 clears the later slots");
+            std::string list = ReadText(copy.root / "build.yaml");
+            const std::string on = "FIX_SPRITE_HIDE: 1";
+            const auto at = list.find(on);
+            CHECK_MSG(at != std::string::npos, "us asm: build.yaml gives " + on);
+            if (at != std::string::npos)
+            {
+                list.replace(at, on.size(), "FIX_SPRITE_HIDE: 0");
+                std::ofstream(copy.root / "build.yaml", std::ios::binary) << list;
+                CHECK_MSG(clears(entry) == false, "us asm: build.yaml's FIX_SPRITE_HIDE 0 keeps the later slots");
+            }
+            fs::remove(copy.root / "build.yaml");
+            CHECK_MSG(clears(entry) == true, "us asm: the header's FIX_SPRITE_HIDE=1 clears the later slots");
+            std::string text = ReadText(entry);
+            const std::string define = ";FIX_SPRITE_HIDE=1";
+            for (auto found = text.find(define); found != std::string::npos; found = text.find(define))
+            {
+                text.erase(found, define.size());
+            }
+            std::ofstream(entry, std::ios::binary) << text;
+            CHECK_MSG(!clears(entry).has_value(), "us asm: no FIX_SPRITE_HIDE anywhere gives no spawn rules");
+        }
+        {
+            const DisassemblyCopy copy(dir, stem);
+            const auto code = copy.root / LS::SPRITE_HIDE_CODE_FILE;
+            std::string text = ReadText(code);
+            const std::string condition = "\tif FIX_SPRITE_HIDE\n";
+            const auto at = text.find(condition);
+            CHECK_MSG(at != std::string::npos, "us asm: _checkAndHide's loop is under if FIX_SPRITE_HIDE");
+            if (at != std::string::npos)
+            {
+                text.replace(at, condition.size(), "\tif 1\n");
+                std::ofstream(code, std::ios::binary) << text;
+                CHECK_MSG(!clears(copy.root / (stem + ".asm")).has_value(), "us asm: a hide loop not under if FIX_SPRITE_HIDE gives no spawn rules");
+            }
+        }
+        {
+            // The build's, not the release's: the Japanese build with FIX_SPRITE_HIDE 1 clears them
+            const DisassemblyCopy copy(dir, "landstalker_jp");
+            const auto entry = copy.root / "landstalker_jp.asm";
+            CHECK_MSG(clears(entry) == false, "jp asm: FIX_SPRITE_HIDE 0 keeps the later slots");
+            std::string list = ReadText(copy.root / "build.yaml");
+            const std::string off = "FIX_SPRITE_HIDE: 0";
+            const auto build = list.find("Source: landstalker_jp.asm\n");
+            const auto at = build == std::string::npos ? build : list.find(off, build);
+            CHECK_MSG(at != std::string::npos, "jp asm: build.yaml's Japanese build gives " + off);
+            if (at != std::string::npos)
+            {
+                list.replace(at, off.size(), "FIX_SPRITE_HIDE: 1");
+                std::ofstream(copy.root / "build.yaml", std::ios::binary) << list;
+                CHECK_MSG(clears(entry) == true, "jp asm: build.yaml's FIX_SPRITE_HIDE 1 clears the later slots");
+            }
+        }
+    }
+
     // An archive's behaviours against the release's ROM and the disassembly's tables
     void CheckArchive(const std::filesystem::path& zip, const std::filesystem::path& dir)
     {
@@ -523,6 +661,9 @@ namespace
         CHECK_MSG(behaviours->spawn.item_behaviour == ITEM_BEHAVIOUR && behaviours->spawn.stagger_behaviour == STAGGER_BEHAVIOUR &&
                       behaviours->spawn.stagger_step == STAGGER_STEP && behaviours->spawn.stagger_mask == STAGGER_MASK,
                   Name(release, "the archive's spawn behaviours"));
+        CHECK_MSG(sprites.GetEntitySpawnRules() &&
+                      assets->GetEntitySpawnRules().flag_hides_clear_later_slots == sprites.GetEntitySpawnRules()->flag_hides_clear_later_slots,
+                  Name(release, "the archive's FIX_SPRITE_HIDE is the ROM's"));
         CHECK_MSG(sprites.GetEnemyAiTypes() && behaviours->enemy_ai_types == *sprites.GetEnemyAiTypes(),
                   Name(release, "the archive's enemy AI types are the ROM's"));
         // (The table holds type 0, SPR_NIGEL, paired with Miro's routines)
@@ -644,6 +785,7 @@ int main(int argc, char** argv)
     try
     {
         CheckAsmWriteBack(dir);
+        CheckAsmSpriteHideBuildOption(dir);
     }
     catch (const std::exception& e)
     {

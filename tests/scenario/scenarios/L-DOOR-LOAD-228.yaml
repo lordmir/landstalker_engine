@@ -1,6 +1,9 @@
 # CheckLockedDoorSpriteFlags: Room 228's door is entity 0 (flag $042), so with the flag set the
 # list ends at slot 0 and the room is empty: the four Giants and the room-clear watcher go with the
 # door, alive or not (door design §1.8 quirk 3).
+# Without FIX_SPRITE_HIDE (JP, BETA) _checkAndHide keeps the slots after the door's: the watcher and
+# the four Giants stay behind the end, never placed (InitSpritePositions stopped at it: no centre,
+# no box), their scripts loaded but not run.
 id: L-DOOR-LOAD-228
 name: "Room 228 entered with its door's flag set: the list ends at slot 0"
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -11,4 +14,19 @@ frames: 4
 input:
   - {frames: 4, buttons: []}
 expect:
-  - {field: slots, from: 0, to: 3, equals: 0}
+  - {release: US, field: slots, from: 0, to: 3, equals: 0}
+  - {release: EUR, field: slots, from: 0, to: 3, equals: 0}
+  - {release: DE, field: slots, from: 0, to: 3, equals: 0}
+  - {release: FR, field: slots, from: 0, to: 3, equals: 0}
+  - {release: JP, field: slots, from: 0, to: 3, equals: 6}
+  - {release: JP, field: slot1.end, from: 0, to: 3, equals: 1}
+  - {release: JP, field: slot2.end, from: 0, to: 3, equals: 0}
+  - {release: JP, field: slot2.script, from: 0, to: 3, equals: 783}
+  - {release: JP, field: slot2.cx, from: 0, to: 3, equals: 0}
+  - {release: JP, field: slot3.x, from: 0, to: 3, equals: 22}
+  - {release: BETA, field: slots, from: 0, to: 3, equals: 6}
+  - {release: BETA, field: slot1.end, from: 0, to: 3, equals: 1}
+  - {release: BETA, field: slot2.end, from: 0, to: 3, equals: 0}
+  - {release: BETA, field: slot2.script, from: 0, to: 3, equals: 783}
+  - {release: BETA, field: slot2.cx, from: 0, to: 3, equals: 0}
+  - {release: BETA, field: slot3.x, from: 0, to: 3, equals: 22}

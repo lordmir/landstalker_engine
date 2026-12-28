@@ -223,6 +223,8 @@ namespace script
         // cutscene.start's requests not taken yet (TakeStartedCutscenes), and cutscene.running's id
         std::vector<int64_t> started_cutscenes;
         std::optional<int64_t> running_cutscene;
+        // (API 15) The cutscene dialogue table's size (SetCutsceneDialogues)
+        std::optional<int64_t> cutscene_dialogues;
 
         ~Impl();
         // message to log, once (the host's own: kept to MAX_MESSAGE); after MAX_LOGGED different

@@ -7,6 +7,9 @@
 // (the archives are the user's: not run by ctest; the data checks run it)
 #include "AssetSource.h"
 #include "RoomSession.h"
+#include "TextFont.h"
+#include "dialogue/ScriptRunner.h"
+#include "dialogue/TextPrinter.h"
 #include "../collision/Check.h"
 
 #include <algorithm>
@@ -34,6 +37,16 @@ namespace
         RoomSession session([](uint16_t) -> RoomGraphics { throw std::runtime_error("no rooms"); }, assets->GetPhysicsRules(),
                             assets->GetInputPlaybackRules(), assets->GetRoomMusic(), entity_data, state);
         session.SetCutscenes(std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet>(assets, &assets->GetCutscenes()));
+        // The cutscene dialogues as play runs them (the archive's dialogue/, the script textbox): a
+        // cutscene whose dialogue needs what the session hasn't would be refused for it
+        if (!assets->GetDialogueError().empty())
+        {
+            throw std::runtime_error(archive + ": the dialogue scripts don't read: " + assets->GetDialogueError());
+        }
+        session.SetDialogue(std::shared_ptr<const Landstalker::Dialogue::DialogueData>(assets, &assets->GetDialogue()),
+                            dialogue::MakeGainItemRules(assets->GetActionRules().gain_item), {});
+        dialogue::TextPrinter text(assets, std::make_shared<TextFont>(16, 15));
+        session.SetScriptText(&text);
         std::vector<std::string> out;
         const std::size_t count = assets->GetCutscenes().cutscenes.size();
         for (std::size_t id = 0; id < count; ++id)

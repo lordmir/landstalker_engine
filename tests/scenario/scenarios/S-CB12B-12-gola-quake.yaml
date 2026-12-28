@@ -10,54 +10,244 @@
 # she dives beside the player (state $26: X 496, Y 400, Z 209 down to 95) and breathes fire in his
 # face (state $22, frame 954, $71; the pulse from 955), burning him on frame 960 ($1400 from slot 3).
 # The same in every release.
+# Re-baselined with the real cutscene dialogue (it was the stub's box, answered No): cutscene 339's
+# dialogue ($143) waits for the button, so A is pressed every other frame from frame 145 to two
+# frames before the cutscene's end, each release's own (its text's length, as S-CB12B-11). Her B
+# routine then rolls the random numbers where the generator has gone on through the dialogue's
+# frames, so the seed is 49 (it was 1), which brings the quake in every release before the player's
+# health runs out: chosen on frame 595 (607 in the German release, 922 in the Japanese), where she
+# is then; the quake, the stun, the 128 frozen frames and the dive and breath as above, the same
+# number of frames after it (the frames above are the old run's, its quake on 752), the dive beside
+# the player wherever he is, g_RNG and the hits each run's.
 id: S-CB12B-12-gola-quake
 name: Gola's tail quake swaps the tail tiles, shakes the screen for 128 frozen frames, stuns the player and she dives to breathe
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 112
-seed: 1
+seed: 49
 player: {x: 464, y: 456, z: 64, facing: NW}
 max_health: 0xFF00
 health: 0xFF00
 model: false
-frames: 970
+frames: 1170
 input:
-  - {frames: 970, buttons: []}
+  - {frames: 145, buttons: []}
+  - {release: US, frames: 155, buttons: [a], every: 2}
+  - {release: EUR, frames: 155, buttons: [a], every: 2}
+  - {release: DE, frames: 149, buttons: [a], every: 2}
+  - {release: FR, frames: 155, buttons: [a], every: 2}
+  - {release: JP, frames: 143, buttons: [a], every: 2}
+  - {release: BETA, frames: 155, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
 watch: {boss: true}
 expect:
-  - {field: frames, equals: 970}
-  - {field: slot2.ai_state, from: 751, values: [0x10, 0x21]}
-  - {field: slot2.cy, from: 752, equals: 352}
-  - {field: tile_swaps, from: 0, to: 752, equals: ""}
-  - {field: sounds, from: 753, equals: "$6E"}
-  - {field: tile_swaps, from: 753, values: ["0", ""]}
-  - {field: map_hash, from: 752, values: [1266558216, 2984463597]}
-  - {field: heightmap_hash, from: 752, to: 969, equals: 992204865}
-  - {field: slot2.ai_counter, from: 767, values: [15, 16]}
-  - {field: playback.word, from: 767, values: [0, 129]}
-  - {field: playback.word, from: 768, to: 896, equals: 129}
-  - {field: playback.word, from: 897, values: [128, 127]}
-  - {field: sounds, from: 768, equals: "$6E"}
-  - {field: tile_swaps, from: 768, values: ["1", ""]}
-  - {field: tile_swaps, from: 769, to: 969, equals: ""}
-  - {field: map_hash, from: 767, values: [2984463597, 4159382833]}
-  - {field: shake, from: 767, values: [0, 1]}
-  - {field: shake, from: 768, to: 895, equals: 1}
-  - {field: shake, from: 896, to: 969, equals: 0}
-  - {field: shake.offset, from: 768, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0]}
-  - {field: shake.offset, from: 896, equals: 0}
-  - {field: rng, from: 768, to: 895, equals: 46367}
-  - {field: rng, from: 896, equals: 46368}
-  - {field: slot2.ai_counter, from: 768, to: 896, equals: 16}
-  - {field: controls, from: 768, to: 959, equals: 0}
-  - {field: slot2.ai_state, from: 896, values: [0x21, 0x26]}
-  - {field: slot2.cx, from: 897, equals: 496}
-  - {field: slot2.cy, from: 897, equals: 400}
-  - {field: slot2.z, from: 897, values: [209, 207]}
-  - {field: slot2.z, from: 953, values: [97, 95]}
-  - {field: slot2.ai_state, from: 954, equals: 0x22}
-  - {field: sounds, from: 954, equals: "$71"}
-  - {field: cram.0, from: 954, values: [0, 14, 0, 0, 14]}
-  - {field: hit_taken, from: 0, to: 420, equals: none}
-  - {field: hit_taken, from: 421, equals: 5120/3}
-  - {field: hit_taken, from: 422, to: 959, equals: none}
-  - {field: hit_taken, from: 960, equals: 5120/3}
+  - {release: US, field: slot2.ai_state, from: 594, values: [0x10, 0x21]}
+  - {release: EUR, field: slot2.ai_state, from: 594, values: [0x10, 0x21]}
+  - {release: FR, field: slot2.ai_state, from: 594, values: [0x10, 0x21]}
+  - {release: BETA, field: slot2.ai_state, from: 594, values: [0x10, 0x21]}
+  - {release: DE, field: slot2.ai_state, from: 606, values: [0x10, 0x21]}
+  - {release: JP, field: slot2.ai_state, from: 921, values: [0x10, 0x21]}
+  - {release: US, field: tile_swaps, from: 0, to: 595, equals: ""}
+  - {release: EUR, field: tile_swaps, from: 0, to: 595, equals: ""}
+  - {release: FR, field: tile_swaps, from: 0, to: 595, equals: ""}
+  - {release: BETA, field: tile_swaps, from: 0, to: 595, equals: ""}
+  - {release: DE, field: tile_swaps, from: 0, to: 607, equals: ""}
+  - {release: JP, field: tile_swaps, from: 0, to: 922, equals: ""}
+  - {release: US, field: sounds, from: 596, equals: "$6E"}
+  - {release: EUR, field: sounds, from: 596, equals: "$6E"}
+  - {release: FR, field: sounds, from: 596, equals: "$6E"}
+  - {release: BETA, field: sounds, from: 596, equals: "$6E"}
+  - {release: DE, field: sounds, from: 608, equals: "$6E"}
+  - {release: JP, field: sounds, from: 923, equals: "$6E"}
+  - {release: US, field: tile_swaps, from: 596, values: ["0", ""]}
+  - {release: EUR, field: tile_swaps, from: 596, values: ["0", ""]}
+  - {release: FR, field: tile_swaps, from: 596, values: ["0", ""]}
+  - {release: BETA, field: tile_swaps, from: 596, values: ["0", ""]}
+  - {release: DE, field: tile_swaps, from: 608, values: ["0", ""]}
+  - {release: JP, field: tile_swaps, from: 923, values: ["0", ""]}
+  - {release: US, field: map_hash, from: 595, values: [1266558216, 2984463597]}
+  - {release: EUR, field: map_hash, from: 595, values: [1266558216, 2984463597]}
+  - {release: FR, field: map_hash, from: 595, values: [1266558216, 2984463597]}
+  - {release: BETA, field: map_hash, from: 595, values: [1266558216, 2984463597]}
+  - {release: DE, field: map_hash, from: 607, values: [1266558216, 2984463597]}
+  - {release: JP, field: map_hash, from: 922, values: [1266558216, 2984463597]}
+  - {release: US, field: heightmap_hash, from: 595, to: 812, equals: 992204865}
+  - {release: EUR, field: heightmap_hash, from: 595, to: 812, equals: 992204865}
+  - {release: FR, field: heightmap_hash, from: 595, to: 812, equals: 992204865}
+  - {release: BETA, field: heightmap_hash, from: 595, to: 812, equals: 992204865}
+  - {release: DE, field: heightmap_hash, from: 607, to: 824, equals: 992204865}
+  - {release: JP, field: heightmap_hash, from: 922, to: 1139, equals: 992204865}
+  - {release: US, field: slot2.ai_counter, from: 610, values: [15, 16]}
+  - {release: EUR, field: slot2.ai_counter, from: 610, values: [15, 16]}
+  - {release: FR, field: slot2.ai_counter, from: 610, values: [15, 16]}
+  - {release: BETA, field: slot2.ai_counter, from: 610, values: [15, 16]}
+  - {release: DE, field: slot2.ai_counter, from: 622, values: [15, 16]}
+  - {release: JP, field: slot2.ai_counter, from: 937, values: [15, 16]}
+  - {release: US, field: playback.word, from: 610, values: [0, 129]}
+  - {release: EUR, field: playback.word, from: 610, values: [0, 129]}
+  - {release: FR, field: playback.word, from: 610, values: [0, 129]}
+  - {release: BETA, field: playback.word, from: 610, values: [0, 129]}
+  - {release: DE, field: playback.word, from: 622, values: [0, 129]}
+  - {release: JP, field: playback.word, from: 937, values: [0, 129]}
+  - {release: US, field: playback.word, from: 611, to: 739, equals: 129}
+  - {release: EUR, field: playback.word, from: 611, to: 739, equals: 129}
+  - {release: FR, field: playback.word, from: 611, to: 739, equals: 129}
+  - {release: BETA, field: playback.word, from: 611, to: 739, equals: 129}
+  - {release: DE, field: playback.word, from: 623, to: 751, equals: 129}
+  - {release: JP, field: playback.word, from: 938, to: 1066, equals: 129}
+  - {release: US, field: playback.word, from: 740, values: [128, 127]}
+  - {release: EUR, field: playback.word, from: 740, values: [128, 127]}
+  - {release: FR, field: playback.word, from: 740, values: [128, 127]}
+  - {release: BETA, field: playback.word, from: 740, values: [128, 127]}
+  - {release: DE, field: playback.word, from: 752, values: [128, 127]}
+  - {release: JP, field: playback.word, from: 1067, values: [128, 127]}
+  - {release: US, field: sounds, from: 611, equals: "$6E"}
+  - {release: EUR, field: sounds, from: 611, equals: "$6E"}
+  - {release: FR, field: sounds, from: 611, equals: "$6E"}
+  - {release: BETA, field: sounds, from: 611, equals: "$6E"}
+  - {release: DE, field: sounds, from: 623, equals: "$6E"}
+  - {release: JP, field: sounds, from: 938, equals: "$6E"}
+  - {release: US, field: tile_swaps, from: 611, values: ["1", ""]}
+  - {release: EUR, field: tile_swaps, from: 611, values: ["1", ""]}
+  - {release: FR, field: tile_swaps, from: 611, values: ["1", ""]}
+  - {release: BETA, field: tile_swaps, from: 611, values: ["1", ""]}
+  - {release: DE, field: tile_swaps, from: 623, values: ["1", ""]}
+  - {release: JP, field: tile_swaps, from: 938, values: ["1", ""]}
+  - {release: US, field: tile_swaps, from: 612, to: 812, equals: ""}
+  - {release: EUR, field: tile_swaps, from: 612, to: 812, equals: ""}
+  - {release: FR, field: tile_swaps, from: 612, to: 812, equals: ""}
+  - {release: BETA, field: tile_swaps, from: 612, to: 812, equals: ""}
+  - {release: DE, field: tile_swaps, from: 624, to: 824, equals: ""}
+  - {release: JP, field: tile_swaps, from: 939, to: 1139, equals: ""}
+  - {release: US, field: map_hash, from: 610, values: [2984463597, 4159382833]}
+  - {release: EUR, field: map_hash, from: 610, values: [2984463597, 4159382833]}
+  - {release: FR, field: map_hash, from: 610, values: [2984463597, 4159382833]}
+  - {release: BETA, field: map_hash, from: 610, values: [2984463597, 4159382833]}
+  - {release: DE, field: map_hash, from: 622, values: [2984463597, 4159382833]}
+  - {release: JP, field: map_hash, from: 937, values: [2984463597, 4159382833]}
+  - {release: US, field: shake, from: 610, values: [0, 1]}
+  - {release: EUR, field: shake, from: 610, values: [0, 1]}
+  - {release: FR, field: shake, from: 610, values: [0, 1]}
+  - {release: BETA, field: shake, from: 610, values: [0, 1]}
+  - {release: DE, field: shake, from: 622, values: [0, 1]}
+  - {release: JP, field: shake, from: 937, values: [0, 1]}
+  - {release: US, field: shake, from: 611, to: 738, equals: 1}
+  - {release: EUR, field: shake, from: 611, to: 738, equals: 1}
+  - {release: FR, field: shake, from: 611, to: 738, equals: 1}
+  - {release: BETA, field: shake, from: 611, to: 738, equals: 1}
+  - {release: DE, field: shake, from: 623, to: 750, equals: 1}
+  - {release: JP, field: shake, from: 938, to: 1065, equals: 1}
+  - {release: US, field: shake, from: 739, to: 812, equals: 0}
+  - {release: EUR, field: shake, from: 739, to: 812, equals: 0}
+  - {release: FR, field: shake, from: 739, to: 812, equals: 0}
+  - {release: BETA, field: shake, from: 739, to: 812, equals: 0}
+  - {release: DE, field: shake, from: 751, to: 824, equals: 0}
+  - {release: JP, field: shake, from: 1066, to: 1139, equals: 0}
+  - {release: US, field: shake.offset, from: 611, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0]}
+  - {release: EUR, field: shake.offset, from: 611, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0]}
+  - {release: FR, field: shake.offset, from: 611, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0]}
+  - {release: BETA, field: shake.offset, from: 611, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0]}
+  - {release: DE, field: shake.offset, from: 623, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0]}
+  - {release: JP, field: shake.offset, from: 938, values: [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0]}
+  - {release: US, field: shake.offset, from: 739, equals: 0}
+  - {release: EUR, field: shake.offset, from: 739, equals: 0}
+  - {release: FR, field: shake.offset, from: 739, equals: 0}
+  - {release: BETA, field: shake.offset, from: 739, equals: 0}
+  - {release: DE, field: shake.offset, from: 751, equals: 0}
+  - {release: JP, field: shake.offset, from: 1066, equals: 0}
+  - {release: US, field: slot2.ai_counter, from: 611, to: 739, equals: 16}
+  - {release: EUR, field: slot2.ai_counter, from: 611, to: 739, equals: 16}
+  - {release: FR, field: slot2.ai_counter, from: 611, to: 739, equals: 16}
+  - {release: BETA, field: slot2.ai_counter, from: 611, to: 739, equals: 16}
+  - {release: DE, field: slot2.ai_counter, from: 623, to: 751, equals: 16}
+  - {release: JP, field: slot2.ai_counter, from: 938, to: 1066, equals: 16}
+  - {release: US, field: controls, from: 611, to: 802, equals: 0}
+  - {release: EUR, field: controls, from: 611, to: 802, equals: 0}
+  - {release: FR, field: controls, from: 611, to: 802, equals: 0}
+  - {release: BETA, field: controls, from: 611, to: 802, equals: 0}
+  - {release: DE, field: controls, from: 623, to: 814, equals: 0}
+  - {release: JP, field: controls, from: 938, to: 1129, equals: 0}
+  - {release: US, field: slot2.ai_state, from: 739, values: [0x21, 0x26]}
+  - {release: EUR, field: slot2.ai_state, from: 739, values: [0x21, 0x26]}
+  - {release: FR, field: slot2.ai_state, from: 739, values: [0x21, 0x26]}
+  - {release: BETA, field: slot2.ai_state, from: 739, values: [0x21, 0x26]}
+  - {release: DE, field: slot2.ai_state, from: 751, values: [0x21, 0x26]}
+  - {release: JP, field: slot2.ai_state, from: 1066, values: [0x21, 0x26]}
+  - {release: US, field: slot2.z, from: 740, values: [209, 207]}
+  - {release: EUR, field: slot2.z, from: 740, values: [209, 207]}
+  - {release: FR, field: slot2.z, from: 740, values: [209, 207]}
+  - {release: BETA, field: slot2.z, from: 740, values: [209, 207]}
+  - {release: DE, field: slot2.z, from: 752, values: [209, 207]}
+  - {release: JP, field: slot2.z, from: 1067, values: [209, 207]}
+  - {release: US, field: slot2.z, from: 796, values: [97, 95]}
+  - {release: EUR, field: slot2.z, from: 796, values: [97, 95]}
+  - {release: FR, field: slot2.z, from: 796, values: [97, 95]}
+  - {release: BETA, field: slot2.z, from: 796, values: [97, 95]}
+  - {release: DE, field: slot2.z, from: 808, values: [97, 95]}
+  - {release: JP, field: slot2.z, from: 1123, values: [97, 95]}
+  - {release: US, field: slot2.ai_state, from: 797, equals: 0x22}
+  - {release: EUR, field: slot2.ai_state, from: 797, equals: 0x22}
+  - {release: FR, field: slot2.ai_state, from: 797, equals: 0x22}
+  - {release: BETA, field: slot2.ai_state, from: 797, equals: 0x22}
+  - {release: DE, field: slot2.ai_state, from: 809, equals: 0x22}
+  - {release: JP, field: slot2.ai_state, from: 1124, equals: 0x22}
+  - {release: US, field: sounds, from: 797, equals: "$71"}
+  - {release: EUR, field: sounds, from: 797, equals: "$71"}
+  - {release: FR, field: sounds, from: 797, equals: "$71"}
+  - {release: BETA, field: sounds, from: 797, equals: "$71"}
+  - {release: DE, field: sounds, from: 809, equals: "$71"}
+  - {release: JP, field: sounds, from: 1124, equals: "$71"}
+  - {release: US, field: cram.0, from: 797, values: [0, 14, 0, 0, 14]}
+  - {release: EUR, field: cram.0, from: 797, values: [0, 14, 0, 0, 14]}
+  - {release: FR, field: cram.0, from: 797, values: [0, 14, 0, 0, 14]}
+  - {release: BETA, field: cram.0, from: 797, values: [0, 14, 0, 0, 14]}
+  - {release: DE, field: cram.0, from: 809, values: [0, 14, 0, 0, 14]}
+  - {release: JP, field: cram.0, from: 1124, values: [0, 14, 0, 0, 14]}
+  - {field: frames, equals: 1170}
+  - {release: US, field: slot2.cy, from: 595, values: [448]}
+  - {release: US, field: slot2.cx, from: 740, values: [496]}
+  - {release: US, field: slot2.cy, from: 740, values: [400]}
+  - {release: US, field: rng, from: 611, to: 738, equals: 47243}
+  - {release: US, field: rng, from: 739, values: [47244, 24356]}
+  - {release: US, field: hit_taken, from: 595, to: 802, equals: none}
+  - {release: US, field: hit_taken, from: 803, values: [5120/3]}
+  - {release: US, field: hit_taken, from: 804, to: 810, equals: none}
+  - {release: EUR, field: slot2.cy, from: 595, values: [448]}
+  - {release: EUR, field: slot2.cx, from: 740, values: [496]}
+  - {release: EUR, field: slot2.cy, from: 740, values: [400]}
+  - {release: EUR, field: rng, from: 611, to: 738, equals: 47243}
+  - {release: EUR, field: rng, from: 739, values: [47244, 24356]}
+  - {release: EUR, field: hit_taken, from: 595, to: 802, equals: none}
+  - {release: EUR, field: hit_taken, from: 803, values: [5120/3]}
+  - {release: EUR, field: hit_taken, from: 804, to: 810, equals: none}
+  - {release: DE, field: slot2.cy, from: 607, values: [448]}
+  - {release: DE, field: slot2.cx, from: 752, values: [496]}
+  - {release: DE, field: slot2.cy, from: 752, values: [400]}
+  - {release: DE, field: rng, from: 623, to: 750, equals: 5879}
+  - {release: DE, field: rng, from: 751, values: [5880, 10912]}
+  - {release: DE, field: hit_taken, from: 607, to: 814, equals: none}
+  - {release: DE, field: hit_taken, from: 815, values: [5120/3]}
+  - {release: DE, field: hit_taken, from: 816, to: 822, equals: none}
+  - {release: FR, field: slot2.cy, from: 595, values: [448]}
+  - {release: FR, field: slot2.cx, from: 740, values: [496]}
+  - {release: FR, field: slot2.cy, from: 740, values: [400]}
+  - {release: FR, field: rng, from: 611, to: 738, equals: 47243}
+  - {release: FR, field: rng, from: 739, values: [47244, 24356]}
+  - {release: FR, field: hit_taken, from: 595, to: 802, equals: none}
+  - {release: FR, field: hit_taken, from: 803, values: [5120/3]}
+  - {release: FR, field: hit_taken, from: 804, to: 810, equals: none}
+  - {release: JP, field: slot2.cy, from: 922, values: [448]}
+  - {release: JP, field: slot2.cx, from: 1067, values: [526]}
+  - {release: JP, field: slot2.cy, from: 1067, values: [456]}
+  - {release: JP, field: rng, from: 938, to: 1065, equals: 65228}
+  - {release: JP, field: rng, from: 1066, values: [65229, 61553]}
+  - {release: JP, field: hit_taken, from: 922, to: 1129, equals: none}
+  - {release: JP, field: hit_taken, from: 1130, values: [5120/3]}
+  - {release: JP, field: hit_taken, from: 1131, to: 1137, equals: none}
+  - {release: BETA, field: slot2.cy, from: 595, values: [448]}
+  - {release: BETA, field: slot2.cx, from: 740, values: [496]}
+  - {release: BETA, field: slot2.cy, from: 740, values: [400]}
+  - {release: BETA, field: rng, from: 611, to: 738, equals: 47243}
+  - {release: BETA, field: rng, from: 739, values: [47244, 24356]}
+  - {release: BETA, field: hit_taken, from: 595, to: 802, equals: none}
+  - {release: BETA, field: hit_taken, from: 803, values: [5120/3]}
+  - {release: BETA, field: hit_taken, from: 804, to: 810, equals: none}

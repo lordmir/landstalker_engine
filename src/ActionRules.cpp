@@ -150,6 +150,9 @@ namespace
             {"shop", "lifestock", 1, 0xFFFF},
             {"shop", "price_shift", 1, 8},
             {"shop", "item_mask", 1, 0xFFFF},
+            // UpdatePlayerSprite's cmpi.b and UpdateSpriteFrame's andi.b
+            {"sprite", "own_graphic", 1, 0xFF},
+            {"sprite", "hurt_flicker_mask", 1, 0xFF},
         };
         return keys;
     }
@@ -463,5 +466,7 @@ ActionRules ParseActionRules(const YAML::Node& root, const std::string& where)
     p.lifestock = word("shop.lifestock");
     p.price_shift = static_cast<uint8_t>(get("shop.price_shift"));
     p.item_mask = word("shop.item_mask");
+    r.sprite.own_graphic = byte("sprite.own_graphic");
+    r.sprite.hurt_flicker_mask = byte("sprite.hurt_flicker_mask");
     return r;
 }

@@ -51,6 +51,11 @@ int SpawnWorld::EntityCount() const
     return static_cast<int>(parts.records.size());
 }
 
+int SpawnWorld::ListLength() const
+{
+    return EntityCount();
+}
+
 SpawnRecord& SpawnWorld::Record(int slot)
 {
     if (slot < 0 || slot >= EntityCount())

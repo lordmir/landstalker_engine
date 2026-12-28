@@ -391,6 +391,22 @@ namespace
                 CHECK_MSG(assets->GetTileSwapsClearPendingBlockCopies(), name + ": DoTileSwap clears the block copy queue");
             }
         }
+        // _checkAndHide's later slots (FIX_SPRITE_HIDE), as the file says it: the build's, so not in
+        // the Japanese release or the beta
+        {
+            const YAML::Node rules = YAML::Load(Text(files, "entities/spawn_rules.yaml"));
+            CHECK(rules["flag_hides_clear_later_slots"] &&
+                  assets->GetEntitySpawnRules().flag_hides_clear_later_slots == rules["flag_hides_clear_later_slots"].as<bool>());
+            const std::string name = std::filesystem::path(zip).filename().string();
+            if (Has(name, "_jp") || Has(name, "_beta"))
+            {
+                CHECK_MSG(!assets->GetEntitySpawnRules().flag_hides_clear_later_slots, name + ": a flag pass's end keeps the later slots");
+            }
+            else if (Has(name, "_us") || Has(name, "_eur") || Has(name, "_de") || Has(name, "_fr"))
+            {
+                CHECK_MSG(assets->GetEntitySpawnRules().flag_hides_clear_later_slots, name + ": a flag pass's end clears the later slots");
+            }
+        }
 
         // The state commands: EB_ActivateSwitch's sound; the rooms' tile swaps, each named once, and
         // those their flag tables apply as they load, the tree warps' behind TREE_WARPS_OPEN
@@ -705,6 +721,31 @@ namespace
         rooms_refused({{kazalt, std::nullopt}}, kazalt, "no Nole warp colours");
         CheckRefused(Thrown([&] { open({{kazalt, std::nullopt}})->GetKazaltWarpPalette(); }), kazalt, "no Nole warp colours (the colours)");
         rooms_refused({{kazalt, "steps:\n  - [\"#000000\", \"#000000\"]\n"}}, kazalt, "a single step of Nole warp colours");
+
+        // FIX_SPRITE_HIDE (entities/spawn_rules.yaml): required, true or false, either read as given
+        {
+            const std::string spawn = "entities/spawn_rules.yaml";
+            const std::string text = Text(files, spawn);
+            const std::string key = "flag_hides_clear_later_slots: ";
+            const auto at = text.find(key);
+            CHECK_MSG(at != std::string::npos, "the archive's " + spawn + " gives " + key);
+            if (at != std::string::npos)
+            {
+                const auto end = text.find('\n', at);
+                const std::string without = text.substr(0, at) + (end == std::string::npos ? "" : text.substr(end + 1));
+                CheckRefused(open({{spawn, without}})->GetEntitiesError(), spawn, "no flag_hides_clear_later_slots");
+                CheckRefused(open({{spawn, text.substr(0, at) + key + "2" + (end == std::string::npos ? "" : text.substr(end))}})->GetEntitiesError(),
+                             spawn, "a flag_hides_clear_later_slots that isn't true or false");
+                for (const bool value : {false, true})
+                {
+                    const auto given = open({{spawn, text.substr(0, at) + key + (value ? "true" : "false") +
+                                                         (end == std::string::npos ? "" : text.substr(end))}});
+                    CHECK_MSG(given->GetEntitiesError().empty() && given->GetEntitySpawnRules().flag_hides_clear_later_slots == value,
+                              std::string("flag_hides_clear_later_slots ") + (value ? "true" : "false") + " reads, as given (" +
+                                  given->GetEntitiesError() + ")");
+                }
+            }
+        }
 
         // The state commands' code values: required, within what the code holds
         const std::string tile_swaps = "rooms/tile_swaps.yaml", behaviour_rules = "entities/behaviour_rules.yaml";
@@ -1408,8 +1449,8 @@ namespace
                       "a lua: entry that can't compile, the archive's Lua not loading: refused (" + broken->GetRoomActionsError() + ")");
         }
     }
-    // The item use (items/item_use.yaml, items/use/): the releases' 23 handlers read, 19 the engine
-    // runs and 4 it shows the placeholder for (a capability it hasn't: items/ItemUseRunner.h), every
+    // The item use (items/item_use.yaml, items/use/): the releases' 23 handlers read, 20 the engine
+    // runs and 3 it shows the placeholder for (a capability it hasn't: items/ItemUseRunner.h), every
     // item past the 64 the inventory has refused; a game is played from it; refused, naming the
     // file, the rest reading: no module file, a room rooms.yaml lacks, a flag past the state's, a
     // step the format hasn't, a raw pass, an id past the inventory's, a file in a subfolder
@@ -1431,10 +1472,10 @@ namespace
             CHECK_MSG(entry.pre.has_value(), "item " + std::to_string(index) + " has a Pre");
             (items::FindMissing(entry, data.module, items::EngineCapabilities()) ? placeholders : runs) += 1;
         }
-        // (The placeholders: 26, 32, 50 and 54; the Golden Statue, 20, (CB5b) the Death Statue, 44,
-        // and (CB11) the Statue of Gaia, 19, run)
-        CHECK_EQ(runs, 19);
-        CHECK_EQ(placeholders, 4);
+        // (The placeholders: 26, 32 and 54; the Golden Statue, 20, (CB5b) the Death Statue, 44,
+        // (CB11) the Statue of Gaia, 19, and (door unlocking) the Key, 50, run)
+        CHECK_EQ(runs, 20);
+        CHECK_EQ(placeholders, 3);
         CHECK_MSG(Thrown([&] { CHECK_MSG(GameItemUse(assets).get() == &assets->GetItemUse(), "a game runs the archive's item use"); }).empty(),
                   "a game is played from the archive");
 

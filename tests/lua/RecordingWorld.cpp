@@ -24,6 +24,7 @@ namespace
 
         uint32_t Available() const override { return ~0u; }
         int EntityCount() const override { return 4; }
+        int ListLength() const override { return 4; }
         int64_t Read(int, world::Field) const override { return 0; }
         void Write(int, world::Field, int64_t) override {}
         void Hide(int) override {}

@@ -1,0 +1,27 @@
+# The Key on Room 21's sprite door floor ($27) with the door already opened (flag $033 set on an earlier
+# visit: the list ends at the door as the room loads). CheckUnlockDoor takes the room's first
+# LockedDoorSpriteFlags entry, whose flag is set: no carry, so ItemUseKey fails: Nothing happened, the
+# Key kept, no post-use (g_ItemBeingUsed 50), no sound, no flag. (Facing NE, at SubY 4: no walk-out.)
+id: I-KEY-OPENED
+name: "The Key on an opened sprite door's floor (Room 21, flag $033 set): nothing happens, the Key is kept"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+model: false
+flags: [0x033]
+items: {50: 1}
+watch:
+  items: [50]
+player: {x: 488, y: 628, z: 32, facing: NE}
+item_use: {frame: 10, item: 50}
+frames: 70
+input:
+  - {frames: 70, buttons: []}
+expect:
+  - {field: item.50, from: 0, to: 69, equals: 1}
+  - {field: item_being_used, from: 0, to: 30, equals: 0}
+  - {field: item_being_used, from: 31, to: 69, equals: 50}
+  - {field: sounds, from: 11, to: 69, equals: ""}
+  - {field: flags, from: 0, to: 69, equals: ""}
+  - {field: player.ground, from: 0, to: 69, equals: 0x0227}
+  - {field: player.cy, from: 0, to: 69, equals: 628}
+  - {field: floor_event, from: 0, to: 69, equals: none}

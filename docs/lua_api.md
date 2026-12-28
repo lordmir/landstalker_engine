@@ -1,4 +1,4 @@
-# Lua scripting (API level 14)
+# Lua scripting (API level 15)
 
 **Status: draft.** The engine runs Lua for what the archive's data can't say. It runs a WaitForCondition condition that the conditions' vocabulary lacks (`Lua:` in `entities/behaviours/conditions/Condition<NNN>.yaml`), a room action's body (`lua:` in `rooms/room_actions.yaml`), an item's pass (`Lua:` in `items/use/`), a cutscene (`Lua:` in `cutscenes/`, API 12: Lua cutscenes, below), and a mod's own logic, through hooks into the game's frame and its room loads. Lua is engine-only: it is never written to a ROM or the disassembly, and the game's own behaviour scripts stay ROM data (`entities/behaviours/`). The original game's enemy AI runs as Lua too (API 10: Enemy AI, below): liblandstalker's canonical bodies of the routines of the game's AI bank, their values read from each ROM, in the same VM and sandbox as a mod's Lua but on the engine's own budget. Otherwise the original game runs no Lua: an archive the exporter writes has no modules, no Lua condition and no `lua:` room action, and a session over it makes its Lua VM only at the first enemy AI tick, for the stock bodies.
 
@@ -11,7 +11,7 @@ The scripting side is meant to be as open as is reasonably safe. Scripts get the
 `lua/lua.yaml` is required in every archive. The exporter writes it with no modules:
 
 ```yaml
-api: 3                    # the API level the scripts need: an engine with a lower one refuses them (1 to 14)
+api: 3                    # the API level the scripts need: an engine with a lower one refuses them (1 to 15)
 id: my-mod                # optional: the mod's name, which names its storage area
 limits:                   # optional, as is each key: a positive integer (decimal or 0x hex) or unlimited
   instructions: 10000000  # each call (a Lua condition, a hook, a room action): VM instructions plus its work in C
@@ -131,7 +131,7 @@ Two hosts never live at once. A new session's host is made only after the old on
 | `game_over` (API 8) | as GameOver's wait ends (its sound, FadeToBlack and Sleep(180) done): the engine starts a new game after it (no save system yet) | – |
 | `cutscene` (API 12) | as a cutscene starts (steps or Lua: a behaviour record's, a talk's, `cutscene.start`'s), before its first step; `cutscene.running` is its id | the cutscene's id, the caller's slot (`k`; -1 a talk's or `cutscene.start`'s) |
 | `cutscene_end` (API 12) | as a cutscene ends (its return, an abandon, a stop) | the cutscene's id, 1 if it was abandoned or stopped (else 0) |
-| `dialogue` (API 12) | as a dialogue script's entry starts (the action button's talk or sign, a shop's event or special record, GainItem), before its first frame | the kind (0 a talk, 1 a sign, 2 a shop, 3 GainItem), the character (a talk's, a sign's), the room (a shop's: g_OriginalRoom) or the item (GainItem's) |
+| `dialogue` (API 12) | as a dialogue script's entry starts (the action button's talk or sign, a shop's event or special record, GainItem), before its first frame | the kind (0 a talk, 1 a sign, 2 a shop, 3 GainItem, 4 (API 15) a cutscene's dialogue), the character (a talk's, a sign's), the room (a shop's: g_OriginalRoom), the item (GainItem's) or the cutscene dialogue's id (with the item a third value: the item the dialogue's GainItem gives, else -1) |
 | `talk` (API 12) | with `dialogue`, for a talk | the character, its speaker slot, the entity's `k` (-1 none) |
 | `sign` (API 12) | with `dialogue`, for a sign | the character, its slot |
 | `shop` (API 12) | with `dialogue`, for a shop's | the event (0 OnEnter, 1 OnLeave, 2 OnPickUp, 3 OnPutDown, 4 OnSteal), the item (g_ShopItemId; -1 for OnEnter and OnLeave), the room |
@@ -227,7 +227,7 @@ The fields have the same names, bodies and encodings as the YAML conditions' (`w
 |---|---|
 | `sound(id)` | queues a sound effect (0-255), after the earlier ones of the frame |
 | `random(n)` | 0 to n - 1 (1-65535), from the game's own random numbers (g_RNG: GenerateRandomNumber). `math.random` is Lua's own, seeded afresh each session. |
-| `engine.api` | the engine's API level (11) |
+| `engine.api` | the engine's API level (15) |
 | `engine.has(feature)` | whether a feature is kept |
 | `engine.release` | the archive's release, as its `manifest.yaml` names it (`"USA"`, `"UK"`, `"German"`, `"French"`, `"Japanese"`, `"USA Beta"`), or `""` |
 | `engine.platform` | `"native"` or `"web"` |
@@ -258,7 +258,7 @@ The order of a load:
 
 **The world.** Both run over the room's records as the game has them then, not over bodies:
 
-- `entity(k)` is any record of the room, past the end of the list too (`entity_count()` counts them all), and the handles are the room's: the same objects at `room_load` and after. From `room_load` on, `entity_count()` counts the placed entities only (up to the end of the list): a handle to a record past it then reads as a cleared slot, and its writes and hides do nothing.
+- `entity(k)` is any record of the room, past the end of the list too (`entity_count()` counts them all), and the handles are the room's: the same objects at `room_load` and after. From `room_load` on, `entity_count()` counts the placed entities only (up to the end of the list): a handle to a record past it then reads as a cleared slot, and its writes and hides do nothing. A door the Key opens, or a cutscene's X write with bit 7, ends the list mid-room: from then on `entity_count()` and `entities()` stop there, as the game's walks do, while `entity(k)` and handles still reach the bodies after it, which keep their bytes (the end's own `x` and `y` read `0xFF`) and come back if a spawn into the end's slot, or a hide of it (its X:Y `0x7F7F`), reopens the list.
 - Reads give the record's bytes: `x`, `y` (`0x7F` parked, an X with bit 7 the end of the list), `z`, `facing`, `hidden`, `parked`, `hostile`, `invincible`, `type`, `graphic`... `standing_on` is nil and `action` 0, as the game clears them. `floor`, `on_floor`, `ground_type`, `hitbox_z_end_low` and `speed` aren't set until the entities are placed: reading one raises `entity.floor isn't set until the room's entities are placed (read it at room_load)`.
 - The player is as they arrived (their fields final), and read only: `player.x can't be set`.
 - The flags, the story, `vars`, items, chests and rooms visited are the session's, read and written as in a frame; `sound` queues a sound effect with the room load's; `random` draws the game's numbers.
@@ -404,7 +404,7 @@ Index: 274
 Lua: |
   set_flag("GATE_OPEN")
   cutscene.fade{out = "white"}
-  if cutscene.dialogue(0x1B) then      -- the cutscene dialogue's box; true for Yes
+  if cutscene.dialogue(0x1B) then      -- the cutscene dialogue's entry; true for Yes
     game.add_health(0x100)
   end
   cutscene.wait(30)
@@ -421,8 +421,8 @@ Lua: |
 |---|---|
 | `cutscene.wait(n)` | n frames (0-65535; 0 none) |
 | `cutscene.wait_until(fn)` | a frame, then `fn()`; again until it gives a true value (the steps' `wait_until`: a frame before each test) |
-| `cutscene.dialogue(id)` | cutscene dialogue `id` at the steps' seam (today the placeholder's box, which answers No unless the debug key turned it to Yes); gives the Yes/No as a boolean |
-| `cutscene.say(text)` | a box with `text` (the text format's `{CODES}`), until it's answered |
+| `cutscene.dialogue(id)` | cutscene dialogue `id` (`dialogue/cutscene_dialogue.yaml`'s entry, as the steps' `dialogue:` runs it: in the script textbox, its prompts answered with the pad); gives `g_YesNoPromptResult` as the entry left it, as a boolean. (API 15) An id past the table raises |
+| `cutscene.say(text[, {keep = true}])` | `text` (the text format's `{CODES}`) in the script textbox, until it's answered; (API 15) then the box closes, unless `keep` (kept up for what comes next). It answers nothing and leaves `g_YesNoPromptResult` alone |
 | `cutscene.fade{out = shade}`, `cutscene.fade{["in"] = shade}` | the steps' `fade`: shade `"dark"`, `"white"` or `"black"` |
 | `cutscene.load_room{room = n, original_room = n, x = cx, y = cy, display = "fade_in" or "plain"}` | g_CurrentRoom (and g_OriginalRoom, and the player's cell) set, then the steps' `load_room` without a warp lookup: the caller's room is gone, so the cutscene ends there, abandoned. Not in a talk's cutscene. |
 | `cutscene.run(id)` | cutscene `id`, steps or Lua, inline; then the body goes on |
@@ -436,7 +436,7 @@ Lua: |
 
 The hooks `cutscene` (as one starts: its id, the caller's slot or -1) and `cutscene_end` (as it ends: its id, 1 if it was abandoned or stopped, else 0) observe every cutscene, steps or Lua. A cutscene's `limits.cutscenes.<id>` budgets its body only; `limits.hooks.cutscene` budgets the hook's functions only.
 
-The cutscene dialogues stay the placeholder's (the cutscene design's decision): `cutscene.dialogue` shows the id, runs none of the dialogue's script, and answers No.
+The cutscene dialogues are the game's (API 15): an entry runs on the talks' script runner in the one textbox, nothing set up before it, as the steps' `dialogue:` runs it; the `dialogue` hook observes it (kind 4).
 
 ## Variables and lifetimes
 
@@ -671,8 +671,9 @@ Lua: |
 
 | 13 | Enemy AI, the rest of the enemy side (CB9 and CB10, one level). CB9's, the ambushers and drainers (Mushrooms, Worms, Mimics, Ghosts with GhostGen, Mummies): `e:position_valid()`, `e:move_offscreen()`, `player:load_behaviour(n)`, `ai.sound`, `ai.inflict`, `ai.remove_health`, the fields `z_end`, `alt_anim_bank` and `frame_dirty`, `entity.z` written inside an AI call, the drains' player writes (`hurt_timer`, `hurt`, `no_draw`, `anim_phase`, `ai_state`), and a parked ghost's respawn. CB10's, the casters and projectiles (Spectres, Reapers, Ninja2 and Ninja3, SmallFireball): `e:spawn_projectile`, `e:teleport_beside_player`, `e:set_position`, `e:calc_hitbox`, `e:set_facing`, `ai.load_sword_effect`, `ai.load_projectile_palette`, the player's `centre_x`/`centre_y` read. A stock body of these says `-- ai_api: 13`. Nothing of level 12 changes. |
 | 14 | Enemy AI, the bosses (CB12, one level). CB12A's, the duel bosses (Miro and Nigel-Miro, Mir, Duke, Zak, Spinner 1 and 2): `e:direction_to_player()`, `e:rotation_pose(way)`, the entity fields `animation`, `animation_frame`, `anim_ctrl`, `fall_rate`, `repeat_word` and `layout_dirty`, and the frame's pose an AI wrote (its animation and frame held while `anim_ctrl`'s low bits are 0). CB12B's, the arena bosses (Ifrit, Gola, Nole, the Stone and Gold Warriors): `e:spawn_sprite{...}`, `e:play_input(n)`, `ai.screen_shake()`, `ai.tile_swap(n)`, `ai.write_cram(entry, colour)`, `ai.load_pal3_low()`, `ai.playback()`, `e:spawn_projectile`'s second value (the new sprite) and the fields `tile_source` and `hflip`. A stock body of these says `-- ai_api: 14` (Miro's and Spinner's and Duke's, written for level 11 and 13, say so). Nothing of level 13 changes. |
+| 15 | The real cutscene dialogue: `cutscene.dialogue(id)` runs the entry (its prompts answered with the pad) and raises for an id past `dialogue/cutscene_dialogue.yaml`'s table; `cutscene.say(text, {keep = true})`, the box closed after a say unless `keep`, a say giving no value; the `dialogue` hook's kind 4 (a cutscene dialogue: its id and the item). |
 
-An archive asking for an earlier level still loads on a level 14 engine, and its scripts run with level 14's language and API.
+An archive asking for an earlier level still loads on a level 15 engine, and its scripts run with level 15's language and API.
 
 ## Reserved names
 

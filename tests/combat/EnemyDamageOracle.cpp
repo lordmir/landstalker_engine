@@ -159,14 +159,16 @@ namespace
         b.hit_effect = t.B(k, off::RENDER) & SpriteBody::RF_HIT_EFFECT;
         b.layout_dirty = (t.B(k, off::RENDER) & 0x80) != 0;
         b.permanent = b.drop_chance == 1 && b.gold == 0;
+        // A negative X byte: the list's run-time end (UnlockDoor's $FFFF over its X:Y)
+        b.list_end = (x & 0x80) != 0;
         return b;
     }
 
     // And back over its bytes
     void ToTable(const SpriteBody& b, Table& t, int k)
     {
-        t.SB(k, off::X, b.parked == SpriteBody::Parked::NO ? static_cast<uint8_t>(b.cell_x) : PARKED);
-        t.SB(k, off::Y, b.parked == SpriteBody::Parked::XY ? PARKED : static_cast<uint8_t>(b.cell_y));
+        t.SB(k, off::X, b.list_end ? 0xFF : b.parked == SpriteBody::Parked::NO ? static_cast<uint8_t>(b.cell_x) : PARKED);
+        t.SB(k, off::Y, b.list_end ? 0xFF : b.parked == SpriteBody::Parked::XY ? PARKED : static_cast<uint8_t>(b.cell_y));
         t.SW(k, off::CENTRE_X, b.centre_x);
         t.SW(k, off::CENTRE_Y, b.centre_y);
         t.SW(k, off::X_START, b.box.x_start);
@@ -450,6 +452,9 @@ namespace
         int quakes = 0, statue_quakes = 0, quake_hits = 0, quake_kills = 0, quake_unseen = 0, gaia_effects = 0, quake_room_effects = 0;
         int quake_runs = 0, quake_full = 0, quake_frames = 0;
         std::map<combat::LootOutcome::Kind, int> loots;
+        // The cases with the list ended at run time before their last sprite: sweeps, the hits and
+        // deaths before the end, the loots with sprites past it
+        int ended_sweeps = 0, ended_hits = 0, ended_deaths = 0, ended_loots = 0;
     };
 
     // The rooms' sacred tree flags the cases' g_CurrentRoom names
@@ -559,6 +564,7 @@ namespace
     {
         Table table;
         int count = 0; // entities
+        int end = 0;   // the list's run-time end (UnlockDoor's $FFFF over a sprite's X:Y): its slot, 0 for none
         uint16_t seed = 0;
         uint8_t charged = 0, swing = 0;
         uint8_t gaia_queued = 0; // (CB11) g_GaiaAttackQueued (the Statue of Gaia's)
@@ -625,6 +631,15 @@ namespace
                                                                      : (c.inventory[item / 2u] & 0xF0) | nibble);
         }
         c.room = Pick(rng, 3) == 0 ? tree_room : Pick(rng, 6) == 0 ? rules.quake_room : static_cast<uint16_t>(Pick(rng, 816));
+        // Now and then the list ended at run time at one of the sprites (UnlockDoor's $FFFF over its
+        // X:Y, roomspriteflags.asm:246-254): it and the sprites after it keep their bytes, every walk
+        // that tests for the end stops before it
+        if (c.count >= 2 && Pick(rng, 5) == 0)
+        {
+            c.end = 1 + static_cast<int>(Pick(rng, static_cast<uint32_t>(c.count)));
+            t.SB(c.end, off::X, 0xFF);
+            t.SB(c.end, off::Y, 0xFF);
+        }
         return c;
     }
 
@@ -772,6 +787,8 @@ namespace
                           ", engine " + Hex(out.d[static_cast<std::size_t>(reg)]));
             }
             ++coverage.sweeps;
+            coverage.ended_sweeps += c.end != 0;
+            coverage.ended_hits += c.end != 0 ? static_cast<int>(out.hit.size()) : 0;
             coverage.hits += static_cast<int>(out.hit.size());
             coverage.kills += static_cast<int>(out.killed.size());
             coverage.clinks += static_cast<int>(out.clinked.size());
@@ -796,6 +813,7 @@ namespace
         {
             ++coverage.deaths[d.kind];
         }
+        coverage.ended_deaths += c.end != 0 ? static_cast<int>(deaths.deaths.size()) : 0;
         coverage.revives += static_cast<int>(slots.revived.size());
         const uint16_t natural = static_cast<uint16_t>(14 - c.count);
         coverage.d7_quirks += !deaths.deaths.empty() && deaths.d7 != natural && deaths.d7 != 0xFFFF;
@@ -1096,7 +1114,8 @@ namespace
                 {
                     struck = object == c.count ? 0 : object + 1;
                 }
-                if (struck != 0)
+                // (Not a slot at or past the run-time end: no walk reaches them)
+                if (struck != 0 && (c.end == 0 || (object < c.end && struck < c.end)))
                 {
                     CompareThrown(r, c, object, struck, coverage, what + " (thrown " + std::to_string(object) + " at " +
                                                                       std::to_string(struck) + ")");
@@ -1121,7 +1140,12 @@ namespace
                 t.SW(self, off::HEALTH, Pick(rng, 2) ? timers[Pick(rng, 10)] : static_cast<uint16_t>(Pick(rng, 0x200)));
                 t.SB(self, off::GOLD, static_cast<uint8_t>(Pick(rng, 2) ? 0 : Pick(rng, 256)));
                 t.SB(self, off::ITEM_DROP, static_cast<uint8_t>(1 + Pick(rng, 0x3F))); // (no EkeEke: its HUD)
-                CompareLoot(r, l, self, coverage, what + " (loot " + std::to_string(self) + ")");
+                // (A drop before the run-time end: UpdateEntities stops at it)
+                if (l.end == 0 || self < l.end)
+                {
+                    coverage.ended_loots += l.end != 0;
+                    CompareLoot(r, l, self, coverage, what + " (loot " + std::to_string(self) + ")");
+                }
             }
         }
         // (CB11) RunQuakeEffect after every count of used entries (and past the table's: none free),
@@ -1147,6 +1171,8 @@ namespace
             Check(coverage.deaths[kind] > 0, "death kind " + std::to_string(static_cast<int>(kind)) + " reached");
         }
         Check(coverage.d7_quirks > 0, "ProcessDeadEnemies' d7 left by a death");
+        Check(coverage.ended_sweeps > 0 && coverage.ended_hits > 0 && coverage.ended_deaths > 0 && coverage.ended_loots > 0,
+              "the walks with the list ended at run time");
         Check(coverage.thrown_hits > 0 && coverage.thrown_kills > 0 && coverage.thrown_toggles > 0, "the thrown hits");
         for (const LK kind : {LK::WAIT, LK::TICK, LK::EXPIRED, LK::GOLD_PLAYER, LK::GOLD_ENEMY, LK::ITEM_PLAYER, LK::ITEM_ENEMY})
         {
@@ -1155,7 +1181,8 @@ namespace
         std::printf("%s: HandleAttack %s, ProcessDeadEnemies %s, _toHitEnemy %s, EB_Loot %s; %d cases: %d sweeps (%d hits, %d kills, "
                     "%d clinks, %d with the scripts' registers after), quakes %d/%d (sword, statue: %d hits, %d kills, %d marked off the window, "
                     "%d GaiaEffects, %d by the room alone), RunQuakeEffect %d runs (%d with no free entry, %d frames), deaths %d/%d/%d/%d/%d/%d/%d/%d (scripted, tree, respawn, box, "
-                    "bag, hidden, reviving, revived), %d d7 left by a death; %d thrown hits (%d kills, %d toggles); loot %d/%d/%d/%d/%d/%d/%d%s\n",
+                    "bag, hidden, reviving, revived), %d d7 left by a death; %d thrown hits (%d kills, %d toggles); loot %d/%d/%d/%d/%d/%d/%d; "
+                    "the list ended at run time: %d sweeps (%d hits, %d deaths), %d loots%s\n",
                     rom_path.c_str(), Hex(r.found.combat.handle_attack).c_str(), Hex(r.found.combat.process_dead_enemies).c_str(),
                     Hex(r.found.thrown_hit).c_str(), Hex(r.found.loot).c_str(), cases, coverage.sweeps, coverage.hits, coverage.kills,
                     coverage.clinks, coverage.reg_quirks, coverage.quakes, coverage.statue_quakes, coverage.quake_hits,
@@ -1165,7 +1192,8 @@ namespace
                     coverage.deaths[DK::REVIVING], coverage.deaths[DK::REVIVED], coverage.d7_quirks, coverage.thrown_hits,
                     coverage.thrown_kills, coverage.thrown_toggles, coverage.loots[LK::WAIT], coverage.loots[LK::TICK],
                     coverage.loots[LK::EXPIRED], coverage.loots[LK::GOLD_PLAYER], coverage.loots[LK::GOLD_ENEMY],
-                    coverage.loots[LK::ITEM_PLAYER], coverage.loots[LK::ITEM_ENEMY], failures == before ? "" : " FAILED");
+                    coverage.loots[LK::ITEM_PLAYER], coverage.loots[LK::ITEM_ENEMY], coverage.ended_sweeps, coverage.ended_hits,
+                    coverage.ended_deaths, coverage.ended_loots, failures == before ? "" : " FAILED");
     }
 }
 

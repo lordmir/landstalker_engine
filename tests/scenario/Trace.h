@@ -13,7 +13,7 @@
 //               "pose": [4, 0, 0], "cx": 568, "cy": 676, "speed": 4, "no_rotate": false,
 //               "phase": 0, "jump_rate": 0, "state_flags": 0, "interact": 0, "x": 35, "y": 42,
 //               "bhv": {"script": 48, "offset": 0, "cmd": 17, "param": 63, "stop": ""},
-//               "health": 1024, "combat": 0, "ai_state": 0, "ai_counter": 0}, ...],
+//               "health": 1024, "combat": 0, "ai_state": 0, "ai_counter": 0, "end": 0}, ...],
 //    "pending_hit": {"strength": 512, "slot": 2, "code": 64} | null,
 //    "floor_event": {"kind": "PIT", "riding": true, "fall_sound": false, "room": 193,
 //                    "original": 192 | null} | null,
@@ -35,7 +35,11 @@
 //   AnimationFrame / 4, TS_HFLIP); speed the Speed byte; no_rotate InteractFlags bit 0; phase
 //   AnimPhase (the idle and walk cycles' count); jump_rate JumpRate (bit 7 a jump to start, bits
 //   0-4 frames risen); state_flags StateFlags (bit 0 SF_HIDDEN); interact InteractFlags (bit 6
-//   IF_NO_DRAW, bit 7 hostile).
+//   IF_NO_DRAW, bit 7 hostile); end 1 where the sprite list ends at the slot at run time (its X
+//   word negative: UnlockDoor's $FFFF, a list_end_events entry; the engine's SpriteBody::list_end),
+//   or as the room loaded where the release keeps the slots after a flag pass's end (no
+//   FIX_SPRITE_HIDE: the slots behind it are listed too), the slot and those after it out of the
+//   room until a spawn into it reopens the list.
 // - x, y and bhv come from engine hooks (EngineHooks.h); null when the engine has none:
 //   - x, y: the X and Y cell bytes (which a step's crossing moves, so not always cx >> 4);
 //   - bhv: the behaviour script (BehaviourLUTPtr as the script whose bytes hold it and the byte
@@ -137,6 +141,7 @@ namespace trace
         std::optional<Behaviour> bhv;     // engine hook
         int health = 0, combat = 0;
         int ai_state = 0, ai_counter = 0; // (API 10) AIState, AICounter: the enemy AI's
+        int end = 0;                      // the list ends here (X word negative)
         bool operator==(const Slot&) const = default;
     };
 
@@ -292,7 +297,8 @@ namespace trace
                               ", \"stop\": \"" + t.bhv->stop + "\"}"
                         : std::string("null")) +
                  ", \"health\": " + std::to_string(t.health) + ", \"combat\": " + std::to_string(t.combat) +
-                 ", \"ai_state\": " + std::to_string(t.ai_state) + ", \"ai_counter\": " + std::to_string(t.ai_counter) + "}";
+                 ", \"ai_state\": " + std::to_string(t.ai_state) + ", \"ai_counter\": " + std::to_string(t.ai_counter) +
+                 ", \"end\": " + std::to_string(t.end) + "}";
         }
         s += "], \"pending_hit\": ";
         s += f.pending_hit ? "{\"strength\": " + std::to_string(f.pending_hit->strength) +
@@ -440,6 +446,7 @@ namespace trace
                 TRACE_FIELD(at + "combat", a.combat, b.combat);
                 TRACE_FIELD(at + "ai_state", a.ai_state, b.ai_state);
                 TRACE_FIELD(at + "ai_counter", a.ai_counter, b.ai_counter);
+                TRACE_FIELD(at + "end", a.end, b.end);
                 TRACE_HOOK(at + "x", a.x, b.x);
                 TRACE_HOOK(at + "y", a.y, b.y);
                 if (a.bhv || hooks)

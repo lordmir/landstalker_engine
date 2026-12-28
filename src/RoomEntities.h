@@ -205,9 +205,14 @@ public:
     // - CheckFlags (:655-663): DoCustomRoomActions (RoomAct::Run over the records, RoomSession's),
     //   then ApplyFlagTables: the flag tables HideSprite some by its story flags (all clear if flags
     //   is null), and a cleared room's (CheckFlagsToHideMultipleSprites) or an opened locked door's
-    //   (CheckLockedDoorSpriteFlags) entry ends the list at the entity it names.
+    //   (CheckLockedDoorSpriteFlags) entry ends the list at the entity it names. With FIX_SPRITE_HIDE
+    //   (EntitySpawnRules::flag_hides_clear_later_slots) every later slot is written over too, and
+    //   the entities after the end are gone; without it (the Japanese release, the beta) the game
+    //   keeps them behind the end (KeptAfterEnd), where a spawn into the end slot brings them back.
     // - Place: the entities, up to the end of the list (EndOfList), from their records as those
-    //   passes left them; the bodies are then GetBody's, in order (InitSpritePositions, RoomSession).
+    //   passes left them, and where the game keeps the slots after a flag pass's end
+    //   (KeptAfterEnd), every record, those from the end on behind it (LoadEnd); the bodies are then
+    //   GetBody's, in order (InitSpritePositions, RoomSession, up to LoadEnd).
     //   A record whose facing a room action set (SpawnRecord::pose_refresh) is posed for it
     //   (SetSpriteRotationAnimFlags); a retyped one (SpawnRecord::layout_dirty) is drawn with its
     //   SpriteGraphic's sheet, in the palette its SpriteType and palette select give
@@ -220,8 +225,10 @@ public:
     void Place(const RoomGraphics& room);
     // The tile slots as InitRoomSpriteGfx loads them (Place's end; LoadRoom's again, the menu's
     // close): each entity to the end of the list, in slot order, hidden too, loads its frame into
-    // its slot, the last one's held, and builds its pieces from its own (Entity::built)
-    void LoadAllSpriteTiles();
+    // its slot, the last one's held, and builds its pieces from its own (Entity::built). count: the
+    // entities before a run-time end of the list (InitRoomSpriteGfx's dbmi, spriterender.asm:35-40),
+    // those after it loading nothing
+    void LoadAllSpriteTiles(std::size_t count = SIZE_MAX);
     // Whether LoadSprites reloads entity index's tiles if it lists it and it isn't hidden
     // (_frameLoadSprite: AC_FRAME_DIRTY, Entity::tiles_reload or frame_dirty; the caller adds
     // RF_LAYOUT_DIRTY), or its pose isn't the one LoadSprites last took (Entity::checked: a pose the
@@ -230,8 +237,10 @@ public:
     // LoadSprites' reloads (LoadSpriteFrames), the entities given in its order (the sorted draw
     // list's), each its frame into its slot; then every AC_FRAME_DIRTY it reads is clear, reloaded
     // or not (Entity::checked), but those of kept (by index: those it lists hidden for
-    // RF_LAYOUT_DIRTY, whose marks it leaves: see frame_dirty)
-    void ReloadSpriteTiles(const std::vector<std::size_t>& reloaded, const std::vector<bool>& kept = {});
+    // RF_LAYOUT_DIRTY, whose marks it leaves: see frame_dirty), up to count (the entities before a
+    // run-time end of the list: ProjectAllSprites reads no mark after it)
+    void ReloadSpriteTiles(const std::vector<std::size_t>& reloaded, const std::vector<bool>& kept = {},
+                           std::size_t count = SIZE_MAX);
     // The slot entity index draws its tiles from (its own index, or its copy_source's slot), and
     // whether another entity draws from it too
     std::size_t TileOwner(std::size_t index) const;
@@ -264,7 +273,11 @@ public:
     // (InitSpritePositions skips X $7F). Its script's word (behaviour_param) is EntityBehaviours::
     // Reset's to set, from the record: 0 here, as InitialiseSprites has it when it decides on gravity.
     // A hostile one's stats are its spawn type's (GetEnemyStats runs in InitialiseSprites), even
-    // after a retype; RF_LAYOUT_DIRTY is the record's.
+    // after a retype; RF_LAYOUT_DIRTY is the record's. One behind the load's end of the list (index
+    // LoadEnd() or more: KeptAfterEnd) was never placed: its cell bytes the record's, but no box
+    // (InitSpritePositions stopped at the end: its CentreX, CentreY, box, HitBoxZEnd and
+    // GroundHeight ClearSpriteTable's zeros, its Z the record's), and a record that ends the list
+    // ($FFFF over its X:Y) gives a body that ends it (list_end).
     // index: below GetEntities().size().
     SpriteBody GetBody(std::size_t index, const RoomGraphics& room, const CollisionRules& rules) const;
     // The entity's body as the frame left it, before UpdateFrames: where it is (drawn from its
@@ -373,8 +386,20 @@ public:
     // room (EntitySpawnRules::life_stock_alarm_beeps, life_stock_alarm_sound)
     int LifeStockAlarms() const { return life_stock_alarms; }
 
-    // In the room's order (RoomGraphics::entities), up to the end of the list (Place)
+    // In the room's order (RoomGraphics::entities), up to the end of the list, or every record's
+    // where the game keeps them behind it (Place)
     const std::vector<Entity>& GetEntities() const { return entities; }
+    // Whether the last ApplyFlagTables' cleared room or opened door ended the list (its entity among
+    // the records) in a release whose _checkAndHide keeps the later slots (flag_hides_clear_later_
+    // slots false: no FIX_SPRITE_HIDE): Place then keeps every record, those after the end as the
+    // game leaves them
+    bool KeptAfterEnd() const { return kept_after_end; }
+    // The entities before the end of the list as the room loads (EndOfList of the records Place
+    // took: InitSpritePositions' bmi, loadroomsprites.asm:555-557, and InitRoomSpriteGfx's dbmi stop
+    // there), all of them without an end. Those from it on (KeptAfterEnd) are behind the end: never
+    // placed, so no box (CalcSpriteHitbox never ran: CentreX, CentreY, the box, HitBoxZEnd,
+    // GroundHeight as ClearSpriteTable left them, 0), no tile slot, the end's body list_end (GetBody)
+    std::size_t LoadEnd() const { return load_end; }
     // The entities' own palettes: each different one once
     const std::vector<Palette>& GetPalettes() const { return palettes; }
     bool HasData() const { return data.types && data.rules && data.behaviours; }
@@ -426,6 +451,9 @@ private:
     std::optional<std::array<uint16_t, 4>> line3_low;     // (CB12B) SetLine3Low's
     bool life_stock_without_flag = false;
     int life_stock_alarms = 0;
+    // KeptAfterEnd and LoadEnd (ApplyFlagTables', Place's)
+    bool kept_after_end = false;
+    std::size_t load_end = SIZE_MAX;
     std::set<std::string> logged;
 };
 

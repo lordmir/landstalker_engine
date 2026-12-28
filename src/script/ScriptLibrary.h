@@ -25,7 +25,7 @@ namespace script
     // The API this engine has (docs/lua_api.md's changes list): lua.yaml's api may not exceed it.
     // Level 1 (the integer-only draft, never released) is read as level 2, and an archive asking for
     // an earlier level than this engine's gets its language and API.
-    constexpr int API_LEVEL = 14;
+    constexpr int API_LEVEL = 15;
     // The most problems one ScriptError lists (bounds a load message: not behaviour)
     constexpr std::size_t MAX_PROBLEMS = 50;
 

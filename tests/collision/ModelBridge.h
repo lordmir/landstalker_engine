@@ -103,14 +103,14 @@ namespace bridge
         return static_cast<int>(address / lsgm::SPRITE_SIZE);
     }
 
-    // The body's X and Y cell bytes, parked or not
+    // The body's X and Y cell bytes, parked or not; $FF each where the list ends (UnlockDoor's $FFFF)
     inline uint8_t XByte(const SpriteBody& body)
     {
-        return body.parked == SpriteBody::Parked::NO ? static_cast<uint8_t>(body.centre_x >> 4) : 0x7F;
+        return body.list_end ? 0xFF : body.parked == SpriteBody::Parked::NO ? static_cast<uint8_t>(body.centre_x >> 4) : 0x7F;
     }
     inline uint8_t YByte(const SpriteBody& body)
     {
-        return body.parked == SpriteBody::Parked::XY ? 0x7F : static_cast<uint8_t>(body.centre_y >> 4);
+        return body.list_end ? 0xFF : body.parked == SpriteBody::Parked::XY ? 0x7F : static_cast<uint8_t>(body.centre_y >> 4);
     }
 
     // The model's RAM for world (which must outlive it: the heightmap is read through it)

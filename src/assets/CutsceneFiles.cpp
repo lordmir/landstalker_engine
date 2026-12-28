@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <utility>
@@ -186,19 +187,31 @@ NewGameRules::IntroEnd ReadIntroEnd(const Landstalker::Cutscenes::CutsceneSet& s
     std::optional<StateLocation> loaded, left;
     const std::array<std::pair<const char*, Facing>, 4> facings = { std::pair{ "NE", Facing::NORTH_EAST }, std::pair{ "SE", Facing::SOUTH_EAST },
         std::pair{ "SW", Facing::SOUTH_WEST }, std::pair{ "NW", Facing::NORTH_WEST } };
-    for (const uint16_t index : cutscenes)
-    {
-        const std::string name = C::FileName(index);
-        if (index >= set.cutscenes.size())
+    // A cutscene's steps (by index, or a call's target by name: a cutscene or a helper), as a
+    // straight run of steps
+    const auto steps_of = [&set](const std::optional<int>& index, const std::string& target, const std::string& from) -> const C::Value& {
+        if (index)
         {
-            throw std::runtime_error("the intro's end names " + C::CutsceneName(index) + ": there are " + std::to_string(set.cutscenes.size()) +
-                " cutscenes");
+            if (*index < 0 || static_cast<std::size_t>(*index) >= set.cutscenes.size())
+            {
+                throw std::runtime_error(from + " names " + target + ": there are " + std::to_string(set.cutscenes.size()) + " cutscenes");
+            }
+            const C::Cutscene& c = set.cutscenes[static_cast<std::size_t>(*index)];
+            if (!c.lua.empty() || c.raw)
+            {
+                throw std::runtime_error(C::FileName(*index) + ": the intro's end is read from steps, not Lua or raw code");
+            }
+            return c.body;
         }
-        const C::Value& body = set.cutscenes[index].body;
-        if (!set.cutscenes[index].lua.empty())
+        const C::Helper* helper = set.FindHelper(target);
+        if (!helper || helper->raw)
         {
-            throw std::runtime_error(name + ": the intro's end is read from steps, not Lua");
+            throw std::runtime_error(from + " calls " + target + ": the intro's end follows a call to a cutscene's or a helper's steps");
         }
+        return helper->body;
+    };
+    // Steps read in order, a call's in its place (CSA_0112's bsr to CSA_015A: its steps the caller's)
+    std::function<void(const C::Value&, const std::string&, int)> read = [&](const C::Value& body, const std::string& name, int depth) {
         for (std::size_t k = 0; k < body.items.size(); ++k)
         {
             const C::Value& step = body.items[k];
@@ -217,6 +230,19 @@ NewGameRules::IntroEnd ReadIntroEnd(const Landstalker::Cutscenes::CutsceneSet& s
                 continue;
             }
             const C::Value& v = step.fields[0].second;
+            if (op == "call")
+            {
+                // The format's targets: CutsceneNNN (or a helper's name), or {helper: name}
+                const C::Value* named = v.IsStr() ? &v : v.Find("helper");
+                if (!named || !named->IsStr() || depth >= 16)
+                {
+                    throw std::runtime_error(at + ": call: the intro's end follows a call of a cutscene or a helper, up to 16 deep");
+                }
+                const std::optional<int> index = v.IsStr() ? C::CutsceneIndex(named->text) : std::nullopt;
+                read(steps_of(index, named->text, at), (index ? C::FileName(*index) : "helper " + named->text) + " (called at " + at + ")",
+                     depth + 1);
+                continue;
+            }
             // A room load: where the steps have put the player so far is the room it loads, the one
             // the next load leaves
             if (op == "load_room")
@@ -322,6 +348,10 @@ NewGameRules::IntroEnd ReadIntroEnd(const Landstalker::Cutscenes::CutsceneSet& s
                 }
             }
         }
+    };
+    for (const uint16_t index : cutscenes)
+    {
+        read(steps_of(static_cast<int>(index), C::CutsceneName(index), "the intro's end"), C::FileName(index), 0);
     }
     if (!took || !room || !cell)
     {

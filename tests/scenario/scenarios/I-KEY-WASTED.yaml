@@ -1,0 +1,29 @@
+# The Key on Room 226's $1A floor, where the room has no LockedDoorGfxSwapFlags entry (quirk 1: the cells
+# lie in swap 0's destination, which the room's normal table opens on flag $051): ItemUseKey consumes it
+# with no door check, and on frame 54 PostUseKey plays SND_DoorLock; UnlockDoorTileSwap finds no entry of
+# id $08 and returns: no flag, no swap; the ground word read again is the same ($041A). The Key is spent
+# for nothing, as in the game.
+id: I-KEY-WASTED
+name: "The Key on a tile-swap door floor with no entry (Room 226): spent, the sound, nothing opens"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 226
+model: false
+items: {50: 1}
+watch:
+  items: [50]
+player: {x: 276, y: 360, z: 64, facing: NW}
+item_use: {frame: 10, item: 50}
+frames: 70
+input:
+  - {frames: 70, buttons: []}
+expect:
+  - {field: item.50, from: 0, to: 30, equals: 1}
+  - {field: item.50, from: 31, to: 69, equals: 0}
+  - {field: item_being_used, from: 31, to: 69, equals: 0xB2}
+  - {field: sounds, from: 54, equals: "$58"}
+  - {field: sounds, from: 55, to: 69, equals: ""}
+  - {field: flags, from: 0, to: 69, equals: ""}
+  - {field: tile_swaps, from: 0, to: 69, equals: ""}
+  - {field: heightmap_hash, from: 0, to: 69, equals: 372098048}
+  - {field: player.ground, from: 0, to: 69, equals: 0x041A}
+  - {field: floor_event, from: 0, to: 69, equals: none}

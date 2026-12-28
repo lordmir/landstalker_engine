@@ -112,7 +112,7 @@ public:
             END,       // The body returned (flag: cutscene.abandon())
             WAIT,      // value frames
             DIALOGUE,  // Cutscene dialogue value (the seam's), its Yes/No the next Resume's answer
-            SAY,       // A text box of text (the seam's, as a dialogue's)
+            SAY,       // A text box of text (the seam's, as a dialogue's; flag: (API 15) kept up after)
             FADE,      // The steps' fade: text the shade, flag in (else out)
             LOAD_ROOM, // The steps' load_room of fields' room (text the display): the cutscene ends there
             RUN,       // Cutscene value, inline

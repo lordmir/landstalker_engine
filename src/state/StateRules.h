@@ -40,6 +40,24 @@ struct GameStateRules
     // it is clear (bne.s). Kept as the word, so each test reads it as the game's does. Rules made in
     // code that don't set it aren't in the debug mode (the archive always gives it).
     uint16_t debug_mode_enable = 0xFFFF;
+    // CheckPocketsTransform (mapload.asm), InitPlayerForRoom's first call as every room loads:
+    // while flag is set (FLAG_PLAYER_IS_POCKETS), the player's AnimCtrl:SpriteGraphic word becomes
+    // form and its SpriteType sprite_type (which InitPlayerForRoom's reset clears straight after);
+    // in revert_rooms (RoomsPocketsXformReversed) instead the word becomes revert_form, AnimFlags
+    // revert_anim_flags and g_LockPlayerActions &= revert_locks_and, the flag is cleared and the
+    // player's palette reloaded (LoadPlayerPalette)
+    struct PocketsRule
+    {
+        uint16_t flag = 0;
+        uint16_t form = 0;
+        uint8_t sprite_type = 0;
+        std::vector<uint16_t> revert_rooms;
+        uint16_t revert_form = 0;
+        uint8_t revert_anim_flags = 0;
+        uint8_t revert_locks_and = 0;
+        bool operator==(const PocketsRule&) const = default;
+    };
+    PocketsRule pockets{};
     bool operator==(const GameStateRules&) const = default;
 };
 
@@ -85,7 +103,9 @@ struct NewGameRules
         std::vector<uint16_t> flags_cleared;
         // Where the load_room before it left them (CSA_0112's WarpToRoomNoFade: room 143), whose
         // floor under them is the Player_FloorHeight the last load's arrival keeps their height
-        // above; none if the steps load no room before the last
+        // above; none if the steps load no room before the last. The place its steps set: that
+        // load's own LookupWarpDestination, on the table of the room its caller ran in (room 142,
+        // not among the steps), is taken to find no entry (room 142 has no warps in any release)
         std::optional<StateLocation> left;
         std::optional<uint16_t> original_room; // The last set original_room (CSA_0112's g_OriginalRoom)
         // The last friday: step's g_FridayAnimation1 and 2 (CSA_0112's PERCH, PERCH)

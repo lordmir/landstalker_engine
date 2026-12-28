@@ -81,6 +81,7 @@ namespace
     // design_v3 §4.6: the same in every release
     constexpr uint8_t PLAYER_SIZE = 8;
     constexpr uint8_t PLAYER_HEIGHT = 31;
+    constexpr uint16_t PLAYER_TILE_SOURCE = 0x439E; // InitPlayerForRoom: move.w #$439E,(a1)+ (bit 11, the hflip, clear)
     constexpr std::array<uint8_t, SpriteData::FALL_STEP_COUNT> FALL_STEPS = {1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8};
     constexpr uint8_t FLAT_TOP_SPRITE = 28;
     // HandleNoleStaircase and HandleGoddessStatue (floortypes.asm): the same in every release
@@ -116,6 +117,7 @@ namespace
         }
         CHECK_MSG(rules->player_size == PLAYER_SIZE, Name(release, what + ": player size"));
         CHECK_MSG(rules->player_height == PLAYER_HEIGHT, Name(release, what + ": player height"));
+        CHECK_MSG(rules->player_tile_source == PLAYER_TILE_SOURCE, Name(release, what + ": player tile source"));
         CHECK_MSG(rules->fall_steps == FALL_STEPS, Name(release, what + ": fall steps"));
         CHECK_MSG(rules->flat_top_sprite == FLAT_TOP_SPRITE, Name(release, what + ": flat-top sprite"));
         CHECK_MSG(rules->non_hostile_test_blocks_permanent == release.blocks_permanent, Name(release, what + ": FIX_COLL_1"));
@@ -167,6 +169,18 @@ namespace
         // InitPlayerForRoom's ori.b operand word: a high byte, and an odd size (the facing's bit)
         CheckRefused(rom, release, "a size word over a byte", [&](Rom& r) { r.write<uint16_t>(0x0108, size); });
         CheckRefused(rom, release, "an odd size", [&](Rom& r) { r.write<uint16_t>(0x0009, size); });
+        // InitPlayerForRoom's TileSource reset: another word is read as it is (the archive's value);
+        // the andi.w before it, or its own move.w, another instruction gives no rules
+        const uint32_t height = rom.get_address(L::PHYS_PLAYER_HEIGHT);
+        {
+            Rom patched(rom);
+            patched.write<uint16_t>(0x4B9E, height + 8);
+            const SpriteData data(patched);
+            CHECK_MSG(data.GetPhysicsRules() && data.GetPhysicsRules()->player_tile_source == 0x4B9E,
+                      Name(release, "another player tile source is read"));
+        }
+        CheckRefused(rom, release, "a TileSource reset without its andi.w", [&](Rom& r) { r.write<uint16_t>(NOP, height + 2); });
+        CheckRefused(rom, release, "a TileSource reset not a move.w to (a1)+", [&](Rom& r) { r.write<uint16_t>(0x3290, height + 6); });
         // FallAcceleration: a step of 0, the $FF after the table, and the index register of the load
         CheckRefused(rom, release, "a fall step of 0", [&](Rom& r) { r.write<uint8_t>(0, steps.begin); });
         CheckRefused(rom, release, "a table not ended by $FF", [&](Rom& r) { r.write<uint8_t>(0, steps.end); });
@@ -248,6 +262,8 @@ namespace
         CheckApply(data, Replace(base, "size: 8", "size: 64"), false, "a size of 64");
         CheckApply(data, Replace(base, "height: 31", "height: 0"), false, "a height of 0");
         CheckApply(data, Replace(base, "height: 31", "height: 256"), false, "a height of 256");
+        CheckApply(data, Replace(base, "tile_source: 0x439E", "tile_source: 0x4B9E"), false, "another tile source (read-only)");
+        CheckApply(data, Replace(base, "  tile_source: 0x439E", "  tile_source: 0x10000"), false, "a tile source past its word");
         CheckApply(data, Replace(base, steps, "[1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8]"), false, "16 fall steps");
         CheckApply(data, Replace(base, steps, "[0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8]"), false, "a fall step of 0");
         CheckApply(data, Replace(base, "SpriteGfx028", "SpriteGfx027"), false, "another flat-top sprite (read-only)");
@@ -257,6 +273,14 @@ namespace
                    "another FIX_COLL_2 (read-only)");
         CheckApply(data, base + "extra: 1\n", false, "an unknown section");
         CheckApply(data, Replace(base, "  height: 31\n", ""), false, "a missing height");
+        {
+            const auto at = base.find("  tile_source:");
+            CHECK_MSG(at != std::string::npos, "us: the physics YAML gives the player's tile source");
+            if (at != std::string::npos)
+            {
+                CheckApply(data, std::string(base).erase(at, base.find('\n', at) + 1 - at), false, "a missing tile source");
+            }
+        }
         CheckApply(data, Replace(base, "  height: 31", "  height: 31\n  size: 10"), false, "a size given twice");
         CheckApply(data, base + "player:\n  size: 10\n  height: 40\n", false, "the player given twice");
         CheckApply(data, "player: [\n", false, "malformed YAML");
@@ -314,6 +338,9 @@ namespace
         data.InjectIntoRom(copy);
         const SpriteData reread(copy);
         CHECK_MSG(reread.GetPhysicsRules() == data.GetPhysicsRules(), "us: the changed rules read back the same");
+        CHECK_MSG(copy.read<uint16_t>(rom.get_address(L::PHYS_PLAYER_HEIGHT) + 8) == PLAYER_TILE_SOURCE &&
+                      reread.GetPhysicsRules()->player_tile_source == PLAYER_TILE_SOURCE,
+                  "us: the player's tile source is kept");
         // A ladder's lift of 8: the addq's count bits 0 (addq.b #8,d1 = $5001)
         const auto addq8 = Find(copy, L::PHYS_ARRIVAL_CODE, {0x50, 0x01, 0x42, 0x42});
         CHECK_MSG(addq8.has_value(), "us: a ladder's lift of 8 is written as addq.b #8,d1 ($5001)");
@@ -438,6 +465,8 @@ namespace
             return std::make_shared<const AssetSource>(std::make_unique<PhysicsOverlay>(zip, physics));
         };
         CHECK_MSG(open(yaml)->GetPhysicsError().empty(), "the archive's physics.yaml is read");
+        CHECK_MSG(open(yaml)->GetPhysicsError().empty() && open(yaml)->GetPhysicsRules().player_tile_source == 0x439E,
+                  "the archive's player tile source is InitPlayerForRoom's");
         const auto refused = [&](const std::string& physics, const std::string& what)
         {
             const std::string error = open(physics)->GetPhysicsError();
@@ -464,6 +493,9 @@ namespace
             }
         };
         refuses("effect: 5", "effect: 99", "a statue effect the engine hasn't");
+        refuses("tile_source: 0x439E", "tile_source: 0x10000", "a player tile source past a word");
+        refuses("tile_source: 0x439E", "", "no player tile source");
+        refuses("tile_source: 0x439E", "tile_source: 0x439E\n  tile_source: 0x439E", "the player tile source twice");
         refuses("sound: 0x5a", "sound: 0x100", "a statue sound over a byte");
         refuses("z: 112, level: 9", "z: 70000, level: 9", "a staircase z over a word");
         refuses("floors:", "floorz:", "no floors");

@@ -164,6 +164,9 @@ const std::vector<CombatRules::Key>& CombatRules::Keys()
         {"sword_effect", "overlay_up", 1, 0, 0xFFFF},
         {"sword_effect", "overlay_low_up", 1, 0, 0xFFFF},
         {"status", "sound", 1, 0, 0xFFFF},
+        // UpdatePlayerStatusEffects' first cmpi.b #imm,(Player_AnimCtrl).l: nothing runs while
+        // AnimCtrl is this
+        {"status", "skip_anim_ctrl", 1, 0, 0xFF},
         {"status", "poison_hits", 1, 0, 0xFF},
         {"status", "paralysis_time", 1, 0, 0xFFFF},
         {"status", "poison_paralysis_ward_item", 1, 0, 0xFF},

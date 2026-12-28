@@ -13,6 +13,10 @@
 // - the locked doors' table (locked_doors, CheckLockedDoorSpriteFlags): the room's first entry, its
 //   flag set (the Key opened the door), ends the list at the door, after the visibility table and
 //   the cleared rooms' table; a later entry, the flag clear, or a door past the records does nothing;
+// - after either pass's end, a release without FIX_SPRITE_HIDE (spawn_rules' flag_hides_clear_later_
+//   slots false) keeps the later records behind the end: entities, bodies never placed (no box) and
+//   scripts not run, the end's body list_end, which a spawn into the end slot reopens; one with it
+//   drops them;
 // - a record's BehavParam and BehavCmd written between the spawn and the behaviours' reset (as
 //   DoCustomRoomActions' clr.w BehavParam does) is what its script runs with, and its body's word; a
 //   record moved there (as MoveSprite does) has its body where it was moved, and its Init* where it
@@ -313,6 +317,156 @@ namespace
         s = with({{{DOOR_FLAG, 1}}, {DOOR_FLAG, SWITCH_FLAG}, {}, {}, {{SWITCH_FLAG, 3}}});
         CHECK_EQ(s->Entities(), 1u);
         CHECK(s->session.GetEntities().GetRecords().at(3).animation_index == std::optional<uint16_t>(4));
+    }
+
+    // _checkAndHide's later slots (FIX_SPRITE_HIDE, EntitySpawnRules::flag_hides_clear_later_slots):
+    // with it (true) a cleared room's or opened door's end drops every later entity; without it (the
+    // Japanese release, the beta) the game keeps them behind the end (RoomEntities::KeptAfterEnd):
+    // every record an entity, a body and a script, the end's body list_end, those from the end on
+    // never placed (InitSpritePositions stopped at the end: the record's cell and Z, no centre, box,
+    // top or ground) and given no tile slot, their scripts not run while the list ends before them;
+    // a spawn into the end slot brings them back (their X:Y isn't zero: InitSpawnedSprite leaves
+    // it). Any flag pass's end, over the item rules' or not; not where the flag is clear or the entry
+    // names no record; the same at every load
+    void CheckKeptSlots()
+    {
+        struct Run
+        {
+            std::unique_ptr<Session> s;
+            const RoomEntities& Entities() const { return s->session.GetEntities(); }
+            const SpriteList& Bodies() const { return s->session.GetBodies(); }
+        };
+        const auto run = [](bool clears, const std::vector<RoomEntityFlags::FlagEntity>& cleared,
+                            const std::vector<RoomEntityFlags::FlagEntity>& doors, const std::vector<uint16_t>& set, int enters = 1,
+                            bool max_health = false)
+        {
+            RoomEntities::Data data = MakeEntityData();
+            auto rules = std::make_shared<EntitySpawnRules>(*data.rules);
+            rules->flag_hides_clear_later_slots = clears;
+            data.rules = rules;
+            RoomGraphics room = MakeRoom();
+            room.info.name = "RoomX";
+            room.entities[2].position.z = 16; // (Its Z, which a body behind the end keeps)
+            room.entity_flags.multiple_entity_hides = cleared;
+            room.entity_flags.locked_doors = doors;
+            auto state = MakeState(max_health);
+            for (const uint16_t flag : set)
+            {
+                state->flags.Set(flag);
+            }
+            Run r{std::make_unique<Session>(room, state, std::move(data))};
+            for (int i = 1; i < enters; ++i)
+            {
+                r.s->session.Enter(room, PLAYER);
+            }
+            return r;
+        };
+        // The cleared room's end at entity 1, the later slots kept
+        for (const int enters : {1, 3})
+        {
+            const Run r = run(false, {{CLEARED_FLAG, 1}}, {}, {CLEARED_FLAG}, enters);
+            CHECK(r.Entities().KeptAfterEnd());
+            CHECK_EQ(r.Entities().LoadEnd(), 1u);
+            CHECK_EQ(r.Entities().GetEntities().size(), 4u);
+            CHECK_EQ(r.s->Bodies(), 5u);
+            CHECK_EQ(r.s->Scripts(), 4u);
+            CHECK_EQ(r.s->session.ListLength(), 1u);
+            const SpriteList& bodies = r.Bodies();
+            CHECK(!bodies[1].list_end);
+            CHECK(bodies[2].list_end);
+            CHECK(!bodies[3].list_end && !bodies[4].list_end);
+            // Entity 0 placed (CalcSpriteHitbox); entity 2, behind the end, as InitialiseSprites left it
+            CHECK_EQ(bodies[1].centre_x, 14 * 16 + 8);
+            CHECK_EQ(bodies[1].box.z_end, 15);
+            CHECK_EQ(bodies[3].cell_x, 22);
+            CHECK_EQ(bodies[3].cell_y, 14);
+            CHECK_EQ(bodies[3].box.z, 16);
+            CHECK(bodies[3].parked == SpriteBody::Parked::NO);
+            CHECK_EQ(bodies[3].centre_x, 0);
+            CHECK_EQ(bodies[3].centre_y, 0);
+            CHECK_EQ(bodies[3].box.x_start, 0);
+            CHECK_EQ(bodies[3].box.x_end, 0);
+            CHECK_EQ(bodies[3].box.y_start, 0);
+            CHECK_EQ(bodies[3].box.y_end, 0);
+            CHECK_EQ(bodies[3].box.z_end, 0);
+            CHECK_EQ(bodies[3].ground, 0);
+            CHECK_EQ(bodies[3].graphic, CRATE_SPRITE);
+            // No tile slot behind the end (InitRoomSpriteGfx's dbmi)
+            CHECK(r.Entities().GetEntities()[0].built.has_value());
+            CHECK(!r.Entities().GetEntities()[2].built.has_value());
+            // UpdateEntities stops at the end: entity 0 counts down, 2 and 3 don't
+            r.s->session.OnTick({});
+            const auto& scripts = r.s->session.GetBehaviours().GetEntities();
+            CHECK_EQ(scripts.at(0).state.param, WAIT_PARAM - 1);
+            CHECK_EQ(scripts.at(2).state.param, WAIT_PARAM);
+            CHECK_EQ(scripts.at(3).state.param, WAIT_PARAM);
+            // A spawn into the end slot (its list_end gone) leaves the next slot's X:Y, which isn't
+            // zero: the list reopens to the room's end
+            SpriteList spawned = r.Bodies();
+            spawned[2].list_end = false;
+            CloseListAfterSpawn(spawned, 2);
+            CHECK_EQ(ListEnd(spawned), spawned.size());
+        }
+        // The FIX build's code: every later slot cleared, the entities gone
+        {
+            const Run r = run(true, {{CLEARED_FLAG, 1}}, {}, {CLEARED_FLAG});
+            CHECK(!r.Entities().KeptAfterEnd());
+            CHECK_EQ(r.Entities().LoadEnd(), 1u);
+            CHECK_EQ(r.Entities().GetEntities().size(), 1u);
+            CHECK_EQ(r.s->Bodies(), 2u);
+            CHECK(!r.Bodies()[1].list_end);
+        }
+        // The door's end at 2: one entity behind it
+        {
+            const Run r = run(false, {}, {{DOOR_FLAG, 2}}, {DOOR_FLAG});
+            CHECK(r.Entities().KeptAfterEnd());
+            CHECK_EQ(r.s->Bodies(), 5u);
+            CHECK_EQ(r.s->session.ListLength(), 2u);
+            CHECK(r.Bodies()[3].list_end);
+            CHECK(!r.Bodies()[4].list_end);
+            CHECK_EQ(r.Bodies()[4].cell_x, 26);
+            CHECK_EQ(r.Bodies()[4].centre_x, 0);
+        }
+        // Both: the cleared room's end at 1, the door's at 2, each $FFFF
+        {
+            const Run r = run(false, {{CLEARED_FLAG, 1}}, {{DOOR_FLAG, 2}}, {CLEARED_FLAG, DOOR_FLAG});
+            CHECK_EQ(r.s->Bodies(), 5u);
+            CHECK(r.Bodies()[2].list_end && r.Bodies()[3].list_end && !r.Bodies()[4].list_end);
+        }
+        // Nothing ended by a flag pass: the flag clear, the entry past the records
+        for (const Run& r : {run(false, {{CLEARED_FLAG, 1}}, {}, {}), run(false, {}, {{DOOR_FLAG, 5}}, {DOOR_FLAG})})
+        {
+            CHECK(!r.Entities().KeptAfterEnd());
+            CHECK_EQ(r.Entities().LoadEnd(), 4u);
+            CHECK_EQ(r.s->Bodies(), 5u);
+            CHECK_EQ(r.s->session.ListLength(), 4u);
+            for (std::size_t k = 1; k < r.Bodies().size(); ++k)
+            {
+                CHECK(!r.Bodies()[k].list_end);
+                CHECK(r.Bodies()[k].centre_x != 0);
+            }
+        }
+        // The Life Stock's end (the item rules, before the flag passes) at 1, the cleared room's at 2:
+        // the list ends at the item, both slots ended ($80 and $FFFF), the rest kept; the FIX build's
+        // drops them all, as for the item's end alone
+        {
+            const Run r = run(false, {{CLEARED_FLAG, 2}}, {}, {CLEARED_FLAG}, 1, true);
+            CHECK(r.Entities().KeptAfterEnd());
+            CHECK_EQ(r.Entities().LoadEnd(), 1u);
+            CHECK_EQ(r.s->Bodies(), 5u);
+            CHECK(r.Bodies()[2].list_end && r.Bodies()[2].parked == SpriteBody::Parked::X);
+            CHECK(r.Bodies()[3].list_end && !r.Bodies()[4].list_end);
+            CHECK_EQ(r.s->session.ListLength(), 1u);
+            const Run fixed = run(true, {{CLEARED_FLAG, 2}}, {}, {CLEARED_FLAG}, 1, true);
+            CHECK(!fixed.Entities().KeptAfterEnd());
+            CHECK_EQ(fixed.s->Bodies(), 2u);
+        }
+        // The item's end alone keeps nothing (InitialiseSprites' end, in every build: not modelled)
+        {
+            const Run r = run(false, {}, {}, {}, 1, true);
+            CHECK(!r.Entities().KeptAfterEnd());
+            CHECK_EQ(r.s->Bodies(), 2u);
+        }
     }
 
     // CheckPermanentSwitchFlags, then InitRoomSpriteGfx's tile slots and LoadSprites' reloads into
@@ -640,6 +794,7 @@ int main()
     for (const auto& [name, check] : {std::pair{"CheckItemEndsList", &CheckItemEndsList}, std::pair{"CheckHideReExtends", &CheckHideReExtends},
                                       std::pair{"CheckMultipleHides", &CheckMultipleHides},
                                       std::pair{"CheckLockedDoors", &CheckLockedDoors},
+                                      std::pair{"CheckKeptSlots", &CheckKeptSlots},
                                       std::pair{"CheckRecordWrites", &CheckRecordWrites},
                                       std::pair{"CheckSwitchesAndTileSlots", &CheckSwitchesAndTileSlots},
                                       std::pair{"CheckSharedTilesInSession", &CheckSharedTilesInSession}})

@@ -10,24 +10,58 @@
 # entries in it (vdp_entries 15); once the cutscene is over, :46's LoadSprites lists the gate no
 # more (its RF_LAYOUT_DIRTY clear: 10). The gate isn't drawn throughout (draw.1 -1). The engine's
 # alone (vdp_entries: the model doesn't fill a sprite table). The same in every release.
+# Re-baselined with the real cutscene dialogue (it was the placeholder's box, frames 0-1): the
+# dialogue ($01A) waits for the button, so A is pressed every other frame from frame 1 (after the
+# frame that starts it) to two frames before the cutscene's end, each release's own (its text's
+# length): over on frame 119 (141 in the German release, 129 in the French, 83 in the Japanese),
+# 15 entries until then, 10 from it.
 id: S-VIS-2-rotate-lists-dirty
 name: RotatePlayer's LoadSprites lists an undrawn sprite whose layout is dirty
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 72
 model: false
 player: {x: 390, y: 400, z: 16, facing: NE}
-frames: 4
+frames: 145
 input:
-  - {frames: 4, buttons: []}
+  - {frames: 1, buttons: []}
+  - {release: US, frames: 117, buttons: [a], every: 2}
+  - {release: EUR, frames: 117, buttons: [a], every: 2}
+  - {release: DE, frames: 139, buttons: [a], every: 2}
+  - {release: FR, frames: 127, buttons: [a], every: 2}
+  - {release: JP, frames: 81, buttons: [a], every: 2}
+  - {release: BETA, frames: 117, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
 scripts:
   413: [MakeInvisible, TurnSEImmediate, {Pause: {Ticks: 0}}]
   411: [{RotatePlayer: {Direction: 2}}, {StartLoCutscene: {Cutscene: 21}}]
 watch: {cutscene: true, quake: true, draw: [0, 1]}
 expect:
-  - {field: frames, equals: 4}
+  - {field: frames, equals: 145}
   - {field: cutscene.started, from: 0, equals: 21}
-  - {field: cutscene, from: 0, values: [21, 21, -1, -1]}
-  - {field: slot1.facing, from: 0, to: 3, equals: 0x40}
-  - {field: vdp_entries, from: 0, values: [15, 15, 10, 10]}
-  - {field: draw.1, from: 0, to: 3, equals: -1}
-  - {field: draw.0, from: 0, to: 3, equals: 0}
+  - {release: US, field: cutscene, from: 0, to: 118, equals: 21}
+  - {release: EUR, field: cutscene, from: 0, to: 118, equals: 21}
+  - {release: BETA, field: cutscene, from: 0, to: 118, equals: 21}
+  - {release: US, field: cutscene, from: 119, to: 144, equals: -1}
+  - {release: EUR, field: cutscene, from: 119, to: 144, equals: -1}
+  - {release: BETA, field: cutscene, from: 119, to: 144, equals: -1}
+  - {release: US, field: vdp_entries, from: 0, to: 118, equals: 15}
+  - {release: EUR, field: vdp_entries, from: 0, to: 118, equals: 15}
+  - {release: BETA, field: vdp_entries, from: 0, to: 118, equals: 15}
+  - {release: US, field: vdp_entries, from: 119, to: 144, equals: 10}
+  - {release: EUR, field: vdp_entries, from: 119, to: 144, equals: 10}
+  - {release: BETA, field: vdp_entries, from: 119, to: 144, equals: 10}
+  - {field: draw.1, from: 0, to: 144, equals: -1}
+  - {field: draw.0, from: 0, to: 144, equals: 0}
+  - {field: slot1.facing, from: 0, to: 144, equals: 64}
+  - {release: DE, field: cutscene, from: 0, to: 140, equals: 21}
+  - {release: DE, field: cutscene, from: 141, to: 144, equals: -1}
+  - {release: DE, field: vdp_entries, from: 0, to: 140, equals: 15}
+  - {release: DE, field: vdp_entries, from: 141, to: 144, equals: 10}
+  - {release: FR, field: cutscene, from: 0, to: 128, equals: 21}
+  - {release: FR, field: cutscene, from: 129, to: 144, equals: -1}
+  - {release: FR, field: vdp_entries, from: 0, to: 128, equals: 15}
+  - {release: FR, field: vdp_entries, from: 129, to: 144, equals: 10}
+  - {release: JP, field: cutscene, from: 0, to: 82, equals: 21}
+  - {release: JP, field: cutscene, from: 83, to: 144, equals: -1}
+  - {release: JP, field: vdp_entries, from: 0, to: 82, equals: 15}
+  - {release: JP, field: vdp_entries, from: 83, to: 144, equals: 10}

@@ -13,14 +13,17 @@
 // keeps Z - Player_FloorHeight ($90 - $20) above the highest floor under them in room 148 (level 8,
 // $80): Z $F0, so the game proper starts with the player dropping in. StartGame
 // (screeninit.asm:6-29) ends with FadeFromBlack: 7 steps of all 64 colours from 6 levels dark, 2
-// frames each, before the first GameLoop frame; then Room148's Behaviour138 takes the lock
-// (LockPlayerInput) and the player falls to the floor.
+// frames each. CSA_0113's pops then return to GameLoop after its UpdateEntities (gameloop.asm:37):
+// the rest of that frame runs in room 148 (:38 on, Sleep(SlowDown) a VBlank), and only on the
+// next, the first whole GameLoop frame, Room148's Behaviour138 takes the lock (LockPlayerInput)
+// and the player falls to the floor.
 //
 // It checks, in each archive: the new game's state (room, place, g_OriginalRoom, Friday); the start
 // (room, place, the floor of the room left, the lock); the session as StartGame leaves it (the
 // room, the player at Z $F0, the lock held by the cutscene's write, the visit flag, the music, the
 // screen black); the fade, frame by frame, with the game stopped (Z kept, no behaviour run) and
-// Friday perched; then the game's frames: Behaviour138's lock, the fall to $80.
+// Friday perched; the rest of CSA_0113's frame (no fall, no entity); then the game's frames:
+// Behaviour138's lock, the fall to $80.
 #include "Check.h"
 
 #include "AssetSource.h"
@@ -61,6 +64,7 @@ namespace
     // The game's values (dialogueactions.asm CSA_0112, CSA_0113; the rooms' heightmaps)
     constexpr uint16_t GAME_BEGIN = 148; // ROOM_CAVE_GAME_BEGIN
     constexpr uint16_t INTRO_5 = 143;    // ROOM_INTRO_5
+    constexpr uint16_t INTRO_4 = 142;    // ROOM_INTRO_4: CSA_0112's caller's room
     constexpr int ARRIVAL_Z = 0xF0;      // $80 + ($90 - $20)
     constexpr int FLOOR = 0x80;          // Room 148's floor at $20,$26
     constexpr int FADE_FRAMES = 14;      // FadeFromBlack: 7 x (DarkenActivePalette, Sleep(1))
@@ -84,6 +88,9 @@ namespace
         CHECK_MSG(RoomMap::GetCellHeight(left.map.GetHeightmapCell(0x21, 0x19)) == 2 && start.left_floor == 0x20,
                   name + ": Player_FloorHeight is room 143's floor under them (" + std::to_string(start.left_floor) + ")");
         CHECK_MSG(start.playback_word == std::optional<uint16_t>(ControllerPlayback::LOCK_WORD), name + ": the lock CSA_0112 left");
+        // The place IntroEnd::left holds is CSA_0112's own: its WarpToRoomNoFade's
+        // LookupWarpDestination, on the warps of the room it runs in (ROOM_INTRO_4), finds none
+        CHECK_MSG(assets->GetRoom(INTRO_4).warps.empty() && left.warps.empty(), name + ": rooms 142 and 143 have no warps to look up");
 
         // StartGame's session
         const auto loader = [assets](uint16_t index) { return assets->GetRoom(index); };
@@ -121,7 +128,15 @@ namespace
                       name + ": Friday perched on fade frame " + std::to_string(frame));
         }
 
-        // The game: Behaviour138's lock on its first frame, and the drop to the floor
+        // The rest of the frame CSA_0113 ran in (its pops return to GameLoop after UpdateEntities):
+        // :38 on in room 148, its Sleep(SlowDown) a VBlank; no ProcessJumpAndFall, no entity run
+        session.OnTick({});
+        CHECK_MSG(session.GetDarkness() == 0, name + ": the room lit for the rest of CSA_0113's frame");
+        CHECK_MSG(player.GetPosition().z == ARRIVAL_Z && session.GetPlayback().GetOwner().kind == ControllerPlayback::Owner::Kind::CSA,
+                  name + ": the rest of CSA_0113's frame runs from :38 (no fall, no entity), not a whole game frame");
+        CHECK_MSG(!session.IsBusy(), name + ": the game goes on after the rest of CSA_0113's frame");
+
+        // The game: Behaviour138's lock on its first whole frame, and the drop to the floor
         session.OnTick({});
         CHECK_MSG(session.GetDarkness() == 0, name + ": the room lit for the game's first frame");
         CHECK_MSG(session.GetPlayback().GetOwner().kind == ControllerPlayback::Owner::Kind::BEHAVIOUR && player.GetPlaybackWord() == ControllerPlayback::LOCK_WORD,

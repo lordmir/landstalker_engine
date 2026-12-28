@@ -17,7 +17,8 @@
 // g_OriginalRoom its room, written to the state; none in any release); the Player_FloorHeight that
 // room gave them (the highest floor under them at its cell, impassable or not, as its own mode 0
 // load found it, the room's load-time tile swaps applied by the state's flags: they were standing
-// on it, so as high above it as when the intro began, ClearGameData's Z and floor alike); and the
+// on it, so as high above it as when the intro began, ClearGameData's Z and floor alike; the place
+// IntroEnd::left's steps set, its own load's LookupWarpDestination taken to find no entry); and the
 // playback word the intro's end left. With no room left (IntroEnd::left none) they arrive as high
 // above the floor as the intro's end's Z (left_floor that Z). Throws std::runtime_error, saying why,
 // if the room left or the rules the player is measured by can't be read.

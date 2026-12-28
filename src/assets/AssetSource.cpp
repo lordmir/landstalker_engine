@@ -2687,7 +2687,9 @@ void AssetSource::ReadRoomTileSwaps(const YAML::Node& room, RoomGraphics& out, c
 void AssetSource::ReadGameState()
 {
     // RoomData::GetGameStateRulesYaml, every key required: { flags: 512, inventory_items: 64,
-    // chests: 512, rooms_visited: 800, room_load: { scratch_flags: 0x01, duel_flag: 0x02F },
+    // chests: 512, rooms_visited: 800, room_load: { scratch_flags: 0x01, duel_flag: 0x02F, pockets:
+    // { flag: 0x01C, form: 0x0141, sprite_type: 0x7A, revert_rooms: [Room630, Room638, Room454],
+    // revert_form: 0x0000, revert_anim_flags: 0x00, revert_locks_and: 0xF8 } },
     // gold_limit: 0xFFFF, sword_charge_full: 0x3200, life_stock: { item: 62, max_health_gain: 0x100,
     // health_gain: 0x100 }, hud_item: 0, debug_mode_enable: 0xFFFF }
     const std::string state_path = "state/state.yaml";
@@ -2715,9 +2717,32 @@ void AssetSource::ReadGameState()
     rules.chests = bits("chests");
     rules.rooms_visited = bits("rooms_visited");
     const YAML::Node load = RequireMap(state, "room_load", state_where);
-    RequireKeys(load, {"scratch_flags", "duel_flag"}, state_where + ": room_load");
+    RequireKeys(load, {"scratch_flags", "duel_flag", "pockets"}, state_where + ": room_load");
     rules.scratch_flag_byte = static_cast<uint16_t>(RequireInt(load, "scratch_flags", 0, rules.flags / 8 - 1, state_where + ": room_load"));
     rules.duel_flag = static_cast<uint16_t>(RequireInt(load, "duel_flag", 0, rules.flags - 1, state_where + ": room_load"));
+    // CheckPocketsTransform's rule: its flag one of the flags, its rooms by name (any number: the
+    // engine's data), the words and bytes within their operands
+    const std::string pockets_where = state_where + ": room_load: pockets";
+    const YAML::Node pockets = RequireMap(load, "pockets", state_where + ": room_load");
+    RequireKeys(pockets, {"flag", "form", "sprite_type", "revert_rooms", "revert_form", "revert_anim_flags", "revert_locks_and"},
+        pockets_where);
+    auto& p = rules.pockets;
+    p.flag = static_cast<uint16_t>(RequireInt(pockets, "flag", 0, rules.flags - 1, pockets_where));
+    p.form = static_cast<uint16_t>(RequireInt(pockets, "form", 0, 0xFFFF, pockets_where));
+    p.sprite_type = static_cast<uint8_t>(RequireInt(pockets, "sprite_type", 0, 0xFF, pockets_where));
+    for (const auto& name : RequireList(pockets, "revert_rooms", pockets_where))
+    {
+        const auto found = name.IsScalar() ? std::find(room_names.begin(), room_names.end(), name.Scalar()) : room_names.end();
+        if (found == room_names.end())
+        {
+            throw std::runtime_error(pockets_where + ": revert_rooms must name rooms of rooms/rooms.yaml" +
+                (rooms_error.empty() ? std::string() : " (which couldn't be read: " + rooms_error + ")"));
+        }
+        p.revert_rooms.push_back(static_cast<uint16_t>(found - room_names.begin()));
+    }
+    p.revert_form = static_cast<uint16_t>(RequireInt(pockets, "revert_form", 0, 0xFFFF, pockets_where));
+    p.revert_anim_flags = static_cast<uint8_t>(RequireInt(pockets, "revert_anim_flags", 0, 0xFF, pockets_where));
+    p.revert_locks_and = static_cast<uint8_t>(RequireInt(pockets, "revert_locks_and", 0, 0xFF, pockets_where));
     rules.gold_limit = static_cast<uint16_t>(RequireInt(state, "gold_limit", 0, 0xFFFF, state_where));
     rules.sword_charge_full = static_cast<uint16_t>(RequireInt(state, "sword_charge_full", 0, 0xFFFF, state_where));
     const YAML::Node life_stock = RequireMap(state, "life_stock", state_where);
@@ -3194,7 +3219,7 @@ EntitySpawnRules AssetSource::ReadEntitySpawnRules() const
     // spawn_poses: { SpriteGfx024: {animation: 2, frame: 0, flip_with_facing: true}, ... },
     // item_drop_chances: [64, 128, 256, 512, 1024, 2048, 0, 1], life_stock_item: 62,
     // life_stock_max_health: 0x62FF, item_limit_exempt_room: Room421, overlap_parking_sprite: SpriteGfx024,
-    // life_stock_alarm: {beeps: 30, sound: 0x52} }
+    // life_stock_alarm: {beeps: 30, sound: 0x52}, flag_hides_clear_later_slots: true }
     const std::string path = "entities/spawn_rules.yaml";
     const std::string where = path + " in " + files->GetName();
     const YAML::Node root = ParseYaml(*files, path);
@@ -3205,7 +3230,7 @@ EntitySpawnRules AssetSource::ReadEntitySpawnRules() const
     // (behaviours is the behaviour scripts': ReadBehaviours)
     CheckKeys(root, {"speeds", "first_item_type", "item", "chest", "wide_sprite_centring", "animation_flags_offset",
         "spawn_poses", "item_drop_chances", "behaviours", "life_stock_item", "life_stock_max_health", "item_limit_exempt_room",
-        "overlap_parking_sprite", "life_stock_alarm"}, where);
+        "overlap_parking_sprite", "life_stock_alarm", "flag_hides_clear_later_slots"}, where);
     EntitySpawnRules rules;
     const auto read_list = [&](const char* key, auto& out, int maximum)
     {
@@ -3294,12 +3319,15 @@ EntitySpawnRules AssetSource::ReadEntitySpawnRules() const
     // A dbf loop's count, one more than its word; the sound ids the engine plays (a byte)
     rules.life_stock_alarm_beeps = static_cast<int>(RequireInt(alarm, "beeps", 1, 0x10000, alarm_where));
     rules.life_stock_alarm_sound = static_cast<uint8_t>(RequireInt(alarm, "sound", 0, 0xFF, alarm_where));
+    // FIX_SPRITE_HIDE, read-only (the code's shape): whether a flag pass's end of the list clears the
+    // later slots too
+    rules.flag_hides_clear_later_slots = RequireBool(root, "flag_hides_clear_later_slots", where);
     return rules;
 }
 
 PhysicsRules AssetSource::ReadPhysicsRules() const
 {
-    // SpriteData::GetPhysicsRulesYaml, every key required: { player: { size: 8, height: 31 },
+    // SpriteData::GetPhysicsRulesYaml, every key required: { player: { size: 8, height: 31, tile_source: 0x439E },
     // gravity: { fall_steps: [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8] },
     // hitbox: { flat_top_sprite: SpriteGfx028 }, collision: { non_hostile_test_blocks_permanent: true,
     // overlapping_player_moves: test_non_hostile }, floors: { nole_staircase: { up: { sub_y: 8, x: 17,
@@ -3319,13 +3347,14 @@ PhysicsRules AssetSource::ReadPhysicsRules() const
 
     const YAML::Node player = RequireMap(root, "player", where);
     const std::string player_where = where + ": player";
-    RequireKeys(player, {"size", "height"}, player_where);
+    RequireKeys(player, {"size", "height", "tile_source"}, player_where);
     rules.player_size = static_cast<uint8_t>(RequireInt(player, "size", 2, 0x3E, player_where));
     if (rules.player_size % 2 != 0)
     {
         throw std::runtime_error(player_where + ": size must be even (RotationAndSize's bits 1-5)");
     }
     rules.player_height = static_cast<uint8_t>(RequireInt(player, "height", 1, 0xFF, player_where));
+    rules.player_tile_source = static_cast<uint16_t>(RequireInt(player, "tile_source", 0, 0xFFFF, player_where));
 
     const YAML::Node gravity = RequireMap(root, "gravity", where);
     const std::string gravity_where = where + ": gravity";

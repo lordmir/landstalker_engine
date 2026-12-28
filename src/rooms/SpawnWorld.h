@@ -60,6 +60,9 @@ public:
     // world::World
     uint32_t Available() const override;
     int EntityCount() const override;
+    // Every record, as EntityCount: before the entities are placed, entity_count counts them all
+    // (docs/lua_api.md), the load-time end a record's X byte
+    int ListLength() const override;
     int64_t Read(int body, world::Field field) const override;
     // gravity, not_solid, hidden (StateFlags bit 0 alone) and facing (SetFacing's) of an entity
     void Write(int body, world::Field field, int64_t value) override;

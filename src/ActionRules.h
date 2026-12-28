@@ -265,6 +265,15 @@ struct ActionRules
         uint8_t price_shift = 0;
         uint16_t item_mask = 0;
     } shop;
+    struct Sprite
+    {
+        // UpdatePlayerSprite (playeranim.asm): the player's frames run (UpdatePlayerSpriteFrame) only
+        // while its SpriteGraphic is this (SpriteB_Nigel); in any other form UpdateSpriteFrame's
+        uint8_t own_graphic = 0;
+        // UpdateSpriteFrame (spriteanimation.asm), read-only: a hurt sprite's IF_NO_DRAW flips each
+        // frame unless its RenderFlags & this (the hit effect bits) is set
+        uint8_t hurt_flicker_mask = 0;
+    } sprite;
     struct Text
     {
         // ClearTextboxTiles waits a frame while block copies are queued (read-only: not in JP,

@@ -1,6 +1,7 @@
 # CheckLockedDoorSpriteFlags: Room 317's door is entity 0 (flag $03C): with the flag set the list
 # ends at slot 0, and the Square Switch and Gate S (entities 1-2) go with the door (door design §1.8
 # quirk 4). The player stands on the Key's cell (25,32), floor $27, SubY 4.
+# Without FIX_SPRITE_HIDE (JP, BETA) the switch and Gate S stay behind the door's end, never placed.
 id: L-DOOR-LOAD-317
 name: "Room 317 entered with its door's flag set: the switch and the gate go with the door"
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -11,4 +12,17 @@ frames: 4
 input:
   - {frames: 4, buttons: []}
 expect:
-  - {field: slots, from: 0, to: 3, equals: 0}
+  - {release: US, field: slots, from: 0, to: 3, equals: 0}
+  - {release: EUR, field: slots, from: 0, to: 3, equals: 0}
+  - {release: DE, field: slots, from: 0, to: 3, equals: 0}
+  - {release: FR, field: slots, from: 0, to: 3, equals: 0}
+  - {release: JP, field: slots, from: 0, to: 3, equals: 3}
+  - {release: JP, field: slot1.end, from: 0, to: 3, equals: 1}
+  - {release: JP, field: slot2.script, from: 0, to: 3, equals: 789}
+  - {release: JP, field: slot3.script, from: 0, to: 3, equals: 790}
+  - {release: JP, field: slot3.cx, from: 0, to: 3, equals: 0}
+  - {release: BETA, field: slots, from: 0, to: 3, equals: 3}
+  - {release: BETA, field: slot1.end, from: 0, to: 3, equals: 1}
+  - {release: BETA, field: slot2.script, from: 0, to: 3, equals: 789}
+  - {release: BETA, field: slot3.script, from: 0, to: 3, equals: 790}
+  - {release: BETA, field: slot3.cx, from: 0, to: 3, equals: 0}

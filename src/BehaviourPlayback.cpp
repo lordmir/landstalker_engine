@@ -124,9 +124,12 @@ namespace behaviour
         // IF_NO_DRAW that had it is listed (_offScreen, :177-182), one shown reloads its tiles
         // (_frameLoadSprite, :337-341). So it runs with the bits as they are (each body that has
         // one kept for the tick's undo first), and they're cleared after.
+        // (ProjectAllSprites stops at the list's end, tst.b (a6); bmi _projDone: the sprites after it
+        // keep both marks)
         std::vector<EntityBehaviours::Entity>& entities = c.Entities();
+        const std::size_t end = ListEnd(c.bodies);
         std::vector<bool> kept(c.bodies.size(), false);
-        for (std::size_t i = 0; i < c.bodies.size(); ++i)
+        for (std::size_t i = 0; i < end; ++i)
         {
             const SpriteBody& body = c.bodies[i];
             kept[i] = body.layout_dirty && (body.state_flags & SpriteBody::SF_HIDDEN);
@@ -139,7 +142,7 @@ namespace behaviour
         {
             c.GetSession().load_sprites();
         }
-        for (std::size_t i = 0; i < c.bodies.size(); ++i)
+        for (std::size_t i = 0; i < end && i < c.bodies.size(); ++i)
         {
             c.bodies[i].layout_dirty = false;
             if (i > 0 && i - 1 < entities.size() && !kept[i] && entities[i - 1].state.refresh_pose)

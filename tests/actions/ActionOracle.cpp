@@ -504,7 +504,7 @@ namespace
             front_rom[routines.pu_resolve] = 0x4E;
             front_rom[routines.pu_resolve + 1] = 0x75;
             const ActionRules::CarryCommands& commands = rules.carry_commands;
-            int under_found = 0, front_found = 0, front_none = 0;
+            int under_found = 0, front_found = 0, front_none = 0, ended = 0;
             for (int n = 0; n < 20000; ++n)
             {
                 const int count = 1 + static_cast<int>(random() % 14);
@@ -574,6 +574,14 @@ namespace
                     const int under = static_cast<int>(random() % (static_cast<uint32_t>(count) + 3)) - 1;
                     b.underneath = random() % 4 == 0 ? 0 : std::min(under, count);
                 }
+                // Now and then the list ended at run time at one of them (UnlockDoor's $FFFF over its
+                // X:Y): the scans stop before it
+                const int end = count >= 2 && random() % 5 == 0 ? 1 + static_cast<int>(random() % static_cast<uint32_t>(count)) : 0;
+                if (end != 0)
+                {
+                    bodies[static_cast<std::size_t>(end)].list_end = true;
+                    ++ended;
+                }
                 const auto load = [&](CombatOracle::Machine& m) {
                     for (int k = 0; k <= count; ++k)
                     {
@@ -593,8 +601,12 @@ namespace
                         m.SetWord(at + UNDERNEATH, b.underneath < 0 ? uint16_t{0xFFFF} : static_cast<uint16_t>(b.underneath * SIZE));
                         m.SetWord(at + Z_END, b.box.z_end);
                     }
-                    // The list's end marker
+                    // The list's end marker, and the run-time end's
                     m.SetWord(PLAYER + static_cast<uint32_t>(count + 1) * SIZE, 0xFFFF);
+                    if (end != 0)
+                    {
+                        m.SetWord(PLAYER + static_cast<uint32_t>(end) * SIZE, 0xFFFF);
+                    }
                 };
                 const std::string what = name + ": " + std::to_string(count) + " sprites, facing " + Hex(player.facing) + " (trial " +
                                          std::to_string(n) + ")";
@@ -620,8 +632,9 @@ namespace
                 }
             }
             std::cout << name << ": pick-up: " << under_found << " taken from on the player, " << front_found << " found in front, "
-                      << front_none << " none in front\n";
+                      << front_none << " none in front; " << ended << " tables with the list ended at run time\n";
             Expect(under_found > 0 && front_found > 1000 && front_none > 1000, name + ": the pick-up's scans weren't both ways");
+            Expect(ended > 1000, name + ": too few tables with the list ended at run time");
         }
 
         // A body into the sprite table at slot k (entity.inc), its X and Y the centre's cells
@@ -772,7 +785,7 @@ namespace
                 int step;
                 bool x;
             } facings[4] = {{0x1C, -1, false}, {0x1A, 1, true}, {0x1E, 1, false}, {0x18, -1, true}};
-            int found = 0, none = 0;
+            int found = 0, none = 0, ended = 0;
             for (int n = 0; n < 20000; ++n)
             {
                 CombatOracle::Machine m(chest_rom);
@@ -817,6 +830,15 @@ namespace
                     LoadBody(m, k, bodies[static_cast<std::size_t>(k)], routines.heightmap);
                 }
                 m.SetWord(PLAYER + static_cast<uint32_t>(count + 1) * SPRITE, 0xFFFF);
+                // Now and then the list ended at run time at one of them (UnlockDoor's $FFFF over its
+                // X:Y): the scan stops before it
+                if (count >= 2 && random() % 5 == 0)
+                {
+                    const int end = 1 + static_cast<int>(random() % static_cast<uint32_t>(count));
+                    bodies[static_cast<std::size_t>(end)].list_end = true;
+                    m.SetWord(PLAYER + static_cast<uint32_t>(end) * SPRITE, 0xFFFF);
+                    ++ended;
+                }
                 const m68k::Cpu cpu = m.Run(routines.chest_scan);
                 const int code = (cpu.d[6] & 0xFF) == 0xFF ? -1 : static_cast<int>((cpu.a[4] - PLAYER) / SPRITE);
                 const int engine = PlayerActions::ChestInFront(bodies, rules);
@@ -825,8 +847,10 @@ namespace
                                            std::to_string(engine));
                 (code >= 0 ? found : none) += 1;
             }
-            std::cout << name << ": chests: " << found << " found in front, " << none << " none\n";
+            std::cout << name << ": chests: " << found << " found in front, " << none << " none; " << ended
+                      << " tables with the list ended at run time\n";
             Expect(found > 1000 && none > 1000, name + ": the chest scan wasn't tried both ways");
+            Expect(ended > 1000, name + ": too few tables with the list ended at run time");
         }
 
         // The carry (_carryUpdate, playeractions.asm:65-240, from ProcessActionButton :7-18 each

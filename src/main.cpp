@@ -438,9 +438,6 @@ static unsigned int touch_buttons = 0;
 static bool no_player_damage = true;
 // The ROM or archive the game was started from (Init's): game over starts a new game from it
 static std::filesystem::path game_path;
-// The cutscene dialogue placeholder's answer to its Yes/No questions (the Y key: No to begin with,
-// never saved)
-static bool cutscene_answer_yes = false;
 
 // The textbox the session's actions print in (RoomSession::SetTextHost): the dialogue box, its
 // text going on for the joypad's A, B and C as read live (the game's text reads the joypad itself)
@@ -974,13 +971,12 @@ static void Init(const std::filesystem::path& path)
                 {
                     SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Friday's animation unavailable: %s", assets->GetFridayError().c_str());
                 }
-                // The cutscene actions the entities' scripts start (their dialogue the placeholder's,
-                // its Yes/No as the Y key last set it)
+                // The cutscene actions the entities' scripts start (their dialogue the archive's
+                // cutscene dialogue scripts, in the dialogue box: SetDialogue, SetScriptText)
                 if (assets->GetCutscenesError().empty())
                 {
                     new_player->session.SetCutscenes(
                         std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet>(assets, &assets->GetCutscenes()));
-                    new_player->session.SetCutsceneAnswerYes(cutscene_answer_yes);
                 }
                 else
                 {
@@ -1638,10 +1634,9 @@ static void DumpGameState()
     {
         // Not the state's: the player's (g_ControllerPlayback, g_InputPlaybackAddr)
         SDL_Log("Controller playback: %s", player->session.GetPlayer().GetPlayback().Describe().c_str());
-        // The cutscene running, if one is, and the placeholder's answer (the Y key)
+        // The cutscene running, if one is
         const std::string running = player->session.DescribeCutscene();
-        SDL_Log("Cutscene: %s; Yes/No questions answered %s", running.empty() ? "none running" : running.c_str(),
-                player->session.GetCutsceneAnswerYes() ? "Yes" : "No");
+        SDL_Log("Cutscene: %s", running.empty() ? "none running" : running.c_str());
     }
 }
 
@@ -1855,26 +1850,6 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
             // Change ROM
             rom_provider->Change();
             return SDL_APP_CONTINUE;
-        }
-        // Y: the cutscene dialogue placeholder answers Yes / No (also during a cutscene, before its
-        // question), logging it and the cutscene running
-        if (event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_Y && !event->key.repeat &&
-            !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)))
-        {
-            cutscene_answer_yes = !cutscene_answer_yes;
-            if (player)
-            {
-                player->session.SetCutsceneAnswerYes(cutscene_answer_yes);
-                const std::string running = player->session.DescribeCutscene();
-                if (!running.empty())
-                {
-                    SDL_Log("Running: %s", running.c_str());
-                }
-            }
-            else
-            {
-                SDL_Log("Cutscene dialogue placeholder: Yes/No questions now answered %s (debug)", cutscene_answer_yes ? "Yes" : "No");
-            }
         }
         // While the game is stopped (a room change, an effect, the menu), the room viewer's keys are
         // ignored; the key still goes to the keyboard below, so the joypad reads it as held or not

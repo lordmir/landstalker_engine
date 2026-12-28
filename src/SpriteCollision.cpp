@@ -93,6 +93,36 @@ namespace
     }
 }
 
+std::size_t ListEnd(const SpriteList& list)
+{
+    for (std::size_t i = 1; i < list.size(); ++i)
+    {
+        if (PastListEnd(list, i))
+        {
+            return i;
+        }
+    }
+    return list.size();
+}
+
+void CloseListAfterSpawn(SpriteList& bodies, std::size_t slot)
+{
+    // InitSpawnedSprite (spritebehaviours.asm:2551-2554): tst.w SPRITE_SIZE(a1); bne; move.w
+    // #$FFFF,SPRITE_SIZE(a1): the next slot's X:Y word zero (a cleared slot) becomes the list's end.
+    // Past the bodies the list ends already; a body there has a word that isn't zero unless it
+    // stands at cell (0, 0) (parked: $7F, the end: $FFFF), so a spawn into a run-time end slot
+    // reopens the list, the bodies after it as they were.
+    if (slot + 1 >= bodies.size())
+    {
+        return;
+    }
+    SpriteBody& next = bodies[slot + 1];
+    if (!next.list_end && next.parked == SpriteBody::Parked::NO && (next.cell_x & 0xFF) == 0 && (next.cell_y & 0xFF) == 0)
+    {
+        next.list_end = true;
+    }
+}
+
 CollisionRules MakeCollisionRules(const PhysicsRules& physics)
 {
     CollisionRules rules;
@@ -131,8 +161,10 @@ void CalcSpriteHitbox(SpriteBody& body, int x, int y, int sub_x, int sub_y, cons
 void MoveSpriteOffscreen(SpriteBody& body)
 {
     // X, Y, and the high bytes of CentreX, CentreY, HitBoxXStart and HitBoxXEnd, at $7F
-    // (enemyaicommon.asm:9-16). The box's y range, z and top are left as they were.
+    // (enemyaicommon.asm:9-16). The box's y range, z and top are left as they were. Over the list's
+    // run-time end ($FFFF) the $7F7F reopens the list to its next end, as the game's walks find it.
     body.parked = SpriteBody::Parked::XY;
+    body.list_end = false;
     body.cell_x = OFFSCREEN_CELL;
     body.cell_y = OFFSCREEN_CELL;
     const auto offscreen = [](uint16_t value) { return static_cast<uint16_t>(OFFSCREEN_HIGH | (value & 0xFF)); };
@@ -172,6 +204,10 @@ int CollisionDetect(const SpriteList& list, int mover, const SpriteBox& box)
         {
             continue;
         }
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // tst.w X(a0); bmi _cdEnd (collision.asm:21-22), after the mover's skip
+        {
+            break;
+        }
         const SpriteBody& other = list[static_cast<std::size_t>(i)];
         if (Overlap3(box, other.box) && other.state_flags == 0 && other.underneath != mover)
         {
@@ -190,6 +226,10 @@ int CheckForCollision(const SpriteList& list, int mover, const SpriteBox& box)
         {
             continue;
         }
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // tst.w (a0); bmi _cfEnd (collision.asm:69-70), after the mover's skip
+        {
+            break;
+        }
         const SpriteBody& other = list[static_cast<std::size_t>(i)];
         if (Overlap3(box, other.box) && other.state_flags == 0)
         {
@@ -205,6 +245,10 @@ int CollisionDetectNonHostile(const SpriteList& list, const SpriteBox& box, cons
     // (_cnHostile), unless FIX_COLL_1 and it's permanent (:144-149).
     for (int i = 1; i < Count(list); ++i)
     {
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // tst.w (a0); bmi _cnEnd (:119-120)
+        {
+            break;
+        }
         const SpriteBody& other = list[static_cast<std::size_t>(i)];
         if ((other.interact & SpriteBody::IF_HOSTILE) && !(rules.non_hostile_test_blocks_permanent && other.permanent))
         {
@@ -318,6 +362,10 @@ uint16_t GetSpriteFloorUnder(const SpriteList& list, int self)
     uint16_t floor = 0; // :165
     for (int i = 0; i < Count(list); ++i)
     {
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // tst.b (a1); dbmi (gravity.asm:189-192), before the self test
+        {
+            break;
+        }
         if (i == self) // :170-171
         {
             continue;
@@ -414,6 +462,10 @@ uint16_t GetClearanceAbove(const SpriteList& list, int self)
     uint16_t lowest = 0xFFFF; // :204
     for (int i = 0; i < Count(list); ++i)
     {
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // tst.b (a1); dbmi (gravity.asm:229-232), before the self test
+        {
+            break;
+        }
         const SpriteBody& other = list[static_cast<std::size_t>(i)];
         // Not self (:209-210), not carried (:211-212), overlapping along x and y (:213-220), its base
         // above self's top (bcc, :221-222) and under the lowest so far (bls, :223-224), solid
@@ -490,6 +542,10 @@ int FindSpriteUnderneath(const SpriteList& list, int self)
     // From the player on, self included (:273, :278-332)
     for (int i = 0; i < Count(list); ++i)
     {
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // tst.b (a0); dbmi (gravity.asm:329-332)
+        {
+            break;
+        }
         const SpriteBox& other = list[static_cast<std::size_t>(i)].box;
         if (other.z_end != feet || !OverlapXY(box, other)) // :281-294
         {
@@ -526,7 +582,8 @@ int FindSpriteUnderneath(const SpriteList& list, int self)
 
 void ClearSpriteActions(SpriteList& list)
 {
-    // and.w #ACT_REFRESH for each sprite after the player (combat.asm:9-24)
+    // and.w #ACT_REFRESH for each sprite after the player (combat.asm:9-24): fixed slots, so past the
+    // list's end too (no end test)
     for (std::size_t i = 1; i < list.size(); ++i)
     {
         list[i].action &= ACT_REFRESH;
@@ -537,6 +594,10 @@ void FindSpritesUnderneath(SpriteList& list, PendingHit& hit)
 {
     for (int i = 0; i < Count(list); ++i)
     {
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // move.w (a5),d0; bmi _fsuDone (playermovement.asm:1161-1163)
+        {
+            break;
+        }
         SpriteBody& body = list[static_cast<std::size_t>(i)];
         // The player always (:1142-1149). Each later sprite: parked by Y, none (:1166-1167); one with
         // a behaviour (:1168-1169) or liftable (:1170-1172) looks, any other has none.
@@ -565,6 +626,11 @@ void ResetSpriteActions(SpriteList& list, const HeightmapCells& heightmap, uint8
         const uint16_t kept =
             body.keep_attack_actions ? (ACT_REFRESH | ACT_DAMAGE | ACT_ATTACK_MASK) : (ACT_REFRESH | ACT_DAMAGE);
         body.action &= kept;
+        // _chkSprite: move.b (a0),d0; bmi _rsaDone (:874-876), after the end slot's QueuedAction is cleared
+        if (PastListEnd(list, static_cast<std::size_t>(i)))
+        {
+            break;
+        }
         // Parked by X: nothing more (:875-878)
         if (body.parked != SpriteBody::Parked::NO)
         {
@@ -587,6 +653,10 @@ void ValidateSpritesUnderneath(SpriteList& list, PendingHit& hit)
 {
     for (int i = 0; i < Count(list); ++i)
     {
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // move.w (a5),d0; bmi _vsuDone (playermovement.asm:1186-1187)
+        {
+            break;
+        }
         SpriteBody& body = list[static_cast<std::size_t>(i)];
         // Standing on something, and not parked by Y (:1188-1191)
         if (body.underneath < 0 || body.parked == SpriteBody::Parked::XY)
@@ -734,6 +804,10 @@ void MoveSpritesWithPlatformsZ(SpriteList& list)
 {
     for (int i = 1; i < Count(list); ++i)
     {
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // move.b (a5),d0; bmi _mspRts (spritebehaviours.asm:2343-2344)
+        {
+            break;
+        }
         SpriteBody& body = list[static_cast<std::size_t>(i)];
         // Parked by X: nothing (:2344-2345)
         if (body.parked != SpriteBody::Parked::NO)
@@ -784,6 +858,10 @@ void MoveSpritesWithPlatforms(SpriteList& list, const HeightmapCells& heightmap,
 {
     for (int i = 1; i < Count(list); ++i)
     {
+        if (PastListEnd(list, static_cast<std::size_t>(i))) // move.b (a5),d0; bmi _mspRts (spritebehaviours.asm:2343-2344)
+        {
+            break;
+        }
         // Parked by X: nothing (:2344-2345)
         if (list[static_cast<std::size_t>(i)].parked != SpriteBody::Parked::NO)
         {

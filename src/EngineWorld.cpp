@@ -52,6 +52,13 @@ int EngineWorld::EntityCount() const
     return static_cast<int>(std::min(parts.owner.GetEntities().size(), bodies));
 }
 
+int EngineWorld::ListLength() const
+{
+    // Those before the first body that ends the list (the bodies after it are kept: EntityCount)
+    const std::size_t end = parts.bodies.empty() ? 0 : ListEnd(parts.bodies) - 1;
+    return std::min(EntityCount(), static_cast<int>(end));
+}
+
 std::size_t EngineWorld::Index(int body) const
 {
     if (body == world::PLAYER)

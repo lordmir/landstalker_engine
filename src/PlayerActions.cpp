@@ -97,6 +97,12 @@ int PlayerActions::Probe(const SpriteList& bodies, const ActionRules::Probe& rul
     uint16_t lowest = 0xFFFF; // d6's word (moveq #-1)
     for (std::size_t i = 1; i < bodies.size(); ++i)
     {
+        // tst.w (a0); bmi: the scans' end test (_talkLoop, _puLoop, _chLoop: playeractions.asm:653-655,
+        // :541-542, :842-843)
+        if (PastListEnd(bodies, i))
+        {
+            break;
+        }
         const SpriteBody& body = bodies[i];
         if (!passes(body))
         {
@@ -444,9 +450,14 @@ namespace
 
 int PlayerActions::PickUpUnder(const SpriteList& bodies, const ActionRules& rules)
 {
-    // _puUnderLoop: not hidden, on the player, liftable, not thrown or put down
+    // _puUnderLoop: not hidden, on the player, liftable, not thrown or put down; to the list's end
+    // (tst.w (a4); bmi _puScan, playeractions.asm:514-516)
     for (std::size_t i = 1; i < bodies.size(); ++i)
     {
+        if (PastListEnd(bodies, i))
+        {
+            break;
+        }
         const SpriteBody& body = bodies[i];
         if (!(body.state_flags & SpriteBody::SF_HIDDEN) && body.underneath == 0 && Liftable(body, rules.carry_commands))
         {
@@ -1600,7 +1611,9 @@ void PlayerActions::PlayerTalk(const Room& room, int body_index, std::optional<u
 uint8_t PlayerActions::SpeakerSfx(const Room& room, uint8_t slot) const
 {
     // GetSpeakerSfx: the voice cleared, then the type of the first talkable sprite with the slot,
-    // hidden or not (GetSpeakerSpriteId), and its voice (SpriteIdToTalkSfx, 0 for none)
+    // hidden or not (GetSpeakerSpriteId), and its voice (SpriteIdToTalkSfx, 0 for none).
+    // GetSpeakerSpriteId counts its slots (dbf, speakerlookup.asm:6-31) with no end test: it looks
+    // past the list's end too
     uint8_t voice = 0;
     const RoomGraphics* graphics = room.graphics;
     const SpriteList& bodies = *room.bodies;

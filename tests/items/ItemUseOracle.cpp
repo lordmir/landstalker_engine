@@ -14,7 +14,15 @@
 // (FindMissing) instead. An inflict (the Death Statue's AddStatusEffect) runs on the engine's
 // combat::AddStatusEffect with the archive's status rules (combat.yaml) when an archive comes before
 // the ROM, with the equipped ring among the inputs and the poison and paralysis counters compared too;
-// without one, a case that inflicts isn't compared (counted).
+// without one, a case that inflicts isn't compared (counted). The Key's doors (ItemUseKey's
+// CheckUnlockDoor, PostUseKey's UnlockDoor and UnlockDoorTileSwap, run on the ROM; DoTileSwap
+// recorded) run on the engine's GameRules over the archive's room tables (rooms/RoomNNN.yaml's
+// flags.locked_doors and flags.locked_door_tileswaps, so liblandstalker's reading of each ROM's
+// tables is checked too), with the room among the archive's door rooms and those with a door floor
+// but no entry, the ground type aimed at the door floors, each door flag set or clear, the first 32
+// slots' X:Y words random (UnlockDoor's $FFFF) and a random ground word at a random
+// Player_HeightmapOffset (the tile-swap path's refresh): the slots' X:Y words and Player_GroundHeight
+// are compared too. Without an archive, a case that reaches a door isn't compared (counted).
 //
 // Usage: item_use_oracle_test [--cases N] [ARCHIVE.zip] ROM [[ARCHIVE.zip] ROM]...
 #include "AssetSource.h"
@@ -23,6 +31,7 @@
 #include "conditions/m68k/Cpu.h"
 
 #include "items/ItemUseRunner.h"
+#include "state/GameRules.h"
 #include "state/GameState.h"
 
 #include <landstalker/items/ItemUseCode.h>
@@ -31,6 +40,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <random>
 #include <set>
@@ -60,7 +70,10 @@ constexpr uint32_t RNG = 0xFF0FAA, FLAGS = 0xFF1000, INVENTORY = 0xFF1040, STATU
                    CURRENT_ROOM = 0xFF1204, GOLD = 0xFF120E, PLAYER_X = 0xFF5400, PLAYER_Y = 0xFF5401, GROUND_TYPE = 0xFF5423,
                    FLOOR_HEIGHT = 0xFF5439, HEALTH = 0xFF543E, MAX_HEALTH = 0xFF547E, SPRITE1 = 0xFF5480,
                    GOLDEN_STATUE_TIMER = 0xFF12EC, POISON_STEPS = 0xFF1148, POISON_HITS_LEFT = 0xFF1149,
-                   PARALYSIS_CHECKS = 0xFF114A, EQUIPPED_RING = 0xFF1151, PARALYSIS_TIMER = 0xFF12E2;
+                   PARALYSIS_CHECKS = 0xFF114A, EQUIPPED_RING = 0xFF1151, PARALYSIS_TIMER = 0xFF12E2, GROUND_HEIGHT = 0xFF5422,
+                   HEIGHTMAP_OFFSET = 0xFF5428, HEIGHTMAP = 0xFFD192, SPRITE_SIZE = 0x80;
+// The slots whose X:Y words are compared: every one FindNextRoomFlagMatch can name (byte 3 & $1F)
+constexpr int DOOR_SLOTS = 32;
 constexpr int FLAG_COUNT = 0x200;
 constexpr uint32_t RETURN_SENTINEL = 0xF00000;
 constexpr long MAX_STEPS = 2000000;
@@ -82,6 +95,8 @@ struct Outcome
     uint16_t golden_statue_timer = 0;
     uint8_t poison_steps = 0, poison_hits_left = 0, paralysis_checks = 0;
     uint16_t paralysis_timer = 0;
+    uint16_t ground_height = 0;    // Player_GroundHeight
+    std::vector<uint16_t> slot_xy; // the slots' X:Y words (Sprite1_X + slot * $80)
     std::vector<uint8_t> flags;
     std::vector<int> sounds, texts, swaps;
     int frames = 0;
@@ -191,10 +206,26 @@ private:
 };
 
 // The engine's side: the world from the same RAM
+// The archive's door tables, by room (GetRoom's entity_flags and tile_swap_flags)
+struct DoorTables
+{
+    std::map<uint16_t, RoomEntityFlags> sprite;
+    std::map<uint16_t, RoomTileSwapFlags> tile_swap;
+};
+
 class RamWorld : public items::ItemWorld
 {
 public:
-    RamWorld(const Machine& m, GameState* state = nullptr, const combat::StatusRules* rules = nullptr) : m(m), state(state), rules(rules) {}
+    RamWorld(const Machine& m, GameState* state = nullptr, const combat::StatusRules* rules = nullptr, const DoorTables* doors = nullptr)
+        : m(m), state(state), rules(rules), doors(doors)
+    {
+        for (int slot = 0; slot < DOOR_SLOTS; ++slot)
+        {
+            slot_xy.push_back(m.Word(SPRITE1 + static_cast<uint32_t>(slot) * SPRITE_SIZE));
+        }
+        ground_height = m.Word(GROUND_HEIGHT);
+        ground_word = m.Word(0xFF0000 | m.Word(HEIGHTMAP_OFFSET));
+    }
     uint16_t GetRoom() const override { return m.Word(CURRENT_ROOM); }
     int64_t GetPlayer(IU::PlayerField field) const override
     {
@@ -203,7 +234,7 @@ public:
         case IU::PlayerField::X: return m.Byte(PLAYER_X);
         case IU::PlayerField::Y: return m.Byte(PLAYER_Y);
         case IU::PlayerField::FLOOR: return m.Byte(FLOOR_HEIGHT);
-        case IU::PlayerField::GROUND_TYPE: return m.Byte(GROUND_TYPE) & 0x3F;
+        case IU::PlayerField::GROUND_TYPE: return ground_height & 0x3F; // (this world's: the refresh's)
         case IU::PlayerField::STATUS: return m.Byte(STATUS);
         }
         return 0;
@@ -250,14 +281,74 @@ public:
         sound = sounds.empty() ? std::nullopt : std::optional<uint8_t>(sounds.front());
         return true;
     }
+    // The doors, as RoomSession's world runs them (RoomItemWorld) but over the archive's tables of
+    // g_CurrentRoom and this RAM's slots and ground word
+    bool LockedDoorUnlockable() const override
+    {
+        ++door_calls;
+        const RoomEntityFlags* room = SpriteDoors();
+        return room && state && GameRules::CheckUnlockDoor(*room, state->flags);
+    }
+    void UnlockDoorSprite() override
+    {
+        ++door_calls;
+        const RoomEntityFlags* room = SpriteDoors();
+        const RoomEntityFlags::FlagEntity* door = room && state ? GameRules::FirstLockedDoor(*room) : nullptr;
+        if (!door)
+        {
+            return;
+        }
+        state->flags.Set(door->flag);
+        slot_xy.at(static_cast<std::size_t>(door->entity)) = 0xFFFF;
+    }
+    void UnlockDoorTileSwap(uint8_t id) override
+    {
+        ++door_calls;
+        if (!doors)
+        {
+            unrun_door = true;
+            return;
+        }
+        const auto it = doors->tile_swap.find(GetRoom());
+        const RoomTileSwapFlags::Entry* entry = it == doors->tile_swap.end() || !state ? nullptr : GameRules::FindLockedDoorTileSwap(it->second, id);
+        if (!entry)
+        {
+            return;
+        }
+        if (entry->flag)
+        {
+            state->flags.Set(*entry->flag);
+        }
+        TileSwap(entry->trigger);
+    }
+    void RefreshPlayerGround() override { ground_height = ground_word; }
     Outcome out;
     bool unrun_inflict = false; // an inflict with no status rules (no archive)
+    mutable bool unrun_door = false; // a door with no tables (no archive)
     int inflict_calls = 0;
+    mutable int door_calls = 0;
+    std::vector<uint16_t> slot_xy;
+    uint16_t ground_height = 0;
 
 private:
+    // g_CurrentRoom's sprite doors (none: an empty table); no archive: unrun
+    const RoomEntityFlags* SpriteDoors() const
+    {
+        static const RoomEntityFlags none;
+        if (!doors)
+        {
+            unrun_door = true;
+            return nullptr;
+        }
+        const auto it = doors->sprite.find(GetRoom());
+        return it == doors->sprite.end() ? &none : &it->second;
+    }
+
     const Machine& m;
     GameState* state;
     const combat::StatusRules* rules;
+    const DoorTables* doors;
+    uint16_t ground_word = 0; // the word at Player_HeightmapOffset
 };
 
 // Each item's maximum (ItemProperties), as SetItemQuantity clamps to it
@@ -312,6 +403,11 @@ Outcome Read(const Machine& m, uint8_t item, bool carry)
     o.poison_hits_left = m.Byte(POISON_HITS_LEFT);
     o.paralysis_timer = m.Word(PARALYSIS_TIMER);
     o.paralysis_checks = m.Byte(PARALYSIS_CHECKS);
+    o.ground_height = m.Word(GROUND_HEIGHT);
+    for (int slot = 0; slot < DOOR_SLOTS; ++slot)
+    {
+        o.slot_xy.push_back(m.Word(SPRITE1 + static_cast<uint32_t>(slot) * SPRITE_SIZE));
+    }
     for (int f = 0; f < FLAG_COUNT / 8; ++f)
     {
         o.flags.push_back(m.Byte(FLAGS + static_cast<uint32_t>(f)));
@@ -333,6 +429,8 @@ Outcome Read(const GameState& s, const RamWorld& w, uint8_t item, bool carry)
     o.poison_hits_left = s.transient.combat.poison_hits_left;
     o.paralysis_timer = s.transient.combat.paralysis_timer;
     o.paralysis_checks = s.transient.combat.paralysis_checks;
+    o.ground_height = w.ground_height;
+    o.slot_xy = w.slot_xy;
     for (int f = 0; f < FLAG_COUNT / 8; ++f)
     {
         uint8_t byte = 0;
@@ -365,6 +463,12 @@ void Compare(const Outcome& game, const Outcome& engine, const std::string& what
          std::to_string(engine.poison_steps) + "/" + std::to_string(engine.poison_hits_left) + "/" + std::to_string(engine.paralysis_timer) +
              "/" + std::to_string(engine.paralysis_checks));
     same(game.flags == engine.flags, "flags", "", "");
+    same(game.ground_height == engine.ground_height, "Player_GroundHeight", std::to_string(game.ground_height), std::to_string(engine.ground_height));
+    for (std::size_t slot = 0; slot < game.slot_xy.size() && slot < engine.slot_xy.size(); ++slot)
+    {
+        same(game.slot_xy[slot] == engine.slot_xy[slot], "slot " + std::to_string(slot) + "'s X:Y", std::to_string(game.slot_xy[slot]),
+             std::to_string(engine.slot_xy[slot]));
+    }
     same(game.sounds == engine.sounds, "sounds", Join(game.sounds), Join(engine.sounds));
     same(game.texts == engine.texts, "texts", Join(game.texts), Join(engine.texts));
     same(game.swaps == engine.swaps, "tile swaps", Join(game.swaps), Join(engine.swaps));
@@ -396,6 +500,39 @@ void Collect(const std::vector<IU::Test>& tests, std::set<int64_t>& rooms, std::
     }
 }
 
+// Whether the steps (their tests, branches and helpers' calls aside) reach a door: locked_door,
+// unlock_door or the ground's refresh
+bool UsesDoors(const std::vector<IU::Test>& tests)
+{
+    for (const IU::Test& t : tests)
+    {
+        if (t.kind == IU::Test::Kind::LOCKED_DOOR || UsesDoors(t.children))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool UsesDoors(const std::vector<IU::Step>& steps)
+{
+    for (const IU::Step& s : steps)
+    {
+        if (s.kind == IU::Step::Kind::UNLOCK_DOOR || UsesDoors(s.test) || UsesDoors(s.then) || UsesDoors(s.otherwise))
+        {
+            return true;
+        }
+        for (const IU::Assignment& a : s.set)
+        {
+            if (a.target == IU::Assignment::Target::PLAYER_GROUND_HEIGHT)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void Collect(const std::vector<IU::Step>& steps, std::set<int64_t>& rooms, std::set<int64_t>& flags, std::set<int64_t>& cells)
 {
     for (const IU::Step& s : steps)
@@ -419,7 +556,58 @@ void CheckRom(const std::string& path, const std::string& archive, int cases)
         const auto assets = OpenAssetSource(archive);
         status_rules = combat::MakeStatusRules(assets->GetCombatRules());
     }
-    int unrun_inflicts = 0, inflicts = 0;
+    int unrun_inflicts = 0, inflicts = 0, unrun_doors = 0;
+    // The Key's ways, as the game took them (compared): the Pre on a sprite door's floor with carry
+    // or without, the Post's sprite door opened, a tile-swap door opened, and a tile-swap floor where
+    // the room has no entry of the id (the Key spent for nothing)
+    int pre_unlockable = 0, pre_locked_out = 0, sprite_opened = 0, swap_opened = 0, swap_missed = 0;
+    // The archive's door tables, its door rooms and their flags, and the rooms with a door's floor
+    // (a ground type of a locked_door test's or unlock_door's: $1A-$1C, $26, $27) but no entry (159,
+    // 210, 226): the Key's inputs
+    std::optional<DoorTables> door_tables;
+    std::set<int64_t> door_rooms, door_flags, floor_rooms;
+    std::vector<int64_t> sprite_rooms, swap_rooms, sprite_floor_rooms, swap_floor_rooms;
+    if (!archive.empty())
+    {
+        const auto assets = OpenAssetSource(archive);
+        door_tables.emplace();
+        for (std::size_t r = 0; r < assets->GetRoomCount(); ++r)
+        {
+            const auto index = static_cast<uint16_t>(r);
+            const RoomGraphics room = assets->GetRoom(index);
+            if (!room.entity_flags.locked_doors.empty() || !room.tile_swap_flags.locked_doors.empty())
+            {
+                door_tables->sprite[index] = room.entity_flags;
+                door_tables->tile_swap[index] = room.tile_swap_flags;
+                door_rooms.insert(index);
+                (room.entity_flags.locked_doors.empty() ? swap_rooms : sprite_rooms).push_back(index);
+                for (const auto& door : room.entity_flags.locked_doors)
+                {
+                    door_flags.insert(door.flag);
+                }
+                for (const auto& door : room.tile_swap_flags.locked_doors)
+                {
+                    if (door.flag)
+                    {
+                        door_flags.insert(*door.flag);
+                    }
+                }
+            }
+            else
+            {
+                for (const uint16_t word : room.map.heightmap)
+                {
+                    const int type = word & 0x3F;
+                    if ((type >= 0x1A && type <= 0x1C) || type == 0x26 || type == 0x27)
+                    {
+                        floor_rooms.insert(index);
+                        (type >= 0x26 ? sprite_floor_rooms : swap_floor_rooms).push_back(index);
+                        break;
+                    }
+                }
+            }
+        }
+    }
     const std::vector<uint8_t> bytes = LoadRom(path);
     Landstalker::Rom rom(path);
     IU::RomCode code;
@@ -480,6 +668,15 @@ void CheckRom(const std::string& path, const std::string& archive, int cases)
         {
             Collect(helper.steps, rooms, flags, cells);
         }
+        // The Key's: the door rooms and the floors' rooms, the door flags, the ground type aimed at the
+        // doors' floors, the slots' X:Y and the ground word random
+        const bool doors = (entry.pre && UsesDoors(entry.pre->steps)) || (entry.post && UsesDoors(entry.post->steps));
+        if (doors)
+        {
+            rooms.insert(door_rooms.begin(), door_rooms.end());
+            rooms.insert(floor_rooms.begin(), floor_rooms.end());
+            flags.insert(door_flags.begin(), door_flags.end());
+        }
         const std::vector<int64_t> room_list(rooms.begin(), rooms.end()), flag_list(flags.begin(), flags.end()),
             cell_list(cells.begin(), cells.end());
         for (int n = 0; n < cases; ++n)
@@ -514,6 +711,31 @@ void CheckRom(const std::string& path, const std::string& archive, int cases)
             m.Write(FLOOR_HEIGHT, 1, static_cast<uint32_t>(pick(2) ? 0x20 : pick(0x100)));
             m.Write(GROUND_TYPE, 1, static_cast<uint32_t>(pick(0x40)));
             m.Write(SPRITE1, 2, 0xFFFF); // the sprite table's end
+            if (doors)
+            {
+                // Half the time a door's floor or one next to it ($19-$1D, $25-$28), the doors' more
+                // often; the height byte and the type's top bits random. Three times in four, a room
+                // of that kind of door (a sprite door's or a tile swap's), or one with its floor but
+                // no entry
+                static constexpr uint8_t AIMED[] = {0x19, 0x1A, 0x1A, 0x1B, 0x1B, 0x1C, 0x1D, 0x25, 0x26, 0x26, 0x27, 0x27, 0x28};
+                const int type = pick(2) ? AIMED[pick(static_cast<int>(sizeof(AIMED)))] : pick(0x40);
+                m.Write(GROUND_HEIGHT, 2, static_cast<uint32_t>(pick(0x100) << 8 | pick(4) << 6 | type));
+                std::vector<int64_t> kind = type == 0x26 || type == 0x27 ? sprite_rooms : swap_rooms;
+                const std::vector<int64_t>& floors = type == 0x26 || type == 0x27 ? sprite_floor_rooms : swap_floor_rooms;
+                kind.insert(kind.end(), floors.begin(), floors.end());
+                if (!kind.empty() && pick(4) != 0)
+                {
+                    m.Write(CURRENT_ROOM, 2, static_cast<uint32_t>(kind[static_cast<std::size_t>(pick(static_cast<int>(kind.size())))]));
+                }
+                for (int slot = 0; slot < DOOR_SLOTS; ++slot)
+                {
+                    m.Write(SPRITE1 + static_cast<uint32_t>(slot) * SPRITE_SIZE, 2, static_cast<uint32_t>(pick(8) == 0 ? 0xFFFF : pick(0x10000)));
+                }
+                // Player_HeightmapOffset: a cell of g_HeightMap (even), a random word there
+                const uint32_t cell = HEIGHTMAP + static_cast<uint32_t>(pick(0x800)) * 2;
+                m.Write(HEIGHTMAP_OFFSET, 2, cell & 0xFFFF);
+                m.Write(cell, 2, static_cast<uint32_t>(pick(0x10000)));
+            }
             // AddStatusEffect's inputs: the counters, and the ring (none, or one of the wards)
             m.Write(POISON_STEPS, 1, static_cast<uint32_t>(pick(0x100)));
             m.Write(POISON_HITS_LEFT, 1, static_cast<uint32_t>(pick(0x10)));
@@ -525,7 +747,7 @@ void CheckRom(const std::string& path, const std::string& archive, int cases)
             }
             // The engine's side first, from the same RAM
             auto state = StateFrom(m);
-            RamWorld world(m, state.get(), rules_ptr);
+            RamWorld world(m, state.get(), rules_ptr, door_tables ? &*door_tables : nullptr);
             GameRandom random(m.Word(RNG));
             items::ItemUseMenu use(program, item);
             items::ItemUseMenu::Status status;
@@ -552,9 +774,21 @@ void CheckRom(const std::string& path, const std::string& archive, int cases)
                 ++unrun_inflicts;
                 continue;
             }
+            if (world.unrun_door)
+            {
+                // No door tables (no archive): the game's can't be compared
+                ++unrun_doors;
+                continue;
+            }
             inflicts += world.inflict_calls;
             const uint16_t timer_before = m.Word(GOLDEN_STATUE_TIMER);
+            const int ground = m.Byte(GROUND_TYPE) & 0x3F;
+            const bool sprite_floor = ground == 0x26 || ground == 0x27;
             const bool carry = m.Run(code.use_item, item);
+            if (doors && sprite_floor)
+            {
+                ++(carry ? pre_unlockable : pre_locked_out);
+            }
             timer_set += m.Word(GOLDEN_STATUE_TIMER) != timer_before;
             Compare(Read(m, item, carry), Read(*state, world, item, engine_carry), what + " Pre");
             // RunItemPostUse after it (any item: the scan matches g_ItemBeingUsed exactly)
@@ -562,6 +796,7 @@ void CheckRom(const std::string& path, const std::string& archive, int cases)
             {
                 m.out = Outcome{};
                 world.out = Outcome{};
+                const std::vector<uint8_t> flags_before = Read(m, item, false).flags;
                 m.Run(code.run_post_use, m.Byte(ITEM_BEING_USED));
                 if (use.PostArmed())
                 {
@@ -571,7 +806,22 @@ void CheckRom(const std::string& path, const std::string& archive, int cases)
                         ++world.out.frames;
                     }
                 }
-                Compare(Read(m, item, false), Read(*state, world, item, false), what + " Post");
+                if (world.unrun_door)
+                {
+                    ++unrun_doors;
+                    continue;
+                }
+                const Outcome game = Read(m, item, false);
+                Compare(game, Read(*state, world, item, false), what + " Post");
+                if (doors && sprite_floor)
+                {
+                    // UnlockDoor found the room's entry: its flag set
+                    sprite_opened += game.flags != flags_before;
+                }
+                else if (doors)
+                {
+                    ++(game.swaps.empty() ? swap_missed : swap_opened);
+                }
             }
         }
     }
@@ -604,9 +854,15 @@ void CheckRom(const std::string& path, const std::string& archive, int cases)
     CHECK_MSG(timer_set > 0, path + ": an item set g_GoldenStatueTimer (the Golden Statue run, not refused)");
     // The Death Statue inflicts (the status rules given): compared above
     CHECK_MSG(!status_rules || inflicts > 0, path + ": an item inflicted a status (the Death Statue run, not refused)");
+    // The Key's ways all taken (the archive given): compared above
+    CHECK_MSG(!door_tables || (pre_unlockable > 0 && pre_locked_out > 0 && sprite_opened > 0 && swap_opened > 0 && swap_missed > 0),
+              path + ": the Key's ways all taken");
     std::printf("%s: %d items run (%d cases each), %d refused, the Golden Statue's timer set %d times, %d inflicts compared, %d cases "
-                "not compared (an inflict without the archive's status rules)\n",
-                path.c_str(), ran, cases, refused, timer_set, inflicts, unrun_inflicts);
+                "not compared (an inflict without the archive's status rules); the Key (%zu door rooms, %zu with a door floor but no "
+                "entry): on a sprite door's floor %d unlockable and %d not, %d sprite doors opened, %d tile-swap doors opened, %d "
+                "tile-swap floors with no entry, %d cases not compared (a door without the archive's tables)\n",
+                path.c_str(), ran, cases, refused, timer_set, inflicts, unrun_inflicts, door_rooms.size(), floor_rooms.size(), pre_unlockable,
+                pre_locked_out, sprite_opened, swap_opened, swap_missed, unrun_doors);
 }
 
 } // namespace

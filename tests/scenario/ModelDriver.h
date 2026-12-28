@@ -504,6 +504,12 @@ namespace scenario
         // list there; none: the tables end nothing. The engine's (check_flags_oracle_test checks the
         // engine's passes against each ROM's own CheckFlags).
         std::optional<int> tables_end;
+        // The later slots the other pass overwrites with $FFFF too; and whether _checkAndHide's
+        // _hideLoop writes $FFFF over every slot after the end, to the 16th (FIX_SPRITE_HIDE:
+        // spawn_rules.yaml's flag_hides_clear_later_slots), or the release keeps them behind the end,
+        // as many slots as the room has (a spawn into the end slot brings them back)
+        std::vector<int> later_ends;
+        bool hide_clears_later = true;
         // The room's PermanentSwitchFlags entries (flags.permanent_switches): each a flag (byte * 8
         // + bit) and the slot (1-based) whose switch CheckPermanentSwitchFlags shows pressed when
         // the model's g_Flags has it set (roomspriteflags.asm:201-226, after the hides)
@@ -847,6 +853,17 @@ namespace scenario
         if (load.tables_end && *load.tables_end >= 1 && *load.tables_end <= 15)
         {
             r.Terminate(*load.tables_end);
+            for (const int end : load.later_ends)
+            {
+                if (end > *load.tables_end && end <= 15)
+                {
+                    r.Terminate(end);
+                }
+            }
+            for (int slot = *load.tables_end + 1; load.hide_clears_later && slot <= 16; ++slot)
+            {
+                r.Terminate(slot);
+            }
         }
         // CheckPermanentSwitchFlags: facing SW, AnimationIndex 4, SF_HIDDEN cleared, the script's
         // word cleared (EB_NULL), RF_LAYOUT_DIRTY
@@ -864,7 +881,10 @@ namespace scenario
             r.sb(a + off::RenderFlags, static_cast<uint8_t>(r.b(a + off::RenderFlags) | (1u << lsbm::RF_LAYOUT_DIRTY)));
         }
         InitSpritePositions(r, config);
-        for (int slot = 1; slot < w.count && slot <= 15; ++slot)
+        // The slots there are: to the end of the list, or (a release that keeps the slots after a
+        // flag pass's end) every one the room has, those behind the end as the load left them
+        const bool kept = load.tables_end && !load.hide_clears_later;
+        for (int slot = 1; !kept && slot < w.count && slot <= 15; ++slot)
         {
             if (r.b(static_cast<uint32_t>(slot) * SPRITE_SIZE + off::X) & 0x80)
             {
@@ -1527,6 +1547,7 @@ namespace scenario
             s.combat = r.b(a + off::CombatFlags);
             s.ai_state = r.b(a + off::AIState);
             s.ai_counter = r.b(a + off::AICounter);
+            s.end = (r.b(a + off::X) & 0x80) ? 1 : 0;
             t.slots.push_back(s);
         }
         for (const std::string& entry : out.log)

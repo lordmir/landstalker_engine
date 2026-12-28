@@ -250,7 +250,7 @@ namespace script
                     END,       // the body returned (abandoned: cutscene.abandon())
                     WAIT,      // value frames (cutscene.wait; cutscene.wait_until's 1 a test)
                     DIALOGUE,  // cutscene.dialogue(value): resumed with its Yes/No
-                    SAY,       // cutscene.say(text): resumed once it's answered
+                    SAY,       // cutscene.say(text): resumed once it's answered (flag: (API 15) {keep = true})
                     FADE,      // cutscene.fade{out = text} (in: flag)
                     LOAD_ROOM, // cutscene.load_room{...} (fields: room, original_room, x, y; text: display)
                     RUN,       // cutscene.run(value)
@@ -280,6 +280,9 @@ namespace script
         // engine's: the cutscene running, if any)
         std::vector<int64_t> TakeStartedCutscenes();
         void SetRunningCutscene(std::optional<int64_t> id);
+        // (API 15) The cutscene dialogues the archive has (dialogue/cutscene_dialogue.yaml's table:
+        // cutscene.dialogue refuses an id past it), none when not known (0 to $FFFF then)
+        void SetCutsceneDialogues(std::optional<int64_t> count);
 
         // The calls of one event that doesn't come again, dispatched together (a room load's lua:
         // room actions and its room_spawn hook): between BeginOneShot and EndOneShot they share a

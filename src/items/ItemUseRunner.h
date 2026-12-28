@@ -53,7 +53,7 @@ using Capabilities = std::bitset<static_cast<std::size_t>(Capability::COUNT)>;
 // "status effects", ... (the placeholder's words)
 const char* CapabilityName(Capability capability);
 // What the engine has now: Lua passes (with a host), the status effects, the Golden Statue's timer,
-// (CB5b) the church's cure and (CB11) the Gaia quake
+// (CB5b) the church's cure, (CB11) the Gaia quake and the Key's doors
 Capabilities EngineCapabilities();
 // The first capability a pass (its helpers followed) needs that have hasn't
 std::optional<Capability> FindMissing(const IU::Pass& pass, const IU::Module& module, const Capabilities& have);
@@ -85,6 +85,22 @@ public:
         (void)sound;
         return false;
     }
+    // The Key's doors (roomspriteflags.asm, mapflagchanges.asm), which every world must give (or
+    // forward: the menu's):
+    // CheckUnlockDoor (roomspriteflags.asm:230-241): the room's first LockedDoorSpriteFlags entry
+    // exists and its flag is clear (the locked_door test)
+    virtual bool LockedDoorUnlockable() const = 0;
+    // UnlockDoor (roomspriteflags.asm:246-254): that entry's flag set, then $FFFF over its door
+    // slot's X:Y, which ends the sprite list there; nothing with no entry (unlock_door: sprite)
+    virtual void UnlockDoorSprite() = 0;
+    // UnlockDoorTileSwap (mapflagchanges.asm:244-271): the room's first LockedDoorGfxSwapFlags entry
+    // whose id (GameRules::TileSwapFlagId) is id, its flag set, then DoTileSwap of its swap; nothing
+    // at all with none (unlock_door: {tileswap: ...})
+    virtual void UnlockDoorTileSwap(uint8_t id) = 0;
+    // PostUseKey's move.w (Player_HeightmapOffset),(Player_GroundHeight) (itempostuse.asm:112-115):
+    // the ground word (its type with it) from the heightmap cell under the player
+    // (set: {player: {ground_height: from_heightmap}})
+    virtual void RefreshPlayerGround() = 0;
 };
 
 enum class UseResult : uint8_t

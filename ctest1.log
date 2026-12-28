@@ -1,0 +1,37 @@
+Test project /home/hase/landstalker_engine/build
+      Start  1: collision
+      Start 12: room_view_sprites
+      Start 13: state
+      Start  5: behaviour_program
+      Start  9: behaviour_commands
+      Start 16: m68k_cpu
+      Start 15: state_session
+      Start  6: effects
+ 1/16 Test  #9: behaviour_commands ...............   Passed    0.05 sec
+      Start  4: reference_behaviour_commands
+ 2/16 Test #16: m68k_cpu .........................   Passed    0.05 sec
+      Start  8: entity_behaviours
+ 3/16 Test #15: state_session ....................   Passed    0.05 sec
+      Start 11: sprite_order
+ 4/16 Test  #4: reference_behaviour_commands .....   Passed    0.03 sec
+      Start 14: state_menu
+ 5/16 Test  #8: entity_behaviours ................   Passed    0.04 sec
+      Start  7: warp_pads
+ 6/16 Test #11: sprite_order .....................   Passed    0.04 sec
+      Start  3: reference_behaviour_test
+ 7/16 Test #14: state_menu .......................   Passed    0.04 sec
+      Start 10: menu
+ 8/16 Test  #3: reference_behaviour_test .........   Passed    0.02 sec
+      Start  2: reference_model
+ 9/16 Test #10: menu .............................   Passed    0.02 sec
+10/16 Test  #2: reference_model ..................   Passed    0.01 sec
+11/16 Test  #5: behaviour_program ................   Passed    0.17 sec
+12/16 Test  #7: warp_pads ........................   Passed    0.06 sec
+13/16 Test  #6: effects ..........................   Passed    0.25 sec
+14/16 Test #12: room_view_sprites ................   Passed    0.77 sec
+15/16 Test #13: state ............................   Passed    1.11 sec
+16/16 Test  #1: collision ........................   Passed   42.27 sec
+
+100% tests passed, 0 tests failed out of 16
+
+Total Test time (real) =  42.29 sec
