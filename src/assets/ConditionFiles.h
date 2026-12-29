@@ -14,7 +14,7 @@ namespace Landstalker::Conditions
 }
 namespace script
 {
-    class ScriptLibrary;
+    struct ScriptLibrary;
 }
 
 // The archive's WaitForCondition conditions (entities/behaviours/conditions/, docs/assets_format.md)
