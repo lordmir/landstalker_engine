@@ -196,6 +196,7 @@ extract_assets landstalker_us.bin assets.zip
 extract_assets ../landstalker_disasm/landstalker_us.asm assets.zip
 ```
 
+- In [Landstalker Editor](https://github.com/lordmir/landstalker_editor), choose **File → Save Assets ZIP…** to include unsaved edits from an open project. The editor, `extract_assets` and the engine's on-demand ROM reader share liblandstalker's asset exporter. Only the editor uses wxWidgets.
 - Load an archive like a ROM. Edits to its files show in the engine.
 - **Ctrl+E** (or **Export assets** on the web page) exports the archive of the ROM being played.
 - Expanded ROMs can't be read: use their `.asm` file instead.

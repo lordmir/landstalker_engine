@@ -1,4 +1,5 @@
 #include "BehaviourScripts.h"
+#include "ArchiveRules.h"
 
 #include <landstalker/behaviours/BehaviourYamlConverter.h>
 #include <landstalker/behaviours/Behaviours.h>
@@ -15,22 +16,7 @@ std::size_t BehaviourScriptCount()
 
 bool IsArchiveBehaviourCommand(int id)
 {
-    using Type = Behaviours::CommandType;
-    if (id < 0 || id >= Behaviours::COMMAND_COUNT)
-    {
-        return false;
-    }
-    switch (static_cast<Type>(id))
-    {
-    case Type::THROWN_OBJECT:
-    case Type::PUT_DOWN_OBJECT:
-    case Type::LOOT:
-    case Type::THROWN_ITEM:
-    case Type::PUT_DOWN_ITEM:
-        return false;
-    default:
-        return true;
-    }
+    return ArchiveRules::IsArchiveBehaviourCommand(id);
 }
 
 BehaviourProgram::Commands GetBehaviourCommands()

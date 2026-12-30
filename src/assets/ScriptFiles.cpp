@@ -271,35 +271,8 @@ namespace ScriptFiles
 
     std::string DefaultManifest()
     {
-        std::ostringstream text;
-        text << "# The archive's Lua scripts: engine only, never written to a ROM or the disassembly (docs/lua_api.md)\n"
-             << "api: " << script::API_LEVEL
-             << "                    # the API level the scripts need: an engine with a lower one refuses them\n"
-             << "# id: my-mod              # the mod's name: its storage area (storage.*), [a-z0-9_-], at most 64\n"
-             << "limits:                   # each optional: a positive integer, or unlimited\n"
-             << "  instructions: " << DEFAULT_INSTRUCTIONS
-             << "  # VM instructions one call may run (C work charged too): one more faults it\n"
-             << "  dispatch: " << script::ScriptLibrary::Limits{}.dispatch.value_or(0)
-             << "      # the same, for all of a frame's Lua calls together (its conditions and hooks)\n"
-             << "  load: " << script::ScriptLibrary::Limits{}.load.value_or(0)
-             << "         # the same, for each module's top level (at the session's start, or when required)\n"
-             << "  memory: 0x" << std::hex << std::uppercase << DEFAULT_MEMORY << std::dec
-             << "      # bytes the session's Lua heap may hold (" << (DEFAULT_MEMORY >> 20) << " MiB)\n"
-             << "  log: {bytes: " << script::ScriptLibrary::Limits{}.log_bytes.value_or(0)
-             << ", messages: " << script::ScriptLibrary::Limits{}.log_messages.value_or(0)
-             << ", per_second: " << script::ScriptLibrary::Limits{}.log_per_second.value_or(0)
-             << "}  # a message's bytes; messages a call, and all calls a second, may log\n"
-             << "  storage: {bytes: 0x" << std::hex << std::uppercase << script::ScriptLibrary::Limits{}.storage_bytes.value_or(0)
-             << std::dec << ", files: " << script::ScriptLibrary::Limits{}.storage_files.value_or(0)
-             << "}  # the mod's storage area (needs id)\n"
-             << "  cutscene_frames: " << script::ScriptLibrary::Limits{}.cutscene_frames.value_or(0)
-             << "  # frames a Lua: cutscene may wait in all (cutscene.wait, wait_until)\n"
-             << "  item_frames: " << script::ScriptLibrary::Limits{}.item_frames.value_or(0)
-             << "      # the same, an item's Lua pass\n"
-             << "modules: []               # lua/<a>/<b>.lua as a.b, loaded in this order (require loads one sooner)\n"
-             << "variables: {}             # name: {type: bool|u8|u16|u32|i8|i16|i32|f64, lifetime: saved|session|room, "
-                "initial: n}\n";
-        return text.str();
+        static_assert(script::API_LEVEL == ArchiveRules::LUA_API, "Update the shared Lua manifest for this API level");
+        return ArchiveRules::DefaultManifest();
     }
 
     std::string ModulePath(const std::string& name)

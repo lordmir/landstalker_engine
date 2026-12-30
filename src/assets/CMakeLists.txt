@@ -36,7 +36,7 @@ add_library(dds520_assets STATIC
 target_include_directories(dds520_assets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # miniz otherwise #defines zlib's names, which would clash with zlib itself
 target_compile_definitions(dds520_assets PUBLIC MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
-# AssetExporter.h names liblandstalker's region type
+# Both eager archive export and lazy ROM reads use liblandstalker's AssetExport.
 target_link_libraries(dds520_assets PUBLIC landstalker yaml-cpp::yaml-cpp PRIVATE miniz)
 # The archive's Lua (lua/), checked as the archive opens: the engine gets the host through here
 target_link_libraries(dds520_assets PUBLIC dds520_script)

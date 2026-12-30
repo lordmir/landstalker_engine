@@ -1,6 +1,7 @@
 #ifndef _SCRIPT_FILES_H_
 #define _SCRIPT_FILES_H_
 
+#include "ArchiveRules.h"
 #include "script/ScriptLibrary.h"
 #include "state/StateRules.h"
 
@@ -20,7 +21,7 @@ class AssetFiles;
 namespace ScriptFiles
 {
     // The manifest's path in the archive, and the folder of the modules
-    constexpr const char* MANIFEST = "lua/lua.yaml";
+    constexpr const char* MANIFEST = ArchiveRules::LUA_MANIFEST;
     constexpr const char* FOLDER = "lua/";
 
     // The exporter's limits (data: an archive may change them; script::ScriptLibrary::Limits has
@@ -28,8 +29,8 @@ namespace ScriptFiles
     // (120 ms on the web) once, before its entity stops. 256 MiB is above what Lua's own stack limit
     // (LUAI_MAXSTACK, 1,000,000 slots) needs with its call list, so a deep recursion stops on Lua's
     // "stack overflow" before the cap.
-    constexpr uint64_t DEFAULT_INSTRUCTIONS = 10000000;
-    constexpr uint64_t DEFAULT_MEMORY = 0x10000000;
+    constexpr uint64_t DEFAULT_INSTRUCTIONS = ArchiveRules::DEFAULT_INSTRUCTIONS;
+    constexpr uint64_t DEFAULT_MEMORY = ArchiveRules::DEFAULT_MEMORY;
 
     // lua/lua.yaml as the exporter writes it: api script::API_LEVEL, the limits above, no modules
     // and no variables
