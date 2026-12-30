@@ -1,0 +1,21 @@
+# Room 592's open floor at level 0, the cell (34, 39) made FLOOR_DOOR_NW ($0004).
+# The player walks south-west along column 34 at SubX 7, crossing into the cell at frame 11 (cy 624):
+# ProcessFloorType takes its floor type at frame 12.
+# HandleFloorDoorNW returns at SubX 7 (floortypes.asm:116-117: cmpi.b #$07; bcc): they walk on
+# through it.
+id: S-PM15
+name: A NW doorway crossed sideways at SubX 7 doesn't
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+behaviours: frozen
+player: {x: 551, y: 600, z: 0, facing: SW}
+frames: 30
+input:
+  - {frames: 30, buttons: [down, left]}
+cells:
+  - {x: 34, y: 39, word: 0x0004}
+expect:
+  - {field: player.cy, from: 0, values: [602, 604, 606, 608, 610, 612, 614, 616, 618, 620, 622, 624, 626, 628, 630, 632, 634, 636, 638, 640, 642, 644, 646, 648, 650, 652, 654, 656, 658, 660]}
+  - {field: player.cx, from: 0, to: 29, equals: 551}
+  - {field: floor_event, from: 0, to: 29, equals: none}
+  - {field: frames, equals: 30}

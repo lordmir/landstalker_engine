@@ -1,0 +1,48 @@
+# CB8C, the enemy AI's Ninja1: Room313's four black ninjas (type 23) run the game's EnemyAI_Ninja1
+# (code/gamelogic/ai/enemies/ninja1.asm) on both sides: the engine's Lua body (entities/enemy_ai/
+# Ninja1.lua with Ninja1.yaml's values) and the model's 68000 run of the release's own AI bank. The
+# player stands in the middle, walks up and back. Slot 4 wakes on frame 103 (its detection box),
+# slashes on frame 135 (AIState $24, the hop's BHVS_IDLE: the windup $100, the strike $200 from the
+# count's $0F, which hits on frame 150) and, chasing again, takes its stance on frame 248 (AIState
+# $20: the player in its stance box ahead, the roll random(1000) at most 37): it stands, and each
+# 16 counts (the count's low nibble 1) its action's low byte is $FF and its PrevAction the stance's
+# frame ($40, then $80: the count's $10 flips it), the game's pick-up pose (UpdateSpriteFrame's
+# _pickupFrame: its PrevAction cleared, AnimationIndex $18 for its second idle bank, turned for its
+# facing, as engine pose 7; AnimationFrame 0, then 1), which holds while the action is 0 again (the
+# cleared PrevAction leaves nothing changed); the player out of the box, it chases again (317).
+# Slot 3 backs off on frame 216 (AIState $21, BHVS_RETREAT) and slashes on 297. The player's health
+# is the most (99 hearts) so that no hit kills (the collapse's end isn't modelled). Every frame's
+# slots (their poses too), hits and sounds must agree; the same in every release.
+id: S-AI8C-2-ninjas
+name: Room313's ninjas slash, back off and take their stance
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 313
+seed: 4
+player: {x: 416, y: 416, z: 0, facing: NE}
+max_health: 0x6300
+health: 0x6300
+frames: 340
+input:
+  - {frames: 100, buttons: []}
+  - {frames: 30, buttons: [up]}
+  - {frames: 60, buttons: []}
+  - {frames: 30, buttons: [down]}
+  - {frames: 120, buttons: []}
+expect:
+  - {field: slot4.ai_state, from: 102, values: [0, 0x10]}
+  - {field: slot4.ai_state, from: 134, values: [0x10, 0x24]}
+  - {field: hit_taken, from: 149, values: [none, 1024/4, none]}
+  - {field: slot3.ai_state, from: 215, values: [0x10, 0x21]}
+  - {field: slot3.script, from: 215, values: [6, 8]}
+  - {field: slot4.ai_state, from: 247, values: [0x10, 0x20, 0x20]}
+  - {field: slot4.script, from: 247, values: [6, 0]}
+  - {field: slot4.action, from: 247, values: [8, 0, 0xFF, 0]}
+  - {field: slot4.animation, from: 248, values: [3, 7, 7]}
+  - {field: slot4.frame, from: 248, values: [0, 0, 0]}
+  - {field: slot4.phase, from: 248, values: [0, 1, 2]}
+  - {field: slot4.action, from: 264, values: [0, 0xFF, 0]}
+  - {field: slot4.animation, from: 264, values: [7, 7, 7]}
+  - {field: slot4.frame, from: 264, values: [0, 1, 1]}
+  - {field: slot4.ai_state, from: 316, values: [0x20, 0x10]}
+  - {field: slot4.script, from: 316, values: [0, 6]}
+  - {field: slot3.ai_state, from: 296, values: [0x10, 0x24]}

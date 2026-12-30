@@ -1,0 +1,87 @@
+# Friday's revive (PlayerRevive, playerspecialanim.asm:89-99) as the game's code writes her states:
+# FLY_UP then HOVER; 60 frames on, SPELL next; once she perches, FLY_DOWN next. Her animation steps at
+# each frame's end (WaitUntilVBlank's UpdateFridayAnimation): the flight up (its 17th step's X $117,
+# the sway table's index $1F reading the code after it), the hover repeating until the spell is next,
+# the spell's frames, sound and flashes, the perch and the flight down until she's gone.
+id: F-REVIVE
+name: Friday's revive sequence
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+player: {x: 392, y: 392, z: 32, facing: NE}
+friday_events:
+  - {frame: 0, current: 0x01, next: 0x11}
+  - {frame: 60, next: 0x41}
+  - {frame: 145, next: 0x31}
+watch:
+  friday: true
+  screen: true
+frames: 166
+input:
+  - {frames: 166, buttons: []}
+expect:
+  # The start: placed (fly_up.y, x), no wing frame
+  - {field: friday.current, from: 0, equals: 0x02}
+  - {field: friday.y, from: 0, equals: 0xC8}
+  - {field: friday.x, from: 0, equals: 0x118}
+  - {field: friday.tiles, from: 0, equals: 0}
+  # 17 steps up, 2 a step, swaying; a wing frame each (the count's bits 2-3)
+  - {field: friday.x, from: 1, values: [0x115, 0x111, 0x10E, 0x10C, 0x10B, 0x10A, 0x109, 0x108, 0x108, 0x109, 0x10A, 0x10B, 0x10C, 0x10E, 0x111, 0x115, 0x117]}
+  - {field: friday.frame, from: 1, values: [4, 8, 12, 0, 4, 8, 12, 0]}
+  - {field: friday.tiles, from: 1, to: 17, equals: 1}
+  - {field: friday.y, from: 17, equals: 0xA6}
+  - {field: friday.current, from: 17, equals: 0x11}
+  # Hover: 32 steps, the 33rd its end (no frame), then again while HOVER is next
+  - {field: friday.current, from: 18, to: 49, equals: 0x12}
+  - {field: friday.tiles, from: 50, equals: 0}
+  - {field: friday.current, from: 50, equals: 0x11}
+  - {field: friday.current, from: 51, to: 82, equals: 0x12}
+  - {field: friday.next, from: 60, to: 143, equals: 0x41}
+  # The spell, from the second hover's end: frames 0, 4 and 8 of 8 tiles; the sound with the third;
+  # the flash, black on odd counts; perched at its end
+  - {field: friday.current, from: 83, equals: 0x41}
+  - {field: friday.frame, from: 84, equals: 0}
+  - {field: friday.frame, from: 94, equals: 4}
+  - {field: friday.tiles, from: 95, to: 113, equals: 0}
+  - {field: friday.frame, from: 114, equals: 8}
+  - {field: friday.sound, from: 114, equals: 0x76}
+  - {field: friday.sound, from: 115, to: 165, equals: -1}
+  - {field: friday.cram, from: 115, to: 143, equals: 2}
+  - {field: friday.colour, from: 115, values: [0, 0xEEE, 0, 0xEEE]}
+  - {field: friday.current, from: 144, equals: 0x21}
+  - {field: friday.next, from: 144, equals: 0x21}
+  - {field: friday.cram, from: 144, equals: 0}
+  # The perch, then down 17 steps and gone
+  - {field: friday.current, from: 145, equals: 0x31}
+  - {field: friday.y, from: 145, equals: 0xA6}
+  - {field: friday.x, from: 145, equals: 0x115}
+  - {field: friday.current, from: 146, to: 161, equals: 0x32}
+  - {field: friday.y, from: 161, equals: 0xC6}
+  - {field: friday.current, from: 162, to: 165, equals: 0}
+  - {field: friday.y, from: 162, to: 165, equals: 0}
+  - {field: friday.tiles, from: 162, equals: 0}
+  - {field: friday.stepped, from: 0, to: 162, equals: 1}
+  - {field: friday.stepped, from: 163, to: 165, equals: 0}
+  # Line 0 as the step leaves it (CRAM, RoomSession::GetPalette): her writes to colours 0 and 15 applied
+  - {field: friday.line0.0, from: 0, to: 114, equals: 0x000}
+  - {field: friday.line0.0, from: 115, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: friday.line0.0, from: 144, to: 165, equals: 0x000}
+  - {field: friday.line0.15, from: 0, to: 114, equals: 0x000}
+  - {field: friday.line0.15, from: 115, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: friday.line0.15, from: 144, to: 165, equals: 0x000}
+  # What is drawn (watch: screen): the spell's _flashWrite (fridayanimation.asm:264-281) writes CRAM line 0's
+  # colours 0 ($C0000000: the backdrop, VDP register 7 $00) and 15 ($C01E0000: the room's black, InitPalettes'
+  # colour 15) directly, $EEE on even counts $20-$3A and black on odd $1F-$3B: the screen behind her strobes
+  # white 14 times (drawn.black 0: no black left where no sprite draws, colour 15 whitened too) and ends black.
+  # Drawn a frame before the step that writes it: WaitUntilVBlank runs UpdateFridayAnimation before it waits
+  # (vdpcopy.asm), and while the spell runs the game only waits, so each write lands at the top of the field
+  # that shows the previous frame's tiles and sprites (RoomSession::GetShownPalette). The HUD (line 3) keeps
+  # its colours.
+  - {field: drawn.backdrop, from: 0, to: 113, equals: 0x000}
+  - {field: drawn.black, from: 0, to: 113, equals: 1}
+  - {field: drawn.backdrop, from: 114, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: drawn.black, from: 114, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]}
+  - {field: drawn.backdrop, from: 143, to: 165, equals: 0x000}
+  - {field: drawn.black, from: 143, to: 165, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 165, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 165, equals: 0x000}

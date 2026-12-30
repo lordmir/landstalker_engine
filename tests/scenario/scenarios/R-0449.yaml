@@ -1,0 +1,17 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #4 (customroomactions1.asm:46-53): with GUMI_LANDSLIDE_CLEARED (0x016) set,
+# MoveSprite slot 2 to 0x21,0x19 and SetSpriteZ 0.
+id: R-0449
+name: "Room 449 after the landslide: slot 2 moved to 0x21,0x19 at Z 0"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 449
+flags: [0x016]
+player: {x: 808, y: 360, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot2.x, from: 0, equals: 33}
+  - {field: slot2.y, from: 0, equals: 25}
+  - {field: slot2.z, from: 0, equals: 0}

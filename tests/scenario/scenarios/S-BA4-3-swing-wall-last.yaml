@@ -1,0 +1,28 @@
+# Button actions step 4: the wall check runs from the swing's frame 5 to its last ($14), and only
+# in front. Room001 with a level-3 wall (48) put at (28,24) and (28,25), the player on (27,24) at
+# level 2 facing SE: A and B on frame 1 jump (at :30) and swing (at :31, the pad's B masked after
+# it). Below 48 on frames 1-4 (36-46), the check doesn't run yet; above it from 5 (49-60, up and
+# back), no clink; the swing's last frame (20, $14) comes down to 46: the clink ($52), which ends
+# it as the last frame would. In the air the pad isn't masked by _swingTail (nothing held here).
+# Engine alone.
+id: S-BA4-3-swing-wall-last
+name: The swing clinks on its last frame, coming down by a wall
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+cells:
+  - {x: 28, y: 24, word: 0x0300}
+  - {x: 28, y: 25, word: 0x0300}
+player: {x: 440, y: 392, z: 32, facing: SE}
+frames: 24
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a, b]}
+  - {frames: 22, buttons: []}
+watch: {action: true}
+expect:
+  - {field: player.z, from: 0, values: [32, 36, 40, 43, 46, 49, 51, 53, 55, 57, 58, 59, 60, 59, 58, 57, 55, 53, 51, 49, 46]}
+  - {field: sounds, from: 1, values: ["jump $51", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "$52", ""]}
+  - {field: swing_frame, from: 18, values: [18, 19, 0, 0]}
+  - {field: player.action, mask: 0x0700, from: 19, values: [0x400, 0, 0]}
+  - {field: player.animation, from: 20, equals: 9}

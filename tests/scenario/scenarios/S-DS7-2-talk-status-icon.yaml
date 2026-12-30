@@ -1,0 +1,109 @@
+# Dialogue scripts DS7: a poisoned player talks to Room605's Mayor (as S-BA2-1). The talk's turn and
+# its turn back each call LoadSprites (playeractions.asm:733, :740: _setNpcTalkPose, then
+# LoadSprites), which steps the status icon's animation (g_StatusAnimCounter, the icon's frame) as
+# the game's frame does, while the game is held by the talk. Engine alone.
+id: S-DS7-2-talk-status-icon
+name: Talking steps the status icon at its turns
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 605
+flags: [21]
+status: 0x01
+model: false
+player: {x: 264, y: 264, z: 0, facing: SW}
+frames: 210
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 10, buttons: []}
+  - {frames: 198, buttons: [a], every: 2}
+watch: {action: true, status: true}
+expect:
+  - {field: status.icon_counter, from: 0, values: [3]}
+  - {release: US, field: status.icon_counter, from: 1, to: 199, equals: 4}
+  - {release: US, field: status.icon_counter, from: 200, values: [6]}
+  - {release: US, field: status.icon_counter, from: 201, values: [7]}
+  - {release: US, field: status.icon_counter, from: 202, to: 209, equals: 8}
+  - {release: EUR, field: status.icon_counter, from: 1, to: 199, equals: 4}
+  - {release: EUR, field: status.icon_counter, from: 200, values: [6]}
+  - {release: EUR, field: status.icon_counter, from: 201, values: [7]}
+  - {release: EUR, field: status.icon_counter, from: 202, to: 209, equals: 8}
+  - {release: DE, field: status.icon_counter, from: 1, to: 209, equals: 4}
+  - {release: FR, field: status.icon_counter, from: 1, to: 209, equals: 4}
+  - {release: JP, field: status.icon_counter, from: 1, to: 137, equals: 4}
+  - {release: JP, field: status.icon_counter, from: 138, values: [6]}
+  - {release: JP, field: status.icon_counter, from: 139, values: [7]}
+  - {release: JP, field: status.icon_counter, from: 140, to: 181, equals: 8}
+  - {release: JP, field: status.icon_counter, from: 182, values: [10]}
+  - {release: JP, field: status.icon_counter, from: 183, values: [11]}
+  - {release: JP, field: status.icon_counter, from: 184, to: 209, equals: 12}
+  - {release: BETA, field: status.icon_counter, from: 1, to: 199, equals: 4}
+  - {release: BETA, field: status.icon_counter, from: 200, values: [6]}
+  - {release: BETA, field: status.icon_counter, from: 201, values: [7]}
+  - {release: BETA, field: status.icon_counter, from: 202, to: 209, equals: 8}
+  - {release: US, field: status.icon, from: 0, to: 209, equals: 1}
+  - {release: EUR, field: status.icon, from: 0, to: 209, equals: 1}
+  - {release: DE, field: status.icon, from: 0, to: 209, equals: 1}
+  - {release: FR, field: status.icon, from: 0, to: 209, equals: 1}
+  - {release: JP, field: status.icon, from: 0, to: 181, equals: 1}
+  - {release: JP, field: status.icon, from: 182, to: 209, equals: 2}
+  - {release: BETA, field: status.icon, from: 0, to: 209, equals: 1}
+  - {field: controls, from: 0, values: [0]}
+  - {release: US, field: controls, from: 1, to: 200, equals: 64}
+  - {release: US, field: controls, from: 201, values: [0]}
+  - {release: US, field: controls, from: 202, to: 209, equals: 64}
+  - {release: EUR, field: controls, from: 1, to: 200, equals: 64}
+  - {release: EUR, field: controls, from: 201, values: [0]}
+  - {release: EUR, field: controls, from: 202, to: 209, equals: 64}
+  - {release: DE, field: controls, from: 1, to: 209, equals: 64}
+  - {release: FR, field: controls, from: 1, to: 209, equals: 64}
+  - {release: JP, field: controls, from: 1, to: 138, equals: 64}
+  - {release: JP, field: controls, from: 139, values: [0]}
+  - {release: JP, field: controls, from: 140, to: 182, equals: 64}
+  - {release: JP, field: controls, from: 183, values: [0]}
+  - {release: JP, field: controls, from: 184, to: 209, equals: 64}
+  - {release: BETA, field: controls, from: 1, to: 200, equals: 64}
+  - {release: BETA, field: controls, from: 201, values: [0]}
+  - {release: BETA, field: controls, from: 202, to: 209, equals: 64}
+  - {field: texts, from: 0, to: 1, equals: 0}
+  - {field: texts, from: 2, values: [1]}
+  - {release: US, field: texts, from: 3, to: 87, equals: 0}
+  - {release: US, field: texts, from: 88, values: [1]}
+  - {release: US, field: texts, from: 89, to: 202, equals: 0}
+  - {release: US, field: texts, from: 203, values: [1]}
+  - {release: US, field: texts, from: 204, to: 209, equals: 0}
+  - {release: EUR, field: texts, from: 3, to: 87, equals: 0}
+  - {release: EUR, field: texts, from: 88, values: [1]}
+  - {release: EUR, field: texts, from: 89, to: 202, equals: 0}
+  - {release: EUR, field: texts, from: 203, values: [1]}
+  - {release: EUR, field: texts, from: 204, to: 209, equals: 0}
+  - {release: DE, field: texts, from: 3, to: 209, equals: 0}
+  - {release: FR, field: texts, from: 3, to: 209, equals: 0}
+  - {release: JP, field: texts, from: 3, to: 57, equals: 0}
+  - {release: JP, field: texts, from: 58, values: [1]}
+  - {release: JP, field: texts, from: 59, to: 140, equals: 0}
+  - {release: JP, field: texts, from: 141, values: [1]}
+  - {release: JP, field: texts, from: 142, to: 184, equals: 0}
+  - {release: JP, field: texts, from: 185, values: [1]}
+  - {release: JP, field: texts, from: 186, to: 209, equals: 0}
+  - {release: BETA, field: texts, from: 3, to: 87, equals: 0}
+  - {release: BETA, field: texts, from: 88, values: [1]}
+  - {release: BETA, field: texts, from: 89, to: 202, equals: 0}
+  - {release: BETA, field: texts, from: 203, values: [1]}
+  - {release: BETA, field: texts, from: 204, to: 209, equals: 0}
+  - {field: slot1.facing, from: 0, values: [64]}
+  - {release: US, field: slot1.facing, from: 1, to: 199, equals: 0}
+  - {release: US, field: slot1.facing, from: 200, to: 201, equals: 64}
+  - {release: US, field: slot1.facing, from: 202, to: 209, equals: 0}
+  - {release: EUR, field: slot1.facing, from: 1, to: 199, equals: 0}
+  - {release: EUR, field: slot1.facing, from: 200, to: 201, equals: 64}
+  - {release: EUR, field: slot1.facing, from: 202, to: 209, equals: 0}
+  - {release: DE, field: slot1.facing, from: 1, to: 209, equals: 0}
+  - {release: FR, field: slot1.facing, from: 1, to: 209, equals: 0}
+  - {release: JP, field: slot1.facing, from: 1, to: 137, equals: 0}
+  - {release: JP, field: slot1.facing, from: 138, to: 139, equals: 64}
+  - {release: JP, field: slot1.facing, from: 140, to: 181, equals: 0}
+  - {release: JP, field: slot1.facing, from: 182, to: 183, equals: 64}
+  - {release: JP, field: slot1.facing, from: 184, to: 209, equals: 0}
+  - {release: BETA, field: slot1.facing, from: 1, to: 199, equals: 0}
+  - {release: BETA, field: slot1.facing, from: 200, to: 201, equals: 64}
+  - {release: BETA, field: slot1.facing, from: 202, to: 209, equals: 0}

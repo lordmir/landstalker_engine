@@ -1,0 +1,275 @@
+# CB13: Fahl's dojo (Room676), a duel won, the engine's alone (cutscenes). A on frame 1 talks to Fahl
+# (slot 1): his talk's CSA_0030 (cutscene 48, Yes) clears the wins byte (g_Flags + $3A, flags
+# $1D0-$1D7), sets FAHL_DUEL_ACTIVE ($02F, frame 4) and STATUS_NOHEAL, TempHealth = health, health
+# $FF. His script (Behaviour216) walks him out and starts CSA_0031 (cutscene 49) on frame 128: the
+# retype (retype_enemy by_wins) to FahlEnemyList's first entry, Orc1: IF_HOSTILE (interact $80), its
+# enemy stats (health $0400), _fahlApplySprite's sound ($67, the action's first), then RunEnemyAI_B
+# (its B routine: the chase, AIState $10, behaviour 6), then the four pops (abandoned). A pressed
+# every other frame swings the sword ($51) until Orc1 dies on frame 244 (ProcessDeadEnemies' scripted
+# branch: flag 8, $66). The cube (Behaviour332) waits 30 frames, then CSA_0032 (cutscene 50: back to
+# type 1, IF_HOSTILE cleared, the sound again; health not 0, so the wins byte counts 1: flag $1D0)
+# and CSA_0077 (cutscene 119: Fahl's script Behaviour333), both on frame 274, which walks him back
+# and runs CSA_0031 again on frame 338: the wins byte, set to 3 on frame 300 (flag $1D1, standing in
+# for two more wins), picks FahlEnemyList's entry 3, Orc2 (health $0500). The same in every release.
+# Drawn (watch: drawn): Fahl, then from the retype (128) Orc1, in its own colours (the view given the
+# new sheet and palette that tick), in the pose it has, to the duel's end. The colours: Fahl's (Old
+# Man, LowSpritePal002: the entities' own palette 0), Orc1's (LowSpritePal003: a palette of its own,
+# 2) from 128 (_fahlApplySprite's GetSpritePalette), Fahl's again from 274, which the Orc King's
+# (LowSpritePal002) is too from 338.
+# Re-baselined with the real cutscene dialogue (it was the stub's, answered Yes): the talk's
+# Dialogue037 asks to fight (Yes), asks for the fee (Yes: RemoveGold of the number, 20, so the player
+# has 100 golds: 80 from the fee's frame), asks to hear the rules (Yes, the arrow's default) and prints
+# them, all answered by the A pressed every other frame; it ends each release's own frame (its text's
+# length, frame 714 in the US release), where the frames above (from 4) go on: Fahl's walk out takes
+# the same 124 frames to CSA_0031. The random numbers have gone on through the dialogue's frames, so
+# Orc1's chase and the sword's hits are each release's own: its death (the frames above' 244) and
+# what follows from it each release's, the stand-in wins set 26 frames after CSA_0077 as above;
+# Orc1's health left (below 0) and Orc2 drawn to where its chase takes it out of view each run's.
+id: S-CB13-1-dojo-duel-win
+name: Fahl's duel retypes him to Orc1, the win counts, the next round starts
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 676
+seed: 1
+model: false
+player: {x: 320, y: 336, z: 16, facing: NW}
+max_health: 0x2000
+health: 0x2000
+gold: 100
+frames: 1240
+flag_events:
+  - {release: US, frame: 951, set: [0x1D1], clear: []}
+  - {release: EUR, frame: 951, set: [0x1D1], clear: []}
+  - {release: DE, frame: 1134, set: [0x1D1], clear: []}
+  - {release: FR, frame: 1074, set: [0x1D1], clear: []}
+  - {release: JP, frame: 848, set: [0x1D1], clear: []}
+  - {release: BETA, frame: 1006, set: [0x1D1], clear: []}
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 1238, buttons: [a], every: 2}
+watch: {cutscene: true, faint: true, flags: [0x2F], drawn: [1], action: true}
+expect:
+  - {field: frames, equals: 1240}
+  - {field: cutscene.started, from: 2, values: [48]}
+  - {release: US, field: gold, from: 0, to: 167, equals: 100}
+  - {release: US, field: gold, from: 168, to: 1239, equals: 80}
+  - {release: US, field: cutscene, from: 2, to: 713, equals: 48}
+  - {release: US, field: health, from: 0, to: 713, equals: 0x2000}
+  - {release: US, field: cutscene.ended, from: 714, values: [48]}
+  - {release: US, field: flags, from: 714, values: ["+47"]}
+  - {release: US, field: health, from: 714, to: 1239, equals: 0xFF}
+  - {release: US, field: status, from: 714, to: 1239, equals: 0x10}
+  - {release: US, field: flag.0x2F, from: 714, to: 1239, equals: 1}
+  - {release: US, field: slot1.interact, from: 837, values: [0x10, 0x80, 0x80]}
+  - {release: US, field: slot1.health, from: 837, values: [0, 0x400, 0x400]}
+  - {release: US, field: slot1.ai_state, from: 837, values: [0, 0x10]}
+  - {release: US, field: slot1.script, from: 837, values: [216, 6]}
+  - {release: US, field: slot1.speed, from: 838, equals: 1}
+  - {release: US, field: cutscene.started, from: 838, values: [49, -1]}
+  - {release: US, field: cutscene.ended, from: 838, values: [49, -1]}
+  - {release: US, field: cutscene.abandoned, from: 838, values: [1, 0]}
+  - {release: US, field: action_sound, from: 837, values: [-1, 0x67, -1]}
+  - {release: US, field: slot1.interact, from: 839, to: 894, equals: 0x80}
+  - {release: US, field: slot1.interact, from: 895, to: 988, equals: 0}
+  - {release: US, field: flags, from: 895, values: ["+8"]}
+  - {release: US, field: sounds, from: 895, values: ["$66"]}
+  - {release: US, field: flags, from: 925, values: ["-8 +464"]}
+  - {release: US, field: cutscene.started, from: 925, values: [119]}
+  - {release: US, field: action_sound, from: 924, values: [-1, 0x67, -1]}
+  - {release: US, field: slot1.script, from: 924, values: [6, 333]}
+  - {release: US, field: slot1.health, from: 988, values: [0xFE80, 0x500]}
+  - {release: US, field: slot1.interact, from: 988, values: [0, 0x80]}
+  - {release: US, field: slot1.script, from: 988, values: [333, 6]}
+  - {release: US, field: cutscene.started, from: 989, values: [49]}
+  - {release: US, field: cutscene.abandoned, from: 989, values: [1]}
+  - {release: US, field: action_sound, from: 989, values: [0x67]}
+  - {release: US, field: drawn.1, from: 0, to: 1044, equals: 1}
+  - {release: US, field: drawn.1.posed, from: 0, to: 1044, equals: 1}
+  - {release: US, field: drawn.1.palette, from: 0, to: 837, equals: 2}
+  - {release: US, field: drawn.1.palette, from: 838, to: 924, equals: 4}
+  - {release: US, field: drawn.1.palette, from: 925, to: 1044, equals: 2}
+  - {release: EUR, field: gold, from: 0, to: 167, equals: 100}
+  - {release: EUR, field: gold, from: 168, to: 1239, equals: 80}
+  - {release: EUR, field: cutscene, from: 2, to: 713, equals: 48}
+  - {release: EUR, field: health, from: 0, to: 713, equals: 0x2000}
+  - {release: EUR, field: cutscene.ended, from: 714, values: [48]}
+  - {release: EUR, field: flags, from: 714, values: ["+47"]}
+  - {release: EUR, field: health, from: 714, to: 1239, equals: 0xFF}
+  - {release: EUR, field: status, from: 714, to: 1239, equals: 0x10}
+  - {release: EUR, field: flag.0x2F, from: 714, to: 1239, equals: 1}
+  - {release: EUR, field: slot1.interact, from: 837, values: [0x10, 0x80, 0x80]}
+  - {release: EUR, field: slot1.health, from: 837, values: [0, 0x400, 0x400]}
+  - {release: EUR, field: slot1.ai_state, from: 837, values: [0, 0x10]}
+  - {release: EUR, field: slot1.script, from: 837, values: [216, 6]}
+  - {release: EUR, field: slot1.speed, from: 838, equals: 1}
+  - {release: EUR, field: cutscene.started, from: 838, values: [49, -1]}
+  - {release: EUR, field: cutscene.ended, from: 838, values: [49, -1]}
+  - {release: EUR, field: cutscene.abandoned, from: 838, values: [1, 0]}
+  - {release: EUR, field: action_sound, from: 837, values: [-1, 0x67, -1]}
+  - {release: EUR, field: slot1.interact, from: 839, to: 894, equals: 0x80}
+  - {release: EUR, field: slot1.interact, from: 895, to: 988, equals: 0}
+  - {release: EUR, field: flags, from: 895, values: ["+8"]}
+  - {release: EUR, field: sounds, from: 895, values: ["$66"]}
+  - {release: EUR, field: flags, from: 925, values: ["-8 +464"]}
+  - {release: EUR, field: cutscene.started, from: 925, values: [119]}
+  - {release: EUR, field: action_sound, from: 924, values: [-1, 0x67, -1]}
+  - {release: EUR, field: slot1.script, from: 924, values: [6, 333]}
+  - {release: EUR, field: slot1.health, from: 988, values: [0xFE80, 0x500]}
+  - {release: EUR, field: slot1.interact, from: 988, values: [0, 0x80]}
+  - {release: EUR, field: slot1.script, from: 988, values: [333, 6]}
+  - {release: EUR, field: cutscene.started, from: 989, values: [49]}
+  - {release: EUR, field: cutscene.abandoned, from: 989, values: [1]}
+  - {release: EUR, field: action_sound, from: 989, values: [0x67]}
+  - {release: EUR, field: drawn.1, from: 0, to: 1044, equals: 1}
+  - {release: EUR, field: drawn.1.posed, from: 0, to: 1044, equals: 1}
+  - {release: EUR, field: drawn.1.palette, from: 0, to: 837, equals: 2}
+  - {release: EUR, field: drawn.1.palette, from: 838, to: 924, equals: 4}
+  - {release: EUR, field: drawn.1.palette, from: 925, to: 1044, equals: 2}
+  - {release: DE, field: gold, from: 0, to: 203, equals: 100}
+  - {release: DE, field: gold, from: 204, to: 1239, equals: 80}
+  - {release: DE, field: cutscene, from: 2, to: 897, equals: 48}
+  - {release: DE, field: health, from: 0, to: 897, equals: 0x2000}
+  - {release: DE, field: cutscene.ended, from: 898, values: [48]}
+  - {release: DE, field: flags, from: 898, values: ["+47"]}
+  - {release: DE, field: health, from: 898, to: 1239, equals: 0xFF}
+  - {release: DE, field: status, from: 898, to: 1239, equals: 0x10}
+  - {release: DE, field: flag.0x2F, from: 898, to: 1239, equals: 1}
+  - {release: DE, field: slot1.interact, from: 1021, values: [0x10, 0x80, 0x80]}
+  - {release: DE, field: slot1.health, from: 1021, values: [0, 0x400, 0x400]}
+  - {release: DE, field: slot1.ai_state, from: 1021, values: [0, 0x10]}
+  - {release: DE, field: slot1.script, from: 1021, values: [216, 6]}
+  - {release: DE, field: slot1.speed, from: 1022, equals: 1}
+  - {release: DE, field: cutscene.started, from: 1022, values: [49, -1]}
+  - {release: DE, field: cutscene.ended, from: 1022, values: [49, -1]}
+  - {release: DE, field: cutscene.abandoned, from: 1022, values: [1, 0]}
+  - {release: DE, field: action_sound, from: 1021, values: [-1, 0x67, -1]}
+  - {release: DE, field: slot1.interact, from: 1023, to: 1077, equals: 0x80}
+  - {release: DE, field: slot1.interact, from: 1078, to: 1172, equals: 0}
+  - {release: DE, field: flags, from: 1078, values: ["+8"]}
+  - {release: DE, field: sounds, from: 1078, values: ["$66"]}
+  - {release: DE, field: flags, from: 1108, values: ["-8 +464"]}
+  - {release: DE, field: cutscene.started, from: 1108, values: [119]}
+  - {release: DE, field: action_sound, from: 1107, values: [-1, 0x67, -1]}
+  - {release: DE, field: slot1.script, from: 1107, values: [6, 333]}
+  - {release: DE, field: slot1.health, from: 1172, values: [0xFCA5, 0x500]}
+  - {release: DE, field: slot1.interact, from: 1172, values: [0, 0x80]}
+  - {release: DE, field: slot1.script, from: 1172, values: [333, 6]}
+  - {release: DE, field: cutscene.started, from: 1173, values: [49]}
+  - {release: DE, field: cutscene.abandoned, from: 1173, values: [1]}
+  - {release: DE, field: action_sound, from: 1173, values: [0x67]}
+  - {release: DE, field: drawn.1, from: 0, to: 1228, equals: 1}
+  - {release: DE, field: drawn.1.posed, from: 0, to: 1228, equals: 1}
+  - {release: DE, field: drawn.1.palette, from: 0, to: 1021, equals: 2}
+  - {release: DE, field: drawn.1.palette, from: 1022, to: 1107, equals: 4}
+  - {release: DE, field: drawn.1.palette, from: 1108, to: 1228, equals: 2}
+  - {release: FR, field: gold, from: 0, to: 173, equals: 100}
+  - {release: FR, field: gold, from: 174, to: 1239, equals: 80}
+  - {release: FR, field: cutscene, from: 2, to: 777, equals: 48}
+  - {release: FR, field: health, from: 0, to: 777, equals: 0x2000}
+  - {release: FR, field: cutscene.ended, from: 778, values: [48]}
+  - {release: FR, field: flags, from: 778, values: ["+47"]}
+  - {release: FR, field: health, from: 778, to: 1239, equals: 0xFF}
+  - {release: FR, field: status, from: 778, to: 1239, equals: 0x10}
+  - {release: FR, field: flag.0x2F, from: 778, to: 1239, equals: 1}
+  - {release: FR, field: slot1.interact, from: 901, values: [0x10, 0x80, 0x80]}
+  - {release: FR, field: slot1.health, from: 901, values: [0, 0x400, 0x400]}
+  - {release: FR, field: slot1.ai_state, from: 901, values: [0, 0x10]}
+  - {release: FR, field: slot1.script, from: 901, values: [216, 6]}
+  - {release: FR, field: slot1.speed, from: 902, equals: 1}
+  - {release: FR, field: cutscene.started, from: 902, values: [49, -1]}
+  - {release: FR, field: cutscene.ended, from: 902, values: [49, -1]}
+  - {release: FR, field: cutscene.abandoned, from: 902, values: [1, 0]}
+  - {release: FR, field: action_sound, from: 901, values: [-1, 0x67, -1]}
+  - {release: FR, field: slot1.interact, from: 903, to: 1017, equals: 0x80}
+  - {release: FR, field: slot1.interact, from: 1018, to: 1112, equals: 0}
+  - {release: FR, field: flags, from: 1018, values: ["+8"]}
+  - {release: FR, field: sounds, from: 1018, values: ["$66"]}
+  - {release: FR, field: flags, from: 1048, values: ["-8 +464"]}
+  - {release: FR, field: cutscene.started, from: 1048, values: [119]}
+  - {release: FR, field: action_sound, from: 1047, values: [-1, 0x67, -1]}
+  - {release: FR, field: slot1.script, from: 1047, values: [6, 333]}
+  - {release: FR, field: slot1.health, from: 1112, values: [0xFCA5, 0x500]}
+  - {release: FR, field: slot1.interact, from: 1112, values: [0, 0x80]}
+  - {release: FR, field: slot1.script, from: 1112, values: [333, 6]}
+  - {release: FR, field: cutscene.started, from: 1113, values: [49]}
+  - {release: FR, field: cutscene.abandoned, from: 1113, values: [1]}
+  - {release: FR, field: action_sound, from: 1113, values: [0x67]}
+  - {release: FR, field: drawn.1, from: 0, to: 1168, equals: 1}
+  - {release: FR, field: drawn.1.posed, from: 0, to: 1168, equals: 1}
+  - {release: FR, field: drawn.1.palette, from: 0, to: 901, equals: 2}
+  - {release: FR, field: drawn.1.palette, from: 902, to: 1047, equals: 4}
+  - {release: FR, field: drawn.1.palette, from: 1048, to: 1168, equals: 2}
+  - {release: JP, field: gold, from: 0, to: 163, equals: 100}
+  - {release: JP, field: gold, from: 164, to: 1239, equals: 80}
+  - {release: JP, field: cutscene, from: 2, to: 491, equals: 48}
+  - {release: JP, field: health, from: 0, to: 491, equals: 0x2000}
+  - {release: JP, field: cutscene.ended, from: 492, values: [48]}
+  - {release: JP, field: flags, from: 492, values: ["+47"]}
+  - {release: JP, field: health, from: 492, to: 1239, equals: 0xFF}
+  - {release: JP, field: status, from: 492, to: 1239, equals: 0x10}
+  - {release: JP, field: flag.0x2F, from: 492, to: 1239, equals: 1}
+  - {release: JP, field: slot1.interact, from: 615, values: [0x10, 0x80, 0x80]}
+  - {release: JP, field: slot1.health, from: 615, values: [0, 0x400, 0x400]}
+  - {release: JP, field: slot1.ai_state, from: 615, values: [0, 0x10]}
+  - {release: JP, field: slot1.script, from: 615, values: [216, 6]}
+  - {release: JP, field: slot1.speed, from: 616, equals: 1}
+  - {release: JP, field: cutscene.started, from: 616, values: [49, -1]}
+  - {release: JP, field: cutscene.ended, from: 616, values: [49, -1]}
+  - {release: JP, field: cutscene.abandoned, from: 616, values: [1, 0]}
+  - {release: JP, field: action_sound, from: 615, values: [-1, 0x67, -1]}
+  - {release: JP, field: slot1.interact, from: 617, to: 791, equals: 0x80}
+  - {release: JP, field: slot1.interact, from: 792, to: 885, equals: 0}
+  - {release: JP, field: flags, from: 792, values: ["+8"]}
+  - {release: JP, field: sounds, from: 792, values: ["$66"]}
+  - {release: JP, field: flags, from: 822, values: ["-8 +464"]}
+  - {release: JP, field: cutscene.started, from: 822, values: [119]}
+  - {release: JP, field: action_sound, from: 821, values: [-1, 0x67, -1]}
+  - {release: JP, field: slot1.script, from: 821, values: [6, 333]}
+  - {release: JP, field: slot1.health, from: 885, values: [0xFDA4, 0x500]}
+  - {release: JP, field: slot1.interact, from: 885, values: [0, 0x80]}
+  - {release: JP, field: slot1.script, from: 885, values: [333, 6]}
+  - {release: JP, field: cutscene.started, from: 886, values: [49]}
+  - {release: JP, field: cutscene.abandoned, from: 886, values: [1]}
+  - {release: JP, field: action_sound, from: 886, values: [0x67]}
+  - {release: JP, field: drawn.1, from: 0, to: 941, equals: 1}
+  - {release: JP, field: drawn.1.posed, from: 0, to: 941, equals: 1}
+  - {release: JP, field: drawn.1.palette, from: 0, to: 615, equals: 2}
+  - {release: JP, field: drawn.1.palette, from: 616, to: 821, equals: 4}
+  - {release: JP, field: drawn.1.palette, from: 822, to: 941, equals: 2}
+  - {release: BETA, field: gold, from: 0, to: 167, equals: 100}
+  - {release: BETA, field: gold, from: 168, to: 1239, equals: 80}
+  - {release: BETA, field: cutscene, from: 2, to: 601, equals: 48}
+  - {release: BETA, field: health, from: 0, to: 601, equals: 0x2000}
+  - {release: BETA, field: cutscene.ended, from: 602, values: [48]}
+  - {release: BETA, field: flags, from: 602, values: ["+47"]}
+  - {release: BETA, field: health, from: 602, to: 1239, equals: 0xFF}
+  - {release: BETA, field: status, from: 602, to: 1239, equals: 0x10}
+  - {release: BETA, field: flag.0x2F, from: 602, to: 1239, equals: 1}
+  - {release: BETA, field: slot1.interact, from: 725, values: [0x10, 0x80, 0x80]}
+  - {release: BETA, field: slot1.health, from: 725, values: [0, 0x400, 0x400]}
+  - {release: BETA, field: slot1.ai_state, from: 725, values: [0, 0x10]}
+  - {release: BETA, field: slot1.script, from: 725, values: [216, 6]}
+  - {release: BETA, field: slot1.speed, from: 726, equals: 1}
+  - {release: BETA, field: cutscene.started, from: 726, values: [49, -1]}
+  - {release: BETA, field: cutscene.ended, from: 726, values: [49, -1]}
+  - {release: BETA, field: cutscene.abandoned, from: 726, values: [1, 0]}
+  - {release: BETA, field: action_sound, from: 725, values: [-1, 0x67, -1]}
+  - {release: BETA, field: slot1.interact, from: 727, to: 949, equals: 0x80}
+  - {release: BETA, field: slot1.interact, from: 950, to: 1046, equals: 0}
+  - {release: BETA, field: flags, from: 950, values: ["+8"]}
+  - {release: BETA, field: sounds, from: 950, values: ["$66"]}
+  - {release: BETA, field: flags, from: 980, values: ["-8 +464"]}
+  - {release: BETA, field: cutscene.started, from: 980, values: [119]}
+  - {release: BETA, field: action_sound, from: 979, values: [-1, 0x67, -1]}
+  - {release: BETA, field: slot1.script, from: 979, values: [6, 333]}
+  - {release: BETA, field: slot1.health, from: 1046, values: [0xFE3F, 0x500]}
+  - {release: BETA, field: slot1.interact, from: 1046, values: [0, 0x80]}
+  - {release: BETA, field: slot1.script, from: 1046, values: [333, 6]}
+  - {release: BETA, field: cutscene.started, from: 1047, values: [49]}
+  - {release: BETA, field: cutscene.abandoned, from: 1047, values: [1]}
+  - {release: BETA, field: action_sound, from: 1047, values: [0x67]}
+  - {release: BETA, field: drawn.1, from: 0, to: 1103, equals: 1}
+  - {release: BETA, field: drawn.1.posed, from: 0, to: 1103, equals: 1}
+  - {release: BETA, field: drawn.1.palette, from: 0, to: 725, equals: 2}
+  - {release: BETA, field: drawn.1.palette, from: 726, to: 979, equals: 4}
+  - {release: BETA, field: drawn.1.palette, from: 980, to: 1103, equals: 2}

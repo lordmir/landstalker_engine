@@ -1,0 +1,20 @@
+# Room 114's warp pad (17, 19), the cell past it (17, 20) made FLOOR_WARP_NE ($000D). The player
+# starts on the pad and walks south-west: crossing into the exit at frame 3 (cy 320) latches the
+# pad's word (_swApply, playermovement.asm:588-606), so _warpExitNE, at SubY 0-7 there
+# (floortypes.asm:200-202), goes no further than _warpIfNewFloor's test of the latched floor
+# (:206-210: FLOOR_WARP): no warp. They walk on through it.
+id: S-PM22
+name: An edge exit walked into straight off a warp pad doesn't warp
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 114
+behaviours: frozen
+player: {x: 280, y: 312, z: 0, facing: SW}
+frames: 30
+input:
+  - {frames: 30, buttons: [down, left]}
+cells:
+  - {x: 17, y: 20, word: 0x000D}
+expect:
+  - {field: player.cy, from: 0, values: [314, 316, 318, 320, 322, 324, 326, 328, 330, 332, 334, 336, 338, 340, 342, 344, 346, 348, 350, 352, 354, 356, 358, 360, 362, 364, 366, 368, 370, 372]}
+  - {field: floor_event, from: 0, to: 29, equals: none}
+  - {field: frames, equals: 30}

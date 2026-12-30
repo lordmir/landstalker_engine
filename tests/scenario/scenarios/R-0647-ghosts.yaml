@@ -1,0 +1,17 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #13 (customroomactions1.asm:172-199): unless g_Flags+$15 is $FF (the eight
+# CRYPT_GHOST_* flags, 0x0A8-0x0AF), _cryptHideOff ends the list at slot 2.
+id: R-0647-ghosts
+name: "Room 647 with a ghost left: the list ends at slot 2"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 647
+player: {x: 600, y: 328, z: 32, facing: NE}
+watch:
+  flags: [0x0B3]
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 3, equals: 1}
+  - {field: flag.0x0B3, from: 0, equals: 0}

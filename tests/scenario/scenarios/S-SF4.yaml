@@ -1,0 +1,33 @@
+# The other way round: room 21 (Swamp Shrine, the spiked floor room) browsed to (Page Up from room
+# 22, RoomSession::EnterMode::DEBUG) with flag 8 still set from room 22's switch. The browse clears
+# the scratch flags as LoadRoom_0 does in the game, on every room load, its own debug room warps'
+# too (mapload.asm:161; debugcheats.asm:78): so room 21's bridge blocks (slots 6 and 10,
+# Behaviour098: WaitForFlagSet 8, ShowWhenCollisionClear, Pause 150, Hide, ClearFlag 8) stay hidden,
+# and its switch (slot 5, Behaviour118: WaitForFlagClear 8, ResetSwitch, WaitForCondition 1,
+# ActivateSwitch, SetFlag 8) is reset at once and waits at offset 4, until the player, dropped onto
+# it, lands on frame 30: it sets flag 8 and the blocks show in the same tick (S-WC1). Without the
+# clear, the blocks showed on frame 0 and the switch waited on WaitForFlagClear, unpressed.
+id: S-SF4
+name: Room 21 browsed to with flag 8 carried from room 22
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 392, y: 504, z: 200, facing: NE}
+frames: 60
+flags: [8]
+enter: debug
+input:
+  - {frames: 60, buttons: []}
+watch:
+  flags: [8]
+expect:
+  - {field: flag.8, from: 0, to: 29, equals: 0}
+  - {field: slot5.offset, from: 0, to: 29, equals: 4}
+  - {field: slot6.state_flags, from: 0, to: 29, equals: 1}
+  - {field: slot10.state_flags, from: 0, to: 29, equals: 1}
+  - {field: player.underneath, from: 0, to: 29, equals: -1}
+  - {field: player.underneath, from: 30, to: 59, equals: 5}
+  - {field: flags, from: 30, equals: "+8"}
+  - {field: flag.8, from: 30, to: 59, equals: 1}
+  - {field: slot5.offset, from: 30, to: 59, equals: 0}
+  - {field: slot6.state_flags, from: 30, to: 59, equals: 0}
+  - {field: slot10.state_flags, from: 30, to: 59, equals: 0}

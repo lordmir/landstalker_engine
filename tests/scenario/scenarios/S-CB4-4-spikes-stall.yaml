@@ -1,0 +1,37 @@
+# CB4: the stall, against the model. S-CB4-1's death on Room021's spikes (frame 0) with flag $1C8 set
+# (playerspecialanim.asm:79-81, the EkeEke not yet looked at). Each call from the end's (frame 148)
+# sets IF_NO_ROTATE (:17), counts to $96, clears it (OnFaint, :72-73) and steps back to $95
+# (_stall, :122-124): the frames go on, the player collapsed, while the flag stays set (the flag
+# cleared, the next call goes on to the EkeEke: faint_test's TestStall). The floor's hit stays
+# pending throughout, and the death's playback ended (frame 129), _liveInput's lock holds the pad.
+# The poses on both sides (watch: pose): $44 / 4 facing NE, frames 1-4 at the counts 2, $0F, $14 and
+# $19 (frames 0, 13, 18, 23), then held (the model doesn't run :43; the engine shows what :45 leaves
+# loaded, AC_FRAME_DIRTY cleared).
+id: S-CB4-4-spikes-stall
+name: Room 21's spikes kill the player, who stays collapsed while flag 456 is set
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 432, z: 16, facing: NE}
+health: 0x80
+flags: [0x1C8]
+frames: 170
+watch:
+  pose: true
+input:
+  - {frames: 170, buttons: []}
+expect:
+  - {field: health, from: 0, to: 169, equals: 0}
+  - {field: special_animation, from: 146, values: [0x94, 0x95, 0x95, 0x95]}
+  - {field: special_animation, from: 147, to: 169, equals: 0x95}
+  - {field: player_flags, from: 0, to: 147, equals: 1}
+  - {field: player_flags, from: 148, to: 169, equals: 0}
+  - {field: pending_hit, from: 1, to: 169, equals: 256/-1}
+  - {field: hurt_timer, from: 0, to: 169, equals: 0}
+  - {field: controls, from: 1, to: 169, equals: 0}
+  - {field: player.animation, from: 0, to: 169, equals: 0x11}
+  - {field: player.frame, from: 0, values: [1, 1]}
+  - {field: player.frame, from: 12, values: [1, 2]}
+  - {field: player.frame, from: 17, values: [2, 3]}
+  - {field: player.frame, from: 22, values: [3, 4]}
+  - {field: player.frame, from: 23, to: 169, equals: 4}
+  - {field: player.hflip, from: 0, to: 169, equals: 0}

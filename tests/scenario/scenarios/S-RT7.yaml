@@ -1,0 +1,20 @@
+# Room 031's NW doorway (20, 35-36: $2004, FLOOR_DOOR_NW at level 0) to Room032 (outside the castle's
+# west side). The player starts on it at SubX 8 and walks NW: at frame 1 HandleFloorDoorNW takes them at
+# SubX 6 (floortypes.asm:115-117) and LookupWarpDestination writes Room032 to g_OriginalRoom
+# (roomwarps.asm:231), then CheckForRoomTransition (roomwarps.asm:286-308) goes through RoomTransitionLookup once, in order, each entry whose room is the room so far and whose flag is set replacing it (entry 23: 32 to 33 on 261, after the escape from the
+# dungeon).
+id: S-RT7
+name: "Outside the castle's west side with flag 261 clear: Room032"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 31
+behaviours: frozen
+player: {x: 328, y: 568, z: 0, facing: NW}
+frames: 30
+input:
+  - {frames: 30, buttons: [up, left]}
+expect:
+  - {field: floor_event, from: 0, to: 0, equals: none}
+  - {field: floor_event, from: 1, equals: DOOR}
+  - {field: floor_event.room, from: 1, equals: 32}
+  - {field: floor_event.original, from: 1, equals: 32}
+  - {field: frames, equals: 2}

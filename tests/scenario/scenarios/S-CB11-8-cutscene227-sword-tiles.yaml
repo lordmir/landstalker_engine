@@ -1,0 +1,31 @@
+# CB11: cutscene 227 (CSA_00E3), runnable now (sword_effect_tiles). An injected Mummy 1 runs a
+# script (index 14 replaced) that starts it on frame 2: LoadMagicSwordEffect with d0 = 1 (the
+# template's: the Magic Sword's tiles, by charged.magic_item) into VRAM $F180 and $9880
+# (second_copy), colours $08C and $02C into line 1's 13-14 (CRAM, g_Pal1Base and g_Pal1Active: the
+# line-1 entities' colours) and into line 2's CRAM alone (the player's line: palette2.13 $08C until
+# the palette's next upload); then the caller's hit_magic (RenderFlags bit 0) and hurt (IF_HURT):
+# its hit overlay (BuildVdpSpriteEntry's _chkHitOverlay: $F180's tiles, the frame by the VBlank
+# count's parity) shows from then on. The same in every release. The engine's alone (cutscenes).
+id: S-CB11-8-cutscene227-sword-tiles
+name: Cutscene 227 loads the Magic Sword's effect tiles and colours, its caller's overlay shows
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+entities:
+  - {inject: {type: 35, x: 392, y: 344, z: 32, facing: SW, speed: 0, behaviour: 14}}
+scripts:
+  14: [{Pause: {Ticks: 2}}, {StartLoCutscene: {Cutscene: 227}}, {Pause: {Ticks: 60}}]
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 12
+input:
+  - {frames: 12, buttons: []}
+watch: {quake: true, cutscene: true}
+expect:
+  - {field: frames, equals: 12}
+  - {field: cutscene.started, from: 2, equals: 227}
+  - {field: effect.f180, from: 0, values: [0, 0, 1, 1]}
+  - {field: effect.9880, from: 0, values: [0, 0, 1, 1]}
+  - {field: palette2.13, from: 0, values: [-1, -1, 0x8C, 0x8C]}
+  - {field: palette2.13, from: 2, to: 11, equals: 0x8C}
+  - {field: slot8.interact, from: 0, values: [0x21, 0x21, 0x23]}
+  - {field: overlay.8, from: 0, values: [-1, -1, 0, 1, 0, 1]}

@@ -1,0 +1,54 @@
+# CB12A: the Labyrinth's Spinner (Room410, B6F). Spinner 1 (slot 3, type 157, EnemyAI_Spinner,
+# code/gamelogic/ai/enemies/spinner.asm) on both sides: the engine's Lua body (entities/enemy_ai/
+# Spinner.lua) and the model's 68000 run of the release's AI bank. Its script (Behaviour798) is the
+# game's without its intro (the wait for the player's column, the walk in, cutscene 323, the music):
+# MakeHostile, RunSpecialAI; the hidden chest (Behaviour799, slot 2) keeps only its health wait,
+# Sprite3HealthBelow100 (condition 125: the fight's end, cutscene 325), which holds; the farewell cube
+# (Behaviour769, slot 1) stands. The player, in armour 0x0B, stands four cells SE of it. It chases ($10)
+# and on frame 32 claws in place ($23: CF_INVINCIBLE while it claws, the counter up 1 a frame, the
+# claw pose 3, SND $51 at the counter's 5, the strike at its $A landing $1E00 from slot 3 with code
+# $42 and SND $61), to $14 (frame 52), chasing again; on 76 it lunges ($21: behaviour 26, still
+# invincible). Every frame's slots, poses, hits and sounds must agree with the model; the same in
+# every release.
+# Drawn (watch: drawn, the engine's alone): its pose 1/4 (frames 1-8) is past animation 1's four
+# frames: LoadSpriteFrame reads on into animation 2's list, Frame07 (the sheet's frame 7), not a
+# stand-in.
+id: S-CB12A-7-spinner1-claws
+name: Spinner 1 chases, claws in place and lunges (its intro skipped)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 410
+seed: 1
+scripts:
+  769: [{Pause: {Ticks: 0}}]
+  798: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+  799: [{WaitForCondition: {Condition: 125}}, {Pause: {Ticks: 0}}]
+player: {x: 728, y: 736, z: 32, facing: NE}
+equip: {armour: 0x0B}
+max_health: 0x6300
+health: 0x6300
+frames: 90
+input:
+  - {frames: 90, buttons: []}
+watch: {drawn: [3]}
+expect:
+  - {field: frames, equals: 90}
+  - {field: slot3.ai_state, from: 0, to: 31, equals: 16}
+  - {field: slot3.ai_state, from: 32, to: 51, equals: 0x23}
+  - {field: slot3.ai_counter, from: 32, values: [0, 1, 2, 3, 4, 5]}
+  - {field: slot3.combat, from: 32, values: [0, 1]}
+  - {field: slot3.combat, from: 33, to: 51, equals: 1}
+  - {field: slot3.combat, from: 52, to: 75, equals: 0}
+  - {field: slot3.animation, from: 32, values: [1, 3]}
+  - {field: slot3.frame, from: 36, values: [0, 1]}
+  - {field: slot3.action, from: 32, values: [0, 256, 256, 256, 256, 512]}
+  - {field: sounds, from: 37, equals: "$51"}
+  - {field: hit_taken, from: 41, values: [none, 7680/3, none]}
+  - {field: hit_taken.code, from: 42, equals: 0x42}
+  - {field: sounds, from: 42, equals: "$61"}
+  - {field: slot3.ai_state, from: 52, to: 75, equals: 16}
+  - {field: slot3.ai_state, from: 76, equals: 0x21}
+  - {field: slot3.script, from: 75, values: [384, 26]}
+  - {field: slot3.combat, from: 77, equals: 1}
+  - {field: slot2.param, from: 0, to: 89, equals: 125}
+  - {field: drawn.3.frame, from: 1, to: 8, equals: 7}
+  - {field: drawn.3.posed, from: 0, to: 89, equals: 1}

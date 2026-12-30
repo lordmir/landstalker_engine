@@ -1,0 +1,33 @@
+# Down a pit into room 34. Room 35's pit at cell (31, 32), into room 34 (top 240: Z 232), down to
+# 34's own pit (level 0) on frame 28, which takes them on down to room 32 on frame 29, with the
+# fall's sound.
+# The player comes down the pit (arrival: pit) as LoadRoom_0 (mapload.asm:157-184) brings them
+# (HandleFloorPit's mode 1, floortypes.asm:305): x and y kept, Z half a level under the room's top
+# (SetPlayerArrivalZ, :195-200: g_RoomMaxHeight - 8, in a byte), FallRate $10 (:197, :242).
+# _zApply's HitBoxZEnd is a byte add (:239-240), but InitSprites' InitSpritePositions works the
+# player's box out again before anything reads it (CalcSpriteHitbox, loadroomsprites.asm:563: Z +
+# $1F - 1, a word add): so the head is Z + 30 from the start (tests/reference/ArrivalRom.cpp runs
+# the ROMs' own code). They fall at the arrival's rate ($11 after the first frame's ProcessGravity,
+# 8 a frame) until a floor stops them. The same in every release (no conditional in these routines).
+id: S-PA2
+name: Down a pit from room 35 into room 34, arriving at Z 232
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 34
+arrival: pit
+player: {x: 504, y: 520, z: 0, facing: NE}
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: frames, equals: 30}
+  - {field: player.z, from: 0, values: [224, 216, 208]}
+  - {field: player.head, from: 0, values: [254, 246, 238]}
+  - {field: player.fall_rate, from: 0, to: 27, equals: 17}
+  - {field: player.underneath, from: 0, to: 29, equals: -1}
+  - {field: player.z, from: 28, to: 29, equals: 0}
+  - {field: player.head, from: 28, to: 29, equals: 30}
+  - {field: player.fall_rate, from: 28, to: 29, equals: 0}
+  - {field: floor_event, from: 0, to: 28, equals: none}
+  - {field: floor_event, from: 29, equals: PIT}
+  - {field: floor_event.room, from: 29, equals: 32}
+  - {field: floor_event.fall_sound, from: 29, equals: true}

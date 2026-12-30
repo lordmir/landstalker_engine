@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Labyrinth · Block designer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1519;color:#e8f1f0;font:14px/1.45 system-ui;--mint:#78e0c1;--line:#33444c;--gold:#ffcc75}
+body{display:flex;flex-direction:column;height:100dvh}header,nav,footer,.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+header,nav,footer,aside{background:#19252b}header,nav,section{padding:12px 15px;border-bottom:1px solid var(--line)}
+header strong{font-size:17px}header input{width:165px}header svg{width:32px}
+button,input,select{background:#23323a;border:1px solid #42555e;border-radius:6px;padding:7px 9px;color:inherit;font:inherit;min-width:0}
+label,button,select{cursor:pointer}input[type=checkbox]{accent-color:var(--mint)}button:hover,select:hover{border-color:var(--mint)}
+button.on,button.primary{color:#102721;background:var(--mint);border-color:var(--mint);font-weight:600}button:disabled{opacity:.45}
+.push{margin-left:auto}small,p,footer{color:#b2c5cc;font-size:12px}p{margin:8px 0}b,code{color:var(--mint)}
+h2{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:#b2c5cc}
+main{display:grid;grid-template-columns:minmax(0,1fr) 344px;min-height:0;flex:1}
+#work{display:flex;flex-direction:column;min-height:0}#stage{position:relative;min-height:0;flex:1;background:radial-gradient(ellipse at center,#233137,transparent 80%),radial-gradient(#2c3d44 1px,transparent 1px) 0 0/20px 20px}
+canvas{image-rendering:pixelated;display:block}
+#view{position:absolute;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#zoomBar{position:absolute;bottom:15px;right:15px;background:#152229df;padding:5px;border-radius:9px}
+#plan{position:absolute;bottom:16px;left:14px;padding:9px;background:#132027df;border:1px solid var(--line);border-radius:9px}
+#mini{margin-top:6px;max-width:135px;cursor:pointer}footer{padding:9px 14px}
+aside{overflow:auto;border-left:1px solid var(--line)}section{display:grid;gap:8px}section h2,section p{margin:0}
+#library{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;max-height:40vh;overflow:auto;padding-right:3px}
+#library button{padding:3px 0;border-radius:4px;background:#0c1317;font:11px monospace;color:#b5c6cc}
+#library button.on{outline:2px solid var(--gold);outline-offset:-2px;color:var(--gold)}
+#library canvas{width:32px;height:32px;margin:auto}#thumb{background:#080d10;width:80px;height:80px}
+#words{font:14px/1.8 monospace;white-space:pre}#search{width:92px}input[type=number]{width:66px}
+#tileInfo{flex:1}#status{max-width:210px}#mode{flex:1}#tools{display:flex;gap:5px;flex-wrap:wrap}
+dialog{background:#19252b;color:inherit;border:1px solid var(--line);border-radius:10px;padding:22px}dialog::backdrop{background:#0009}
+[hidden]{display:none!important}@media(max-width:820px){body{display:block;height:auto}main{display:block}#work{height:72dvh}aside{border:none}#library{grid-template-columns:repeat(auto-fill,minmax(44px,1fr))}#plan{display:none}}
+</style>
+<header>
+<svg viewBox="0 0 32 32" fill="#2c5555" stroke="#78e0c1" stroke-width="1.8"><path d="M3 9 16 2 29 9 16 16Z M3 9v14l13 7V16 M29 9v14l-13 7 M3 16l13 7 13-7 M9 6l14 7v13 M23 6 9 13v13"/></svg>
+<strong>Labyrinth <small>/ Block designer</small></strong><input id="title" aria-label="Project title" maxlength="80">
+<small id="status"></small>
+<button class="push" id="new">New</button><button id="example">Room 356</button>
+<input id="file" type="file" accept=".json" hidden><button id="open">Open JSON</button>
+<button id="save">Save JSON ↓</button><button id="export" class="primary">CSV ZIP ↓</button>
+</header>
+<main><div id="work">
+<nav><div id="tools"></div><button id="undo" class="push">↶ Undo</button><button id="redo">↷ Redo</button></nav>
+<nav><label><input type="checkbox" id="bg" checked>BG</label><label><input type="checkbox" id="fg" checked>FG</label>
+<label><input id="grid" type="checkbox">Grid</label><label><input id="pins" checked type="checkbox">Edits</label>
+<label><input id="priority" type="checkbox">Priority</label>
+<small class="push" id="stats"></small></nav>
+<div id="stage"><canvas id="view"></canvas>
+<div id="plan"><small>HEIGHTMAP · <span id="size"></span></small><canvas id="mini"></canvas></div>
+<div id="zoomBar" class="row"><button id="minus">−</button><code id="zoom"></code><button id="plus">+</button><button id="fit">Fit</button></div></div>
+<footer><span id="hint"></span><span class="push">Space + drag to pan · Scroll to zoom</span></footer>
+</div>
+<aside>
+<section>
+<div class="row"><h2>Artwork</h2><select id="mode" aria-label="Artwork source"><option value="original">Original room 356</option><option value="generated">From heightmap</option></select></div>
+<small id="explain"></small>
+<div class="row"><button id="editFG">Foreground</button><button id="editBG">Background</button><button id="terrain">Terrain</button></div>
+</section>
+<div id="blockPanel">
+<section>
+<div class="row"><h2 id="position">Block</h2><button id="reset" class="push">Reset position</button></div>
+<div id="placement"></div>
+<div class="row"><canvas id="thumb" width="16" height="16"></canvas>
+<div id="tileInfo"><b id="brush"></b><div id="words"></div><small id="frequency"></small></div></div>
+<div class="row"><button id="apply">Place here</button><button id="pick">Pick current</button><button id="clear">Clear edits</button></div>
+</section>
+<section>
+<div class="row"><h2>16×16 blocks</h2><small class="push" id="total"></small></div>
+<div class="row"><select id="filter" aria-label="Block filter"><option value="used">Used in map</option><option value="similar">Similar to current</option><option value="all">All blocks</option><option value="primary">BT17_00</option><option value="secondary">BT17_02</option><option value="high">Priority blocks</option></select>
+<input id="search" placeholder="Hex ID" aria-label="Block ID in hexadecimal" maxlength="4"></div>
+<div id="library"></div>
+<small>Gold outlines show manual block placements. Reset restores the current source. Block 0000 clears a position. P marks high-priority tiles.</small>
+</section>
+</div>
+<section id="terrainPanel" hidden>
+<h2 id="cell"></h2>
+<div class="row"><label>Material <select id="material"><option>void</option><option>moss</option><option>ice</option><option>basalt</option><option>vein</option></select></label>
+<label>Z <input type="number" id="z" min="0" max="15"></label></div>
+<div class="row"><label>Flags <input type="number" id="flags" min="0" max="15"></label><label>Type <input type="number" id="type" min="0" max="255"></label><code id="packed"></code></div>
+<label><input type="checkbox" id="auto"> Infer foreground priority</label>
+<p>Choose a cell or click the plan. Paint copies the selected properties. Raise and lower apply once per stroke. Editing the terrain updates generated artwork when the stroke ends. Hand-placed blocks stay fixed.</p>
+</section>
+<section>
+<h2>Project</h2>
+<small>Open a block project or import a tile designer JSON as terrain. Original and generated artwork share your block edits. Save JSON to keep the editable project.</small>
+<small>CSV ZIP contains both block grids, heightmap and native graphics for the Room 240 test overlay. Merge it using apply_design.py.</small>
+</section>
+</aside></main>
+<dialog id="setup"><form id="dimensions"><h2>New Labyrinth map</h2>
+<div class="row"><label>Width <input id="width" type="number" value="12" min="1" max="64" required></label>
+<label>Height <input id="height" type="number" value="12" min="1" max="64" required></label></div>
+<p><select id="start"><option value="demo">The Crossing (12×12)</option><option value="moss">Moss floor</option><option value="void">Empty grid</option></select></p>
+<div class="row"><button type="button" id="cancel">Cancel</button><button class="primary">Create</button></div></form></dialog>
+<script>
+'use strict';
+const assets=/*ASSETS*/;
+/*SCRIPTS*/
+</script>

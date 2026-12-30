@@ -1,0 +1,68 @@
+# Map198 is Room021's map in all six releases (the Swamp Shrine's spiked floor room; Room021 and
+# Behaviour625 are the same in each). Its grey platform (slot 11, type 93, speed 1, over a spike
+# floor: cells $0110, level 1, FLOOR_SPIKES) runs Behaviour625: WaitForCondition 1, Pause 30,
+# EnableGravity, MoveDownUntilCollision, DecayFlash 0, DisableGravity, Pause 180,
+# ResetToInitParams, MakeVisible, GoToInstruction 1. The player, dropped onto it, lands in frame 8
+# (underneath 11): SomethingStandsOnMe (triggeractions.asm:69-86) is met and Pause 30
+# (spritebehaviours.asm:40-46) runs to frame 37; EnableGravity (:1744-1746) and
+# MoveDownUntilCollision (:1676-1712) sink it from z 24 onto the spike floor (z 16) by frame 42, the
+# player riding it down to z 24. DecayFlash (:2262-2283) flips IF_NO_DRAW 27 times and leaves it
+# undrawn (InteractFlags $41) from frame 118 - but IF_NO_DRAW is drawing only (ProjectSpriteToScreen,
+# spriterender.asm:127-130): collision and support test StateFlags alone (CollisionDetect,
+# collision.asm:36; CheckForCollision :84; GetSpriteFloorUnder, gravity.asm:184), so the player
+# stands on it, unseen, through DisableGravity and Pause 180. Only in frame 299 does it despawn:
+# ResetToInitParams (:1871-1899) puts it back at z 24, where the player now is, so
+# ValidateSpritePosition fails, SF_HIDDEN is set (StateFlags 1: not drawn and not solid) and the
+# command stays, retried each tick. The player falls from frame 300 onto the spike floor (z 16,
+# frame 305), standing in its spawn box. The next frame's HandleFloorSpikes (floortypes.asm:378-392:
+# no Iron Boots, standing on the floor itself, no hurt timer) queues a contact hit of $0100 at :24,
+# which ProcessPlayerDamage takes at :42: $0146 (the spread's draw $46), sound $61, the hurt timer,
+# and the recoil (DamageRecoilCmd[NE] = 7: 17 frames SW, then 2 NE) walks them out of the spawn box,
+# so in frame 322 ResetToInitParams finds it clear: SF_HIDDEN off, on to MakeVisible and
+# GoToInstruction 1 (WaitForCondition, $36). The hurt timer runs past the scenario's end: no second
+# hit.
+id: S-DF1
+name: Room 21's grey platform sinks, flashes out, and despawns under the player when it resets
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 376, z: 48, facing: NE}
+frames: 330
+input:
+  - {frames: 330, buttons: []}
+expect:
+  - {field: slot11.stop, from: 0, to: 329, equals: none}
+  - {field: slot11.script, from: 0, to: 329, equals: 625}
+  - {field: player.underneath, from: 0, to: 7, equals: -1}
+  - {field: player.underneath, from: 8, to: 299, equals: 11}
+  - {field: slot11.z, from: 37, values: [24, 23, 21, 19, 17, 16]}
+  - {field: slot11.z, from: 42, to: 298, equals: 16}
+  - {field: player.z, from: 42, to: 299, equals: 24}
+  - {field: slot11.cmd, from: 42, to: 117, equals: 0x5F}
+  - {field: slot11.interact, from: 118, to: 298, equals: 0x41}
+  - {field: slot11.state_flags, from: 0, to: 298, equals: 0}
+  - {field: slot11.cmd, from: 298, to: 321, equals: 0x4D}
+  - {field: slot11.z, from: 299, to: 329, equals: 24}
+  - {field: slot11.interact, from: 299, to: 329, equals: 0x01}
+  - {field: slot11.state_flags, from: 299, to: 321, equals: 1}
+  - {field: player.underneath, from: 300, to: 329, equals: -1}
+  - {field: player.z, from: 299, values: [24, 23, 22, 21, 19, 17, 16]}
+  - {field: player.z, from: 305, to: 329, equals: 16}
+  - {field: hit_taken, from: 0, to: 305, equals: none}
+  - {field: hit_taken, from: 306, equals: 256/-1}
+  - {field: hit_taken.code, from: 306, equals: 0x80}
+  - {field: hit_taken.damage, from: 306, equals: 0x146}
+  - {field: hit_taken, from: 307, to: 329, equals: none}
+  - {field: health, from: 0, to: 305, equals: 0x3FF}
+  - {field: health, from: 306, to: 329, equals: 0x2B9}
+  - {field: sounds, from: 306, equals: "land $61"}
+  - {field: hurt_timer, from: 305, values: [0, 1, 2]}
+  - {field: hurt_timer, from: 329, equals: 24}
+  - {field: playback.word, from: 305, values: [0, 0x0611, 0x0610]}
+  - {field: playback.word, from: 322, values: [0x0601, 0x0902, 0x0901, 0]}
+  - {field: player.cy, from: 0, to: 306, equals: 376}
+  - {field: player.cy, from: 307, values: [378, 380, 382, 384, 386, 388, 390, 392, 394, 396, 398, 400, 402, 404, 406, 408, 410, 408]}
+  - {field: player.facing, from: 306, values: [0, 128]}
+  - {field: player.facing, from: 324, equals: 0}
+  - {field: slot11.cmd, from: 322, to: 329, equals: 0x36}
+  - {field: slot11.offset, from: 322, to: 329, equals: 0}
+  - {field: slot11.state_flags, from: 322, to: 329, equals: 0}

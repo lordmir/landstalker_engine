@@ -1,0 +1,15 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #31 (customroomactions2.asm:123-130): with LABYRINTH_SPINNER_DEAD (0x1C0)
+# clear, slot 2 stays invisible as it spawned.
+id: R-0410-not
+name: "Room 410 without LABYRINTH_SPINNER_DEAD: slot 2 stays invisible"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 410
+player: {x: 568, y: 552, z: 32, facing: NE}
+cutscenes: false  # its slot 1 starts Cutscene324 on frame 0, which the model doesn't run
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot2.state_flags, mask: 1, from: 0, equals: 1}

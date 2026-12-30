@@ -1,0 +1,43 @@
+# CB8A, the enemy AI's Skeleton family: Room366's skeletons (slots 2 and 3, type 43, the routine
+# Skeleton3: code/gamelogic/ai/enemies/skeleton3.asm) run the game's code on both sides: the engine's
+# Lua body (entities/enemy_ai/Skeleton3.lua with Skeleton3.yaml's values) and the model's 68000 run
+# of the release's own AI bank. The player (health raised) starts north-east of slot 3, stands,
+# walks away and back. Slot 3 chases from the first frame (AIState $10, script 6) and on frame 14
+# blocks ($21, script 0): the block's action $400 and CombatFlags' CF_INVINCIBLE (`invulnerable` in
+# Lua) from the next tick, AnimPhase counting to $28; on frame 54 the chase again, the bit cleared
+# (StartEnemyChase's own: `bclr #CF_INVINCIBLE`). Then it hops to swing ($24, script $11) and hits on
+# frame 66 (1536, the health $4000 to 14284). Slot 2 wakes on frame 159 and swings standing ($23,
+# script $12) on frame 199. Every frame's slots (their CombatFlags too), hits and sounds must agree.
+id: S-AI8A-3-skeletons
+name: Room366's skeletons block and swing
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 366
+player: {x: 500, y: 560, z: 32, facing: NE}
+health: 0x4000
+max_health: 0x4000
+frames: 240
+input:
+  - {frames: 60, buttons: []}
+  - {frames: 40, buttons: [up]}
+  - {frames: 40, buttons: [down]}
+  - {frames: 100, buttons: []}
+expect:
+  - {field: slot3.ai_state, from: 0, values: [0x10]}
+  - {field: slot3.script, from: 0, values: [6]}
+  - {field: slot3.ai_state, from: 13, values: [0x10, 0x21]}
+  - {field: slot3.script, from: 14, values: [0]}
+  - {field: slot3.combat, mask: 0x01, from: 13, values: [0, 0, 1]}
+  - {field: slot3.action, from: 15, to: 53, equals: 0x400}
+  - {field: slot3.combat, mask: 0x01, from: 15, to: 53, equals: 1}
+  - {field: slot3.phase, from: 52, values: [38, 39, 40]}
+  - {field: slot3.ai_state, from: 53, values: [0x21, 0x10, 0x24]}
+  - {field: slot3.combat, mask: 0x01, from: 54, to: 239, equals: 0}
+  - {field: slot3.script, from: 55, values: [17]}
+  - {field: hit_taken, from: 65, values: [none, 1536/3, none]}
+  - {field: health, from: 65, values: [16384, 14284]}
+  - {field: sounds, from: 66, values: ["$61"]}
+  - {field: slot3.ai_state, from: 84, values: [0x24, 0x10]}
+  - {field: slot2.ai_state, from: 0, to: 158, equals: 0}
+  - {field: slot2.ai_state, from: 158, values: [0, 0x10]}
+  - {field: slot2.ai_state, from: 198, values: [0x10, 0x23]}
+  - {field: slot2.script, from: 199, values: [18]}

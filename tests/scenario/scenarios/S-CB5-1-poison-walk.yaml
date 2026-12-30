@@ -1,0 +1,130 @@
+# CB5: poison's tick (UpdatePlayerStatusEffects, combat.asm:953-1016, GameLoop's :48) on a walk up
+# and down Room001's free strip (cy 376-520, 72 steps each way), the entities frozen. Poisoned
+# (g_PlayerStatus bit 0, NOHEAL clear), g_PoisonStepCounter $7F and g_PoisonHitsLeft 8 as the room
+# has loaded (status_counts; AddStatusEffect's own start is 0 and 8: S-CB5-8). A walking tick
+# ((Player_Action+1) & $0F, g_PlayerSpeed's low byte not 1) counts a step: frame 0 takes $7F to $80;
+# frame 1's step from $80 ((old & $7F) == 0) is a hit: RemoveHealth($100), the health not 0, so the
+# flash (g_Pal0Active's colour 16 to $EEE and its DMA: the whole room line white for that frame,
+# put back by the frame's RestorePalette0 at :58, which then waits for a VBlank of its own,
+# FlushDMACopyQueue's: g_RNG one more each hit, 8 by the end) and --g_PoisonHitsLeft. The first leg reaches
+# the strip's end at frame 63 and pushes the wall for frames 64-71 (speed 1: no steps), so the second
+# hit is 136 frames on (137), then every 128 (265 ... 905). The 8th hit (frame 905) clears the bit
+# (_poisonWornOff: ClearPlayerStatus(0)). The icon (BuildVdpSpriteEntry's _chkStatusIcon and
+# LoadStatusGfx, statusanim.asm): the room load stepped g_StatusAnimCounter twice (InitRoomSpriteGfx's
+# BuildVdpSpriteEntry, then LoadSprites with the player listed), frame 0's :46 a third; a frame loads
+# when the old count's low 3 bits are 0: PoisonAnim's ((old + 1) & $18) >> 3, frame 6's the second.
+# On frame 905 the icon was built at :46 before :48 cleared poison: shown, then gone, the count
+# stopped. Both sides (the model's lsdm::UpdatePlayerStatusEffects and LoadStatusGfx).
+id: S-CB5-1-poison-walk
+name: Poison takes a heart every 128 steps walked and wears off after 8
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+player: {x: 392, y: 392, z: 32, facing: SW}
+health: 0x1000
+max_health: 0x1000
+status: 1
+status_counts: {poison_steps: 0x7F, poison_hits_left: 8}
+watch:
+  screen: true
+  status: true
+frames: 1080
+input:
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+  - {frames: 72, buttons: [down, left]}
+expect:
+  - {field: status.poison_steps, from: 0, values: [0x80, 0x81, 0x82]}
+  - {field: status.poison_steps, from: 63, to: 71, equals: 0xBF}
+  - {field: status.poison_steps, from: 72, values: [0xC0, 0xC1]}
+  - {field: health, from: 0, values: [4096, 3840, 3840]}
+  - {field: health, from: 136, values: [3840, 3584, 3584]}
+  - {field: health, from: 264, values: [3584, 3328, 3328]}
+  - {field: health, from: 392, values: [3328, 3072, 3072]}
+  - {field: health, from: 520, values: [3072, 2816, 2816]}
+  - {field: health, from: 648, values: [2816, 2560, 2560]}
+  - {field: health, from: 776, values: [2560, 2304, 2304]}
+  - {field: health, from: 904, values: [2304, 2048, 2048]}
+  - {field: health, from: 905, to: 1079, equals: 0x800}
+  - {field: status.palette0, from: 0, values: [0, 0xEEE, 0]}
+  - {field: status.palette0, from: 136, values: [0, 0xEEE, 0]}
+  - {field: status.palette0, from: 264, values: [0, 0xEEE, 0]}
+  - {field: status.palette0, from: 392, values: [0, 0xEEE, 0]}
+  - {field: status.palette0, from: 520, values: [0, 0xEEE, 0]}
+  - {field: status.palette0, from: 648, values: [0, 0xEEE, 0]}
+  - {field: status.palette0, from: 776, values: [0, 0xEEE, 0]}
+  - {field: status.palette0, from: 904, values: [0, 0xEEE, 0]}
+  - {field: status.palette0, from: 906, to: 1079, equals: 0}
+  - {field: rng, from: 0, values: [3827, 7654, 11482, 15309, 19136]}
+  - {field: rng, from: 136, values: [65158, 3443, 7265, 11086]}
+  - {field: rng, from: 1079, equals: 1376}
+  - {field: status.poison_hits_left, from: 0, values: [8, 7]}
+  - {field: status.poison_hits_left, from: 136, values: [7, 6]}
+  - {field: status.poison_hits_left, from: 264, values: [6, 5]}
+  - {field: status.poison_hits_left, from: 392, values: [5, 4]}
+  - {field: status.poison_hits_left, from: 520, values: [4, 3]}
+  - {field: status.poison_hits_left, from: 648, values: [3, 2]}
+  - {field: status.poison_hits_left, from: 776, values: [2, 1]}
+  - {field: status.poison_hits_left, from: 904, values: [1, 0]}
+  - {field: status, from: 0, to: 904, equals: 1}
+  - {field: status, from: 905, to: 1079, equals: 0}
+  - {field: status.icon_counter, from: 0, values: [3, 4, 5, 6, 7, 8, 9]}
+  - {field: status.icon, from: 0, values: [1, 1, 1, 1, 1, 1, 2]}
+  - {field: status.icon_shown, from: 0, values: [0, 0, 0, 0, 0, 0, 1]}
+  - {field: status.icon_shown, from: 905, values: [1, -1]}
+  - {field: status.icon_shown, from: 906, to: 1079, equals: -1}
+  - {field: status.icon_counter, from: 905, to: 1079, equals: 140}
+  # What is drawn (watch: screen). Each hit's flash fills all 16 colours of g_Pal0Active's line 0
+  # with $EEE, colour 0 included (UpdatePlayerStatusEffects, combat.asm:972-981), and uploads the
+  # palette: the room's tiles are all on line 0 and colour 0 is the backdrop (VDP register 7 $00,
+  # startup.asm), so for that frame the whole play area is white (drawn.flat: every pixel no sprite
+  # draws in the backdrop's colour). The HUD is the window plane's, on line 3 (LoadHUDTiles), which
+  # the flash leaves: its colours stay. RestorePalette0 (gameloop.asm:58) puts line 0 back the frame after.
+  - {field: drawn.hud.brightest, from: 0, to: 1079, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 1079, equals: 0x000}
+  - {field: drawn.backdrop, from: 0, to: 0, equals: 0x000}
+  - {field: drawn.flat, from: 0, to: 0, equals: 0}
+  - {field: drawn.backdrop, from: 1, to: 1, equals: 0xEEE}
+  - {field: drawn.flat, from: 1, to: 1, equals: 1}
+  - {field: drawn.backdrop, from: 2, to: 136, equals: 0x000}
+  - {field: drawn.flat, from: 2, to: 136, equals: 0}
+  - {field: drawn.backdrop, from: 137, to: 137, equals: 0xEEE}
+  - {field: drawn.flat, from: 137, to: 137, equals: 1}
+  - {field: drawn.backdrop, from: 138, to: 264, equals: 0x000}
+  - {field: drawn.flat, from: 138, to: 264, equals: 0}
+  - {field: drawn.backdrop, from: 265, to: 265, equals: 0xEEE}
+  - {field: drawn.flat, from: 265, to: 265, equals: 1}
+  - {field: drawn.backdrop, from: 266, to: 392, equals: 0x000}
+  - {field: drawn.flat, from: 266, to: 392, equals: 0}
+  - {field: drawn.backdrop, from: 393, to: 393, equals: 0xEEE}
+  - {field: drawn.flat, from: 393, to: 393, equals: 1}
+  - {field: drawn.backdrop, from: 394, to: 520, equals: 0x000}
+  - {field: drawn.flat, from: 394, to: 520, equals: 0}
+  - {field: drawn.backdrop, from: 521, to: 521, equals: 0xEEE}
+  - {field: drawn.flat, from: 521, to: 521, equals: 1}
+  - {field: drawn.backdrop, from: 522, to: 648, equals: 0x000}
+  - {field: drawn.flat, from: 522, to: 648, equals: 0}
+  - {field: drawn.backdrop, from: 649, to: 649, equals: 0xEEE}
+  - {field: drawn.flat, from: 649, to: 649, equals: 1}
+  - {field: drawn.backdrop, from: 650, to: 776, equals: 0x000}
+  - {field: drawn.flat, from: 650, to: 776, equals: 0}
+  - {field: drawn.backdrop, from: 777, to: 777, equals: 0xEEE}
+  - {field: drawn.flat, from: 777, to: 777, equals: 1}
+  - {field: drawn.backdrop, from: 778, to: 904, equals: 0x000}
+  - {field: drawn.flat, from: 778, to: 904, equals: 0}
+  - {field: drawn.backdrop, from: 905, to: 905, equals: 0xEEE}
+  - {field: drawn.flat, from: 905, to: 905, equals: 1}
+  - {field: drawn.backdrop, from: 906, to: 1079, equals: 0x000}
+  - {field: drawn.flat, from: 906, to: 1079, equals: 0}

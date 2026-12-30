@@ -1,0 +1,57 @@
+# CB10: the projectiles' behaviour commands, on both sides (the engine's BehaviourCommands.cpp, the
+# model's port of spritebehaviours.asm 2102-2232). Room557's corridor (its Reaper hidden until frame
+# 60), with nine entities injected (slots 4-12), not hostile, running the game's projectile scripts:
+# - slot 4, Behaviour838 ($65 ProjectileDiagRight 64, speed 2) facing SE: a step SE and a step SW
+#   each tick (the diagonal); on frame 8 its second step meets its own kind (type 55), so
+#   _pdrStep2 turns it a further quarter (NW, then back CCW: SW from then on, the game's quirk), and
+#   again on frame 25 (NW); on frame 42 a wall despawns it (X $7F; its count stays 22);
+# - slot 5, Behaviour839 ($66 ProjectileDiagLeft) facing SE: SE and NE steps; on frame 16 its NE
+#   step meets the wall: _pdlDespawn's CW then _pdrDespawn's CCW leave it facing NE (0), despawned;
+# - slot 6, Behaviour837 ($63 ProjectileMove) facing SE: despawned on frame 16 by slot 10, a
+#   sprite of another type (18);
+# - slot 7, Behaviour872 ($67 ProjectileLevel) at Z 40 facing NW: a step and MoveSpriteDownToFloor
+#   each tick, Z 37 down to 17, landing on frame 6: despawned;
+# - slot 8, Behaviour837 facing NW (speed 3): stopped by slot 9, its own kind, from frame 8 it
+#   stays (no despawn), its count running down;
+# - slot 11, Behaviour838 facing SE: its SW step meets the wall on frame 8: despawned, facing SE
+#   (turned CW and back CCW).
+# Every frame's slots must agree; the same in every release.
+id: S-CB10-4-projectile-commands
+name: The projectile commands $63, $65, $66 and $67 (walls, sprites of another type, their own kind)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 557
+seed: 1
+player: {x: 216, y: 328, z: 16, facing: NW}
+entities:
+  - {inject: {type: 55, x: 328, y: 312, z: 16, facing: SE, speed: 2, behaviour: 838}}
+  - {inject: {type: 55, x: 488, y: 344, z: 16, facing: SE, speed: 2, behaviour: 839}}
+  - {inject: {type: 55, x: 520, y: 328, z: 16, facing: SE, speed: 2, behaviour: 837}}
+  - {inject: {type: 55, x: 600, y: 328, z: 40, facing: NW, speed: 2, behaviour: 872}}
+  - {inject: {type: 55, x: 680, y: 328, z: 16, facing: NW, speed: 3, behaviour: 837}}
+  - {inject: {type: 55, x: 632, y: 328, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 18, x: 568, y: 328, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 264, y: 344, z: 16, facing: SE, speed: 2, behaviour: 838}}
+  - {inject: {type: 55, x: 296, y: 344, z: 16, facing: SE, speed: 0, behaviour: 0}}
+frames: 56
+input:
+  - {frames: 56, buttons: []}
+expect:
+  - {field: frames, equals: 56}
+  - {field: slots, from: 0, to: 55, equals: 12}
+  - {field: slot4.x, from: 2, values: [20, 21]}
+  - {field: slot4.y, from: 2, values: [19, 20]}
+  - {field: slot4.facing, from: 7, values: [64, 128]}
+  - {field: slot4.facing, from: 24, values: [128, 192]}
+  - {field: slot4.x, from: 41, values: [18, 127]}
+  - {field: slot4.param, from: 41, to: 55, equals: 22}
+  - {field: slot5.x, from: 2, values: [30, 31]}
+  - {field: slot5.y, from: 3, values: [21, 20]}
+  - {field: slot5.x, from: 15, values: [32, 127]}
+  - {field: slot5.facing, from: 15, values: [64, 0]}
+  - {field: slot6.x, from: 15, values: [34, 127]}
+  - {field: slot7.z, from: 0, values: [37, 34, 31, 27, 23, 19, 17]}
+  - {field: slot7.x, from: 5, values: [36, 127]}
+  - {field: slot8.x, from: 8, to: 55, equals: 40}
+  - {field: slot8.param, from: 54, values: [9, 8]}
+  - {field: slot11.x, from: 7, values: [17, 127]}
+  - {field: slot11.facing, from: 8, equals: 64}

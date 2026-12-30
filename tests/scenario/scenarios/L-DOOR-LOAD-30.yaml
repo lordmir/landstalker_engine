@@ -1,0 +1,31 @@
+# Room 30's door (entity 5) and its room-clear entry {flag 54, min_entity 0} share flag $036: with
+# it set, CheckFlagsToHideMultipleSprites ends the list at slot 0 first, then
+# CheckLockedDoorSpriteFlags writes $FFFF over the door's X:Y too (door design §1.8 quirk 6): the room
+# is empty.
+# Without FIX_SPRITE_HIDE (JP, BETA) both passes' $FFFF stay where they were written, the room-clear
+# end at slot 1 and the door's at slot 6 (the model's later_ends), the slots between them behind the
+# first end.
+id: L-DOOR-LOAD-30
+name: "Room 30 entered with its door's flag set: the room-clear end at slot 0 comes first"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 30
+flags: [0x036]
+player: {x: 516, y: 408, z: 32, facing: NW}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {release: US, field: slots, from: 0, to: 3, equals: 0}
+  - {release: EUR, field: slots, from: 0, to: 3, equals: 0}
+  - {release: DE, field: slots, from: 0, to: 3, equals: 0}
+  - {release: FR, field: slots, from: 0, to: 3, equals: 0}
+  - {release: JP, field: slots, from: 0, to: 3, equals: 6}
+  - {release: JP, field: slot1.end, from: 0, to: 3, equals: 1}
+  - {release: JP, field: slot2.end, from: 0, to: 3, equals: 0}
+  - {release: JP, field: slot6.end, from: 0, to: 3, equals: 1}
+  - {release: JP, field: slot2.cx, from: 0, to: 3, equals: 0}
+  - {release: BETA, field: slots, from: 0, to: 3, equals: 6}
+  - {release: BETA, field: slot1.end, from: 0, to: 3, equals: 1}
+  - {release: BETA, field: slot2.end, from: 0, to: 3, equals: 0}
+  - {release: BETA, field: slot6.end, from: 0, to: 3, equals: 1}
+  - {release: BETA, field: slot2.cx, from: 0, to: 3, equals: 0}

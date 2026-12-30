@@ -1,0 +1,20 @@
+# Room 510's warp pad (43, 16: $2008, level 0), walked onto north-west from (44, 16). The room's
+# music index is 7, whose RoomMusicLUT track is SND_MusicTreeWarp, which LoadRoomMusic leaves in g_BGM
+# with the story's flags clear (mapload.asm:302-322). HandleFloorWarpPad (floortypes.asm:217-224)
+# takes the player at frame 5, and _padWarp's cmpi.b #SND_MusicTreeWarp,(g_BGM).l sends them to the
+# tree warp (:255-257), which plays no SND_WarpPad.
+id: S-PM24
+name: A warp pad while the tree warp's music plays takes the tree warp, with no pad sound
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 510
+behaviours: frozen
+player: {x: 712, y: 264, z: 0, facing: NW}
+frames: 30
+input:
+  - {frames: 30, buttons: [up, left]}
+expect:
+  - {field: player.cx, from: 0, values: [710, 708, 706, 704, 702, 702]}
+  - {field: floor_event, from: 0, to: 4, equals: none}
+  - {field: floor_event, from: 5, equals: WARP_PAD}
+  - {field: sounds, from: 0, to: 5, equals: ""}
+  - {field: frames, equals: 6}

@@ -1,0 +1,28 @@
+# Gravity off and on in mid-air: Room068's chef on `DisableGravity, MoveToZPosImmediate 6 (Z 96),
+# Pause 4, EnableGravity, Pause 6, DisableGravity, Pause 10, EnableGravity`. Frame 0: FallRate bit 7
+# (spritebehaviours.asm:1748-1750), Z 96 (:1861-1867: z_end 127), Pause 4 (3). Frame 4's tick clears
+# bit 7 (:1744-1746); it falls from frame 5 (gravity at :36 ResetSpriteActions: FallRate 1, 2, ...).
+# Frame 10's tick sets bit 7 again after that frame's fall (z 87, FallRate $86: the count kept): it
+# hangs at 87, no action, until frame 20's tick clears it, and falls on from FallRate 6 (7, 8, ...).
+id: S-BZ10
+name: Gravity off and on in mid-air
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [DisableGravity, {MoveToZPosImmediate: {Z: 6}}, {Pause: {Ticks: 4}}, EnableGravity, {Pause: {Ticks: 6}}, DisableGravity, {Pause: {Ticks: 10}}, EnableGravity, {Pause: {Ticks: 255}}]
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot1.z, from: 0, to: 4, equals: 96}
+  - {field: slot1.z_end, from: 0, equals: 127}
+  - {field: slot1.fall_rate, from: 0, to: 3, equals: 0x80}
+  - {field: slot1.fall_rate, from: 4, values: [0, 1, 2, 3, 4, 5, 0x86]}
+  - {field: slot1.z, from: 5, values: [95, 94, 93, 91, 89, 87]}
+  - {field: slot1.z, from: 10, to: 20, equals: 87}
+  - {field: slot1.action, from: 11, to: 20, equals: 0}
+  - {field: slot1.fall_rate, from: 10, to: 19, equals: 0x86}
+  - {field: slot1.fall_rate, from: 20, values: [6, 7, 8]}
+  - {field: slot1.z, from: 20, values: [87, 85, 82, 79]}
+  - {field: slot1.action, from: 21, equals: 0x10}

@@ -1,0 +1,854 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landstalker · Terrain inspector</title>
+<style>
+*{box-sizing:border-box}
+body{background:#10151d;color:#dce7ee;font:14px/1.5 system-ui;margin:0}
+header,section{background:#19212c;padding:16px;border:1px solid #303b49;border-radius:10px}
+header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-radius:0;padding:14px 24px}
+h1{font-size:19px;margin:0 auto 0 0}
+h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#95b3cc;margin:0 0 10px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 365px;gap:16px;padding:16px}
+section{margin-bottom:14px}
+select,button{background:#253346;border:1px solid #44576d;color:inherit;font:inherit;padding:6px;border-radius:5px;max-width:100%}
+button,canvas,label,select{cursor:pointer}
+button:hover{border-color:#6fe1cf}
+canvas{image-rendering:pixelated;background:#0d121a}
+#scene{width:100%;display:block;margin:14px auto}
+#height{max-width:100%;display:block}
+#patch{width:128px;cursor:default}
+#delta{display:grid;grid-template-columns:repeat(3,32px);gap:2px;text-align:center;font:14px monospace}
+#delta span{background:#293748;padding:5px 0}
+#delta span:nth-child(5),b{color:#75e4cf}
+pre{font:12px/1.6 monospace;margin:10px 0 0}
+small,p{color:#aabacb}
+#matches button{display:flex;width:100%;align-items:center;gap:12px;text-align:left;margin-top:6px}
+#matches canvas{width:96px}
+input{accent-color:#75e4cf}
+@media(max-width:850px){main{grid-template-columns:1fr}}
+#legend{display:flex;flex-wrap:wrap;gap:6px;max-height:145px;overflow:auto}
+#legend button{font-size:12px}
+#comparisons{display:flex;gap:8px;overflow:auto}
+#comparisons button{font-size:12px;white-space:nowrap}
+#comparisons canvas{display:block;width:96px;margin:0 auto 6px}
+#edgePanel canvas{display:block;width:128px;cursor:default}
+#trimStats{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+#trimStats tr{border-bottom:1px solid #344355}
+#trimStats td,#trimStats th{padding:4px}
+#trimStats :is(th,td):first-child{text-align:left}
+#trimStats tr.blocked{color:#75e4cf}
+#edgePanel #edgeDetail{width:384px;max-width:100%}
+#edgeStats{overflow:auto;max-width:100%}
+[hidden]{display:none!important}
+</style>
+<header><h1>Terrain inspector <b id="set"></b></h1><select id="room" aria-label="Room"></select></header>
+<main><div>
+<section>
+<div class="row">
+<select id="face" aria-label="Material sampling">
+<option value="floor">Floor</option>
+<option value="art">Artwork · room walls</option>
+<option value="left">Left cliff face</option>
+<option value="right">Right cliff face</option>
+</select>
+<label><input type="checkbox" id="overlay"> Material colours</label>
+</div><div class="row" style="margin-top:10px">
+<label><input type="checkbox" checked id="bg"> Background</label>
+<label><input type="checkbox" checked id="low"> Low FG</label>
+<label><input type="checkbox" checked id="high"> High FG</label>
+<label><input type="checkbox" id="mask"> Tint priority</label>
+<label class="terrainOnly"><input type="checkbox" id="grid"> Surface grid</label>
+</div>
+<div class="row" style="margin-top:10px">
+<label><input type="checkbox" id="regions"> Region overlay</label>
+</div>
+<div id="regionPanel" hidden>
+<div class="row" style="margin-top:10px">
+<label style="color:#ff8080"><input id="regBlocked" type="checkbox" checked> Blocked</label>
+<label><input id="regFaces" type="checkbox" checked> <span style="color:#ffab55">Left</span> / <span style="color:#76bbff">right faces</span></label>
+<label><input id="regClip" type="checkbox" checked> Clip faces to artwork</label>
+<label style="color:#ea99ed"><input id="regWalls" type="checkbox" checked> Possible walls</label>
+<label style="color:#fff46b"><input id="regWarps" type="checkbox" checked> Warps</label>
+</div>
+<p id="regionInfo"></p>
+<small id="regionWarps"></small><br>
+<small>Yellow diamonds show source cells. Stairs are dashed. Magenta marks artwork above the projected terrain, which can include scenery.</small>
+</div>
+<div class="row" style="margin-top:10px">
+<label>Blocked boundary <select id="boundary">
+<option value="">Off</option><option value="line">Heightmap</option>
+<option value="match">Blue alignment</option><option value="peak">Fit by direction</option>
+</select></label>
+<small>Green · near blue　Pink · missed　Amber · geometry</small>
+</div>
+<canvas id="scene"></canvas>
+<small id="hint"></small>
+<div id="trimPanel" hidden>
+<p id="trimNote"></p>
+<table id="trimStats"><thead><tr><th>Side</th><th>Edges</th><th>Near</th><th>Peak shift</th><th>At peak</th></tr></thead><tbody id="trimRows"></tbody></table>
+<small>Only blocked neighbours are outlined. Flat, drop, rise and outside are comparisons. Fit shifts each side by its direction’s peak. The table always measures the original projection.</small>
+</div>
+
+</section>
+<section><h2>Edges and corners</h2>
+<div class="row">
+<select id="edgeShape" aria-label="Terrain shape"></select>
+<select id="edgeLayer" aria-label="Layer for edge comparison">
+<option value="low">Low FG</option><option value="bg">Background</option><option value="high">High FG</option>
+</select>
+<label><input type="checkbox" id="edgeDrop"> Same drop</label>
+</div>
+<p id="edgeHint"></p>
+<div id="edgePanel" hidden>
+<div class="row"><button id="edgePrev">Previous</button><button id="edgeNext">Next</button>
+<span id="edgePosition"></span><button id="edgeSave">Export JSON</button></div>
+<div class="row" style="margin-top:12px">
+<div><small>Selected layer</small><canvas id="edgeSource" width="32" height="32"></canvas></div>
+<div><small>Other maps</small><canvas id="edgeMode" width="32" height="32"></canvas></div>
+<pre id="edgeStats"></pre>
+</div>
+<p>Both layers · original and blocked boundary</p>
+<canvas id="edgeDetail" width="64" height="32"></canvas>
+<p id="edgeAlignment"></p>
+<p id="edgeSupport"></p>
+<small>Each position shows the most common painted tile and its share. Maps have equal weight. Empty slots count against agreement. The four central tiles meet at the vertex.</small>
+</div></section>
+<section><h2>Warps and wall patterns</h2>
+<select id="structure" aria-label="Warp source or repeating background strip"></select>
+<p id="structureInfo"></p>
+<div id="comparisons"></div>
+</section>
+<section><h2>Material families in this room</h2>
+<p>Click a family to cycle through its samples. Numbers are local to the tileset and sampling mode.</p>
+<div id="legend"></div>
+</section>
+<section class="terrainOnly"><h2>Heightmap · x across, y down</h2>
+<canvas id="height"></canvas>
+<small>Brighter cells are higher. Hatched cells have the impassable flag. Arrow keys move the selection.</small>
+</section>
+</div><aside>
+<section><h2 id="family"></h2>
+<div id="evidence"></div>
+</section>
+<section><h2 id="position"></h2>
+<div class="row"><div class="terrainOnly" id="delta"></div><canvas id="patch" width="32" height="16"></canvas></div>
+<p id="details"></p>
+<pre id="words"></pre>
+<small>H and V indicate flips. P marks priority.</small>
+</section>
+<section><h2>Patterns from other maps</h2>
+<div class="row terrainOnly"><select id="mode" aria-label="Geometry">
+<option value="exact">3 × 3 height differences</option>
+<option value="sign">Higher / same / lower</option>
+<option value="edges">Four edge signs</option>
+</select>
+<label><input type="checkbox" id="type"> Match cell type</label></div>
+<label class="terrainOnly"><input type="checkbox" id="same"> Same material family</label>
+<p id="summary"></p>
+<details open>
+<summary>Most frequent tile at each position</summary>
+<pre id="frequency"></pre>
+<small>Share of matching cells, including empty positions (—). Each slot is counted independently.</small>
+</details>
+<div id="matches"></div>
+<p>Click a pattern to visit an example. Colours use the current room palette.</p>
+<button id="back" disabled>Go back</button> <button id="save">Export samples</button>
+</section></aside></main>
+<script>
+'use strict';
+const data = /*DATA*/;
+const el = id => document.getElementById(id);
+const pixels = atob(data.pixels);
+const level = word => (word >> 8) & 15;
+const hex = n => n.toString(16).padStart(4,'0').toUpperCase();
+const rooms = data.rooms;
+let room, selected, palette, samples;
+const historyStack = [];
+const atlas = new Map();
+
+/*MATERIALS*/
+/*STRUCTURES*/
+/*EDGES*/
+/*REGIONS*/
+let face='floor', families=[];
+const artwork = () => face==='art';
+const columns = () => artwork()?2:4;
+const colour = id => 'hsl('+((id*137.508)%360)+' 76% 54%)';
+const label = id => face.toUpperCase()+' '+id;
+
+function switchFace(next) {
+    face=next;
+    el('face').value=face;
+    for (const r of rooms) {
+        if (artwork() && !r.art) r.art=artworkCells(r);
+        r.cells=artwork()?r.art:r.terrain;
+    }
+    families=learnMaterials(rooms,pixels,face);
+    for (const node of document.querySelectorAll('.terrainOnly')) node.hidden=artwork();
+    el('hint').textContent=artwork()
+        ? 'Click any 16 × 16 block, including the back and right walls. This view ignores the heightmap.'
+        : 'Click a surface or use the heightmap for hidden cells. Arrow keys move the selection.';
+}
+
+function materialInfo(c) {
+    const f=c.material && families[c.material.id-1];
+    el('family').textContent=f ? label(f.id)+' · '+Math.round(100*c.material.overlap/256)+'% overlap' : 'Unclassified';
+    el('family').style.color=f ? colour(f.id) : '';
+    el('evidence').textContent=f
+        ? f.size+' samples across '+f.maps.size+' maps. Reference tiles '+f.counts.map(([id])=>hex(id)).join(', ')+'.'
+        : artwork() ? 'No recurring reference or too few painted pixels.'
+        : face==='floor' ? 'Try artwork mode for walls, blocked cells or rare graphics.'
+        : 'Select the upper surface of a drop on this side. Room walls are in artwork mode.';
+    el('same').disabled=!f;
+    el('legend').replaceChildren();
+    const local=new Map();
+    for (const row of room.cells) for (const cell of row) {
+        if (!cell.material) continue;
+        const id=cell.material.id;
+        if (!local.has(id)) local.set(id,[]);
+        local.get(id).push(cell);
+    }
+    if (!local.size) el('legend').textContent='No matching families in this room for this face.';
+    for (const [id,cells] of [...local].sort((a,b)=>b[1].length-a[1].length)) {
+        const btn=document.createElement('button');
+        btn.style.borderLeft='8px solid '+colour(id);
+        btn.textContent=label(id)+' × '+cells.length;
+        btn.onclick=()=>select(cells[(cells.indexOf(selected)+1)%cells.length]);
+        el('legend').append(btn);
+    }
+}
+
+function paintMaterials(ctx) {
+    const mask=faceMask(face);
+    const show=el('overlay').checked;
+    for (const row of room.cells) for (const c of row) {
+        if (!c.material || !show) continue;
+        ctx.fillStyle=colour(c.material.id);
+        ctx.globalAlpha=.4;
+        if (artwork()) {
+            ctx.fillRect(c.u*8,c.v*8,16,16);
+            continue;
+        }
+        for (const [slot,indices] of mask) {
+            const x=(c.u+slot%4)*8,y=(c.v+(slot>>2))*8;
+            for (const i of indices) ctx.fillRect(x+i%8,y+(i>>3),1,1);
+        }
+    }
+    ctx.globalAlpha=1;
+}
+
+// Coordinates are in 8-pixel tiles, with the room's common margins removed.
+function prepare(r) {
+    const blocks = r.sets.flatMap(name => data.sets[name]);
+    r.width = 2 * (r.fg.length + r.fg[0].length);
+    r.rows = r.fg.length + r.fg[0].length;
+    for (const layer of ['bg','fg']) {
+        const plane = new Array(r.width * r.rows).fill('');
+        r[layer].forEach((row,y) => row.forEach((id,x) => {
+            if (!id) return;
+            const left = 2 * (x - y + r.fg.length - 1 + Number(layer === 'bg'));
+            blocks[id].forEach((word,t) => {
+                plane[(x+y+(t>>1))*r.width + left + (t&1)] = word;
+            });
+        }));
+        r[layer+'Tiles'] = plane;
+    }
+    r.cells = r.height.map((row,y) => row.map((word,x) => {
+        const z = level(word);
+        const i = x + 12 - r.offset[0] - z, j = y + 12 - r.offset[1] - z;
+        const u = 2 * (i-j+r.fg.length-1), v = i+j;
+        const delta = [];
+        for (let dy=-1; dy<=1; ++dy) for (let dx=-1; dx<=1; ++dx) {
+            const other = r.height[y+dy]?.[x+dx];
+            delta.push(other === undefined ? null : level(other)-z);
+        }
+        const valid = u>=0 && u+4<=r.width && v>=0 && v+2<=r.rows;
+        return {x,y,z,u,v,word,delta,valid};
+    }));
+}
+
+function tile(word) {
+    if (atlas.has(word)) return atlas.get(word);
+    const image = document.createElement('canvas');
+    image.width = image.height = 8;
+    const ctx = image.getContext('2d');
+    const offset = parseInt(word.replace(/[HVP]/g,''),16)*64;
+    for (let y=0;y<8;y++) for (let x=0;x<8;x++) {
+        const index = pixels.charCodeAt(offset+y*8+x);
+        if (!index) continue;
+        ctx.fillStyle = word.includes('P') && el('mask').checked ? '#ff647e' : palette[index];
+        ctx.fillRect(word.includes('H') ? 7-x : x, word.includes('V') ? 7-y : y, 1,1);
+    }
+    atlas.set(word,image);
+    return image;
+}
+
+function visible(word,layer) {
+    return word && el(layer==='bg' ? 'bg' : word.includes('P') ? 'high' : 'low').checked;
+}
+
+function patch(r,c) {
+    const result = {};
+    for (const layer of ['bg','fg']) {
+        result[layer] = Array.from({length:columns()*2},(_,n) => {
+            const x = c.u+n%columns(), y = c.v+Math.floor(n/columns());
+            return x<0 || x>=r.width || y<0 || y>=r.rows ? '' : r[layer+'Tiles'][y*r.width+x];
+        });
+    }
+    return result;
+}
+
+function drawPatch(canvas,p) {
+    canvas.width=columns()*8;
+    canvas.style.width=columns()*(canvas.id==='patch'?32:24)+'px';
+    canvas.height=16;
+    const ctx = canvas.getContext('2d');
+    for (const layer of ['bg','fg']) p[layer].forEach((word,n) => {
+        if (visible(word,layer)) ctx.drawImage(tile(word), n%columns()*8, Math.floor(n/columns())*8);
+    });
+}
+
+const blankTiles=transparentTiles(pixels);
+const edgeMaps=new Map();
+let edgeList=[], edgeIndex=0, edgeReport;
+
+let regions;
+function paintRegions(ctx) {
+    const active=el('regions').checked;
+    el('regionPanel').hidden=!active;
+    if (!active) return;
+    regions??=terrainRegions(room,pixels);
+    const {width,height,faces,blocked,warps,predictedPixels,missingPixels}=regions;
+    const mask=el('regClip').checked?regions.painted:regions.mask;
+    const colours=[null,null,[255,133,0],[68,159,255],[219,97,217]];
+    if (!el('regFaces').checked) colours[2]=colours[3]=null;
+    if (!el('regWalls').checked) colours[4]=null;
+    const image=ctx.getImageData(0,0,width,height);
+    for (let i=0;i<mask.length;i++) {
+        const rgb=colours[mask[i]];
+        if (!rgb) continue;
+        const border=mask[i]!==4 && (mask[i-1]!==mask[i]||mask[i+1]!==mask[i]||
+                    mask[i-width]!==mask[i]||mask[i+width]!==mask[i]);
+        const amount=border?1:0.38;
+        for (let k=0;k<3;k++) image.data[4*i+k]=image.data[4*i+k]*(1-amount)+rgb[k]*amount;
+        image.data[4*i+3]=Math.max(image.data[4*i+3],255*amount);
+    }
+    ctx.putImageData(image,0,0);
+    ctx.save();
+    ctx.lineWidth=2;
+    ctx.lineCap='round';
+    if (el('regBlocked').checked) {
+        ctx.strokeStyle='#ff3036';
+        ctx.beginPath();
+        for (const s of blocked) {
+            ctx.moveTo(s.cx,s.cy+8*s.sy);
+            ctx.lineTo(s.cx+16*s.sx,s.cy);
+        }
+        ctx.stroke();
+    }
+    if (el('regWarps').checked) for (const warp of warps) {
+        ctx.strokeStyle='#fff46b';
+        ctx.fillStyle='#fff46b44';
+        ctx.setLineDash(warp.kind==='Stairs'?[3,3]:[]);
+        for (const {cx,cy} of warp.cells) {
+            ctx.beginPath();
+            ctx.moveTo(cx,cy-8);ctx.lineTo(cx+16,cy);
+            ctx.lineTo(cx,cy+8);ctx.lineTo(cx-16,cy);
+            ctx.closePath();ctx.fill();ctx.stroke();
+        }
+    }
+    ctx.restore();
+    const left=faces.filter(s=>s.sx<0).length;
+    el('regionInfo').textContent=blocked.length+' blocked edges · '+left+' left and '+(faces.length-left)+
+        ' right face segments before occlusion · '+warps.length+' warp sources'+
+        (predictedPixels?' · '+(100*missingPixels/predictedPixels).toFixed(1)+'% of projected face pixels unpainted':'');
+    el('regionWarps').textContent=warps.map(w=>w.kind+' → '+w.target).join('   ·   ');
+}
+
+let boundary;
+function boundaryPanel() {
+    const mode=el('boundary').value;
+    el('trimPanel').hidden=!mode;
+    if (!mode) return;
+    boundary??=analyseBoundary(room,pixels);
+    const show=boundary.ink.length===2;
+    el('trimStats').hidden=!show;
+    el('trimNote').textContent=show?
+        'Blue trim test · Both layers, using #4890D8 and #004890. Near counts columns with blue within ±1 vertical pixel. Peak is the strongest row within ±8 px. Positive is inward.':
+        'This palette lacks the two Labyrinth trim colours. Only geometric edges are shown.';
+    const rows=el('trimRows');
+    rows.replaceChildren();
+    if (show) for (const [label,t] of Object.entries(boundary.stats)) {
+        if (!t.total) continue;
+        const tr=document.createElement('tr');
+        tr.className=label;
+        const percent=n=>(100*n/t.total).toFixed(1)+'%';
+        for (const text of [label,t.sides,percent(t.hits),t.peak?(t.shift>0?'+':'')+t.shift+' px':'—',percent(t.peak)]) {
+            const td=document.createElement('td');
+            td.textContent=text;
+            tr.append(td);
+        }
+        rows.append(tr);
+    }
+}
+
+function paintBoundary(ctx) {
+    const mode=el('boundary').value;
+    if (!mode) return;
+    const test=boundary.ink.length===2;
+    for (const s of boundary.sides) {
+        if (s.kind!=='blocked') continue;
+        const shift=mode==='peak' && test?boundary.stats[s.direction].shift:0;
+        for (const p of s.profile) {
+            const near=p.offsets.some(d=>Math.abs(d-shift)<=1);
+            ctx.fillStyle=mode==='line'||!test?'#ffc95c':near?'#76ffae':'#ff5478';
+            ctx.fillRect(p.x,p.y-shift*s.sy,1,1);
+        }
+    }
+}
+
+function cornerDetail(p) {
+    const canvas=el('edgeDetail'),ctx=canvas.getContext('2d');
+    ctx.clearRect(0,0,64,32);
+    for (let i=0;i<16;i++) {
+        const x=i%4*8,y=(i>>2)*8;
+        const n=(p.v+(i>>2))*room.width+p.u+i%4;
+        for (const w of [room.bgTiles[n],room.fgTiles[n]]) if (w) {
+            ctx.drawImage(tile(w),x,y);
+            ctx.drawImage(tile(w),x+32,y);
+        }
+    }
+    boundary??=analyseBoundary(room,pixels);
+    const ox=p.u*8,oy=p.v*8, halves=[[],[]];
+    for (const s of boundary.sides) {
+        if (s.kind!=='blocked') continue;
+        const vx=ox+16,vy=oy+16;
+        if (!((s.cx===vx && s.cy+s.sy*8===vy) || (s.cx+s.sx*16===vx && s.cy===vy))) continue;
+        // Only sides touching the selected vertex at this elevation.
+        if (s.x<p.x || s.x>p.x+1 || s.y<p.y || s.y>p.y+1) continue;
+        for (const q of s.profile) {
+            const hit=q.offsets.some(d=>Math.abs(d)<=1);
+            ctx.fillStyle=boundary.ink.length!==2?'#ffc95c':hit?'#76ffae':'#ff5478';
+            ctx.fillRect(32+q.x-ox,q.y-oy,1,1);
+            halves[Number(q.y>=vy)].push(hit);
+        }
+    }
+    el('edgeAlignment').textContent=boundary.ink.length===2?
+        halves.map((a,i)=>(i?'Lower':'Upper')+' half · '+(a.length?a.filter(Boolean).length+'/'+a.length+' near blue':'no blocked side')).join('   /   '):
+        'Amber marks the boundary against impassable terrain.';
+}
+el('boundary').onchange=()=>{boundaryPanel();drawRoom();};
+
+function edgeOptions() {
+    const shape=el('edgeShape');
+    shape.replaceChildren(new Option('Choose a shape',''));
+    const masks=new Set(room.vertices.map(p=>p.mask));
+    for (const mask of [3,6,9,12,1,2,4,8,14,13,11,7]) {
+        if (!masks.has(mask)) continue;
+        const list=room.vertices.filter(p=>p.mask===mask), p=list[0];
+        const side={Straight:'drop',Convex:'high',Concave:'low'}[p.kind];
+        shape.add(new Option(p.kind+' · '+p.direction+' '+side+' ('+list.length+')',mask));
+    }
+    edgeList=[];
+    showEdge();
+}
+
+function paintEdges(ctx) {
+    if (!edgeList.length) return;
+    ctx.fillStyle='#ffbf59';
+    for (const p of edgeList) ctx.fillRect(p.u*8+14,p.v*8+14,4,4);
+    const {u,v,mask}=edgeList[edgeIndex];
+    ctx.save();
+    ctx.translate(u*8+16,v*8+16);
+    ctx.strokeStyle='#ffbf59';
+    ctx.strokeRect(-15.5,-15.5,31,31);
+    ctx.beginPath();
+    // Each boundary between consecutive high and low cells is a half-edge.
+    for (const [i,[x,y]] of [[16,-8],[16,8],[-16,8],[-16,-8]].entries()) {
+        if (((mask>>i)^(mask>>((i+1)%4)))&1) {
+            ctx.moveTo(0,0);
+            ctx.lineTo(x,y);
+        }
+    }
+    ctx.stroke();
+    ctx.restore();
+}
+
+function showEdge() {
+    const p=edgeList[edgeIndex];
+    el('edgePanel').hidden=!p;
+    el('edgeHint').textContent=p?'Click an amber marker or step through the matches. The outline follows the upper lip.':
+        room.vertices.length?'Compare a straight step, a raised corner or a notch across maps.':'No complete two-level samples here.';
+    if (!p) return;
+    cornerDetail(p);
+    const layer=el('edgeLayer').value, sameDrop=el('edgeDrop').checked;
+    const groups=[], examples=[];
+    for (const other of edgeMaps.values()) {
+        if (other.map===room.map) continue;
+        const group=[];
+        for (const q of other.vertices) {
+            if (p.mask!==q.mask || (sameDrop && p.drop!==q.drop)) continue;
+            const words=vertexWords(other,q,layer,blankTiles);
+            group.push(words);
+            examples.push({...q,words});
+        }
+        if (group.length) groups.push(group);
+    }
+    const source=vertexWords(room,p,layer,blankTiles), modes=vertexAgreement(groups);
+    edgeReport={tileset:data.tileset,layer,sameDrop,selected:{...p,words:source},maps:groups.length,modes,examples};
+    el('edgePosition').textContent=(edgeIndex+1)+' / '+edgeList.length+' · ('+p.x+', '+p.y+') · drop '+p.drop;
+    el('edgeSupport').textContent=examples.length+' vertices across '+groups.length+' other maps. The composite combines independent votes and may never occur as drawn.';
+    for (const [id,words] of [['edgeSource',source],['edgeMode',modes.map(m=>m.word)]]) {
+        const ctx=el(id).getContext('2d');
+        ctx.clearRect(0,0,32,32);
+        words.forEach((w,i)=>{ if(w) ctx.drawImage(tile(w),i%4*8,(i>>2)*8); });
+    }
+    const lines=[];
+    for (let i=0;i<16;i+=4) {
+        const row=modes.slice(i,i+4);
+        lines.push(row.map(m=>(m.word||'—').padEnd(8)).join(''),
+            row.map(m=>(m.word?Math.round(m.share*100)+'%':'').padEnd(8)).join(''));
+    }
+    el('edgeStats').textContent=lines.join('\n');
+}
+function stepEdge(i) {
+    edgeIndex=edgeList.length?(i+edgeList.length)%edgeList.length:0;
+    showEdge();
+    drawRoom();
+}
+el('edgeShape').onchange=()=>{
+    edgeList=room.vertices.filter(p=>p.mask===Number(el('edgeShape').value));
+    stepEdge(0);
+};
+el('edgePrev').onclick=()=>stepEdge(edgeIndex-1);
+el('edgeNext').onclick=()=>stepEdge(edgeIndex+1);
+el('edgeLayer').onchange=showEdge;
+el('edgeDrop').onchange=showEdge;
+el('edgeSave').onclick=()=>saveJson(edgeReport,room.map+'-edges.json');
+
+const entrances=[];
+function structurePanel() {
+    const list=el('structure');
+    list.replaceChildren(new Option('Choose a warp or wall repeat',''));
+    for (const a of room.entrances) {
+        const label=a.kind+' ('+a.c.x+', '+a.c.y+') → '+a.target+(a.fixed?' · fixed door':'');
+        list.add(new Option(label,'w'+room.entrances.indexOf(a)));
+    }
+    for (const [i,s] of room.runs.entries()) {
+        list.add(new Option((s.dx?'↘':'↙')+' '+s.length+' columns · period '+s.period+
+            ' · blocks ('+s.x+', '+s.y+')','s'+i));
+    }
+    list.disabled=list.options.length===1;
+    el('structureInfo').textContent=room.entrances.length+' warp sources · '+room.runs.length+
+        ' repeated background strips. Choose one to highlight it above.';
+    el('comparisons').replaceChildren();
+}
+
+function paintStructure(ctx) {
+    const value=el('structure').value, i=Number(value.slice(1));
+    ctx.strokeStyle='#ffd071';
+    if (value.startsWith('w')) {
+        const a=room.entrances[i];
+        ctx.strokeRect(a.u*8+.5,a.v*8+.5,47,63);
+    } else if (value.startsWith('s')) {
+        const s=room.runs[i];
+        for (let j=0;j<s.length;j++) {
+            const x=s.x+j*s.dx,y=s.y+j*s.dy;
+            ctx.strokeStyle=['#ffd071','#a6efff','#e8b3ff','#99ef88'][j%s.period];
+            ctx.strokeRect(16*(x-y+room.bg.length)+.5,8*(x+y)+.5,15,47);
+        }
+    }
+}
+
+function previewWarp(a) {
+    const canvas=document.createElement('canvas');
+    canvas.width=48; canvas.height=64;
+    const ctx=canvas.getContext('2d');
+    a.tiles.forEach((pair,i)=>{
+        for (const word of pair||[]) if (word) ctx.drawImage(tile(word),i%6*8,Math.floor(i/6)*8);
+    });
+    return canvas;
+}
+
+function inspectStructure() {
+    const value=el('structure').value, i=Number(value.slice(1));
+    const results=el('comparisons'), info=el('structureInfo');
+    results.replaceChildren();
+    drawRoom();
+    if (!value) return structurePanel();
+    if (value.startsWith('s')) {
+        const s=room.runs[i];
+        info.textContent='Background block IDs, top to bottom · '+s.pattern.join(' / ')+
+            '. Each outlined column is 16 × 48 pixels. Floor and scenery can also repeat.';
+        return;
+    }
+    const a=room.entrances[i], matches=warpMatches(a,entrances);
+    info.textContent=matches.length+' other maps with comparable warps. Scores count matching tile pairs on both layers. Previews use this room’s palette and both layers.';
+    function card(w,text) {
+        const button=document.createElement('button');
+        button.append(previewWarp(w),text);
+        button.onclick=()=>{
+            if (w.r!==room) visit(w.r);
+            el('structure').value='w'+room.entrances.indexOf(w);
+            inspectStructure();
+        };
+        results.append(button);
+    }
+    card(a,'Room '+room.id+' · source');
+    for (const m of matches.slice(0,7)) card(m.b,'Room '+m.b.r.id+' · '+m.equal+'/'+m.total);
+}
+el('structure').onchange=inspectStructure;
+
+function drawRoom() {
+    const scene = el('scene');
+    scene.width = room.width*8;
+    scene.height = room.rows*8;
+    const scale = Math.floor((scene.parentElement.clientWidth-32)/scene.width);
+    scene.style.maxWidth = scene.width*Math.max(1,Math.min(3,scale))+'px';
+    const ctx = scene.getContext('2d');
+    for (const layer of ['bg','fg']) room[layer+'Tiles'].forEach((word,n) => {
+        if (visible(word,layer)) ctx.drawImage(tile(word),n%room.width*8,Math.floor(n/room.width)*8);
+    });
+    paintMaterials(ctx);
+    if (!artwork() && el('grid').checked) for (const c of room.cells.flat()) {
+        const x=c.u*8, y=c.v*8;
+        ctx.strokeStyle='#ffffff55';
+        ctx.beginPath();
+        ctx.moveTo(x,y+8);
+        ctx.lineTo(x+16,y);
+        ctx.lineTo(x+32,y+8);
+        ctx.lineTo(x+16,y+16);
+        ctx.closePath();
+        ctx.stroke();
+    }
+    paintStructure(ctx);
+    ctx.strokeStyle='#69ffde';
+    ctx.strokeRect(selected.u*8+.5,selected.v*8+.5,artwork()?15:31,15);
+    paintEdges(ctx);
+    paintBoundary(ctx);
+    paintRegions(ctx);
+    if (artwork()) return;
+    const hm = el('height');
+    hm.width=room.height[0].length*20;
+    hm.height=room.height.length*20;
+    const h=hm.getContext('2d');
+    h.textAlign='center';
+    for (const c of room.cells.flat()) {
+        const x=c.x*20,y=c.y*20;
+        h.fillStyle=el('overlay').checked && c.material ? colour(c.material.id) : 'hsl(207 38% '+(19+4*c.z)+'%)';
+        h.fillRect(x,y,19,19);
+        if (c.word & 0x4000) {
+            h.strokeStyle='#ffffff45';
+            h.beginPath();
+            h.moveTo(x,y+19);
+            h.lineTo(x+19,y);
+            h.stroke();
+        }
+        h.fillStyle=c.z>8?'#10151d':'white';
+        h.fillText(c.z,x+10,y+13);
+    }
+    h.strokeStyle='#69ffde';
+    h.lineWidth=2;
+    h.strokeRect(selected.x*20+1,selected.y*20+1,17,17);
+}
+
+function key(c) {
+    const mode = el('mode').value;
+    const d = mode==='edges' ? [1,3,5,7].map(i=>c.delta[i]) : c.delta;
+    return JSON.stringify(mode==='exact' ? d : d.map(n=>n===null?null:Math.sign(n)));
+}
+
+function frequencies() {
+    const lines = [];
+    for (const layer of ['bg','fg']) {
+        for (const row of [0,columns()]) {
+            const words=[], rates=[];
+            for (let i=row;i<row+columns();i++) {
+                const counts=new Map();
+                for (const sample of samples) {
+                    const word=sample[layer][i];
+                    const value=visible(word,layer) ? word : '—';
+                    counts.set(value,(counts.get(value)||0)+1);
+                }
+                const [word,count]=[...counts].sort((a,b)=>b[1]-a[1])[0];
+                words.push(word.padEnd(8));
+                rates.push((Math.round(100*count/samples.length)+'%').padEnd(8));
+            }
+            lines.push((row?'    ':layer.toUpperCase()+'  ')+words.join(''), '    '+rates.join(''));
+        }
+    }
+    return lines.join('\n');
+}
+
+function patterns() {
+    const target = artwork() ? null : key(selected);
+    const seen = new Set([room.map]);
+    const groups = new Map();
+    samples=[];
+    for (const r of rooms) {
+        if (seen.has(r.map)) continue;
+        seen.add(r.map);
+        for (const row of r.cells) for (const c of row) {
+            if (!c.valid) continue;
+            if (!artwork() && (c.word & 0x4000) !== (selected.word & 0x4000)) continue;
+            if (!artwork() && el('type').checked && (c.word&255)!==(selected.word&255)) continue;
+            if (artwork() || (selected.material && el('same').checked)) {
+                if (!selected.material || c.material?.id!==selected.material.id) continue;
+            }
+            if (!artwork() && key(c)!==target) continue;
+            const p=patch(r,c);
+            const pattern=['bg','fg'].flatMap(l=>p[l].map(w=>visible(w,l)?w:'')).join(',');
+            if (!groups.has(pattern)) groups.set(pattern,{r,c,p,count:0,maps:new Set()});
+            const g=groups.get(pattern);
+            g.count++;
+            g.maps.add(r.map);
+            samples.push({room:r.id,map:r.map,...c,...p});
+        }
+    }
+    const sorted=[...groups.values()].sort((a,b)=>b.maps.size-a.maps.size || b.count-a.count);
+    el('summary').textContent=samples.length ?
+        samples.length+' cells · '+groups.size+' patterns · top 8 by distinct maps' :
+        artwork() ? 'No other maps with this family.' : 'No examples. Try relaxing the filters.';
+    el('frequency').textContent=samples.length ? frequencies() : 'No matches';
+    el('matches').replaceChildren();
+    for (const g of sorted.slice(0,8)) {
+        const btn=document.createElement('button');
+        const canvas=document.createElement('canvas');
+        drawPatch(canvas,g.p);
+        btn.append(canvas,g.maps.size+' maps · '+g.count+' cells');
+        btn.title=g.r.label+' ('+g.c.x+', '+g.c.y+')';
+        btn.onclick=()=>visit(g.r,g.c);
+        el('matches').append(btn);
+    }
+}
+
+function select(c) {
+    if (!c) return;
+    selected=c;
+    materialInfo(c);
+    drawRoom();
+    el('position').textContent=room.map+' · ('+c.x+', '+c.y+')'+(artwork()?' · artwork': ' · height '+c.z);
+    el('details').textContent=artwork()?'Tile origin ('+c.u+', '+c.v+')':'Cell '+hex(c.word)+' · type '+hex(c.word&255).slice(2)+
+        ' · flags '+(c.word>>12).toString(16)+(c.valid?'':' · clipped sample');
+    el('delta').replaceChildren(...(c.delta||[]).map(n=>{
+        const span=document.createElement('span');
+        span.textContent=n===null?'·':n>0?'+'+n:n;
+        return span;
+    }));
+    const p=patch(room,c);
+    drawPatch(el('patch'),p);
+    el('words').textContent=['bg','fg'].map(l=>l.toUpperCase()+'  '+p[l].map((w,i)=>
+        (i===columns()?'\n    ':'')+(w||'—').padEnd(8)).join('')).join('\n');
+    patterns();
+}
+
+function visit(r,c,record=true) {
+    if (room && record) historyStack.push([room,selected,face,el('structure').value]);
+    el('back').disabled=!historyStack.length;
+    room=r;
+    regions=null;
+    boundary=null;
+    boundaryPanel();
+    edgeOptions();
+    structurePanel();
+    el('room').value=r.id;
+    palette=r.palette;
+    atlas.clear();
+    const cells=r.cells.flat();
+    select(c || cells.filter(a=>a.valid && (face==='floor' ? !(a.word&0x4000) : a.material)).sort((a,b)=>
+        Math.abs(a.u-r.width/2)+Math.abs(a.v-r.rows/2)-
+        Math.abs(b.u-r.width/2)-Math.abs(b.v-r.rows/2))[0] || cells.find(a=>a.valid) || cells[0]);
+}
+
+function point(event) {
+    const canvas=event.currentTarget, rect=canvas.getBoundingClientRect();
+    return [(event.clientX-rect.left)*canvas.width/rect.width,
+            (event.clientY-rect.top)*canvas.height/rect.height];
+}
+el('scene').onclick=e=>{
+    const [x,y]=point(e);
+    const hit=edgeList.findIndex(p=>Math.hypot(x-p.u*8-16,y-p.v*8-16)<=6);
+    if (hit>=0) return stepEdge(hit);
+    if (artwork()) {
+        const column=Math.floor(x/16);
+        const row=Math.floor((y/8+((column+room.fg.length-1)&1))/2);
+        select(room.cells[row]?.[column]);
+        return;
+    }
+    select(room.cells.flat().filter(c=>Math.abs(x-c.u*8-16)+2*Math.abs(y-c.v*8-8)<=16)
+        .sort((a,b)=>b.z-a.z)[0]);
+};
+el('height').onclick=e=>{
+    const [x,y]=point(e);
+    select(room.cells[Math.floor(y/20)]?.[Math.floor(x/20)]);
+};
+document.onkeydown=e=>{
+    if (e.target.tagName==='SELECT') return;
+    const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+    if (!step) return;
+    e.preventDefault();
+    select(room.cells[selected.y+step[1]]?.[selected.x+step[0]]);
+};
+el('back').onclick=()=>{
+    const [r,c,mode,structure]=historyStack.pop();
+    if (mode!==face) switchFace(mode);
+    visit(r,c,false);
+    if (structure) { el('structure').value=structure; inspectStructure(); }
+};
+el('face').onchange=()=>{
+    const old=selected;
+    historyStack.push([room,old,face,el('structure').value]);
+    const wasArt=artwork();
+    switchFace(el('face').value);
+    visit(room,wasArt===artwork() && old.material ? old : null,false);
+    el('face').blur();
+};
+el('save').onclick=()=>{
+    const reference=selected.material && families[selected.material.id-1].counts;
+    const output={face,reference,sameMaterial:artwork() || Boolean(selected.material && el('same').checked),tileset:data.tileset,room:room.id,map:room.map,selected,...patch(room,selected),
+        layers:['bg','low','high'].filter(id=>el(id).checked),
+        mode:artwork()?null:el('mode').value,matchType:!artwork() && el('type').checked,samples};
+    saveJson(output,room.map+'-'+face+'-'+selected.x+'-'+selected.y+'.json');
+};
+function saveJson(output,name) {
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(output)],{type:'application/json'}));
+    link.download=name;
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+el('set').textContent=data.tileset;
+for (const r of rooms) {
+    prepare(r);
+    r.terrain=r.cells;
+    r.vertices=terrainVertices(r);
+    if (!edgeMaps.has(r.map)) edgeMaps.set(r.map,r);
+    r.entrances=warpPatterns(r);
+    entrances.push(...r.entrances);
+    r.runs=wallRuns(r);
+    el('room').add(new Option(r.id+' · '+r.label,r.id));
+}
+el('room').onchange=e=>visit(rooms.find(r=>r.id===Number(e.target.value)));
+for (const control of document.querySelectorAll('input:not(#edgeDrop),#mode')) control.onchange=()=>{
+    atlas.clear();
+    select(selected);
+};
+el("regions").checked=!!data.regions;
+switchFace(face);
+visit(rooms.find(r=>r.id===data.start));
+if (data.vertex) {
+    const [x,y]=data.vertex;
+    const vertex=room.vertices.find(p=>p.x===x && p.y===y);
+    el('boundary').value='match';
+    el('boundary').onchange();
+    if (vertex) {
+        el('edgeShape').value=vertex.mask;
+        el('edgeShape').onchange();
+        stepEdge(edgeList.indexOf(vertex));
+    } else {
+        el('edgeHint').textContent='No complete two-level edge or corner at ('+x+', '+y+').';
+    }
+}
+</script>

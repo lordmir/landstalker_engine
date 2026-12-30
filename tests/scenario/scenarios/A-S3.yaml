@@ -1,0 +1,17 @@
+# design_v3 §9.5 A-S3, without behaviours. Walking NE into the NPC (slot 5, y_end 431) stops at
+# cy 439; from then on every frame faces NE, walks in place (the NE walk bit) at speed 2 and records no hit.
+id: A-S3
+name: An NPC blocks
+releases: [US, JP, BETA]
+room: 597
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 488, y: 461, z: 0, facing: NE}
+frames: 14
+input:
+  - {frames: 14, buttons: [up, right]}
+expect:
+  - {field: player.cy, from: 10, to: 13, equals: 439}
+  - {field: player.facing, from: 10, to: 13, equals: 0}
+  - {field: player.action, mask: 0x0F, from: 10, to: 13, equals: 0x01}  # ACT_WALK_MASK: the NE walk
+  - {field: player.speed, from: 10, to: 13, equals: 2}
+  - {field: pending_hit, from: 0, to: 13, equals: none}

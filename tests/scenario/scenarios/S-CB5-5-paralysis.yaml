@@ -1,0 +1,31 @@
+# CB5: paralysis (g_PlayerStatus bit 2) with g_ParalysisTimer 30 as the room has loaded. :48
+# counts it down every tick (_chkParalysis, combat.asm:984-990), walking or not: 29 after frame 0, 0
+# and the bit cleared on frame 29. ProcessControlScript's _liveInput keeps only CTRLBF_START while the
+# bit is set (andi.b #CTRLBF_START; controls 0 with down+left held), at :26, before :48: frame 29's
+# pad is still held, frame 30 the player walks. The icon: ParalysisAnim's (8-11; frame 21 loads its
+# 4th, (($18 + 1) & $18) >> 3), gone on frame 30 after the clear. Both sides.
+id: S-CB5-5-paralysis
+name: Paralysis holds the pad until its timer runs out
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+player: {x: 392, y: 392, z: 32, facing: SW}
+status: 4
+status_counts: {paralysis_timer: 30}
+watch:
+  status: true
+frames: 50
+input:
+  - {frames: 50, buttons: [down, left]}
+expect:
+  - {field: status.paralysis_timer, from: 0, values: [29, 28, 27]}
+  - {field: status.paralysis_timer, from: 28, values: [1, 0]}
+  - {field: status.paralysis_timer, from: 29, to: 49, equals: 0}
+  - {field: status, from: 0, to: 28, equals: 4}
+  - {field: status, from: 29, to: 49, equals: 0}
+  - {field: controls, from: 0, to: 29, equals: 0}
+  - {field: controls, from: 30, to: 49, equals: 6}
+  - {field: player.cy, from: 0, to: 29, equals: 392}
+  - {field: player.cy, from: 29, values: [392, 394, 396]}
+  - {field: status.icon_shown, from: 0, values: [8, 8]}
+  - {field: status.icon_shown, from: 28, values: [11, 11, -1]}

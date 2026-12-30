@@ -1,0 +1,24 @@
+# Dialogue scripts (PrintText, $59): as S-DS7-5, but with no script textbox (dialogue: false, as
+# with no dialogue data): EB_PrintText is refused (logged once), the entity's script stops on the
+# record (bhv.stop unsupported) and the game's frames go on, nothing printed. Engine alone.
+id: S-DS7-6-print-text-refused
+name: PrintText with no script textbox stops the script there
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+dialogue: false
+room: 98
+player: {x: 600, y: 300, z: 0, facing: SW}
+scripts:
+  292: [{Pause: {Ticks: 2}}, {PrintText: {String: 4}}, {Pause: {Ticks: 20}}, {PrintText: {String: 5}}, {Pause: {Ticks: 0}}]
+frames: 60
+input:
+  - {frames: 60, buttons: []}
+watch: {action: true}
+expect:
+  - {field: texts, from: 0, to: 59, equals: 0}
+  - {field: slot3.stop, from: 0, to: 1, equals: "none"}
+  - {field: slot3.stop, from: 2, to: 59, equals: "unsupported"}
+  - {field: slot3.offset, from: 0, values: [0]}
+  - {field: slot3.offset, from: 1, to: 59, equals: 2}
+  - {field: slot3.cmd, from: 0, values: [0]}
+  - {field: slot3.cmd, from: 1, to: 59, equals: 89}

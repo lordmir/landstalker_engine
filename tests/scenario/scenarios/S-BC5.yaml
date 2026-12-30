@@ -1,0 +1,29 @@
+# DespawnEntity under the player: Room122's small wood platforms (slots 7 and 8, b859: Pause 20,
+# DespawnEntity; spritebehaviours.asm:1950-1951). The player stands on slot 7 (its top 39). Frame 19
+# the Pause ends (DespawnEntity loaded); frame 20 it runs: HideSprite parks both platforms (SF_HIDDEN,
+# X and Y $7F), and its rts leaves the script on the command for good. The player, with nothing under
+# them, falls from frame 21 to the floor (z 16).
+id: S-BC5
+name: Platforms despawn under the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 122
+player: {x: 552, y: 680, z: 40, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot7.script, from: 0, to: 39, equals: 859}
+  - {field: slot7.cmd, from: 18, values: [0, 0x3E, 0x3E]}
+  - {field: slot7.cmd, from: 20, to: 39, equals: 0x3E}
+  - {field: slot7.offset, from: 19, to: 39, equals: 2}
+  - {field: slot7.state_flags, from: 0, to: 19, equals: 0}
+  - {field: slot7.state_flags, from: 20, to: 39, equals: 1}
+  - {field: slot7.x, from: 19, values: [34, 127, 127]}
+  - {field: slot7.y, from: 19, values: [42, 127, 127]}
+  - {field: slot8.x, from: 19, values: [35, 127, 127]}
+  - {field: slot8.stop, from: 0, to: 39, equals: none}
+  - {field: player.underneath, from: 0, to: 19, equals: 7}
+  - {field: player.underneath, from: 20, to: 39, equals: -1}
+  - {field: player.z, from: 0, to: 19, equals: 40}
+  - {field: player.z, from: 20, values: [40, 39, 38, 37, 35]}
+  - {field: player.z, from: 39, equals: 16}

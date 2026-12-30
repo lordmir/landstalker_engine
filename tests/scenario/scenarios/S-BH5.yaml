@@ -1,0 +1,43 @@
+# design §9 S-BH5. Room005: the player stands in slot 1's path (the b48 ball of S-BH2, walking NE
+# from c(568,680)) at c(568,600). Frames 0..15 step `cy` −4; on frame 16 the ball is blocked by the
+# player: being hostile, its blocked tick queues a contact hit (code $40 | its facing's direction,
+# NE = 0, from slot 1, strength $0100), which ProcessPlayerDamage (combat.asm:785-842) takes at :42
+# the same frame, so it's never pending after one: health $3FF less $0140 (the spread's draw $40),
+# the player turned to face the ball ((0 & 3) ^ 2: SW), sound $61, the hurt timer at 1, IF_HURT,
+# and the recoil playback (DamageRecoilCmd[SW] = 6: 17 frames NE, then 2 SW). The ball, pushing
+# after them, is blocked by them again every other tick, but queues no hit while the hurt timer runs
+# (spritebehaviours.asm:202); it stops at 584 (param 40) once the recoil's two SW steps bring them
+# back. The timer's freeze (IF_NO_ROTATE, from 2 to $10) and flicker (IF_NO_DRAW toggled each frame
+# from $11) are player_flags.
+id: S-BH5
+name: Room005's ball blocked by the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+player: {x: 568, y: 600, z: 32, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot1.cy, from: 0, values: [676, 672, 668]}
+  - {field: slot1.cy, from: 15, values: [616, 616, 616, 612, 612, 608, 608, 604, 604, 600, 600, 596, 596, 592, 592, 588, 588]}
+  - {field: slot1.cy, from: 32, to: 39, equals: 584}
+  - {field: slot1.param, from: 15, to: 17, equals: 48}
+  - {field: slot1.param, from: 32, to: 39, equals: 40}
+  - {field: slot1.action, from: 16, values: [0, 0, 1, 0]}
+  - {field: slot1.action, from: 33, to: 39, equals: 0}
+  - {field: pending_hit, from: 0, to: 39, equals: none}
+  - {field: health, from: 0, to: 15, equals: 0x3FF}
+  - {field: health, from: 16, to: 39, equals: 0x2BF}
+  - {field: sounds, from: 15, values: ["", "$61", ""]}
+  - {field: hurt_timer, from: 15, values: [0, 1, 2, 3]}
+  - {field: hurt_timer, from: 39, equals: 24}
+  - {field: player_flags, from: 15, values: [0, 2, 3]}
+  - {field: player_flags, from: 30, values: [3, 2, 0x42, 2, 0x42]}
+  - {field: playback.word, from: 15, values: [0, 0x0911, 0x0910]}
+  - {field: playback.word, from: 32, values: [0x0901, 0x0602, 0x0601, 0]}
+  - {field: player.cy, from: 0, to: 16, equals: 600}
+  - {field: player.cy, from: 17, values: [598, 596, 594, 592, 590, 588, 586, 584, 582, 580, 578, 576, 574, 572, 570, 568, 566, 568]}
+  - {field: player.cy, from: 34, to: 39, equals: 568}
+  - {field: player.facing, from: 0, to: 16, equals: 128}
+  - {field: player.facing, from: 17, to: 33, equals: 0}
+  - {field: player.facing, from: 34, to: 39, equals: 128}

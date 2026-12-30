@@ -1,0 +1,20 @@
+# Room 591's SW opening (20-21, 59), the player in it past SubY 9 (cy 956, SubY 12) facing SE and
+# walking south-east across it to the wall (cx 344). HandleFloorDoorSW starts the walk out only for a
+# player facing SW (floortypes.asm:99-102: RotationAndSize & $C0 against $80): none, so cy stays
+# 956.
+id: S-PM11
+name: An SW opening crossed facing SE starts no walk
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 591
+behaviours: frozen
+player: {x: 328, y: 956, z: 128, facing: SE}
+frames: 30
+input:
+  - {frames: 30, buttons: [right]}
+expect:
+  - {field: player.cx, from: 0, values: [330, 332, 334, 336, 338, 340, 342, 344]}
+  - {field: player.cx, from: 7, to: 29, equals: 344}
+  - {field: player.cy, from: 0, to: 29, equals: 956}
+  - {field: player.facing, from: 0, to: 29, equals: 64}
+  - {field: floor_event, from: 0, to: 29, equals: none}
+  - {field: frames, equals: 30}

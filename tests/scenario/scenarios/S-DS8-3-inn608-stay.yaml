@@ -1,0 +1,352 @@
+# Dialogue scripts DS8 (shops): a night at Gumi's inn (Room608). The room's Hotel Register (slot 2)
+# moved onto the counter cell (31,25) falls onto it (z 16, floor type $E) and EB_Item's not-carried
+# branch runs the special item record's OnPutDown (item $25, ShopItem00_PutDown: HandleInnStay's
+# script) for real: the price string (20 gold) and the Yes/No prompt on frame 21; A pressed every
+# other frame from frame 10 says Yes: RemoveGold (gold 80), "Your room is ready", SND_FadeOut,
+# Sleep 119, FadeToBlack (darkness 1-7, a step every 2 frames), the inn's jingle (6), RestoreBGM (it
+# waits for the jingle), RemoveStatus $80 (bit 7: AddHealth -1, the health filled: 0x100 to the
+# maximum), FadeFromBlack (6 to 0) and the "don't you feel better" string. Engine alone.
+id: S-DS8-3-inn608-stay
+name: A night at Gumi's inn
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 608
+gold: 100
+health: 0x100
+entities:
+  - {slot: 2, x: 504, y: 408, z: 80}
+player: {x: 520, y: 408, z: 0, facing: NW}
+frames: 640
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 630, buttons: [a], every: 2}
+watch: {action: true, items: [0x25], screen: true}
+expect:
+  - {field: texts, from: 0, to: 20, equals: 0}
+  - {field: texts, from: 21, values: [1]}
+  - {release: US, field: texts, from: 22, to: 89, equals: 0}
+  - {release: US, field: texts, from: 90, values: [1]}
+  - {release: US, field: texts, from: 91, to: 595, equals: 0}
+  - {release: US, field: texts, from: 596, values: [1]}
+  - {release: US, field: texts, from: 597, to: 639, equals: 0}
+  - {release: EUR, field: texts, from: 22, to: 89, equals: 0}
+  - {release: EUR, field: texts, from: 90, values: [1]}
+  - {release: EUR, field: texts, from: 91, to: 595, equals: 0}
+  - {release: EUR, field: texts, from: 596, values: [1]}
+  - {release: EUR, field: texts, from: 597, to: 639, equals: 0}
+  - {release: DE, field: texts, from: 22, to: 83, equals: 0}
+  - {release: DE, field: texts, from: 84, values: [1]}
+  - {release: DE, field: texts, from: 85, to: 597, equals: 0}
+  - {release: DE, field: texts, from: 598, values: [1]}
+  - {release: DE, field: texts, from: 599, to: 639, equals: 0}
+  - {release: FR, field: texts, from: 22, to: 75, equals: 0}
+  - {release: FR, field: texts, from: 76, values: [1]}
+  - {release: FR, field: texts, from: 77, to: 595, equals: 0}
+  - {release: FR, field: texts, from: 596, values: [1]}
+  - {release: FR, field: texts, from: 597, to: 639, equals: 0}
+  - {release: JP, field: texts, from: 22, to: 51, equals: 0}
+  - {release: JP, field: texts, from: 52, values: [1]}
+  - {release: JP, field: texts, from: 53, to: 538, equals: 0}
+  - {release: JP, field: texts, from: 539, values: [1]}
+  - {release: JP, field: texts, from: 540, to: 639, equals: 0}
+  - {release: BETA, field: texts, from: 22, to: 81, equals: 0}
+  - {release: BETA, field: texts, from: 82, values: [1]}
+  - {release: BETA, field: texts, from: 83, to: 586, equals: 0}
+  - {release: BETA, field: texts, from: 587, values: [1]}
+  - {release: BETA, field: texts, from: 588, to: 639, equals: 0}
+  - {field: text.string, from: 0, to: 20, equals: -1}
+  - {release: US, field: text.string, from: 21, values: [144]}
+  - {release: US, field: text.string, from: 22, to: 89, equals: -1}
+  - {release: US, field: text.string, from: 90, values: [145]}
+  - {release: US, field: text.string, from: 91, to: 595, equals: -1}
+  - {release: US, field: text.string, from: 596, values: [146]}
+  - {release: US, field: text.string, from: 597, to: 639, equals: -1}
+  - {release: EUR, field: text.string, from: 21, values: [144]}
+  - {release: EUR, field: text.string, from: 22, to: 89, equals: -1}
+  - {release: EUR, field: text.string, from: 90, values: [145]}
+  - {release: EUR, field: text.string, from: 91, to: 595, equals: -1}
+  - {release: EUR, field: text.string, from: 596, values: [146]}
+  - {release: EUR, field: text.string, from: 597, to: 639, equals: -1}
+  - {release: DE, field: text.string, from: 21, values: [143]}
+  - {release: DE, field: text.string, from: 22, to: 83, equals: -1}
+  - {release: DE, field: text.string, from: 84, values: [130]}
+  - {release: DE, field: text.string, from: 85, to: 597, equals: -1}
+  - {release: DE, field: text.string, from: 598, values: [131]}
+  - {release: DE, field: text.string, from: 599, to: 639, equals: -1}
+  - {release: FR, field: text.string, from: 21, values: [142]}
+  - {release: FR, field: text.string, from: 22, to: 75, equals: -1}
+  - {release: FR, field: text.string, from: 76, values: [131]}
+  - {release: FR, field: text.string, from: 77, to: 595, equals: -1}
+  - {release: FR, field: text.string, from: 596, values: [132]}
+  - {release: FR, field: text.string, from: 597, to: 639, equals: -1}
+  - {release: JP, field: text.string, from: 21, values: [144]}
+  - {release: JP, field: text.string, from: 22, to: 51, equals: -1}
+  - {release: JP, field: text.string, from: 52, values: [145]}
+  - {release: JP, field: text.string, from: 53, to: 538, equals: -1}
+  - {release: JP, field: text.string, from: 539, values: [146]}
+  - {release: JP, field: text.string, from: 540, to: 639, equals: -1}
+  - {release: BETA, field: text.string, from: 21, values: [148]}
+  - {release: BETA, field: text.string, from: 22, to: 81, equals: -1}
+  - {release: BETA, field: text.string, from: 82, values: [149]}
+  - {release: BETA, field: text.string, from: 83, to: 586, equals: -1}
+  - {release: BETA, field: text.string, from: 587, values: [150]}
+  - {release: BETA, field: text.string, from: 588, to: 639, equals: -1}
+  - {release: US, field: gold, from: 0, to: 89, equals: 100}
+  - {release: US, field: gold, from: 90, to: 639, equals: 80}
+  - {release: EUR, field: gold, from: 0, to: 89, equals: 100}
+  - {release: EUR, field: gold, from: 90, to: 639, equals: 80}
+  - {release: DE, field: gold, from: 0, to: 83, equals: 100}
+  - {release: DE, field: gold, from: 84, to: 639, equals: 80}
+  - {release: FR, field: gold, from: 0, to: 75, equals: 100}
+  - {release: FR, field: gold, from: 76, to: 639, equals: 80}
+  - {release: JP, field: gold, from: 0, to: 51, equals: 100}
+  - {release: JP, field: gold, from: 52, to: 639, equals: 80}
+  - {release: BETA, field: gold, from: 0, to: 81, equals: 100}
+  - {release: BETA, field: gold, from: 82, to: 639, equals: 80}
+  - {release: US, field: action.darkness, from: 0, to: 249, equals: 0}
+  - {release: US, field: action.darkness, from: 250, to: 251, equals: 1}
+  - {release: US, field: action.darkness, from: 252, to: 253, equals: 2}
+  - {release: US, field: action.darkness, from: 254, to: 255, equals: 3}
+  - {release: US, field: action.darkness, from: 256, to: 257, equals: 4}
+  - {release: US, field: action.darkness, from: 258, to: 259, equals: 5}
+  - {release: US, field: action.darkness, from: 260, to: 261, equals: 6}
+  - {release: US, field: action.darkness, from: 262, to: 581, equals: 7}
+  - {release: US, field: action.darkness, from: 582, to: 583, equals: 6}
+  - {release: US, field: action.darkness, from: 584, to: 585, equals: 5}
+  - {release: US, field: action.darkness, from: 586, to: 587, equals: 4}
+  - {release: US, field: action.darkness, from: 588, to: 589, equals: 3}
+  - {release: US, field: action.darkness, from: 590, to: 591, equals: 2}
+  - {release: US, field: action.darkness, from: 592, to: 593, equals: 1}
+  - {release: US, field: action.darkness, from: 594, to: 639, equals: 0}
+  - {release: EUR, field: action.darkness, from: 0, to: 249, equals: 0}
+  - {release: EUR, field: action.darkness, from: 250, to: 251, equals: 1}
+  - {release: EUR, field: action.darkness, from: 252, to: 253, equals: 2}
+  - {release: EUR, field: action.darkness, from: 254, to: 255, equals: 3}
+  - {release: EUR, field: action.darkness, from: 256, to: 257, equals: 4}
+  - {release: EUR, field: action.darkness, from: 258, to: 259, equals: 5}
+  - {release: EUR, field: action.darkness, from: 260, to: 261, equals: 6}
+  - {release: EUR, field: action.darkness, from: 262, to: 581, equals: 7}
+  - {release: EUR, field: action.darkness, from: 582, to: 583, equals: 6}
+  - {release: EUR, field: action.darkness, from: 584, to: 585, equals: 5}
+  - {release: EUR, field: action.darkness, from: 586, to: 587, equals: 4}
+  - {release: EUR, field: action.darkness, from: 588, to: 589, equals: 3}
+  - {release: EUR, field: action.darkness, from: 590, to: 591, equals: 2}
+  - {release: EUR, field: action.darkness, from: 592, to: 593, equals: 1}
+  - {release: EUR, field: action.darkness, from: 594, to: 639, equals: 0}
+  - {release: DE, field: action.darkness, from: 0, to: 251, equals: 0}
+  - {release: DE, field: action.darkness, from: 252, to: 253, equals: 1}
+  - {release: DE, field: action.darkness, from: 254, to: 255, equals: 2}
+  - {release: DE, field: action.darkness, from: 256, to: 257, equals: 3}
+  - {release: DE, field: action.darkness, from: 258, to: 259, equals: 4}
+  - {release: DE, field: action.darkness, from: 260, to: 261, equals: 5}
+  - {release: DE, field: action.darkness, from: 262, to: 263, equals: 6}
+  - {release: DE, field: action.darkness, from: 264, to: 583, equals: 7}
+  - {release: DE, field: action.darkness, from: 584, to: 585, equals: 6}
+  - {release: DE, field: action.darkness, from: 586, to: 587, equals: 5}
+  - {release: DE, field: action.darkness, from: 588, to: 589, equals: 4}
+  - {release: DE, field: action.darkness, from: 590, to: 591, equals: 3}
+  - {release: DE, field: action.darkness, from: 592, to: 593, equals: 2}
+  - {release: DE, field: action.darkness, from: 594, to: 595, equals: 1}
+  - {release: DE, field: action.darkness, from: 596, to: 639, equals: 0}
+  - {release: FR, field: action.darkness, from: 0, to: 249, equals: 0}
+  - {release: FR, field: action.darkness, from: 250, to: 251, equals: 1}
+  - {release: FR, field: action.darkness, from: 252, to: 253, equals: 2}
+  - {release: FR, field: action.darkness, from: 254, to: 255, equals: 3}
+  - {release: FR, field: action.darkness, from: 256, to: 257, equals: 4}
+  - {release: FR, field: action.darkness, from: 258, to: 259, equals: 5}
+  - {release: FR, field: action.darkness, from: 260, to: 261, equals: 6}
+  - {release: FR, field: action.darkness, from: 262, to: 581, equals: 7}
+  - {release: FR, field: action.darkness, from: 582, to: 583, equals: 6}
+  - {release: FR, field: action.darkness, from: 584, to: 585, equals: 5}
+  - {release: FR, field: action.darkness, from: 586, to: 587, equals: 4}
+  - {release: FR, field: action.darkness, from: 588, to: 589, equals: 3}
+  - {release: FR, field: action.darkness, from: 590, to: 591, equals: 2}
+  - {release: FR, field: action.darkness, from: 592, to: 593, equals: 1}
+  - {release: FR, field: action.darkness, from: 594, to: 639, equals: 0}
+  - {release: JP, field: action.darkness, from: 0, to: 193, equals: 0}
+  - {release: JP, field: action.darkness, from: 194, to: 195, equals: 1}
+  - {release: JP, field: action.darkness, from: 196, to: 197, equals: 2}
+  - {release: JP, field: action.darkness, from: 198, to: 199, equals: 3}
+  - {release: JP, field: action.darkness, from: 200, to: 201, equals: 4}
+  - {release: JP, field: action.darkness, from: 202, to: 203, equals: 5}
+  - {release: JP, field: action.darkness, from: 204, to: 205, equals: 6}
+  - {release: JP, field: action.darkness, from: 206, to: 524, equals: 7}
+  - {release: JP, field: action.darkness, from: 525, to: 526, equals: 6}
+  - {release: JP, field: action.darkness, from: 527, to: 528, equals: 5}
+  - {release: JP, field: action.darkness, from: 529, to: 530, equals: 4}
+  - {release: JP, field: action.darkness, from: 531, to: 532, equals: 3}
+  - {release: JP, field: action.darkness, from: 533, to: 534, equals: 2}
+  - {release: JP, field: action.darkness, from: 535, to: 536, equals: 1}
+  - {release: JP, field: action.darkness, from: 537, to: 639, equals: 0}
+  - {release: BETA, field: action.darkness, from: 0, to: 241, equals: 0}
+  - {release: BETA, field: action.darkness, from: 242, to: 243, equals: 1}
+  - {release: BETA, field: action.darkness, from: 244, to: 245, equals: 2}
+  - {release: BETA, field: action.darkness, from: 246, to: 247, equals: 3}
+  - {release: BETA, field: action.darkness, from: 248, to: 249, equals: 4}
+  - {release: BETA, field: action.darkness, from: 250, to: 251, equals: 5}
+  - {release: BETA, field: action.darkness, from: 252, to: 253, equals: 6}
+  - {release: BETA, field: action.darkness, from: 254, to: 572, equals: 7}
+  - {release: BETA, field: action.darkness, from: 573, to: 574, equals: 6}
+  - {release: BETA, field: action.darkness, from: 575, to: 576, equals: 5}
+  - {release: BETA, field: action.darkness, from: 577, to: 578, equals: 4}
+  - {release: BETA, field: action.darkness, from: 579, to: 580, equals: 3}
+  - {release: BETA, field: action.darkness, from: 581, to: 582, equals: 2}
+  - {release: BETA, field: action.darkness, from: 583, to: 584, equals: 1}
+  - {release: BETA, field: action.darkness, from: 585, to: 639, equals: 0}
+  - {release: US, field: action_sound, from: 0, to: 129, equals: -1}
+  - {release: US, field: action_sound, from: 130, values: [253]}
+  - {release: US, field: action_sound, from: 131, to: 263, equals: -1}
+  - {release: US, field: action_sound, from: 264, values: [6]}
+  - {release: US, field: action_sound, from: 265, to: 581, equals: -1}
+  - {release: US, field: action_sound, from: 582, values: [35]}
+  - {release: US, field: action_sound, from: 583, to: 639, equals: -1}
+  - {release: EUR, field: action_sound, from: 0, to: 129, equals: -1}
+  - {release: EUR, field: action_sound, from: 130, values: [253]}
+  - {release: EUR, field: action_sound, from: 131, to: 263, equals: -1}
+  - {release: EUR, field: action_sound, from: 264, values: [6]}
+  - {release: EUR, field: action_sound, from: 265, to: 581, equals: -1}
+  - {release: EUR, field: action_sound, from: 582, values: [35]}
+  - {release: EUR, field: action_sound, from: 583, to: 639, equals: -1}
+  - {release: DE, field: action_sound, from: 0, to: 131, equals: -1}
+  - {release: DE, field: action_sound, from: 132, values: [253]}
+  - {release: DE, field: action_sound, from: 133, to: 265, equals: -1}
+  - {release: DE, field: action_sound, from: 266, values: [6]}
+  - {release: DE, field: action_sound, from: 267, to: 583, equals: -1}
+  - {release: DE, field: action_sound, from: 584, values: [35]}
+  - {release: DE, field: action_sound, from: 585, to: 639, equals: -1}
+  - {release: FR, field: action_sound, from: 0, to: 129, equals: -1}
+  - {release: FR, field: action_sound, from: 130, values: [253]}
+  - {release: FR, field: action_sound, from: 131, to: 263, equals: -1}
+  - {release: FR, field: action_sound, from: 264, values: [6]}
+  - {release: FR, field: action_sound, from: 265, to: 581, equals: -1}
+  - {release: FR, field: action_sound, from: 582, values: [35]}
+  - {release: FR, field: action_sound, from: 583, to: 639, equals: -1}
+  - {release: JP, field: action_sound, from: 0, to: 73, equals: -1}
+  - {release: JP, field: action_sound, from: 74, values: [253]}
+  - {release: JP, field: action_sound, from: 75, to: 207, equals: -1}
+  - {release: JP, field: action_sound, from: 208, values: [6]}
+  - {release: JP, field: action_sound, from: 209, to: 524, equals: -1}
+  - {release: JP, field: action_sound, from: 525, values: [35]}
+  - {release: JP, field: action_sound, from: 526, to: 639, equals: -1}
+  - {release: BETA, field: action_sound, from: 0, to: 121, equals: -1}
+  - {release: BETA, field: action_sound, from: 122, values: [253]}
+  - {release: BETA, field: action_sound, from: 123, to: 255, equals: -1}
+  - {release: BETA, field: action_sound, from: 256, values: [6]}
+  - {release: BETA, field: action_sound, from: 257, to: 572, equals: -1}
+  - {release: BETA, field: action_sound, from: 573, values: [35]}
+  - {release: BETA, field: action_sound, from: 574, to: 639, equals: -1}
+  - {release: US, field: health, from: 0, to: 581, equals: 256}
+  - {release: US, field: health, from: 582, to: 639, equals: 1023}
+  - {release: EUR, field: health, from: 0, to: 581, equals: 256}
+  - {release: EUR, field: health, from: 582, to: 639, equals: 1023}
+  - {release: DE, field: health, from: 0, to: 583, equals: 256}
+  - {release: DE, field: health, from: 584, to: 639, equals: 1023}
+  - {release: FR, field: health, from: 0, to: 581, equals: 256}
+  - {release: FR, field: health, from: 582, to: 639, equals: 1023}
+  - {release: JP, field: health, from: 0, to: 524, equals: 256}
+  - {release: JP, field: health, from: 525, to: 639, equals: 1023}
+  - {release: BETA, field: health, from: 0, to: 572, equals: 256}
+  - {release: BETA, field: health, from: 573, to: 639, equals: 1023}
+  - {field: item.37, from: 0, to: 639, equals: -1}
+  - {field: shop_item, from: 0, to: 20, equals: 0}
+  - {release: US, field: shop_item, from: 21, to: 639, equals: 37}
+  - {release: EUR, field: shop_item, from: 21, to: 639, equals: 37}
+  - {release: DE, field: shop_item, from: 21, to: 639, equals: 37}
+  - {release: FR, field: shop_item, from: 21, to: 639, equals: 37}
+  - {release: JP, field: shop_item, from: 21, to: 579, equals: 37}
+  - {release: JP, field: shop_item, from: 580, to: 639, equals: 255}
+  - {release: BETA, field: shop_item, from: 21, to: 639, equals: 37}
+  # What is drawn (watch: screen): FadeToBlack and FadeFromBlack darken all 64 colours (DarkenActivePalette's d5 63,
+  # palette.asm:76-80), palette line 3's 10-15, the status bar's, among them: the HUD darkens with the room (the
+  # frames action.darkness has), its brightest colour ($EEE, StatusBarPal's) a step ($222) down each 2 frames to
+  # black, and back up after the night
+  - {release: US, field: drawn.hud.brightest, from: 0, to: 249, equals: 0xEEE}
+  - {release: US, field: drawn.hud.brightest, from: 250, to: 251, equals: 0xCCC}
+  - {release: US, field: drawn.hud.brightest, from: 252, to: 253, equals: 0xAAA}
+  - {release: US, field: drawn.hud.brightest, from: 254, to: 255, equals: 0x888}
+  - {release: US, field: drawn.hud.brightest, from: 256, to: 257, equals: 0x666}
+  - {release: US, field: drawn.hud.brightest, from: 258, to: 259, equals: 0x444}
+  - {release: US, field: drawn.hud.brightest, from: 260, to: 261, equals: 0x222}
+  - {release: US, field: drawn.hud.brightest, from: 262, to: 581, equals: 0x000}
+  - {release: US, field: drawn.hud.brightest, from: 582, to: 583, equals: 0x222}
+  - {release: US, field: drawn.hud.brightest, from: 584, to: 585, equals: 0x444}
+  - {release: US, field: drawn.hud.brightest, from: 586, to: 587, equals: 0x666}
+  - {release: US, field: drawn.hud.brightest, from: 588, to: 589, equals: 0x888}
+  - {release: US, field: drawn.hud.brightest, from: 590, to: 591, equals: 0xAAA}
+  - {release: US, field: drawn.hud.brightest, from: 592, to: 593, equals: 0xCCC}
+  - {release: US, field: drawn.hud.brightest, from: 594, to: 639, equals: 0xEEE}
+  - {release: EUR, field: drawn.hud.brightest, from: 0, to: 249, equals: 0xEEE}
+  - {release: EUR, field: drawn.hud.brightest, from: 250, to: 251, equals: 0xCCC}
+  - {release: EUR, field: drawn.hud.brightest, from: 252, to: 253, equals: 0xAAA}
+  - {release: EUR, field: drawn.hud.brightest, from: 254, to: 255, equals: 0x888}
+  - {release: EUR, field: drawn.hud.brightest, from: 256, to: 257, equals: 0x666}
+  - {release: EUR, field: drawn.hud.brightest, from: 258, to: 259, equals: 0x444}
+  - {release: EUR, field: drawn.hud.brightest, from: 260, to: 261, equals: 0x222}
+  - {release: EUR, field: drawn.hud.brightest, from: 262, to: 581, equals: 0x000}
+  - {release: EUR, field: drawn.hud.brightest, from: 582, to: 583, equals: 0x222}
+  - {release: EUR, field: drawn.hud.brightest, from: 584, to: 585, equals: 0x444}
+  - {release: EUR, field: drawn.hud.brightest, from: 586, to: 587, equals: 0x666}
+  - {release: EUR, field: drawn.hud.brightest, from: 588, to: 589, equals: 0x888}
+  - {release: EUR, field: drawn.hud.brightest, from: 590, to: 591, equals: 0xAAA}
+  - {release: EUR, field: drawn.hud.brightest, from: 592, to: 593, equals: 0xCCC}
+  - {release: EUR, field: drawn.hud.brightest, from: 594, to: 639, equals: 0xEEE}
+  - {release: DE, field: drawn.hud.brightest, from: 0, to: 251, equals: 0xEEE}
+  - {release: DE, field: drawn.hud.brightest, from: 252, to: 253, equals: 0xCCC}
+  - {release: DE, field: drawn.hud.brightest, from: 254, to: 255, equals: 0xAAA}
+  - {release: DE, field: drawn.hud.brightest, from: 256, to: 257, equals: 0x888}
+  - {release: DE, field: drawn.hud.brightest, from: 258, to: 259, equals: 0x666}
+  - {release: DE, field: drawn.hud.brightest, from: 260, to: 261, equals: 0x444}
+  - {release: DE, field: drawn.hud.brightest, from: 262, to: 263, equals: 0x222}
+  - {release: DE, field: drawn.hud.brightest, from: 264, to: 583, equals: 0x000}
+  - {release: DE, field: drawn.hud.brightest, from: 584, to: 585, equals: 0x222}
+  - {release: DE, field: drawn.hud.brightest, from: 586, to: 587, equals: 0x444}
+  - {release: DE, field: drawn.hud.brightest, from: 588, to: 589, equals: 0x666}
+  - {release: DE, field: drawn.hud.brightest, from: 590, to: 591, equals: 0x888}
+  - {release: DE, field: drawn.hud.brightest, from: 592, to: 593, equals: 0xAAA}
+  - {release: DE, field: drawn.hud.brightest, from: 594, to: 595, equals: 0xCCC}
+  - {release: DE, field: drawn.hud.brightest, from: 596, to: 639, equals: 0xEEE}
+  - {release: FR, field: drawn.hud.brightest, from: 0, to: 249, equals: 0xEEE}
+  - {release: FR, field: drawn.hud.brightest, from: 250, to: 251, equals: 0xCCC}
+  - {release: FR, field: drawn.hud.brightest, from: 252, to: 253, equals: 0xAAA}
+  - {release: FR, field: drawn.hud.brightest, from: 254, to: 255, equals: 0x888}
+  - {release: FR, field: drawn.hud.brightest, from: 256, to: 257, equals: 0x666}
+  - {release: FR, field: drawn.hud.brightest, from: 258, to: 259, equals: 0x444}
+  - {release: FR, field: drawn.hud.brightest, from: 260, to: 261, equals: 0x222}
+  - {release: FR, field: drawn.hud.brightest, from: 262, to: 581, equals: 0x000}
+  - {release: FR, field: drawn.hud.brightest, from: 582, to: 583, equals: 0x222}
+  - {release: FR, field: drawn.hud.brightest, from: 584, to: 585, equals: 0x444}
+  - {release: FR, field: drawn.hud.brightest, from: 586, to: 587, equals: 0x666}
+  - {release: FR, field: drawn.hud.brightest, from: 588, to: 589, equals: 0x888}
+  - {release: FR, field: drawn.hud.brightest, from: 590, to: 591, equals: 0xAAA}
+  - {release: FR, field: drawn.hud.brightest, from: 592, to: 593, equals: 0xCCC}
+  - {release: FR, field: drawn.hud.brightest, from: 594, to: 639, equals: 0xEEE}
+  - {release: JP, field: drawn.hud.brightest, from: 0, to: 193, equals: 0xEEE}
+  - {release: JP, field: drawn.hud.brightest, from: 194, to: 195, equals: 0xCCC}
+  - {release: JP, field: drawn.hud.brightest, from: 196, to: 197, equals: 0xAAA}
+  - {release: JP, field: drawn.hud.brightest, from: 198, to: 199, equals: 0x888}
+  - {release: JP, field: drawn.hud.brightest, from: 200, to: 201, equals: 0x666}
+  - {release: JP, field: drawn.hud.brightest, from: 202, to: 203, equals: 0x444}
+  - {release: JP, field: drawn.hud.brightest, from: 204, to: 205, equals: 0x222}
+  - {release: JP, field: drawn.hud.brightest, from: 206, to: 524, equals: 0x000}
+  - {release: JP, field: drawn.hud.brightest, from: 525, to: 526, equals: 0x222}
+  - {release: JP, field: drawn.hud.brightest, from: 527, to: 528, equals: 0x444}
+  - {release: JP, field: drawn.hud.brightest, from: 529, to: 530, equals: 0x666}
+  - {release: JP, field: drawn.hud.brightest, from: 531, to: 532, equals: 0x888}
+  - {release: JP, field: drawn.hud.brightest, from: 533, to: 534, equals: 0xAAA}
+  - {release: JP, field: drawn.hud.brightest, from: 535, to: 536, equals: 0xCCC}
+  - {release: JP, field: drawn.hud.brightest, from: 537, to: 639, equals: 0xEEE}
+  - {release: BETA, field: drawn.hud.brightest, from: 0, to: 241, equals: 0xEEE}
+  - {release: BETA, field: drawn.hud.brightest, from: 242, to: 243, equals: 0xCCC}
+  - {release: BETA, field: drawn.hud.brightest, from: 244, to: 245, equals: 0xAAA}
+  - {release: BETA, field: drawn.hud.brightest, from: 246, to: 247, equals: 0x888}
+  - {release: BETA, field: drawn.hud.brightest, from: 248, to: 249, equals: 0x666}
+  - {release: BETA, field: drawn.hud.brightest, from: 250, to: 251, equals: 0x444}
+  - {release: BETA, field: drawn.hud.brightest, from: 252, to: 253, equals: 0x222}
+  - {release: BETA, field: drawn.hud.brightest, from: 254, to: 572, equals: 0x000}
+  - {release: BETA, field: drawn.hud.brightest, from: 573, to: 574, equals: 0x222}
+  - {release: BETA, field: drawn.hud.brightest, from: 575, to: 576, equals: 0x444}
+  - {release: BETA, field: drawn.hud.brightest, from: 577, to: 578, equals: 0x666}
+  - {release: BETA, field: drawn.hud.brightest, from: 579, to: 580, equals: 0x888}
+  - {release: BETA, field: drawn.hud.brightest, from: 581, to: 582, equals: 0xAAA}
+  - {release: BETA, field: drawn.hud.brightest, from: 583, to: 584, equals: 0xCCC}
+  - {release: BETA, field: drawn.hud.brightest, from: 585, to: 639, equals: 0xEEE}

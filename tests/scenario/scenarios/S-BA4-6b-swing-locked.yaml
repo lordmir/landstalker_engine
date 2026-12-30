@@ -1,0 +1,21 @@
+# Button actions step 4: attack-locked (g_LockPlayerActions' LPA_NO_ATTACK, a script's lock), as S-BA4-6:
+# the press goes past the probes to btst #LPA_NO_ATTACK and on to UpdateSwordCharge: no swing, no
+# sound, no mask, no latch; up walks.
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-BA4-6b-swing-locked
+name: Attack-locked, the action button doesn't swing
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+locks: [attack]
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 3, buttons: [up, a]}
+watch: {sword: true}
+expect:
+  - {field: swing_frame, from: 0, to: 3, equals: 0}
+  - {field: sword_mask, from: 0, to: 3, equals: 0}
+  - {field: sounds, from: 0, to: 3, equals: ""}
+  - {field: controls, from: 1, to: 3, equals: 0x41}
+  - {field: player.cy, from: 0, values: [392, 390, 388, 386]}

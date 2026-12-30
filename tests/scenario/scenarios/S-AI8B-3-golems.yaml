@@ -1,0 +1,51 @@
+# CB8B, the enemy AI's Golem family: Room320's golems (slots 1-4, type 148 "Golem 3", whose routine
+# is Golem2: code/gamelogic/ai/enemies/golem2.asm, the same code as golem1.asm with its own values)
+# run the game's code on both sides: the engine's Lua body (entities/enemy_ai/Golem2.lua, the text
+# Golem1.lua shares, with Golem2.yaml's values) and the model's 68000 run of the release's own AI
+# bank (tests/combat/AiRom.h). The player (health raised) stands between slots 1 and 2, north of the
+# room's pit. Both chase from the first frame (AIState $10, script 6). On frame 17 slot 1 smashes
+# ($23, script 0): the fist raised ($300) to AnimPhase $0E, the strike ($200) from $0F, which hits on
+# frame 32 (1792, the health $63FF to 23338, the sound $61); at $1E exactly (frame 47) the chase
+# again. On frame 26 slot 2 rolls the approach ($22, script 26, the band ahead: approach.box's
+# behind $FFC0), and chases again on frame 65. On frame 96 both smash, slot 2's strike hitting on
+# frame 111, and again on frame 175, hitting on 190. Every frame's slots (their AIState and
+# AICounter too), hits and sounds must agree. The last hit's knockback carries the player south
+# over the pit's edge: they fall from frame 199 (the pit takes them to Room337 on frame 212).
+id: S-AI8B-3-golems
+name: Room320's golems approach and smash the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 320
+player: {x: 392, y: 344, z: 32, facing: SW}
+health: 0x63FF
+max_health: 0x63FF
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+expect:
+  - {field: frames, equals: 200}
+  - {field: slot1.ai_state, from: 0, to: 16, equals: 0x10}
+  - {field: slot2.ai_state, from: 0, to: 25, equals: 0x10}
+  - {field: slot1.ai_state, from: 16, values: [0x10, 0x23]}
+  - {field: slot1.script, from: 16, values: [6, 0]}
+  - {field: slot1.phase, from: 17, values: [0, 1, 2]}
+  - {field: slot1.action, from: 17, values: [0, 0x300, 0x300]}
+  - {field: slot1.phase, from: 30, values: [13, 14, 15, 16]}
+  - {field: slot1.action, from: 30, values: [0x300, 0x300, 0x200, 0x200]}
+  - {field: hit_taken, from: 31, values: [none, 1792/1, none]}
+  - {field: health, from: 31, values: [25599, 23338]}
+  - {field: sounds, from: 31, values: ["", "$61", ""]}
+  - {field: slot1.ai_state, from: 45, values: [0x23, 0x23, 0x10]}
+  - {field: slot1.phase, from: 45, values: [28, 29, 30, 0]}
+  - {field: slot2.ai_state, from: 25, values: [0x10, 0x22]}
+  - {field: slot2.script, from: 25, values: [6, 26]}
+  - {field: slot2.ai_state, from: 64, values: [0x22, 0x10]}
+  - {field: slot2.script, from: 64, values: [26, 6]}
+  - {field: slot1.ai_state, from: 95, values: [0x10, 0x23]}
+  - {field: slot2.ai_state, from: 95, values: [0x10, 0x23]}
+  - {field: slot2.action, from: 110, values: [0x300, 0x200]}
+  - {field: hit_taken, from: 110, values: [none, 1792/2, none]}
+  - {field: health, from: 110, values: [23338, 21427]}
+  - {field: slot2.ai_state, from: 174, values: [0x10, 0x23]}
+  - {field: hit_taken, from: 189, values: [none, 1792/2, none]}
+  - {field: health, from: 190, values: [19313]}
+  - {field: player.z, from: 197, values: [32, 32, 31]}

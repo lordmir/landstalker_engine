@@ -1,0 +1,36 @@
+# Room 592's open floor at level 0: sequence 10 of InputPlayback started as the room loads
+# (PlaybackInput: down-right for 81 frames, then no buttons for 129), the joypad holding up-left
+# throughout. ProcessControlScript (gameloop.asm:69-104) gives g_Controller1State the played
+# buttons, not the pad's: down-right on frames 0-80, the player walking south-east (+2 a frame), and
+# on frame 80, the first step's timer run out, reads the second pair (:77-85, g_InputPlaybackAddr on
+# 2). Frames 81-208 play no buttons: the player stands. Frame 209 reads the $80 that ends the
+# sequence: _scriptEnd clears the word and that frame takes the joypad (:79, :91-96), up-left,
+# north-west. (The room is 592, not the brief's 498, whose floor is the waterfall's pits.)
+id: S-PB2
+name: A two-step playback walks, then stands for its second step, then gives back the pad
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+behaviours: frozen
+player: {x: 392, y: 664, z: 0, facing: SE, playback: {sequence: 10}}
+frames: 215
+input:
+  - {frames: 215, buttons: [up, left]}
+expect:
+  - {field: player.cx, from: 0, values: [394, 396, 398]}
+  - {field: player.cx, from: 78, values: [550, 552, 554, 554]}
+  - {field: player.cx, from: 80, to: 208, equals: 554}
+  - {field: player.cx, from: 208, values: [554, 552, 550, 548]}
+  - {field: player.cy, from: 0, to: 214, equals: 664}
+  - {field: controls, from: 0, to: 80, equals: 0x0A}
+  - {field: controls, from: 81, to: 208, equals: 0}
+  - {field: controls, from: 209, to: 214, equals: 0x05}
+  - {field: playback.word, from: 0, values: [0x0A50, 0x0A4F]}
+  - {field: playback.word, from: 79, values: [0x0A01, 0x0081, 0x0080]}
+  - {field: playback.word, from: 207, values: [0x0002, 0x0001, 0x0000]}
+  - {field: playback.word, from: 209, to: 214, equals: 0}
+  - {field: playback.offset, from: 0, to: 79, equals: 40}
+  - {field: playback.offset, from: 80, to: 214, equals: 42}
+  - {field: player.facing, from: 0, to: 208, equals: 64}
+  - {field: player.facing, from: 209, to: 214, equals: 192}
+  - {field: floor_event, from: 0, to: 214, equals: none}
+  - {field: frames, equals: 215}

@@ -1,0 +1,40 @@
+# SetTargetPosition and MoveToTargetPosition (spritebehaviours.asm:866-930, the steering :1006-1302),
+# in Room005 with its balls' scripts replaced: slot 1 (made non-hostile; b48: SetTargetPosition
+# (35.5, 37.5), MoveToTargetPosition, Pause 0) heads NE, 4 a step, straight through the player (a
+# non-hostile sprite on MoveToTargetPosition passes them: ApplyContactDamage), its centre on the
+# target (& $FFFC) on frame 19; the next tick sees it there and runs on into Pause 0. Slot 6 (b49:
+# target (20.5, 26.5), straight NW along x; turned SE) faces away from the way it wants with no way
+# along y: the frame count picks one (frame 0: (0 ror 2) & $C0, NE), then it turns NW and works its
+# way round the walls in its way (SW, NE, SE...). The rest (b50) halt.
+id: S-BC10
+name: To a target position
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+scripts:
+  48: [{SetTargetPosition: {X: 35.5, Y: 37.5}}, MoveToTargetPosition, {Pause: {Ticks: 0}}]
+  49: [{SetTargetPosition: {X: 20.5, Y: 26.5}}, MoveToTargetPosition, {Pause: {Ticks: 0}}]
+  50: [{Pause: {Ticks: 0}}]
+entities:
+  - {slot: 1, flags: {hostile: false}}
+  - {slot: 2, behaviour: 50}
+  - {slot: 5, behaviour: 50}
+  - {slot: 6, facing: SE, behaviour: 49}
+player: {x: 568, y: 640, z: 32, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot1.cmd, from: 0, to: 19, equals: 0x5C}
+  - {field: slot1.offset, from: 0, to: 19, equals: 5}
+  - {field: slot1.offset, from: 20, to: 39, equals: 6}
+  - {field: slot1.cx, from: 0, to: 39, equals: 568}
+  - {field: slot1.facing, from: 0, to: 39, equals: 0}
+  - {field: slot1.cy, from: 0, values: [676, 672, 668, 664, 660, 656, 652, 648, 644, 640, 636, 632, 628, 624, 620, 616, 612, 608, 604, 600, 600, 600]}
+  - {field: player.cx, from: 0, to: 39, equals: 568}
+  - {field: player.cy, from: 0, to: 39, equals: 640}
+  - {field: pending_hit, from: 0, to: 39, equals: none}
+  - {field: slot6.cmd, from: 0, to: 39, equals: 0x5C}
+  - {field: slot6.facing, from: 0, values: [0, 192, 192, 192, 192, 128, 128, 128, 128, 128, 192, 192, 192, 192, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 64]}
+  - {field: slot6.cx, from: 0, values: [424, 420, 416, 412, 408, 408, 408, 408, 408, 408, 404, 400, 396, 392, 392]}
+  - {field: slot6.cx, from: 37, values: [392, 396, 400]}
+  - {field: slot6.cy, from: 0, values: [420, 420, 420, 420, 420, 424, 428, 432, 436, 440, 440, 440, 440, 440, 444, 448, 452, 456, 460, 464, 468, 472, 476, 480, 484, 488, 484, 480, 476, 472, 468, 464, 460, 456, 452, 448, 444, 440, 440, 440]}

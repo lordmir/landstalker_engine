@@ -1,0 +1,20 @@
+# design_v3 §9.5 A-S9, without behaviours. The platform (slot 1) lowered to z 96 (z_end 103), the
+# player on it at z 104 over the elevator cell: frame 0's :35 links them, frame 1's :24 takes the
+# elevator (Room797's climb_destination).
+id: A-S9
+name: Elevator
+releases: [US, JP, BETA]
+room: 797
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {slot: 1, z: 96}
+player: {x: 392, y: 376, z: 104, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: frames, equals: 2}
+  - {field: player.underneath, from: 0, equals: 1}
+  - {field: floor_event, from: 0, equals: none}
+  - {field: floor_event, from: 1, equals: ELEVATOR}
+  - {field: floor_event.riding, from: 1, equals: "true"}

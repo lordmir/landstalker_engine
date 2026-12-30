@@ -1,0 +1,52 @@
+# Room 779's Key door (floor $1B at (20,22-23); LockedDoorGfxSwapFlags: flag $041, swap 1), and its
+# behaviour-script opening (design C7): on the first visit (flag 187 clear) the double's Behaviour379
+# opens the door as the room loads (TriggerTileSwap 1, frame 0), with no flag. The player walks to
+# (23,21) (Condition064, PlayerX17YAtMost15): the double walks out NW, flag 187 is set and the door
+# locks again (TriggerTileSwap 0, SND_DoorLock) on frame 35. Back on the door's cell (SubX 8: no door
+# walk), the Key (Start on frame 75): the menu's reload rebuilds the map without B379's swap
+# (heightmap as loaded), then the post-use on frame 119 opens the door for good: flag $041, swap 1
+# (the heightmap B379's opening left), the ground $071B to $0704 (FLOOR_DOOR_NW); pressed NW, the
+# player walks out into Room 780 on frame 131.
+id: I-KEY-779
+name: "Room 779: opened by Behaviour379 at load, locked again by it, then opened for good by the Key"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 779
+model: false
+items: {50: 1}
+watch:
+  flags: [0x041, 187]
+  items: [50]
+player: {x: 344, y: 360, z: 112, facing: SE}
+item_use: {frame: 75, item: 50}
+frames: 132
+input:
+  - {frames: 8, buttons: [up, right]}
+  - {frames: 16, buttons: [down, right]}
+  - {frames: 16, buttons: []}
+  - {frames: 20, buttons: [up, left]}
+  - {frames: 8, buttons: [down, left]}
+  - {frames: 62, buttons: []}
+  - {frames: 2, buttons: [up, left]}
+expect:
+  - {field: tile_swaps, from: 0, equals: "1"}
+  - {field: heightmap_hash, from: 0, to: 34, equals: 3451663621}
+  - {field: flag.187, from: 0, to: 34, equals: 0}
+  - {field: flag.187, from: 35, to: 131, equals: 1}
+  - {field: tile_swaps, from: 1, to: 34, equals: ""}
+  - {field: tile_swaps, from: 35, equals: "0"}
+  - {field: sounds, from: 35, equals: "$58"}
+  - {field: heightmap_hash, from: 35, to: 95, equals: 2014905889}
+  - {field: player.ground, from: 63, to: 118, equals: 0x071B}
+  - {field: item.50, from: 0, to: 95, equals: 1}
+  - {field: item.50, from: 96, to: 131, equals: 0}
+  - {field: item_being_used, from: 96, to: 131, equals: 0xB2}
+  - {field: heightmap_hash, from: 96, to: 118, equals: 4285344289}
+  - {field: flag.0x041, from: 0, to: 118, equals: 0}
+  - {field: flag.0x041, from: 119, to: 131, equals: 1}
+  - {field: sounds, from: 119, equals: "$58"}
+  - {field: tile_swaps, from: 119, equals: "1"}
+  - {field: flags, from: 119, equals: "+65"}
+  - {field: player.ground, from: 119, to: 131, equals: 0x0704}
+  - {field: heightmap_hash, from: 119, to: 131, equals: 3451663621}
+  - {field: floor_event, from: 131, equals: DOOR}
+  - {field: floor_event.room, from: 131, equals: 780}

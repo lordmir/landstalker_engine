@@ -1,0 +1,31 @@
+# S-DF1 as the screen shows it (RoomSession::GetSprites, what the game's LoadSprites lists:
+# ProjectSpriteToScreen skips a sprite with IF_NO_DRAW or SF_HIDDEN, spriterender.asm:127-130). Room021's
+# grey platform (slot 11) is drawn, behind the player, until DecayFlash's first flip (count 8, frame
+# 50); its 27 flips (DecayFlashFrames, spritebehaviours.asm:2282-2283, the count from frame 43) show
+# and hide it, faster and faster, and the last (count $4C, frame 118) leaves it hidden. It isn't
+# drawn again while the player stands in its spawn box: undrawn (IF_NO_DRAW) but solid to frame
+# 298, then hidden (SF_HIDDEN) by ResetToInitParams, until the spikes' hit (frame 306, S-DF1)
+# knocks the player out of the box: drawn again from frame 322, in front of them. The player is
+# drawn to frame 321; from 322 (the hurt timer past $10, _UpdateHurtTimer, combat.asm:857-886) their
+# IF_NO_DRAW flips each frame, so every other frame they aren't (ProjectSpriteToScreen skips them as
+# any sprite). The engine's alone: the model doesn't project or sort sprites (S-DF1 compares the
+# rest with it).
+id: S-DF2
+name: Room 21's grey platform flashes out of sight and isn't drawn again while the player is on it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+model: false
+watch:
+  draw: [0, 11]
+player: {x: 536, y: 376, z: 48, facing: NE}
+frames: 330
+input:
+  - {frames: 330, buttons: []}
+expect:
+  - {field: slot11.stop, from: 0, to: 329, equals: none}
+  - {field: draw.0, from: 0, to: 321, equals: 0}
+  - {field: draw.0, from: 322, values: [-1, 0, -1, 0, -1, 0, -1, 0]}
+  - {field: draw.11, from: 0, to: 49, equals: 1}
+  - {field: draw.11, from: 50, values: [-1, 1, 1, 1, 1, 1, 1, 1, -1, 1, 1, 1, 1, 1, 1, -1, 1, 1, 1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1, 1, -1, 1, 1, -1, 1, -1, -1, 1, -1, -1, -1, 1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, 1, -1]}
+  - {field: draw.11, from: 118, to: 321, equals: -1}
+  - {field: draw.11, from: 322, values: [0, 1, 0, 1, 0, 1, 0, 1]}

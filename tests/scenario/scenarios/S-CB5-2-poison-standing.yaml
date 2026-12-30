@@ -1,0 +1,40 @@
+# CB5: poison counts only walking ticks. Room001, poisoned with g_PoisonStepCounter $80 (the next
+# step a hit). Standing (frames 0-29: Player_Action's walk bits 0) counts nothing; walking NE from
+# frame 30, that frame's step is the hit ($80: RemoveHealth($100), the flash, 7 hits left); the player
+# reaches the wall at cy 376 by frame 38 and pushes it (g_PlayerSpeed 1: UpdatePlayerStatusEffects'
+# speed test, combat.asm:963-964), which counts nothing either. Both sides.
+id: S-CB5-2-poison-standing
+name: Poison counts no steps standing or pushing a wall
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+player: {x: 392, y: 392, z: 32, facing: NE}
+health: 0x1000
+max_health: 0x1000
+status: 1
+status_counts: {poison_steps: 0x80, poison_hits_left: 8}
+watch:
+  screen: true
+  status: true
+frames: 60
+input:
+  - {frames: 30, buttons: []}
+  - {frames: 30, buttons: [up, right]}
+expect:
+  - {field: status.poison_steps, from: 0, to: 29, equals: 0x80}
+  - {field: health, from: 0, to: 29, equals: 0x1000}
+  - {field: status.palette0, from: 29, values: [0, 0xEEE, 0]}
+  - {field: health, from: 30, to: 59, equals: 0xF00}
+  - {field: status.poison_hits_left, from: 29, values: [8, 7]}
+  - {field: status.poison_steps, from: 37, to: 59, equals: 0x88}
+  # What is drawn (watch: screen): the hit's flash (S-CB5-1) whitens the whole play area for its frame, the HUD's colours kept
+  - {field: drawn.backdrop, from: 0, to: 29, equals: 0x000}
+  - {field: drawn.flat, from: 0, to: 29, equals: 0}
+  - {field: drawn.backdrop, from: 30, to: 30, equals: 0xEEE}
+  - {field: drawn.flat, from: 30, to: 30, equals: 1}
+  - {field: drawn.backdrop, from: 31, to: 59, equals: 0x000}
+  - {field: drawn.flat, from: 31, to: 59, equals: 0}
+  - {field: drawn.hud.brightest, from: 0, to: 59, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 59, equals: 0x000}
+  # Every sprite drawn has its sheet and colours in the view, the poison's status icon's too
+  - {field: drawn.missing, from: 0, to: 59, equals: 0}

@@ -1,0 +1,24 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #13 (customroomactions1.asm:172-199): with all eight ghost flags set,
+# CRYPT_ALL_GHOSTS_DONE (0x0B3) is set; Player_X at or above 0x21 hides slots 1 and 2.
+id: R-0647-east
+name: "Room 647 with every ghost done, entered east: slots 1 and 2 hidden"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 647
+flags: [0x0A8, 0x0A9, 0x0AA, 0x0AB, 0x0AC, 0x0AD, 0x0AE, 0x0AF]
+player: {x: 600, y: 328, z: 32, facing: NE}
+watch:
+  flags: [0x0B3]
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: flag.0x0B3, from: 0, equals: 1}
+  - {field: slots, from: 0, equals: 5}
+  - {field: slot1.x, from: 0, equals: 127}
+  - {field: slot1.y, from: 0, equals: 127}
+  - {field: slot1.state_flags, mask: 1, from: 0, equals: 1}
+  - {field: slot2.x, from: 0, equals: 127}
+  - {field: slot2.y, from: 0, equals: 127}
+  - {field: slot2.state_flags, mask: 1, from: 0, equals: 1}

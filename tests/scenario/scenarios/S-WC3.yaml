@@ -1,0 +1,24 @@
+# S-WC2's room (Room651, Mercator Crypt's armlet room) without the armlet: slot 3's WaitForCondition
+# 58 HasArmlet (TA_3A, triggeractions.asm: its g_Inventory nibble is 0) isn't met and its script
+# waits there, frame after frame; flag 166 stays clear, so slot 4 (555: WaitForFlagClear 166,
+# ShowWhenCollisionClear, SetFlag 8, WaitForFlagSet 166) shows and sets flag 8 in frame 0's tick,
+# then waits for 166. Without the condition run, slot 3 stops at WaitForCondition (unsupported).
+# Flag 8 set, slot 1 (556: MakeInvisible, WaitForFlagSet 8, LockPlayerInput, ...) takes the
+# controller playback's lock on frame 1 (W $00FE, offset 37), then stops at StartLoCutscene 232.
+id: S-WC3
+name: Room 651's armlet gate, no armlet
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 651
+player: {x: 344, y: 344, z: 0, facing: NE}
+frames: 10
+input:
+  - {frames: 10, buttons: []}
+expect:
+  - {field: flags, from: 0, equals: "+8"}
+  - {field: flags, from: 1, to: 9, equals: ""}
+  - {field: slot3.offset, from: 0, to: 9, equals: 0}
+  - {field: slot3.cmd, from: 0, to: 9, equals: 0x36}
+  - {field: slot3.param, from: 0, to: 9, equals: 58}
+  - {field: slot3.stop, from: 0, to: 9, equals: none}
+  - {field: slot4.state_flags, from: 0, to: 9, equals: 0}
+  - {field: slot4.offset, from: 0, to: 9, equals: 7}

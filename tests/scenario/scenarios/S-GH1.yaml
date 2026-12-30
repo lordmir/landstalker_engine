@@ -1,0 +1,20 @@
+# The ghost's spawn pose: InitialiseSprites gives a sprite drawn as the ghost (SpriteB_Ghost) the
+# AnimationIndex $8, animation 2, after its rotation pose (_clrActions, loadroomsprites.asm:415-417),
+# keeping that pose's frame and flip (entities/spawn_rules.yaml's spawn_poses, flip_with_facing).
+# Room813 has six (slots 2-7). The scripts are frozen, so the pose is the spawn's on every frame.
+id: S-GH1
+name: Room 813's ghosts spawn in their pose (animation 2)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 813
+player: {x: 574, y: 395, z: 48, facing: SW}
+behaviours: frozen
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: slot2.animation, from: 0, to: 2, equals: 2}
+  - {field: slot3.animation, from: 0, to: 2, equals: 2}
+  - {field: slot4.animation, from: 0, to: 2, equals: 2}
+  - {field: slot5.animation, from: 0, to: 2, equals: 2}
+  - {field: slot6.animation, from: 0, to: 2, equals: 2}
+  - {field: slot7.animation, from: 0, to: 2, equals: 2}

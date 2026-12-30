@@ -1,0 +1,52 @@
+# CB11: the charged Ice Sword's projectile, and the boost read when it strikes. Room 1, a hostile
+# Mummy 1 (a dummy: behaviour 0) five cells SW of the player, the Ice Sword (2) equipped and the
+# meter full. The charged swing (A on frame 1) primes g_ChargedSword 2; on its frame $0B (frame 11:
+# ACT_ATTACK3) HandleAttack runs _SpawnChargeProjectile instead of the sweep (a hostile is there:
+# HostileEnemiesPresent): the projectile, type $78, two cells SW of the player (cell 24, 26) at Z +
+# $10 with the player's SubX:SubY (centre Y $1A8), takes the first free slot (9, after the room's
+# seven and the Mummy) and runs Behaviour316 (DisableGravity, ProjectileHitEnemies 32,
+# DespawnEntity) at Speed 4, its first step that same frame (:37). The swing ends (frame 20); a new
+# swing on frame 22 finds the meter empty: g_ChargedSword 0. On frame 29 the projectile's step meets
+# the Mummy (MoveSpriteForward: stopped by a sprite, d7 $FF): EB_DespawnEntity hides it (X $7F), and
+# the Mummy, hostile, not hurt, not invincible, takes CalculatePlayerDamageOutput with
+# g_ChargedSword as it is then: 0, unboosted ($10B: $500 to $3F5), no hit effect (so the knockback's
+# IF_NO_DRAW flicker runs: $E3, $A3...), hitstun script $13E (charged.projectile_hitstun) and $67
+# (charged.projectile_hit_sound). The engine's alone (the model leaves at the release:
+# _SpawnChargeProjectile isn't modelled).
+id: S-CB11-1-ice-projectile-unboosted
+name: The Ice projectile strikes after a new uncharged swing, unboosted
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 35, x: 392, y: 512, z: 32, facing: NE, speed: 0, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: SW}
+equip: {sword: 2}
+sword_charge: 0x3200
+model: false
+frames: 36
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 20, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 13, buttons: []}
+watch: {action: true, quake: true}
+expect:
+  - {field: frames, equals: 36}
+  - {field: slots, from: 0, to: 10, equals: 8}
+  - {field: slots, from: 11, to: 35, equals: 9}
+  - {field: charged_sword, from: 1, to: 21, equals: 2}
+  - {field: charged_sword, from: 22, to: 35, equals: 0}
+  - {field: swing_frame, from: 11, equals: 11}
+  - {field: slot9.x, from: 11, values: [24, 24, 24, 24, 24]}
+  - {field: slot9.cy, from: 11, values: [428, 432, 436, 440, 444]}
+  - {field: slot9.z, from: 11, to: 28, equals: 47}
+  - {field: slot9.script, from: 11, equals: 316}
+  - {field: slot9.cy, from: 28, equals: 496}
+  - {field: slot9.x, from: 29, to: 35, equals: 127}
+  - {field: slot8.health, from: 0, to: 28, equals: 1280}
+  - {field: slot8.health, from: 29, to: 35, equals: 1013}
+  - {field: slot8.interact, from: 29, values: [0xE3, 0xA3, 0xE3, 0xA3]}
+  - {field: slot8.script, from: 29, to: 35, equals: 318}
+  - {field: sounds, from: 29, equals: "$67"}
+  - {field: hit_effect, from: 29, equals: 0}

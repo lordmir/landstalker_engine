@@ -1,0 +1,33 @@
+# ResetToInitParams with its spawn taken: Room068's chef (spawn c(344,232), NW) on `MoveRelative 8,
+# Pause 40, ResetToInitParams`; a no-gravity crate injected at c(344,264) (Speed 1, facing NE) on
+# `Pause 12, MoveRelative 24, Pause 40, Turn180Immediate, MoveRelative 24` moves onto the chef's
+# spawn (cy 240) while it waits at cx 328. Frame 48's ResetToInitParams (spritebehaviours.asm:
+# 1871-1900) puts the chef back at its spawn but ValidateSpritePosition (gravity.asm:241-265) finds
+# the crate there: SF_HIDDEN, and the command stays, tried each tick. Once the crate has backed off
+# (cy 247, frame 82), frame 83's try is valid: SF_HIDDEN cleared, Pause 255 at once (254).
+id: S-BZ15
+name: ResetToInitParams on a taken spot
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [{MoveRelative: {Steps: 8}}, {Pause: {Ticks: 40}}, ResetToInitParams, {Pause: {Ticks: 255}}]
+  253: [{Pause: {Ticks: 12}}, {MoveRelative: {Steps: 24}}, {Pause: {Ticks: 40}}, Turn180Immediate, {MoveRelative: {Steps: 24}}, {Pause: {Ticks: 255}}]
+entities:
+  - {inject: {type: 22, x: 344, y: 264, z: 0, facing: NE, speed: 1, behaviour: 253, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 130
+input:
+  - {frames: 130, buttons: []}
+expect:
+  - {field: slot1.cx, from: 7, to: 47, equals: 328}
+  - {field: slot6.cy, from: 35, to: 75, equals: 240}
+  - {field: slot1.cmd, from: 47, to: 82, equals: 0x4D}
+  - {field: slot1.state_flags, from: 0, to: 47, equals: 0}
+  - {field: slot1.state_flags, from: 48, to: 82, equals: 1}
+  - {field: slot1.cx, from: 48, to: 129, equals: 344}
+  - {field: slot1.cy, from: 48, to: 129, equals: 232}
+  - {field: slot1.facing, from: 48, to: 129, equals: 0xC0}
+  - {field: slot6.cy, from: 82, values: [247, 248]}
+  - {field: slot1.state_flags, from: 83, to: 129, equals: 0}
+  - {field: slot1.cmd, from: 83, equals: 0}
+  - {field: slot1.param, from: 83, equals: 254}

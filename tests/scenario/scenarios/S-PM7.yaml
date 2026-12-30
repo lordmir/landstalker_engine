@@ -1,0 +1,21 @@
+# S-PM3 with room 591's SW opening (20-21, 59) made FLOOR_LOCKED_DOOR_SW ($0827): ProcessFloorType's
+# table sends $27 to HandleFloorDoorSW as it does $03 (floortypes.asm:12-59, :51-52), so the walk
+# out and the warp are S-PM3's: DOOR at frame 35.
+id: S-PM7
+name: A locked SW door's floor walks the player out as an open one
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 591
+behaviours: frozen
+player: {x: 328, y: 920, z: 128, facing: SW}
+frames: 70
+input:
+  - {frames: 70, buttons: [down, left]}
+cells:
+  - {x: 20, y: 59, word: 0x0827}
+  - {x: 21, y: 59, word: 0x0827}
+expect:
+  - {field: player.cy, from: 0, values: [922, 924, 926, 928, 930, 932, 934, 936, 938, 940, 942, 944, 946, 948, 950, 952, 954, 956, 958, 960, 962, 964, 966, 968, 970, 972, 974, 976, 978, 980, 982, 984, 984, 984, 984, 984]}
+  - {field: floor_event, from: 0, to: 34, equals: none}
+  - {field: floor_event, from: 35, equals: DOOR}
+  - {field: sounds, from: 35, equals: $55}
+  - {field: frames, equals: 36}

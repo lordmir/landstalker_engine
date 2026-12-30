@@ -1,0 +1,102 @@
+# EB fix-up (review F-A): ZakFlapWings runs on the pair's first (a5), not on the cutscene's self.
+# S-EB-2's edited helper (each second flap, sound $78), with Cutscene178's pair moved (edits:) from
+# self (Zak, slot 1, and Lara) to two injected entities, slots 3 and 4 (index 2): the flight moves
+# them, and the helper's flaps (AnimationIndex $14, AnimPhase, AnimationFrame1, the beat) are slot 3's,
+# while Zak, whose script started the cutscene, keeps his pose. The engine's alone.
+# Re-baselined with the real cutscene dialogue (they were the placeholder's box, a frame or two):
+# the dialogues ($09D before the flight, $09E after it) print in the script textbox and wait for the
+# button, so A is pressed every other frame from frame 13 while the cutscene holds the game (to
+# two frames before its end: each release's own run, its texts' lengths its own). The frames above
+# are the old run's: the flight is the old run frame for frame, 157 frames later (163 in the German
+# release, 117 in the French, 151 in the Japanese), the end and what follows it 298 frames later
+# (320, 276, 214).
+id: S-EB-8-flap-wings-pair
+name: Cutscene 178's wing flaps are the pair's first's
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 35
+model: false
+edits:
+  - {file: cutscenes/helpers.yaml, replace: "sound: 0x77", with: "sound: 0x78"}
+  - {file: cutscenes/helpers.yaml, replace: "{local: d0, and: 0x03}", with: "{local: d0, and: 0x01}"}
+  - {file: cutscenes/Cutscene178.yaml, replace: "pair: self", with: "pair: 2"}
+entities:
+  - {inject: {type: 22, x: 456, y: 536, z: 192, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 472, y: 536, z: 192, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 488, y: 520, z: 192, facing: NE}
+frames: 570
+input:
+  - {frames: 13, buttons: []}
+  - {release: US, frames: 517, buttons: [a], every: 2}
+  - {release: EUR, frames: 517, buttons: [a], every: 2}
+  - {release: DE, frames: 539, buttons: [a], every: 2}
+  - {release: FR, frames: 495, buttons: [a], every: 2}
+  - {release: JP, frames: 433, buttons: [a], every: 2}
+  - {release: BETA, frames: 517, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {cutscene: true, faint: true}
+expect:
+  - {field: frames, equals: 570}
+  - {release: US, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: EUR, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: BETA, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: DE, field: cutscene, from: 12, to: 395, equals: 178}
+  - {release: FR, field: cutscene, from: 12, to: 349, equals: 178}
+  - {release: JP, field: cutscene, from: 12, to: 383, equals: 178}
+  - {field: slot3.phase, from: 13, values: [0]}
+  - {release: US, field: slot3.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: EUR, field: slot3.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: BETA, field: slot3.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: DE, field: slot3.phase, from: 177, values: [1, 2, 3, 4, 5]}
+  - {release: FR, field: slot3.phase, from: 131, values: [1, 2, 3, 4, 5]}
+  - {release: JP, field: slot3.phase, from: 165, values: [1, 2, 3, 4, 5]}
+  - {field: slot3.frame, from: 13, values: [0]}
+  - {release: US, field: slot3.frame, from: 171, values: [0, 1, 1, 2, 2, 3]}
+  - {release: EUR, field: slot3.frame, from: 171, values: [0, 1, 1, 2, 2, 3]}
+  - {release: BETA, field: slot3.frame, from: 171, values: [0, 1, 1, 2, 2, 3]}
+  - {release: DE, field: slot3.frame, from: 177, values: [0, 1, 1, 2, 2, 3]}
+  - {release: FR, field: slot3.frame, from: 131, values: [0, 1, 1, 2, 2, 3]}
+  - {release: JP, field: slot3.frame, from: 165, values: [0, 1, 1, 2, 2, 3]}
+  - {release: US, field: slot3.animation, from: 171, to: 537, equals: 5}
+  - {release: EUR, field: slot3.animation, from: 171, to: 537, equals: 5}
+  - {release: BETA, field: slot3.animation, from: 171, to: 537, equals: 5}
+  - {release: DE, field: slot3.animation, from: 177, to: 559, equals: 5}
+  - {release: FR, field: slot3.animation, from: 131, to: 515, equals: 5}
+  - {release: JP, field: slot3.animation, from: 165, to: 453, equals: 5}
+  - {field: action_sound, from: 13, values: [-1]}
+  - {release: US, field: action_sound, from: 171, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: EUR, field: action_sound, from: 171, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: BETA, field: action_sound, from: 171, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: DE, field: action_sound, from: 177, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: FR, field: action_sound, from: 131, values: [-1, 120, -1, 120, -1, 120]}
+  - {release: JP, field: action_sound, from: 165, values: [-1, 120, -1, 120, -1, 120]}
+  - {field: slot3.z, from: 13, values: [192]}
+  - {release: US, field: slot3.z, from: 171, values: [193, 194]}
+  - {release: EUR, field: slot3.z, from: 171, values: [193, 194]}
+  - {release: BETA, field: slot3.z, from: 171, values: [193, 194]}
+  - {release: DE, field: slot3.z, from: 177, values: [193, 194]}
+  - {release: FR, field: slot3.z, from: 131, values: [193, 194]}
+  - {release: JP, field: slot3.z, from: 165, values: [193, 194]}
+  - {release: US, field: slot1.animation, from: 0, to: 537, equals: 3}
+  - {release: EUR, field: slot1.animation, from: 0, to: 537, equals: 3}
+  - {release: BETA, field: slot1.animation, from: 0, to: 537, equals: 3}
+  - {release: DE, field: slot1.animation, from: 0, to: 559, equals: 3}
+  - {release: FR, field: slot1.animation, from: 0, to: 515, equals: 3}
+  - {release: JP, field: slot1.animation, from: 0, to: 453, equals: 3}
+  - {release: US, field: slot1.frame, from: 0, to: 537, equals: 0}
+  - {release: EUR, field: slot1.frame, from: 0, to: 537, equals: 0}
+  - {release: BETA, field: slot1.frame, from: 0, to: 537, equals: 0}
+  - {release: DE, field: slot1.frame, from: 0, to: 559, equals: 0}
+  - {release: FR, field: slot1.frame, from: 0, to: 515, equals: 0}
+  - {release: JP, field: slot1.frame, from: 0, to: 453, equals: 0}
+  - {release: US, field: slot1.phase, from: 0, to: 537, equals: 0}
+  - {release: EUR, field: slot1.phase, from: 0, to: 537, equals: 0}
+  - {release: BETA, field: slot1.phase, from: 0, to: 537, equals: 0}
+  - {release: DE, field: slot1.phase, from: 0, to: 559, equals: 0}
+  - {release: FR, field: slot1.phase, from: 0, to: 515, equals: 0}
+  - {release: JP, field: slot1.phase, from: 0, to: 453, equals: 0}
+  - {release: US, field: slot1.z, from: 0, to: 537, equals: 192}
+  - {release: EUR, field: slot1.z, from: 0, to: 537, equals: 192}
+  - {release: BETA, field: slot1.z, from: 0, to: 537, equals: 192}
+  - {release: DE, field: slot1.z, from: 0, to: 559, equals: 192}
+  - {release: FR, field: slot1.z, from: 0, to: 515, equals: 192}
+  - {release: JP, field: slot1.z, from: 0, to: 453, equals: 192}

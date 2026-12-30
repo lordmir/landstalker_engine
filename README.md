@@ -1,42 +1,208 @@
 # Landstalker Engine (prototype)
 
-This project aims to be a re-implementation of the DDS520 Engine used by Landstalker, ported to modern systems.
+A C++ SDL re-implementation of the DDS520 engine used by Landstalker, ported to modern systems. It plays the game from a Landstalker ROM you supply, or from an editable assets archive extracted from one. The assets archive is fully moddable, using YAML/CSV text files or standard formats (e.g. PNG) wherever possible.
+
+It aims to behave as closely as possible to the original: engine code follows the [Landstalker Disassembly](https://github.com/lordmir/landstalker_disasm), and every release's own values are read from its code by [liblandstalker](https://github.com/lordmir/liblandstalker). All six releases are supported: US, UK, French, German, Japanese and the US beta.
 
 ## Live browser demo
-The web browser demo is [here](https://lordmir.github.io/landstalker_engine/). This reflects the current state of the repository.
+
+The demo for the `master` branch is [here](https://lordmir.github.io/landstalker_engine/). Every branch and pull request has its own, updated whenever it changes:
+
+- a branch: `https://lordmir.github.io/landstalker_engine/branch/<branch name>/`, e.g. [add_dialogue](https://lordmir.github.io/landstalker_engine/branch/add_dialogue/)
+- a pull request: `https://lordmir.github.io/landstalker_engine/pr/<number>/`, linked from a comment on the pull request
+
+Demos are removed when their branch is deleted or their pull request closed. The demo asks for your ROM, which stays in your browser.
 
 ## Rationale
 
-After developing the [Landstalker Editor](https://github.com/lordmir/landstalker_editor) and working on the [Landstalker Disassembly](https://github.com/lordmir/landstalker_disasm), it became apparent that the technical limitations of building ROMs for the Sega Genesis / Megadrive were too significant to allow other users to build their own versions of the game. Additionally, the data format of the extracted maps (in their original form) are too complex to be easily editable.
+The [Landstalker Editor](https://github.com/lordmir/landstalker_editor) and the [Landstalker Disassembly](https://github.com/lordmir/landstalker_disasm) showed that building Mega Drive ROMs is too limiting for people who want to make their own versions of the game, and that the original map formats are too complex to edit easily.
 
-## Project Aims
+## Project aims
 
-- Universal platform to develop and play Landstalker-inspired games for the PC.
-- Options to enable quality-of-life UI improvements: object shadows, customisable control schemes, etc.
-- To be as developer-friendly as possible, use text-based configuration files and standardised formats wherever possible.
--- Should support assets extracted from the ROM (e.g. palette-indexed bitmaps) as well as standard file formats (e.g. PNG).
--- Should support extensions and custom scripting, e.g. for new magic swords or items.
--- Should eventually support custom tooling / formats for map generation - so as to be a lot easier to create and modify maps versus the original highly-compressed format.
-- Aim for 95% accuracy; engine code will be based off of the ROM disassembly. Should be able to run the original game without significant differences.
--- It should be possible to be extract scripts and assets from the original retail ROMs (using liblandstalker from the [Editor](https://github.com/lordmir/landstalker_editor) project), to be fully playable in the engine.  
-- Shouldn't be constrained by the limitations of the orignal engine and platform. E.g. no palette restrictions on graphics, much higher entity limits, higher map counts and map sizes, etc.
--- Should have optional support for extended formats - e.g. heightmaps that support additional features such as ceilings / multiple levels, sloped floors, etc.
+- A platform to develop and play Landstalker-inspired games on PC.
+- Accurate enough to play the original game without significant differences.
+- Developer-friendly: text-based configuration and standard formats (YAML, CSV, PNG), with Lua scripting for new items, swords, cutscenes and the like.
+- Free of the original platform's limits: no palette restrictions, higher entity limits, bigger and more maps.
+- Optional quality-of-life features: object shadows, custom control schemes and the like.
+- Ability to specify more modern file formats - e.g. higher resolution PNG files for maps, sprites and tilesets; WAV, MP3 or other audio files for music and sound effects; etc.
+- Eventually, easier map formats and tooling, including extended heightmaps (ceilings, multiple levels, slopes).
 
-## Current status
+## Current state of progress
 
-- 2025/10/25 - Very basic proof-of-concept build using SDL3, demonstrating text output.
+### World
 
-## Build instructions
+| Feature                                   | Status             | Notes                                                                       |
+|-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
+| Room maps and animated tiles              | :heavy_check_mark: | Lava glow and alternate sea animation included                              |
+| Tile swaps                                | :heavy_check_mark: | Doors, walls and bridges, by script or by story flags on room load          |
+| Doors, stairs, map edges, pits, ladders   | :heavy_check_mark: |                                                                             |
+| Warp pads, tree warps, Nole/Kazalt warp   | :heavy_check_mark: |                                                                             |
+| Story versions of rooms                   | :heavy_check_mark: | e.g. Mercator Castle's banquet, the drained Thieves' Hideout                |
+| Room-specific code                        | :heavy_check_mark: | `rooms/room_actions.yaml`                                                   |
+| Locked doors and Keys                     | :heavy_check_mark: |                                                                             |
+| Elevator platforms                        | :heavy_check_mark: |                                                                             |
+| Any window size and aspect ratio          | :heavy_check_mark: | A bigger view shows more of the room; gameplay is unchanged                 |
 
-- Build requires [CMake](https://cmake.org/) to be installed.
-- You will also need a C++ compiler. On Linux, `gcc` is recommended. For Windows builds, you can either use the [Visual Studio Community compiler](https://visualstudio.microsoft.com/vs/community/), or [gcc](https://github.com/skeeto/w64devkit/releases).
-- Run the following commands to build, from within the project directory:
-```
-cmake -S . -B build
-cmake --build build --config Release
-```
-- The built executable should be located in the `build` directory. On Windows, you may need to look in the `build\Release` folder.
+### Player
+
+| Feature                                   | Status             | Notes                                                                       |
+|-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
+| Walking, jumping, falling, climbing       | :heavy_check_mark: |                                                                             |
+| Special floors                            | :heavy_check_mark: | Spikes, swamp, lava, ice, Nole's staircase, goddess statues                 |
+| Picking up, carrying and throwing         | :heavy_check_mark: |                                                                             |
+| Sword, charge and sword magic             | :heavy_check_mark: | Magic, Gaia, Thunder and Ice Swords                                         |
+| Taking damage, death and Friday's revive  | :heavy_check_mark: |                                                                             |
+| Ailments                                  | :heavy_check_mark: | Poison, confusion, paralysis and curse, with the ring's status protections  |
+| Transformations                           | :x:                | In progress                                                                 |
+
+### Entities
+
+| Feature                                   | Status             | Notes                                                                       |
+|-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
+| Spawning, story-flag hides and parking    | :heavy_check_mark: | No 15-entity cap                                                            |
+| Behaviour scripts                         | :heavy_check_mark: | Every command the game's scripts use                                        |
+| Script conditions                         | :heavy_check_mark: |                                                                             |
+| Enemy AI                                  | :heavy_check_mark: | Every enemy and boss, as Lua                                                |
+| Enemy damage, death and loot              | :heavy_check_mark: |                                                                             |
+| Friday                                    | :heavy_check_mark: |                                                                             |
+| Fahl's dojo                               | :heavy_check_mark: |                                                                             |
+
+### Items and menus
+
+| Feature                                   | Status             | Notes                                                                       |
+|-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
+| Inventory: Use and Equip                  | :heavy_check_mark: |                                                                             |
+| Using items                               | :heavy_check_mark: | Except the Lantern, the Einstein Whistle and the Short Cake                 |
+| Chests                                    | :heavy_check_mark: |                                                                             |
+| Shops, inns and churches                  | :heavy_check_mark: |                                                                             |
+| Debug menu                                | :heavy_check_mark: | F1                                                                          |
+| Saving and loading                        | :x:                | A game over starts a new game                                               |
+| Island map                                | :x:                |                                                                             |
+| Spell Book                                | :x:                |                                                                             |
+
+### Story
+
+| Feature                                   | Status             | Notes                                                                       |
+|-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
+| Talking and signs                         | :heavy_check_mark: | Yes/No questions, gifts, cutscenes started from a talk                      |
+| Cutscenes                                 | :heavy_check_mark: | 320 of 347; see below                                                       |
+| Cutscene dialogue                         | :heavy_check_mark: |                                                                             |
+| Transformation cutscenes (8)              | :x:                | In progress: Orc King room, the Duke, Pockets, Helga's hut                  |
+| Intro and title                           | :x:                | A new game starts outside King Nole's Cave, as the intro leaves it          |
+| Lithograph, shop events, respawn          | :x:                |                                                                             |
+| Ending                                    | :x:                |                                                                             |
+
+### Presentation and modding
+
+| Feature                                   | Status             | Notes                                                                       |
+|-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
+| Visual effects and fades                  | :heavy_check_mark: | Warp sweeps, tree warp waves, flashes, Nole warp                            |
+| Music and sound effects                   | :heavy_check_mark: | [Cube Audio Driver](https://github.com/lordmir/cube_audio_driver)           |
+| HUD and text                              | :heavy_check_mark: |                                                                             |
+| Touch controls (web)                      | :heavy_check_mark: | `?touch=1` / `?touch=0` to force them on or off                             |
+| Assets archive export                     | :heavy_check_mark: | From any release's ROM or the disassembly                                   |
+| Lua scripting                             | :heavy_check_mark: | API level 15: [docs/lua_api.md](docs/lua_api.md)                            |
+
+Known differences from the original: the Japanese and beta releases' stray blocks after a tile swap aren't reproduced, and frames spent waiting on text don't feed the random number generator.
+
+## Controls
+
+| Key                     | Action                                                                          |
+|-------------------------|---------------------------------------------------------------------------------|
+| Arrow keys              | Walk; two together walk diagonally                                              |
+| Z or C                  | Action button (pad A or C): pick up, open, read, talk, swing; choose in menus   |
+| X                       | Jump (pad B); back out of menus                                                 |
+| I or Return             | Inventory (pad Start)                                                           |
+| Space                   | Advance text                                                                    |
+| Ctrl+O                  | Choose another ROM or assets archive                                            |
+| Ctrl+E                  | Export the assets as an archive                                                 |
+| Escape                  | Quit (not in the browser)                                                       |
+
+Debug keys:
+
+| Key                     | Action                                                                          |
+|-------------------------|---------------------------------------------------------------------------------|
+| Page Up / Page Down     | Previous / next room                                                            |
+| F1                      | Debug menu                                                                      |
+| F2                      | Stop the controller playback (frees a stuck lock)                               |
+| F3 / Shift+F3           | Play the next / previous controller playback sequence                           |
+| 1 / 2                   | Show or hide the background / foreground layer                                  |
+| 3                       | Show or hide the entities the game hides                                        |
+| 4                       | Freeze or unfreeze behaviour scripts and enemy AI                               |
+| 5                       | Log each entity's place in its script                                           |
+| 6 / 7, 8                | Choose a flag the room reads, then toggle it and reload the room                |
+| 9                       | Give every item                                                                 |
+| 0                       | Fill or empty the sword's charge                                                |
+| G / Shift+G             | Give / take 100 gold                                                            |
+| H / Shift+H             | Heal fully / gain a Life Stock                                                  |
+| E / Shift+E             | Carry 9 EkeEke / none                                                           |
+| J                       | Hit Nigel                                                                       |
+| K                       | Toggle "no player damage" (on at start)                                         |
+| L                       | Make Nigel faint                                                                |
+| P                       | Give the next ailment                                                           |
+| D                       | Log the game state, controller playback and cutscene                            |
+| M                       | Toggle the view masks                                                           |
+| Shift+0 to Shift+A      | Preview the visual effects (the Nole warp includes flashing lights)             |
 
 ## Credits
 
-- Kan Naito and the team at Climax Entertainment for making this incredible game!
+- [ymfm](https://github.com/aaronsgiles/ymfm) by Aaron Giles and [emu76489](https://github.com/digital-sound-antiques/emu76489) by Mitsutaka Okazaki provide the emulated sound chips through Cube Audio Driver.
+- [Lua](https://www.lua.org/) 5.4 runs the scripts; its licence is installed as `bin/licenses/lua.txt`.
+- Kan Naito and the team at Climax Entertainment for making the original game.
+
+# Build
+
+Requires [CMake](https://cmake.org/) 3.28 or newer and a C++ compiler (`gcc` on Linux; [Visual Studio Community](https://visualstudio.microsoft.com/vs/community/) or [w64devkit](https://github.com/skeeto/w64devkit/releases) on Windows).
+
+liblandstalker and Cube Audio Driver are git submodules. Clone with `--recursive`, or run:
+
+```
+git submodule update --init --recursive
+```
+
+Then build from the project directory:
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+cmake --install build --prefix ./install --config Release
+```
+
+(Replace `Release` with `Debug` for a debug build.) The executable is put in `install/bin`.
+
+Options:
+
+- `-DLANDSTALKER_ROM=/path/to/rom.bin` bundles a ROM with the build (embedded for WebAssembly). By default, `landstalker_us.bin` from a disassembly checkout alongside this one is bundled if present; `-DLANDSTALKER_BUNDLE_ROM=OFF` bundles none.
+- `-DCUBE_AUDIO_SOURCE_DIR=/path/to/cube_audio_driver` builds against your own Cube checkout.
+- `-DDDS520_BUILD_TESTS=ON` builds the tests.
+
+On first run the engine asks for a ROM or assets archive and remembers it. Use **Ctrl+O** (or **Change ROM** on the web page) to change it.
+
+# Obtaining the US ROM from an existing Steam purchase
+
+[SEGA delisted Landstalker from Steam](https://support.sega.com/hc/articles/29776767664145) in December 2024. If you already own it on Steam, you can still download it from your library.
+
+1. Install **SEGA Mega Drive & Genesis Classics** from your Steam library. If you own the games individually, make sure Landstalker is installed under **Properties → DLC**.
+2. Right-click the collection in your library and select **Manage → Browse local files**.
+3. Open the `uncompressed ROMs` folder and copy [`LandStalker_USA.SGD`](https://steamdb.info/depot/71118/) into a new `roms/` folder at the root of this repository. Leave the original in Steam's installation folder.
+4. Rename the copy to `landstalker_us.bin`. If your file manager hides extensions, enable them first so you can replace `.SGD`.
+
+# Extracting assets
+
+`extract_assets` (built alongside the engine, not for the web) converts a ROM or a disassembly entry point into an assets archive: a ZIP of editable YAML, CSV, text and indexed PNG files. The format is described in [docs/assets_format.md](docs/assets_format.md).
+
+```
+extract_assets landstalker_us.bin assets.zip
+extract_assets ../landstalker_disasm/landstalker_us.asm assets.zip
+```
+
+- Load an archive like a ROM. Edits to its files show in the engine.
+- **Ctrl+E** (or **Export assets** on the web page) exports the archive of the ROM being played.
+- Expanded ROMs can't be read: use their `.asm` file instead.
+- ROM hacks that change the game's code for spawning, collision, combat, enemy AI, Friday or the controller playback can't be converted; the tool names what differs.
+- The format changes as the engine grows: extract again after updating. Add `--force` to overwrite an archive.
+- An archive holds the game's own data: like the ROM, don't commit or publish it.
+
+# Disclaimer
+
+AI tooling was used to assist in the development of this project. AI tool use has enabled this project to be developed and debugged much quicker, allowing for more frequent updates and new features - especially as I am only able to commit a small amount of time to this project amongst my other commitments.

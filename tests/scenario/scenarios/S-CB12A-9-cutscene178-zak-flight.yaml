@@ -1,0 +1,193 @@
+# CB12A: cutscene 178 (CSA_00B2), runnable now (motion_program): Zak carries Lara off the Mercator
+# castle's west tower (Room035). Zak's script (Behaviour429, slot 1) swaps the tiles, plays back the
+# input, pauses 12 and starts it on frame 12: dialogue $09D (the placeholder box: frames 12-13), the
+# pair's hitboxes moved by $A00, then the program, a frame a step from frame 14: each [routine, count]
+# of ZakLaraCutsceneFlyCmds run count + 1 times, with ZakFlapWings (AnimationIndex $14: pose 5;
+# AnimPhase up one, each fourth AnimationFrame + 4 within $0C, RF_LAYOUT_DIRTY and SND_Slash1, $77),
+# LoadSprites and the VBlank: Zak alone up 1 a frame for 32 (Z 192 to 224), Zak alone NW for 16 (X
+# 520 to 504), both up for 8, both SW for 48 (Y 504 to 552), both S for 48, then up and SE faster
+# (FlyUpSE, its Spd2 and Spd3: more flaps a frame) to Zak's Z 438 and X 898 on frame 231, 218
+# frames in all; dialogue $09E on 232; it ends on 233, the script's SetFlag 261 and DespawnEntity
+# parking him, and Lara's (Behaviour436) her. The same in every release. The engine's alone (cutscenes).
+# Re-baselined with the real cutscene dialogue (they were the placeholder's box, a frame or two):
+# the dialogues ($09D before the flight, $09E after it) print in the script textbox and wait for the
+# button, so A is pressed every other frame from frame 13 while the cutscene holds the game (to
+# two frames before its end: each release's own run, its texts' lengths its own). The frames above
+# are the old run's: the flight is the old run frame for frame, 157 frames later (163 in the German
+# release, 117 in the French, 151 in the Japanese), the end and what follows it 298 frames later
+# (320, 276, 214).
+id: S-CB12A-9-cutscene178-zak-flight
+name: Cutscene 178 runs Zak's flight with Lara, a frame a step of its motion program
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 35
+model: false
+player: {x: 488, y: 520, z: 192, facing: NE}
+frames: 570
+input:
+  - {frames: 13, buttons: []}
+  - {release: US, frames: 517, buttons: [a], every: 2}
+  - {release: EUR, frames: 517, buttons: [a], every: 2}
+  - {release: DE, frames: 539, buttons: [a], every: 2}
+  - {release: FR, frames: 495, buttons: [a], every: 2}
+  - {release: JP, frames: 433, buttons: [a], every: 2}
+  - {release: BETA, frames: 517, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {cutscene: true, faint: true}
+expect:
+  - {field: frames, equals: 570}
+  - {field: cutscene.started, from: 11, values: [-1, 178, -1]}
+  - {release: US, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: EUR, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: BETA, field: cutscene, from: 12, to: 389, equals: 178}
+  - {release: DE, field: cutscene, from: 12, to: 395, equals: 178}
+  - {release: FR, field: cutscene, from: 12, to: 349, equals: 178}
+  - {release: JP, field: cutscene, from: 12, to: 383, equals: 178}
+  - {field: slot1.z, from: 12, values: [192, 192]}
+  - {release: US, field: slot1.z, from: 171, values: [193, 194, 195, 196]}
+  - {release: EUR, field: slot1.z, from: 171, values: [193, 194, 195, 196]}
+  - {release: BETA, field: slot1.z, from: 171, values: [193, 194, 195, 196]}
+  - {release: DE, field: slot1.z, from: 177, values: [193, 194, 195, 196]}
+  - {release: FR, field: slot1.z, from: 131, values: [193, 194, 195, 196]}
+  - {release: JP, field: slot1.z, from: 165, values: [193, 194, 195, 196]}
+  - {field: slot1.z_end, from: 13, values: [231]}
+  - {release: US, field: slot1.z_end, from: 171, values: [232, 233]}
+  - {release: EUR, field: slot1.z_end, from: 171, values: [232, 233]}
+  - {release: BETA, field: slot1.z_end, from: 171, values: [232, 233]}
+  - {release: DE, field: slot1.z_end, from: 177, values: [232, 233]}
+  - {release: FR, field: slot1.z_end, from: 131, values: [232, 233]}
+  - {release: JP, field: slot1.z_end, from: 165, values: [232, 233]}
+  - {release: US, field: slot1.z, from: 202, values: [224, 224]}
+  - {release: EUR, field: slot1.z, from: 202, values: [224, 224]}
+  - {release: BETA, field: slot1.z, from: 202, values: [224, 224]}
+  - {release: DE, field: slot1.z, from: 208, values: [224, 224]}
+  - {release: FR, field: slot1.z, from: 162, values: [224, 224]}
+  - {release: JP, field: slot1.z, from: 196, values: [224, 224]}
+  - {field: slot1.animation, from: 13, values: [3]}
+  - {release: US, field: slot1.animation, from: 171, values: [5]}
+  - {release: EUR, field: slot1.animation, from: 171, values: [5]}
+  - {release: BETA, field: slot1.animation, from: 171, values: [5]}
+  - {release: DE, field: slot1.animation, from: 177, values: [5]}
+  - {release: FR, field: slot1.animation, from: 131, values: [5]}
+  - {release: JP, field: slot1.animation, from: 165, values: [5]}
+  - {release: US, field: slot1.animation, from: 171, to: 388, equals: 5}
+  - {release: EUR, field: slot1.animation, from: 171, to: 388, equals: 5}
+  - {release: BETA, field: slot1.animation, from: 171, to: 388, equals: 5}
+  - {release: DE, field: slot1.animation, from: 177, to: 394, equals: 5}
+  - {release: FR, field: slot1.animation, from: 131, to: 348, equals: 5}
+  - {release: JP, field: slot1.animation, from: 165, to: 382, equals: 5}
+  - {field: slot1.phase, from: 13, values: [0]}
+  - {release: US, field: slot1.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: EUR, field: slot1.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: BETA, field: slot1.phase, from: 171, values: [1, 2, 3, 4, 5]}
+  - {release: DE, field: slot1.phase, from: 177, values: [1, 2, 3, 4, 5]}
+  - {release: FR, field: slot1.phase, from: 131, values: [1, 2, 3, 4, 5]}
+  - {release: JP, field: slot1.phase, from: 165, values: [1, 2, 3, 4, 5]}
+  - {release: US, field: slot1.frame, from: 173, values: [0, 1, 1, 1, 1, 2]}
+  - {release: EUR, field: slot1.frame, from: 173, values: [0, 1, 1, 1, 1, 2]}
+  - {release: BETA, field: slot1.frame, from: 173, values: [0, 1, 1, 1, 1, 2]}
+  - {release: DE, field: slot1.frame, from: 179, values: [0, 1, 1, 1, 1, 2]}
+  - {release: FR, field: slot1.frame, from: 133, values: [0, 1, 1, 1, 1, 2]}
+  - {release: JP, field: slot1.frame, from: 167, values: [0, 1, 1, 1, 1, 2]}
+  - {field: action_sound, from: 13, values: [-1]}
+  - {release: US, field: action_sound, from: 171, values: [-1, -1, -1, 119, -1, -1, -1, 119]}
+  - {release: EUR, field: action_sound, from: 171, values: [-1, -1, -1, 119, -1, -1, -1, 119]}
+  - {release: BETA, field: action_sound, from: 171, values: [-1, -1, -1, 119, -1, -1, -1, 119]}
+  - {release: DE, field: action_sound, from: 177, values: [-1, -1, -1, 119, -1, -1, -1, 119]}
+  - {release: FR, field: action_sound, from: 131, values: [-1, -1, -1, 119, -1, -1, -1, 119]}
+  - {release: JP, field: action_sound, from: 165, values: [-1, -1, -1, 119, -1, -1, -1, 119]}
+  - {release: US, field: slot1.cx, from: 202, values: [520, 519, 518]}
+  - {release: EUR, field: slot1.cx, from: 202, values: [520, 519, 518]}
+  - {release: BETA, field: slot1.cx, from: 202, values: [520, 519, 518]}
+  - {release: DE, field: slot1.cx, from: 208, values: [520, 519, 518]}
+  - {release: FR, field: slot1.cx, from: 162, values: [520, 519, 518]}
+  - {release: JP, field: slot1.cx, from: 196, values: [520, 519, 518]}
+  - {release: US, field: slot1.cx, from: 218, values: [504, 504]}
+  - {release: EUR, field: slot1.cx, from: 218, values: [504, 504]}
+  - {release: BETA, field: slot1.cx, from: 218, values: [504, 504]}
+  - {release: DE, field: slot1.cx, from: 224, values: [504, 504]}
+  - {release: FR, field: slot1.cx, from: 178, values: [504, 504]}
+  - {release: JP, field: slot1.cx, from: 212, values: [504, 504]}
+  - {release: US, field: slot2.cx, from: 218, equals: 504}
+  - {release: EUR, field: slot2.cx, from: 218, equals: 504}
+  - {release: BETA, field: slot2.cx, from: 218, equals: 504}
+  - {release: DE, field: slot2.cx, from: 224, equals: 504}
+  - {release: FR, field: slot2.cx, from: 178, equals: 504}
+  - {release: JP, field: slot2.cx, from: 212, equals: 504}
+  - {release: US, field: slot2.z, from: 218, values: [192, 193]}
+  - {release: EUR, field: slot2.z, from: 218, values: [192, 193]}
+  - {release: BETA, field: slot2.z, from: 218, values: [192, 193]}
+  - {release: DE, field: slot2.z, from: 224, values: [192, 193]}
+  - {release: FR, field: slot2.z, from: 178, values: [192, 193]}
+  - {release: JP, field: slot2.z, from: 212, values: [192, 193]}
+  - {release: US, field: slot2.cy, from: 226, values: [504, 505, 506]}
+  - {release: EUR, field: slot2.cy, from: 226, values: [504, 505, 506]}
+  - {release: BETA, field: slot2.cy, from: 226, values: [504, 505, 506]}
+  - {release: DE, field: slot2.cy, from: 232, values: [504, 505, 506]}
+  - {release: FR, field: slot2.cy, from: 186, values: [504, 505, 506]}
+  - {release: JP, field: slot2.cy, from: 220, values: [504, 505, 506]}
+  - {release: US, field: slot2.cy, from: 274, values: [552, 553]}
+  - {release: EUR, field: slot2.cy, from: 274, values: [552, 553]}
+  - {release: BETA, field: slot2.cy, from: 274, values: [552, 553]}
+  - {release: DE, field: slot2.cy, from: 280, values: [552, 553]}
+  - {release: FR, field: slot2.cy, from: 234, values: [552, 553]}
+  - {release: JP, field: slot2.cy, from: 268, values: [552, 553]}
+  - {release: US, field: slot2.cx, from: 274, values: [504, 505]}
+  - {release: EUR, field: slot2.cx, from: 274, values: [504, 505]}
+  - {release: BETA, field: slot2.cx, from: 274, values: [504, 505]}
+  - {release: DE, field: slot2.cx, from: 280, values: [504, 505]}
+  - {release: FR, field: slot2.cx, from: 234, values: [504, 505]}
+  - {release: JP, field: slot2.cx, from: 268, values: [504, 505]}
+  - {release: US, field: slot1.cx, from: 387, values: [891, 898, 898]}
+  - {release: EUR, field: slot1.cx, from: 387, values: [891, 898, 898]}
+  - {release: BETA, field: slot1.cx, from: 387, values: [891, 898, 898]}
+  - {release: DE, field: slot1.cx, from: 393, values: [891, 898, 898]}
+  - {release: FR, field: slot1.cx, from: 347, values: [891, 898, 898]}
+  - {release: JP, field: slot1.cx, from: 381, values: [891, 898, 898]}
+  - {release: US, field: slot1.z, from: 387, values: [434, 438, 438]}
+  - {release: EUR, field: slot1.z, from: 387, values: [434, 438, 438]}
+  - {release: BETA, field: slot1.z, from: 387, values: [434, 438, 438]}
+  - {release: DE, field: slot1.z, from: 393, values: [434, 438, 438]}
+  - {release: FR, field: slot1.z, from: 347, values: [434, 438, 438]}
+  - {release: JP, field: slot1.z, from: 381, values: [434, 438, 438]}
+  - {release: US, field: slot2.z, from: 388, equals: 406}
+  - {release: EUR, field: slot2.z, from: 388, equals: 406}
+  - {release: BETA, field: slot2.z, from: 388, equals: 406}
+  - {release: DE, field: slot2.z, from: 394, equals: 406}
+  - {release: FR, field: slot2.z, from: 348, equals: 406}
+  - {release: JP, field: slot2.z, from: 382, equals: 406}
+  - {release: US, field: slot1.phase, from: 387, values: [34, 42]}
+  - {release: EUR, field: slot1.phase, from: 387, values: [34, 42]}
+  - {release: BETA, field: slot1.phase, from: 387, values: [34, 42]}
+  - {release: DE, field: slot1.phase, from: 393, values: [34, 42]}
+  - {release: FR, field: slot1.phase, from: 347, values: [34, 42]}
+  - {release: JP, field: slot1.phase, from: 381, values: [34, 42]}
+  - {release: US, field: cutscene.ended, from: 389, values: [-1]}
+  - {release: EUR, field: cutscene.ended, from: 389, values: [-1]}
+  - {release: BETA, field: cutscene.ended, from: 389, values: [-1]}
+  - {release: US, field: cutscene.ended, from: 531, values: [178, -1]}
+  - {release: EUR, field: cutscene.ended, from: 531, values: [178, -1]}
+  - {release: BETA, field: cutscene.ended, from: 531, values: [178, -1]}
+  - {release: DE, field: cutscene.ended, from: 395, values: [-1]}
+  - {release: DE, field: cutscene.ended, from: 553, values: [178, -1]}
+  - {release: FR, field: cutscene.ended, from: 349, values: [-1]}
+  - {release: FR, field: cutscene.ended, from: 509, values: [178, -1]}
+  - {release: JP, field: cutscene.ended, from: 383, values: [-1]}
+  - {release: JP, field: cutscene.ended, from: 447, values: [178, -1]}
+  - {release: US, field: flags, from: 531, equals: "+261"}
+  - {release: EUR, field: flags, from: 531, equals: "+261"}
+  - {release: BETA, field: flags, from: 531, equals: "+261"}
+  - {release: DE, field: flags, from: 553, equals: "+261"}
+  - {release: FR, field: flags, from: 509, equals: "+261"}
+  - {release: JP, field: flags, from: 447, equals: "+261"}
+  - {release: US, field: slot1.x, from: 531, to: 537, equals: 127}
+  - {release: EUR, field: slot1.x, from: 531, to: 537, equals: 127}
+  - {release: BETA, field: slot1.x, from: 531, to: 537, equals: 127}
+  - {release: DE, field: slot1.x, from: 553, to: 559, equals: 127}
+  - {release: FR, field: slot1.x, from: 509, to: 515, equals: 127}
+  - {release: JP, field: slot1.x, from: 447, to: 453, equals: 127}
+  - {release: US, field: slot2.x, from: 532, to: 537, equals: 127}
+  - {release: EUR, field: slot2.x, from: 532, to: 537, equals: 127}
+  - {release: BETA, field: slot2.x, from: 532, to: 537, equals: 127}
+  - {release: DE, field: slot2.x, from: 554, to: 559, equals: 127}
+  - {release: FR, field: slot2.x, from: 510, to: 515, equals: 127}
+  - {release: JP, field: slot2.x, from: 448, to: 453, equals: 127}

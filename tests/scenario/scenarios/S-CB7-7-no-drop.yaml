@@ -1,0 +1,31 @@
+# CB7: a NO_DROP enemy takes no drop roll [design K10]: Knight 1 (type 29, health 7, defence 16,
+# gold 5, item_drop_probability 6: item_drop_chances[6] = 0) killed by one swing (maximum health
+# $6000) on frame 5, as S-CB7-1's Lizard: _HandleEnemyDeath's tst.w d6; beq _dropMoney skips
+# Random(d6), so the frame draws only the damage's Random($60): g_RNG after it is 18989, as after
+# a hit that doesn't kill (S-CB7-6's on the same frame), where S-CB7-1's Lizard (ONE_IN_128) draws
+# again (50244). The bag drops. The knight faces NE, away from the player: its AI (Knight1, CB8B)
+# waits in AIState 0, the player behind it past its detection box's $10, so it draws nothing from
+# g_RNG (facing them, it would chase and roll its moves). Both sides (M0: the model runs the ROM's
+# :31, :33 and :34, ModelCombat.h).
+id: S-CB7-7-no-drop
+name: A NO_DROP Knight's death draws no drop roll
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 29, x: 392, y: 368, z: 32, facing: NE, speed: 0, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+max_health: 0x6000
+frames: 8
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 6, buttons: []}
+watch: {sword: true}
+expect:
+  - {field: frames, equals: 8}
+  - {field: slot8.health, from: 0, to: 4, equals: 1792}
+  - {field: slot8.ai_state, from: 0, to: 4, equals: 0}
+  - {field: slot8.health, from: 5, values: [0, 1, 2]}
+  - {field: slot8.interact, from: 5, to: 7, equals: 0x21}
+  - {field: sounds, from: 5, equals: "$66"}
+  - {field: rng, from: 3, values: [14460, 18043, 18989, 22572]}

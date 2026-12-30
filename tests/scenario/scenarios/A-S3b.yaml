@@ -1,0 +1,13 @@
+# design_v3 §9.5 A-S3 from (488,460): stops at cy 440.
+id: A-S3b
+name: An NPC blocks (from cy 460)
+releases: [US, JP, BETA]
+room: 597
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 488, y: 460, z: 0, facing: NE}
+frames: 14
+input:
+  - {frames: 14, buttons: [up, right]}
+expect:
+  - {field: player.cy, from: 10, to: 13, equals: 440}
+  - {field: pending_hit, from: 0, to: 13, equals: none}

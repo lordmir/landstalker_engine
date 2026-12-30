@@ -1,0 +1,28 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #21 (customroomactions1.asm:293-320): the wholesaler's stock parked by its X
+# byte alone (move.b #$7F: Y kept, no SF_HIDDEN): with WHOLESALER_STOCK_ALL (0x154) both stocks;
+# else with WHOLESALER_STOCK_BACK (0x153) clear the front stock (slots 1-4), set the back stock
+# (slots 9-12).
+id: R-0661-all
+name: "Room 661 with the whole stock: both stocks parked"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 661
+flags: [0x154]
+player: {x: 584, y: 648, z: 0, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot1.x, from: 0, equals: 127}
+  - {field: slot1.y, from: 0, equals: 36}
+  - {field: slot1.state_flags, mask: 1, from: 0, equals: 0}
+  - {field: slot4.x, from: 0, equals: 127}
+  - {field: slot4.y, from: 0, equals: 41}
+  - {field: slot4.state_flags, mask: 1, from: 0, equals: 0}
+  - {field: slot9.x, from: 0, equals: 127}
+  - {field: slot9.y, from: 0, equals: 36}
+  - {field: slot9.state_flags, mask: 1, from: 0, equals: 0}
+  - {field: slot12.x, from: 0, equals: 127}
+  - {field: slot12.y, from: 0, equals: 41}
+  - {field: slot12.state_flags, mask: 1, from: 0, equals: 0}

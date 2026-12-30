@@ -1,0 +1,27 @@
+# Button actions step 4: swinging in the air. Room001, facing NW, B and left on frame 1 jump and
+# walk NW; A pressed on frame 10 (in the air) starts the swing, whose own mask (SwordSwing's andi.b
+# #CTRLBF_AC, the air or not) stops that frame's walk; from frame 11 _swingTail leaves the pad as
+# it is in the air ($30 set), so the walk goes on (left and A: $44) until the landing on 24; from
+# 25, on the ground, the pad is the swing's ($40) again, and the walk stops until the swing ends
+# (29); then it walks on. Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-BA4-4-swing-air
+name: Swinging in the air, the walk goes on
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+player: {x: 392, y: 392, z: 32, facing: NW}
+frames: 32
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [left, b]}
+  - {frames: 8, buttons: [left]}
+  - {frames: 22, buttons: [left, a]}
+watch: {sword: true}
+expect:
+  - {field: swing_frame, from: 9, values: [0, 1, 2]}
+  - {field: controls, from: 9, values: [4, 0x40, 0x44]}
+  - {field: controls, from: 11, to: 24, equals: 0x44}
+  - {field: controls, from: 25, to: 29, equals: 0x40}
+  - {field: controls, from: 30, to: 31, equals: 0x44}
+  - {field: player.cx, from: 9, values: [374, 374, 372, 370]}
+  - {field: player.cx, from: 24, values: [346, 346, 346, 346, 346, 346, 344, 342]}
+  - {field: swing_frame, from: 28, values: [19, 0]}

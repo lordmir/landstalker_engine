@@ -1,0 +1,48 @@
+# Lua conditions in room order, and a met one chaining on in the same tick (WaitForCondition,
+# spritebehaviours.asm:1735-1739: bra.w ProcessNextCmdImmediately_2), in Room001 with its seven
+# entities and two crates injected after them. Flag F is $1FE: no flag name has it
+# (state/flag_names.yaml ends at $1FB), and Room001 reads only flags 1 (its visit flag) and 52 (its
+# locked door's tile swap). Slot 8 (A: WaitForCondition 201, PlaySound $53, Pause 0): 201 sets F
+# and is met. Slot 9 (B: WaitForCondition 202, PlaySound $54, Pause 0): 202 is met once F is set,
+# which A did earlier in the same tick: both sounds on frame 0, in room order. Here (S-LUA1c) 201
+# also draws random(16) on its met path (g_RNG, GenerateRandomNumber, systemutil.asm:171-179): the
+# rng agrees with the model's from frame 0.
+id: S-LUA1c
+name: A Lua condition draws the game's random numbers
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+lua:
+  lua.yaml: |
+    api: 1
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: []
+    variables: {}
+lua_conditions:
+  201:
+    name: SetF
+    lua: |
+      if flag(0x1FE) then return true end
+      set_flag(0x1FE)
+      random(16)
+      return true
+  202:
+    name: WaitF
+    lua: |
+      return flag(0x1FE)
+scripts:
+  48: [{WaitForCondition: {Condition: 201}}, {PlaySound: {Sound: 83}}, {Pause: {Ticks: 0}}]
+  49: [{WaitForCondition: {Condition: 202}}, {PlaySound: {Sound: 84}}, {Pause: {Ticks: 0}}]
+entities:
+  - {inject: {type: 22, x: 424, y: 488, z: 32, facing: NE, speed: 1, behaviour: 48, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 456, y: 456, z: 96, facing: NE, speed: 1, behaviour: 49, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+watch:
+  flags: [0x1FE]
+expect:
+  - {field: sounds, from: 0, values: ["$53 $54", ""]}
+  - {field: flag.0x1FE, from: 0, to: 3, equals: 1}
+  - {field: slot8.cmd, from: 0, to: 3, equals: 0}
+  - {field: slot9.cmd, from: 0, to: 3, equals: 0}

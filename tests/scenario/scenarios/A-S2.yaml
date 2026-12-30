@@ -1,0 +1,25 @@
+# design_v3 §9.5 A-S2, without behaviours. The crate (slot 5) drops onto the player's head and stays;
+# the jump has no clearance; walking SE out from under it starts its fall on the frame the player
+# reaches cx 568.
+id: A-S2
+name: A crate on the head
+releases: [US, JP, BETA]
+room: 22
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 552, y: 616, z: 16, facing: SW}
+frames: 16
+input:
+  - {frames: 3, buttons: []}
+  - {frames: 1, buttons: [b]}
+  - {frames: 12, buttons: [down, right]}
+expect:
+  - {field: slot5.z, from: 0, to: 10, equals: 47}
+  - {field: slot5.underneath, from: 0, equals: -1}
+  - {field: slot5.underneath, from: 1, to: 10, equals: 0}
+  - {field: sounds, from: 3, equals: jump}
+  - {field: player.z, from: 0, to: 15, equals: 16}
+  - {field: player.action, mask: 0x20, from: 3, equals: 0}
+  - {field: player.collided, from: 0, to: 15, equals: "false"}
+  - {field: player.cx, from: 11, equals: 568}
+  - {field: slot5.underneath, from: 11, equals: -1}
+  - {field: slot5.z, from: 11, values: [46, 45, 44, 42, 40]}

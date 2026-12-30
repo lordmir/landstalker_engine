@@ -1,0 +1,43 @@
+# CB9: Room286's Mushroom 2 (slot 9, type 55, SPR_MUSHROOM2) poisons the player with a spore. It
+# spawns disguised (_initAmbush: AIState $10, CombatFlags CF_ALT_ANIM_BANK); the player stands
+# two cells south of it. On frame 54 _tryReveal's roll pops it up (AIState $20 from AnimPhase $1F,
+# the rise's poses: Action1 $FF and PrevAction $C0, $80, $40), on frame 71 it is upright (the bank
+# cleared, the chase script 6, $10), and frame 73 its roll shrinks it again (the disguise back on,
+# its top down to its Z); frame 121 it is up again. On frame 125 _trySpore's roll (random(1000) at
+# most 62, the player in its box: $20 ahead, -$18 behind, $10 aside) starts the burst (AIState
+# $22, AnimPhase from 0, ACT_ATTACK3 and 4 in turn); at AnimPhase $20 (frame 157) the roll
+# (random(100) below spore.poison_below, 40) is poison: AddStatusEffect sets STATUS_POISON ($7A,
+# the poison's 8 hits to come and its icon), and it chases again. Both sides: the model runs the
+# release's own EnemyAI_Mushroom2 (its j_j_AddStatusEffect the model's, damage_model.h) and
+# UpdateSpriteFrame reads the mushroom's CombatFlags each frame (the engine's alt bank, Sync).
+id: S-CB9-4-spore-poison
+name: A Mushroom 2's spore poisons the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 286
+player: {x: 520, y: 536, z: 112, facing: SE}
+health: 0x2000
+max_health: 0x2000
+frames: 165
+input:
+  - {frames: 165, buttons: []}
+watch: {status: true}
+expect:
+  - {field: frames, equals: 165}
+  - {field: slot9.ai_state, from: 0, to: 53, equals: 0x10}
+  - {field: slot9.combat, from: 0, to: 70, equals: 0x40}
+  - {field: slot9.ai_state, from: 54, values: [0x20]}
+  - {field: slot9.phase, from: 54, values: [31, 32]}
+  - {field: slot9.ai_state, from: 71, values: [0x10, 0x10, 0x20]}
+  - {field: slot9.combat, from: 71, values: [0, 0, 0x40]}
+  - {field: slot9.script, from: 71, values: [6, 6, 0]}
+  - {field: slot9.ai_state, from: 121, values: [0x10, 0x10, 0x10, 0x10, 0x22]}
+  - {field: slot9.action, from: 125, values: [0, 0x300]}
+  - {field: slot9.action, from: 154, values: [0x400, 0x400, 0x400, 0x300]}
+  - {field: slot9.ai_state, from: 125, to: 156, equals: 0x22}
+  - {field: slot9.ai_state, from: 157, values: [0x10]}
+  - {field: status, from: 0, to: 156, equals: 0}
+  - {field: status, from: 157, to: 164, equals: 1}
+  - {field: sounds, from: 157, values: ["$7A"]}
+  - {field: status.poison_hits_left, from: 156, values: [0, 8]}
+  - {field: status.icon, from: 157, values: [1]}
+  - {field: health, from: 0, to: 164, equals: 0x2000}

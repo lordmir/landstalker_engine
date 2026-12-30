@@ -1,0 +1,33 @@
+# S-PM6 (room 591's SW opening, its FLOOR_DOOR row made plain floor), B held from frame 17, the
+# first frame HandleFloorDoorSW starts sequence 3 (floortypes.asm:96-110), to the end.
+# ProcessControlScript plays the walk's down-left, never B (gameloop.asm:69-85): no jump while the
+# walk plays, frames 17-35, though the pad's B is held and the player stands on the ground
+# (HandleJump reads g_Controller1State, playerjump.asm:18-20). Frame 36 reads the $80 that ends the
+# sequence and takes the joypad (:79, :91-96): right and B, the jump with the turn through the
+# door's flip (S-PM6). A guard: the jump latch was never set, so B jumps the first live frame.
+id: S-PB11
+name: A door's walk ignores a held B; the first live frame jumps
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 591
+behaviours: frozen
+player: {x: 328, y: 920, z: 128, facing: SW}
+frames: 50
+input:
+  - {frames: 17, buttons: [down, left]}
+  - {frames: 33, buttons: [right, b]}
+cells:
+  - {x: 20, y: 61, word: 0x0800}
+  - {x: 21, y: 61, word: 0x0800}
+expect:
+  - {field: controls, from: 0, to: 35, equals: 0x06}
+  - {field: controls, from: 36, to: 49, equals: 0x18}
+  - {field: playback.word, from: 16, values: [0x0000, 0x0611, 0x0611, 0x0611, 0x0610]}
+  - {field: playback.word, from: 35, values: [0x0601, 0x0000]}
+  - {field: player.z, from: 0, to: 35, equals: 128}
+  - {field: player.z, from: 36, values: [132, 136, 139, 142]}
+  - {field: sounds, from: 0, to: 35, equals: ""}
+  - {field: sounds, from: 36, equals: jump}
+  - {field: player.facing, from: 0, to: 35, equals: 128}
+  - {field: player.facing, from: 36, equals: 64}
+  - {field: floor_event, from: 0, to: 49, equals: none}
+  - {field: frames, equals: 50}

@@ -1,0 +1,23 @@
+# Button actions step 4: the wall clink (_swordWallCheck, playeractions.asm:420-462). Room001, the
+# player on (27,24) at level 2 facing SE, the level-4 wall at x 28 a step ahead: from the swing's
+# frame 5 (frame 5 here) the box grown $10 forward and to the side (SE: XEnd and YEnd) finds a floor
+# above z (64 > 32): SND_SwordHit ($52), and the swing ends there (the attack bits cleared, frame
+# 0). A held: the latch, nothing more. Engine alone.
+id: S-BA4-2-swing-wall
+name: The swing clinks on a wall in front
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+player: {x: 440, y: 392, z: 32, facing: SE}
+frames: 8
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 7, buttons: [a]}
+watch: {action: true}
+expect:
+  - {field: sounds, from: 0, values: ["", "$51", "", "", "", "$52", "", ""]}
+  - {field: swing_frame, from: 0, values: [0, 1, 2, 3, 4, 0, 0, 0]}
+  - {field: player.action, mask: 0x0700, from: 0, values: [0, 0x100, 0x100, 0x100, 0x100, 0, 0, 0]}
+  - {field: player.animation, from: 1, values: [15, 15, 15, 15, 1]}
+  - {field: player.hflip, from: 0, to: 7, equals: 1}
+  - {field: controls, from: 1, to: 7, equals: 0x40}

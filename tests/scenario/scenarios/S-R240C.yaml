@@ -1,0 +1,37 @@
+# Room240's slot 4 (b550, z 16) out of the room's timing, as when the player holds a ball back: its
+# script starts with a 104-frame Pause (else b550 as it is: MoveRelative 28, TurnCWImmediate,
+# MoveRelative 40, TurnCWImmediate, back to the first MoveRelative). As frame 105 starts, its box (as
+# frame 104 left it) is over slot 2's (b549, z 0, its HitBoxZEnd 15, one under slot 4's Z): slot 2 is
+# what it stands on (FindSpritesUnderneath, playermovement.asm:1141-1176: it has a behaviour, so it looks;
+# FindSpriteUnderneath, gravity.asm:272-342). From frame 105 to 110 each frame walks it a step NE and
+# its carrier carries it a step NW (MoveSpritesWithPlatforms, spritebehaviours.asm:2338-2405: at
+# slot 2's speed, 4, its walk bits NW, the rider's own walk bits left alone while riding), 24 west of
+# its loop. Off slot 2 (ValidateSpritesUnderneath, playermovement.asm:1181-1216), it walks NE into the
+# golem statue (slot 5, z 0 to 35: it overlaps z 16 to 31) and is held there on frame 113 at (320,
+# 320), for good: MoveRelative counts only the steps that aren't blocked (spritebehaviours.asm:75-84),
+# and the statue never moves. The game's own rules; the engine and the model both run them.
+id: S-R240C
+name: Room240's slot 4 carried by slot 2 into the golem statue
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 240
+player: {x: 216, y: 224, z: 0, facing: SW}
+scripts:
+  550: [{Pause: {Ticks: 104}}, {MoveRelative: {Steps: 28}}, TurnCWImmediate, {MoveRelative: {Steps: 40}}, TurnCWImmediate, {GoToInstruction: {Command: 2}}]
+frames: 400
+input:
+  - {frames: 400, buttons: []}
+expect:
+  - {field: slot4.cx, from: 0, to: 103, equals: 344}
+  - {field: slot4.cy, from: 0, to: 103, equals: 360}
+  - {field: slot4.underneath, from: 103, values: [-1, -1, 2, 2, 2, 2, 2, 2, -1]}
+  - {field: slot4.cx, from: 104, values: [344, 340, 336, 332, 328, 324, 320, 320, 320, 320]}
+  - {field: slot4.cy, from: 104, values: [356, 352, 348, 344, 340, 336, 332, 328, 324, 320]}
+  - {field: slot2.cx, from: 104, values: [348, 344, 340, 336, 332, 328, 324]}
+  - {field: slot2.cy, from: 104, to: 110, equals: 344}
+  - {field: slot4.cx, from: 113, to: 399, equals: 320}
+  - {field: slot4.cy, from: 113, to: 399, equals: 320}
+  - {field: slot4.cmd, from: 113, to: 399, equals: 17}
+  - {field: slot4.param, from: 113, to: 399, equals: 18}
+  - {field: slot4.underneath, from: 111, to: 399, equals: -1}
+  - {field: slot5.cx, from: 0, to: 399, equals: 312}
+  - {field: slot5.cy, from: 0, to: 399, equals: 304}

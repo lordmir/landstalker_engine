@@ -1,0 +1,19 @@
+# InitSpritePositions (loadroomsprites.asm:551-597): what decides is the sprite in the way, not the
+# one being placed (_chkGhost tests InitSpriteGraphic(a1), a1 the collider CheckForCollision left,
+# :583-585). Room158 with its crate (slot 1) moved onto its two ghosts at (27.5, 26.5, 6.5), slots 5
+# and 8: each ghost then meets the crate first, which isn't a ghost, so neither is parked.
+id: S-IP2
+name: "Room158's ghosts placed on a crate: none parked"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 158
+behaviours: frozen
+player: {x: 392, y: 408, z: 192, facing: NE}
+entities:
+  - {slot: 1, x: 440, y: 424, z: 104}
+frames: 2
+input:
+  - {frames: 2, buttons: []}
+expect:
+  - {field: slot5.cx, equals: 440}
+  - {field: slot8.cx, equals: 440}
+  - {field: slot8.cy, equals: 424}

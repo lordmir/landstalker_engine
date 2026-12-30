@@ -1,0 +1,24 @@
+# CB3: S-DF1 with Iron Boots worn (g_EquippedBoots = ITM_IRONBOOTS, 6). Room021's grey platform sinks
+# and flashes out under the player as in S-DF1, and they fall onto the spike floor (frame 305), but
+# HandleFloorSpikes (floortypes.asm:378-380) returns at its cmpi.b/beq: no hit, so they stand in the
+# platform's spawn box and keep it hidden (SF_HIDDEN, ResetToInitParams retried each tick) to the
+# end. The swamp's code that the spikes run on into isn't reached.
+id: S-CB3-3-spikes-iron-boots
+name: Iron Boots keep Room 21's spikes from hurting the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 376, z: 48, facing: NE}
+equip: {boots: 6}
+frames: 380
+input:
+  - {frames: 380, buttons: []}
+expect:
+  - {field: player.z, from: 305, to: 379, equals: 16}
+  - {field: player.ground, from: 306, to: 379, equals: 0x0110}
+  - {field: hit_taken, from: 0, to: 379, equals: none}
+  - {field: pending_hit, from: 0, to: 379, equals: none}
+  - {field: health, from: 0, to: 379, equals: 0x3FF}
+  - {field: hurt_timer, from: 0, to: 379, equals: 0}
+  - {field: player.cy, from: 0, to: 379, equals: 376}
+  - {field: slot11.state_flags, from: 299, to: 379, equals: 1}
+  - {field: slot11.cmd, from: 299, to: 379, equals: 0x4D}

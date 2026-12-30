@@ -1,0 +1,38 @@
+# CB12B: the Stone Warrior's kill and the end of its fight, the engine's alone (its leap-slam's
+# ScreenShake: the model leaves there). As S-CB12B-1, the player's maximum health $FF00 (a swing's
+# damage CalculatePlayerDamageOutput's $3FC0 less its defence) and the sword swung every 12 frames
+# (A). The first swing lands on frame 38 ($67: $5000 to $790); its hitstun's B routine turns it 180
+# and pounces (state $23), the slam's thud on frame 79 ($58) and ScreenShake on 80 (128 frozen
+# frames, shake.offset 9 first); the next swing kills it on frame 216 ($66, health 0). Behaviour873
+# (the Small Yellow Platform, slot 2: WaitForCondition 2, NoLiveEnemies) ends the fight that frame:
+# flag 419 (ROOM_288) set, EnableGravity: the platform falls to the floor (Z 48, frame 248) with
+# the Healing Boots on it (Z 64, frame 252). The same in every release.
+id: S-CB12B-3-stone-warrior-kill
+name: The Stone Warrior killed, NoLiveEnemies drops the platform with the Healing Boots
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 288
+seed: 1
+player: {x: 384, y: 496, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+model: false
+frames: 256
+input:
+  - {frames: 256, buttons: [a], every: 12}
+watch: {boss: true, flags: [419]}
+expect:
+  - {field: frames, equals: 256}
+  - {field: sounds, from: 38, equals: "$67"}
+  - {field: slot3.health, from: 37, values: [0x5000, 0x0790]}
+  - {field: slot3.ai_state, from: 54, equals: 0x23}
+  - {field: sounds, from: 79, equals: "$58"}
+  - {field: shake, from: 80, to: 207, equals: 1}
+  - {field: shake.offset, from: 80, values: [9, 0, 9]}
+  - {field: shake, from: 208, equals: 0}
+  - {field: slot3.health, from: 215, values: [0x0790, 0]}
+  - {field: sounds, from: 216, equals: "$66"}
+  - {field: flag.419, from: 0, to: 215, equals: 0}
+  - {field: flag.419, from: 216, to: 255, equals: 1}
+  - {field: slot2.z, from: 215, values: [224, 224, 223]}
+  - {field: slot2.z, from: 248, to: 255, equals: 48}
+  - {field: slot1.z, from: 252, to: 255, equals: 64}

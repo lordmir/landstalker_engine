@@ -1,0 +1,40 @@
+# CB9: a ghost restored while its spot is taken (CheckRespawnGhost's blocked branch, ghostgen.asm:
+# 31-75). Room247 as S-CB9-2 (seed 0), the player's health $1000: the ghosts drain them to death on
+# frame 349 ($5C, then PlayerDeath's $65, the collapse from special_animation 2), and keep rolling
+# meanwhile. Slot 5 (spawned facing SW) strikes and vanishes (AIState $22 from frame 351, $66 on
+# frame 352), is parked on frame 365 and comes straight back on frame 366 (its spot free:
+# FinishGhostRespawn, AIState $20). Slot 6 (spawned facing SE: its TileSource's flip set) vanishes
+# from frame 362 and is parked on frame 376, still chasing ($10, SW, unflipped); on frame 377
+# CheckRespawnGhost restores it as it spawned (InitRotAndSize: SE; TileSource's flip OR'ed back
+# from InitTileSource; AIState 0, its spawn script 4) but slot 5 holds the spot, so it is parked
+# again (falling into MoveSpriteOffscreen) and stays so, flipped, while slot 5 materialises and
+# chases (from frame 398). The run stops in the collapse, before its end.
+# Both sides: the model runs the release's own RunEnemyAI (CheckRespawnGhost) and EnemyAI_Ghost2.
+id: S-CB9-6-ghost-respawn-blocked
+name: A ghost restored onto a taken spot is parked again, as it spawned
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 247
+player: {x: 344, y: 376, z: 64, facing: NE}
+health: 0x1000
+max_health: 0x1000
+frames: 400
+input:
+  - {frames: 400, buttons: []}
+expect:
+  - {field: frames, equals: 400}
+  - {field: health, from: 348, values: [256, 0]}
+  - {field: sounds, from: 349, values: ["$5C $65"]}
+  - {field: special_animation, from: 349, values: [2, 3]}
+  - {field: slot5.ai_state, from: 350, values: [0x10, 0x22]}
+  - {field: sounds, from: 352, values: ["$66"]}
+  - {field: slot5.x, from: 364, values: [20, 127, 22]}
+  - {field: slot5.ai_state, from: 366, to: 397, equals: 0x20}
+  - {field: slot5.ai_state, from: 398, values: [0x10]}
+  - {field: slot6.ai_state, from: 361, values: [0x10, 0x22]}
+  - {field: slot6.x, from: 375, values: [21, 127]}
+  - {field: slot6.ai_state, from: 376, values: [0x10, 0]}
+  - {field: slot6.facing, from: 376, values: [128, 64]}
+  - {field: slot6.hflip, from: 376, values: [0, 1]}
+  - {field: slot6.script, from: 376, values: [6, 4]}
+  - {field: slot6.x, from: 377, to: 399, equals: 127}
+  - {field: slot6.hflip, from: 377, to: 399, equals: 1}

@@ -1,0 +1,17 @@
+# As S-FL3, at full health (the new game's 1023 of 1023): HandleGoddessStatue
+# (floortypes.asm:512-514) does nothing, no flash, no sound, no frames lost (g_RNG stepped by
+# each frame's pad read and VBlank alone).
+# The same in every release.
+id: S-FL4
+name: A goddess statue at full health
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 342
+player: {x: 392, y: 408, z: 48, facing: SE}
+frames: 24
+input:
+  - {frames: 24, buttons: [down, right]}
+expect:
+  - {field: health, from: 0, to: 23, equals: 1023}
+  - {field: effects, from: 0, to: 23, equals: ""}
+  - {field: sounds, from: 0, to: 23, equals: ""}
+  - {field: rng, from: 3, values: [6060, 7575, 9090]}

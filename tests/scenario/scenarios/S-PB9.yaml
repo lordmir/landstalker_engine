@@ -1,0 +1,28 @@
+# A PlaybackInput replaces the sequence playing, in Room068 with its first cook's script replaced:
+# [PlaybackInput 47, Pause 20, PlaybackInput 0, Pause 0]. Sequence 47 (NW for 137 frames) plays
+# from frame 1; frame 20's tick starts sequence 0 (DoorSE: down-right for 18 frames) in its place,
+# its offset sequence 0's (2), played from frame 21. Its last frame (37) loads the end: from frame 38
+# the pad is read again.
+id: S-PB9
+name: A behaviour replaces a played sequence
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [{PlaybackInput: {InputScript: 47}}, {Pause: {Ticks: 20}}, {PlaybackInput: {InputScript: 0}}, {Pause: {Ticks: 0}}]
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 60
+input:
+  - {frames: 60, buttons: []}
+expect:
+  - {field: playback.word, from: 0, values: [0x0589, 0x0588]}
+  - {field: playback.word, from: 19, values: [0x0576, 0x0A12, 0x0A11]}
+  - {field: playback.word, from: 37, values: [0x0A01, 0]}
+  - {field: playback.word, from: 38, to: 59, equals: 0}
+  - {field: playback.offset, from: 0, to: 19, equals: 367}
+  - {field: playback.offset, from: 20, to: 59, equals: 2}
+  - {field: controls, from: 0, values: [0]}
+  - {field: controls, from: 1, to: 20, equals: 5}
+  - {field: controls, from: 21, to: 37, equals: 10}
+  - {field: controls, from: 38, to: 59, equals: 0}
+  - {field: player.cx, from: 19, values: [354, 352, 354]}
+  - {field: player.cx, from: 37, to: 59, equals: 386}

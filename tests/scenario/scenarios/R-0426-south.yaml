@@ -1,0 +1,19 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #1 (customroomactions1.asm:15-28): Player_Y below 0x22 or above 0x27 hides
+# slots 1 and 2 (HideSprite: X and Y $7F, SF_HIDDEN); between them nothing is hidden.
+id: R-0426-south
+name: "Room 426 with the player arriving at Y 0x2D: the raft and the bear hidden"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 426
+player: {x: 456, y: 728, z: 0, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot1.x, from: 0, equals: 127}
+  - {field: slot1.y, from: 0, equals: 127}
+  - {field: slot1.state_flags, mask: 1, from: 0, equals: 1}
+  - {field: slot2.x, from: 0, equals: 127}
+  - {field: slot2.y, from: 0, equals: 127}
+  - {field: slot2.state_flags, mask: 1, from: 0, equals: 1}

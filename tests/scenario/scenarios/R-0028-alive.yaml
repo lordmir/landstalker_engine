@@ -1,0 +1,14 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #3 (customroomactions1.asm:38-44): with SWAMP_SHRINE_BOSS_DEAD (0x015) clear
+# the list is left whole.
+id: R-0028-alive
+name: "Room 28 with the Orc King alive: all fifteen slots"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 28
+player: {x: 360, y: 344, z: 48, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 3, equals: 15}

@@ -1,0 +1,22 @@
+# The sprite list ended at run time at Room 228's entity 3 (the second Giant) on frame 30, before the
+# tick, on both sides (list_end_events): the first Giant (entity 2) and the room-clear watcher go on,
+# the other three Giants stand where they were, their AI not run (UpdateEntities stops at the end),
+# not collided with, not drawn. The controller reads' g_RNG (ProjectAllSprites' d6 up to the end)
+# and the AI's random numbers on both sides every frame.
+id: L-LISTEND-EVENT-228
+name: "Room 228's list ended at the second Giant on frame 30: the Giants after it stand still"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 228
+seed: 1
+player: {x: 416, y: 380, z: 0, facing: NE}
+health: 0x6000
+max_health: 0x6000
+frames: 120
+list_end_events:
+  - {frame: 30, slot: 3}
+input:
+  - {frames: 120, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 119, equals: 6}
+  - {field: slot4.end, from: 30, equals: 1}
+  - {field: slot5.end, from: 0, equals: 0}

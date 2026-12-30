@@ -1,0 +1,29 @@
+# ResetPlayback $35 (spritebehaviours.asm:1722-1724: clr.w g_ControllerPlayback) mid-step, in Room068
+# with its first cook's script replaced: [PlaybackInput 23, Pause 50, ResetPlayback, Pause 0]. Frame
+# 0's tick starts sequence 23 (down-left for 41 frames, then up-left for 65...), played from frame 1;
+# the pad (right, held throughout) isn't read. Frame 41's fetch loads the second step (offset 121).
+# Frame 50's tick stops the playback in its second step (W 0): from frame 51 the pad is read again
+# (controls 8, the player walks right), and the offset stays where the stop left it.
+id: S-PB8
+name: A behaviour stops a played sequence mid-step
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [{PlaybackInput: {InputScript: 23}}, {Pause: {Ticks: 50}}, ResetPlayback, {Pause: {Ticks: 0}}]
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 80
+input:
+  - {frames: 80, buttons: [right]}
+expect:
+  - {field: playback.word, from: 0, values: [0x0629, 0x0628]}
+  - {field: playback.word, from: 40, values: [0x0601, 0x0541, 0x0540]}
+  - {field: playback.word, from: 49, values: [0x0539, 0]}
+  - {field: playback.word, from: 50, to: 79, equals: 0}
+  - {field: playback.offset, from: 0, to: 40, equals: 119}
+  - {field: playback.offset, from: 41, to: 79, equals: 121}
+  - {field: controls, from: 0, values: [8]}
+  - {field: controls, from: 1, to: 41, equals: 6}
+  - {field: controls, from: 42, to: 50, equals: 5}
+  - {field: controls, from: 51, to: 79, equals: 8}
+  - {field: player.cx, from: 49, values: [376, 374, 376, 378]}
+  - {field: slot1.offset, from: 49, values: [4, 5]}

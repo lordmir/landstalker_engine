@@ -1,0 +1,35 @@
+# E0: the model keeps what the engine keeps of PrevAction and the chests opened (the conditions'
+# previous_action and chest_opened: world::PREV_ACTION, world::CHEST_INDEX), so a condition reading
+# them runs on both sides (it stopped the model's script, unsupported, before). Room601 after the
+# rites (flag $012), the player still on cell ($18, $28) at z $60: Condition 12 (PlayerStillAt1828Z60:
+# that cell, that z, previous_action 0) on the reference evaluator and the ROM's handler, and a Lua
+# condition reading the player's previous_action and entity 0's chest_opened (its ChestIndex byte's
+# chest, not opened in the new game), both met on frame 0: their sounds in room order.
+id: S-E0-8-model-previous-action
+name: Conditions on previous_action and chest_opened run on the model too
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 601
+flags: [0x012]
+lua:
+  lua.yaml: |
+    api: 1
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: []
+    variables: {}
+lua_conditions:
+  201:
+    name: StillAndChestShut
+    lua: |
+      return player.previous_action == 0 and not entity(0).chest_opened
+scripts:
+  48: [{WaitForCondition: {Condition: 12}}, {PlaySound: {Sound: 83}}, {Pause: {Ticks: 0}}]
+  49: [{WaitForCondition: {Condition: 201}}, {PlaySound: {Sound: 84}}, {Pause: {Ticks: 0}}]
+entities:
+  - {inject: {type: 22, x: 456, y: 600, z: 200, facing: NE, speed: 0, behaviour: 48, flags: {no_gravity: true}}}
+  - {inject: {type: 22, x: 488, y: 600, z: 200, facing: NE, speed: 0, behaviour: 49, flags: {no_gravity: true}}}
+player: {x: 392, y: 648, z: 96, facing: NE}
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: sounds, from: 0, values: ["$53 $54", "", ""]}

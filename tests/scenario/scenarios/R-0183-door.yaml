@@ -1,0 +1,20 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #5 (customroomactions1.asm:55-65): Player_Y 0x0F hides slot 2, any other Y
+# slot 4.
+id: R-0183-door
+name: "Room 183 entered at Y 0x0F: slot 2 hidden"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 183
+player: {x: 632, y: 248, z: 0, facing: NE}
+cutscenes: false  # its slot 3 starts Cutscene025 (a tile swap) on frame 0, which the model doesn't run
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot2.x, from: 0, equals: 127}
+  - {field: slot2.y, from: 0, equals: 127}
+  - {field: slot2.state_flags, mask: 1, from: 0, equals: 1}
+  - {field: slot4.x, from: 0, equals: 40}
+  - {field: slot4.y, from: 0, equals: 16}
+  - {field: slot4.state_flags, mask: 1, from: 0, equals: 0}

@@ -1,0 +1,15 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #2 (customroomactions1.asm:30-36): with GUMI_RITES_DONE (0x012) set the list
+# is left whole.
+id: R-0601-done
+name: "Room 601 after the rites: all nine slots"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 601
+flags: [0x012]
+player: {x: 744, y: 360, z: 96, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 3, equals: 9}

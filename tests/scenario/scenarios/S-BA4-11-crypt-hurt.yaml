@@ -1,0 +1,27 @@
+# Button actions step 4: the crypt's Condition051 (PlayerFallJumpSwingHurt: any of $2730). Room654
+# (Mercator Crypt), slot 3's Behaviour340 waits for SCRATCH_EVENT_DONE (flag 8, set on frame 0
+# here), then for the condition: its mask takes in the damage bit ($2000), which the engine keeps
+# now that it runs the player's damage (world::DAMAGE_BIT, CB3), so the script waits there on frame
+# 0 (WaitForCondition, $36, nothing held yet) and the swing on frame 1 (ACT_ATTACK, $0100) meets it:
+# flag 9 is set the same frame, the script on past it. Both sides (M0: the model runs the ROM's
+# :31, ModelCombat.h, and keeps the attack and damage bits).
+id: S-BA4-11-crypt-hurt
+name: Condition051 (fall, jump, swing or hurt) is met by the swing
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 654
+player: {x: 392, y: 312, z: 0, facing: NE}
+flag_events:
+  - {frame: 0, set: [8], clear: []}
+frames: 4
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 2, buttons: []}
+watch: {sword: true, flags: [9]}
+expect:
+  - {field: swing_frame, from: 0, values: [0, 1, 2, 3]}
+  - {field: slot3.script, from: 0, to: 3, equals: 340}
+  - {field: slot3.stop, from: 0, to: 3, equals: none}
+  - {field: slot3.cmd, from: 0, equals: 0x36}
+  - {field: slot3.offset, from: 0, values: [3, 8, 8, 8]}
+  - {field: flag.9, from: 0, values: [0, 1, 1, 1]}

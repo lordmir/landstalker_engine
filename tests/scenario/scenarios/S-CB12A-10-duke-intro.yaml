@@ -1,0 +1,226 @@
+# CB12A: Duke's fight as the game opens it (Room348, unchanged), the engine's alone (cutscenes). The
+# controller (Behaviour619, slot 4) starts cutscene 244 on frame 0 and waits on AnyLiveEnemy (98,
+# passing as Duke turns hostile) and Sprite5HealthBelow100 (107, from frame 33); Duke's script (Behaviour618, slot 5) pauses 16, starts cutscene
+# 242 (frames 16-32: his dialogue, the placeholder box), plays the music ($2F), MakeHostile (IF_HOSTILE:
+# interact $90) and RunSpecialAI: from frame 32 his AI (entities/enemy_ai/Duke.lua) runs each tick:
+# the chase ($10, behaviour 6), the guard ($21: CF_INVINCIBLE) on 34 for 40 frames, and again at 75.
+# The same in every release.
+# Re-baselined with the real cutscene dialogue (it was the placeholder's box, frames 16-31): Duke's
+# dialogue ($0DA) prints in the script textbox and waits for the button, so A is pressed every other
+# frame from frame 17 (after the frame that starts it) to two frames before the cutscene's end,
+# each release's own (its text's length): the cutscene over, the music, MakeHostile and his AI on
+# frame 213 (263 in the German release, 209 in the French, 185 in the Japanese, 215 in the beta),
+# the frames above being the old run's. The AI then rolls the random numbers where the generator has
+# gone on through the dialogue's frames: from its third frame its choices (the guard or the chase)
+# are each release's own run's.
+id: S-CB12A-10-duke-intro
+name: Duke's intro cutscenes run, then his AI takes over (the room unchanged)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+model: false
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 315
+input:
+  - {frames: 17, buttons: []}
+  - {release: US, frames: 195, buttons: [a], every: 2}
+  - {release: EUR, frames: 195, buttons: [a], every: 2}
+  - {release: DE, frames: 245, buttons: [a], every: 2}
+  - {release: FR, frames: 191, buttons: [a], every: 2}
+  - {release: JP, frames: 167, buttons: [a], every: 2}
+  - {release: BETA, frames: 197, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {cutscene: true}
+expect:
+  - {field: frames, equals: 315}
+  - {field: cutscene.started, from: 0, values: [244]}
+  - {field: cutscene.started, from: 1, to: 15, equals: -1}
+  - {field: cutscene.started, from: 16, values: [242]}
+  - {field: cutscene.started, from: 17, to: 314, equals: -1}
+  - {field: cutscene.ended, from: 0, values: [244]}
+  - {release: US, field: cutscene.ended, from: 1, to: 212, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 1, to: 212, equals: -1}
+  - {release: US, field: cutscene.ended, from: 213, values: [242]}
+  - {release: EUR, field: cutscene.ended, from: 213, values: [242]}
+  - {release: US, field: cutscene.ended, from: 214, to: 314, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 214, to: 314, equals: -1}
+  - {field: cutscene, from: 0, to: 15, equals: -1}
+  - {release: US, field: cutscene, from: 16, to: 212, equals: 242}
+  - {release: EUR, field: cutscene, from: 16, to: 212, equals: 242}
+  - {release: US, field: cutscene, from: 213, to: 314, equals: -1}
+  - {release: EUR, field: cutscene, from: 213, to: 314, equals: -1}
+  - {release: US, field: sounds, from: 0, to: 212, equals: ""}
+  - {release: EUR, field: sounds, from: 0, to: 212, equals: ""}
+  - {release: US, field: sounds, from: 213, values: ["$2F"]}
+  - {release: EUR, field: sounds, from: 213, values: ["$2F"]}
+  - {release: US, field: sounds, from: 214, to: 314, equals: ""}
+  - {release: EUR, field: sounds, from: 214, to: 314, equals: ""}
+  - {release: US, field: slot5.interact, from: 0, to: 212, equals: 16}
+  - {release: EUR, field: slot5.interact, from: 0, to: 212, equals: 16}
+  - {release: US, field: slot5.interact, from: 213, to: 314, equals: 144}
+  - {release: EUR, field: slot5.interact, from: 213, to: 314, equals: 144}
+  - {release: US, field: slot5.ai_state, from: 0, to: 212, equals: 0}
+  - {release: EUR, field: slot5.ai_state, from: 0, to: 212, equals: 0}
+  - {release: US, field: slot5.ai_state, from: 213, to: 216, equals: 16}
+  - {release: EUR, field: slot5.ai_state, from: 213, to: 216, equals: 16}
+  - {release: US, field: slot5.ai_state, from: 217, to: 256, equals: 33}
+  - {release: EUR, field: slot5.ai_state, from: 217, to: 256, equals: 33}
+  - {release: US, field: slot5.ai_state, from: 257, to: 266, equals: 16}
+  - {release: EUR, field: slot5.ai_state, from: 257, to: 266, equals: 16}
+  - {release: US, field: slot5.ai_state, from: 267, to: 306, equals: 33}
+  - {release: EUR, field: slot5.ai_state, from: 267, to: 306, equals: 33}
+  - {release: US, field: slot5.ai_state, from: 307, to: 312, equals: 16}
+  - {release: EUR, field: slot5.ai_state, from: 307, to: 312, equals: 16}
+  - {release: US, field: slot5.ai_state, from: 313, values: [33, 33]}
+  - {release: EUR, field: slot5.ai_state, from: 313, values: [33, 33]}
+  - {release: US, field: slot5.script, from: 0, to: 212, equals: 618}
+  - {release: EUR, field: slot5.script, from: 0, to: 212, equals: 618}
+  - {release: US, field: slot5.script, from: 213, to: 216, equals: 6}
+  - {release: EUR, field: slot5.script, from: 213, to: 216, equals: 6}
+  - {release: US, field: slot5.script, from: 217, to: 256, equals: 0}
+  - {release: EUR, field: slot5.script, from: 217, to: 256, equals: 0}
+  - {release: US, field: slot5.script, from: 257, to: 266, equals: 6}
+  - {release: EUR, field: slot5.script, from: 257, to: 266, equals: 6}
+  - {release: US, field: slot5.script, from: 267, to: 306, equals: 0}
+  - {release: EUR, field: slot5.script, from: 267, to: 306, equals: 0}
+  - {release: US, field: slot5.script, from: 307, to: 312, equals: 6}
+  - {release: EUR, field: slot5.script, from: 307, to: 312, equals: 6}
+  - {release: US, field: slot5.script, from: 313, values: [0, 0]}
+  - {release: EUR, field: slot5.script, from: 313, values: [0, 0]}
+  - {release: US, field: slot5.combat, from: 0, to: 213, equals: 0}
+  - {release: EUR, field: slot5.combat, from: 0, to: 213, equals: 0}
+  - {release: US, field: slot5.combat, from: 214, to: 217, equals: 64}
+  - {release: EUR, field: slot5.combat, from: 214, to: 217, equals: 64}
+  - {release: US, field: slot5.combat, from: 218, to: 256, equals: 65}
+  - {release: EUR, field: slot5.combat, from: 218, to: 256, equals: 65}
+  - {release: US, field: slot5.combat, from: 257, to: 267, equals: 64}
+  - {release: EUR, field: slot5.combat, from: 257, to: 267, equals: 64}
+  - {release: US, field: slot5.combat, from: 268, to: 306, equals: 65}
+  - {release: EUR, field: slot5.combat, from: 268, to: 306, equals: 65}
+  - {release: US, field: slot5.combat, from: 307, to: 313, equals: 64}
+  - {release: EUR, field: slot5.combat, from: 307, to: 313, equals: 64}
+  - {release: US, field: slot5.combat, from: 314, values: [65]}
+  - {release: EUR, field: slot5.combat, from: 314, values: [65]}
+  - {release: US, field: slot4.param, from: 1, to: 213, equals: 98}
+  - {release: EUR, field: slot4.param, from: 1, to: 213, equals: 98}
+  - {release: US, field: slot4.param, from: 214, to: 314, equals: 107}
+  - {release: EUR, field: slot4.param, from: 214, to: 314, equals: 107}
+  - {release: DE, field: cutscene.ended, from: 1, to: 262, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 263, values: [242]}
+  - {release: DE, field: cutscene.ended, from: 264, to: 314, equals: -1}
+  - {release: DE, field: cutscene, from: 16, to: 262, equals: 242}
+  - {release: DE, field: cutscene, from: 263, to: 314, equals: -1}
+  - {release: DE, field: sounds, from: 0, to: 262, equals: ""}
+  - {release: DE, field: sounds, from: 263, values: ["$2F"]}
+  - {release: DE, field: sounds, from: 264, to: 314, equals: ""}
+  - {release: DE, field: slot5.interact, from: 0, to: 262, equals: 16}
+  - {release: DE, field: slot5.interact, from: 263, to: 314, equals: 144}
+  - {release: DE, field: slot5.ai_state, from: 0, to: 262, equals: 0}
+  - {release: DE, field: slot5.ai_state, from: 263, to: 272, equals: 16}
+  - {release: DE, field: slot5.ai_state, from: 273, to: 312, equals: 33}
+  - {release: DE, field: slot5.ai_state, from: 313, values: [16, 16]}
+  - {release: DE, field: slot5.script, from: 0, to: 262, equals: 618}
+  - {release: DE, field: slot5.script, from: 263, to: 272, equals: 6}
+  - {release: DE, field: slot5.script, from: 273, to: 312, equals: 0}
+  - {release: DE, field: slot5.script, from: 313, values: [6, 6]}
+  - {release: DE, field: slot5.combat, from: 0, to: 263, equals: 0}
+  - {release: DE, field: slot5.combat, from: 264, to: 273, equals: 64}
+  - {release: DE, field: slot5.combat, from: 274, to: 312, equals: 65}
+  - {release: DE, field: slot5.combat, from: 313, values: [64, 64]}
+  - {release: DE, field: slot4.param, from: 1, to: 263, equals: 98}
+  - {release: DE, field: slot4.param, from: 264, to: 314, equals: 107}
+  - {release: FR, field: cutscene.ended, from: 1, to: 208, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 209, values: [242]}
+  - {release: FR, field: cutscene.ended, from: 210, to: 314, equals: -1}
+  - {release: FR, field: cutscene, from: 16, to: 208, equals: 242}
+  - {release: FR, field: cutscene, from: 209, to: 314, equals: -1}
+  - {release: FR, field: sounds, from: 0, to: 208, equals: ""}
+  - {release: FR, field: sounds, from: 209, values: ["$2F"]}
+  - {release: FR, field: sounds, from: 210, to: 314, equals: ""}
+  - {release: FR, field: slot5.interact, from: 0, to: 208, equals: 16}
+  - {release: FR, field: slot5.interact, from: 209, to: 314, equals: 144}
+  - {release: FR, field: slot5.ai_state, from: 0, to: 208, equals: 0}
+  - {release: FR, field: slot5.ai_state, from: 209, to: 214, equals: 16}
+  - {release: FR, field: slot5.ai_state, from: 215, to: 254, equals: 33}
+  - {release: FR, field: slot5.ai_state, from: 255, to: 259, equals: 16}
+  - {release: FR, field: slot5.ai_state, from: 260, to: 299, equals: 33}
+  - {release: FR, field: slot5.ai_state, from: 300, to: 304, equals: 16}
+  - {release: FR, field: slot5.ai_state, from: 305, to: 314, equals: 33}
+  - {release: FR, field: slot5.script, from: 0, to: 208, equals: 618}
+  - {release: FR, field: slot5.script, from: 209, to: 214, equals: 6}
+  - {release: FR, field: slot5.script, from: 215, to: 254, equals: 0}
+  - {release: FR, field: slot5.script, from: 255, to: 259, equals: 6}
+  - {release: FR, field: slot5.script, from: 260, to: 299, equals: 0}
+  - {release: FR, field: slot5.script, from: 300, to: 304, equals: 6}
+  - {release: FR, field: slot5.script, from: 305, to: 314, equals: 0}
+  - {release: FR, field: slot5.combat, from: 0, to: 209, equals: 0}
+  - {release: FR, field: slot5.combat, from: 210, to: 215, equals: 64}
+  - {release: FR, field: slot5.combat, from: 216, to: 254, equals: 65}
+  - {release: FR, field: slot5.combat, from: 255, to: 260, equals: 64}
+  - {release: FR, field: slot5.combat, from: 261, to: 299, equals: 65}
+  - {release: FR, field: slot5.combat, from: 300, to: 305, equals: 64}
+  - {release: FR, field: slot5.combat, from: 306, to: 314, equals: 65}
+  - {release: FR, field: slot4.param, from: 1, to: 209, equals: 98}
+  - {release: FR, field: slot4.param, from: 210, to: 314, equals: 107}
+  - {release: JP, field: cutscene.ended, from: 1, to: 184, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 185, values: [242]}
+  - {release: JP, field: cutscene.ended, from: 186, to: 314, equals: -1}
+  - {release: JP, field: cutscene, from: 16, to: 184, equals: 242}
+  - {release: JP, field: cutscene, from: 185, to: 314, equals: -1}
+  - {release: JP, field: sounds, from: 0, to: 184, equals: ""}
+  - {release: JP, field: sounds, from: 185, values: ["$2F"]}
+  - {release: JP, field: sounds, from: 186, to: 249, equals: ""}
+  - {release: JP, field: sounds, from: 250, values: ["$61"]}
+  - {release: JP, field: sounds, from: 251, to: 314, equals: ""}
+  - {release: JP, field: slot5.interact, from: 0, to: 184, equals: 16}
+  - {release: JP, field: slot5.interact, from: 185, to: 314, equals: 144}
+  - {release: JP, field: slot5.ai_state, from: 0, to: 184, equals: 0}
+  - {release: JP, field: slot5.ai_state, from: 185, to: 200, equals: 16}
+  - {release: JP, field: slot5.ai_state, from: 201, to: 240, equals: 33}
+  - {release: JP, field: slot5.ai_state, from: 241, to: 248, equals: 16}
+  - {release: JP, field: slot5.ai_state, from: 249, to: 262, equals: 34}
+  - {release: JP, field: slot5.ai_state, from: 263, to: 314, equals: 16}
+  - {release: JP, field: slot5.script, from: 0, to: 184, equals: 618}
+  - {release: JP, field: slot5.script, from: 185, to: 200, equals: 6}
+  - {release: JP, field: slot5.script, from: 201, to: 240, equals: 0}
+  - {release: JP, field: slot5.script, from: 241, to: 248, equals: 6}
+  - {release: JP, field: slot5.script, from: 249, to: 262, equals: 17}
+  - {release: JP, field: slot5.script, from: 263, to: 314, equals: 6}
+  - {release: JP, field: slot5.combat, from: 0, to: 185, equals: 0}
+  - {release: JP, field: slot5.combat, from: 186, to: 201, equals: 64}
+  - {release: JP, field: slot5.combat, from: 202, to: 240, equals: 65}
+  - {release: JP, field: slot5.combat, from: 241, to: 314, equals: 64}
+  - {release: JP, field: slot4.param, from: 1, to: 185, equals: 98}
+  - {release: JP, field: slot4.param, from: 186, to: 314, equals: 107}
+  - {release: BETA, field: cutscene.ended, from: 1, to: 214, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 215, values: [242]}
+  - {release: BETA, field: cutscene.ended, from: 216, to: 314, equals: -1}
+  - {release: BETA, field: cutscene, from: 16, to: 214, equals: 242}
+  - {release: BETA, field: cutscene, from: 215, to: 314, equals: -1}
+  - {release: BETA, field: sounds, from: 0, to: 214, equals: ""}
+  - {release: BETA, field: sounds, from: 215, values: ["$2F"]}
+  - {release: BETA, field: sounds, from: 216, to: 277, equals: ""}
+  - {release: BETA, field: sounds, from: 278, values: ["$61"]}
+  - {release: BETA, field: sounds, from: 279, to: 314, equals: ""}
+  - {release: BETA, field: slot5.interact, from: 0, to: 214, equals: 16}
+  - {release: BETA, field: slot5.interact, from: 215, to: 314, equals: 144}
+  - {release: BETA, field: slot5.ai_state, from: 0, to: 214, equals: 0}
+  - {release: BETA, field: slot5.ai_state, from: 215, to: 223, equals: 16}
+  - {release: BETA, field: slot5.ai_state, from: 224, to: 263, equals: 33}
+  - {release: BETA, field: slot5.ai_state, from: 264, to: 276, equals: 16}
+  - {release: BETA, field: slot5.ai_state, from: 277, to: 290, equals: 34}
+  - {release: BETA, field: slot5.ai_state, from: 291, to: 314, equals: 16}
+  - {release: BETA, field: slot5.script, from: 0, to: 214, equals: 618}
+  - {release: BETA, field: slot5.script, from: 215, to: 223, equals: 6}
+  - {release: BETA, field: slot5.script, from: 224, to: 263, equals: 0}
+  - {release: BETA, field: slot5.script, from: 264, to: 276, equals: 6}
+  - {release: BETA, field: slot5.script, from: 277, to: 290, equals: 17}
+  - {release: BETA, field: slot5.script, from: 291, to: 314, equals: 6}
+  - {release: BETA, field: slot5.combat, from: 0, to: 215, equals: 0}
+  - {release: BETA, field: slot5.combat, from: 216, to: 224, equals: 64}
+  - {release: BETA, field: slot5.combat, from: 225, to: 263, equals: 65}
+  - {release: BETA, field: slot5.combat, from: 264, to: 314, equals: 64}
+  - {release: BETA, field: slot4.param, from: 1, to: 215, equals: 98}
+  - {release: BETA, field: slot4.param, from: 216, to: 314, equals: 107}

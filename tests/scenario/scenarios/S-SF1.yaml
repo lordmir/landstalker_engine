@@ -1,0 +1,37 @@
+# Room 22 (Swamp Shrine 3F, the boulder and crate puzzle) entered as the game enters it, with the
+# scratch flags 8 and 9 still set from the room left (room 21's or room 18's switches set them).
+# LoadRoom_0 clears the scratch flag byte as every room loads (clr.b (g_Flags+FLAGBYTE_SCRATCH).l,
+# mapload.asm:161, before InitSprites :171), in every release: the large concrete blocks (slot 2,
+# Behaviour213: WaitForFlagSet 8, MoveDownUntilCollision, PlaySound $58, WaitForFlagClear 8,
+# MoveUpToInitPos; slot 3, Behaviour214, the same on flag 9) wait at z 64. The player, dropped onto
+# the switch in slot 1 (Behaviour211: WaitForCondition 1, ActivateSwitch, SetFlag 8, ...), lands on
+# it on frame 35: the switch sets flag 8 in that tick, and slot 2, later in room order, sinks in the
+# same tick (EB_WaitForFlagSet, spritebehaviours.asm:1779-1784; EB_MoveDownUntilCollision,
+# :1676-1683, Speed 1 a tick) to the floor, z 16 on frame 82; then PlaySound and WaitForFlagClear 8.
+# Slot 3 (flag 9) stays up. S-SF2 is the same room browsed to (Page Down).
+id: S-SF1
+name: Room 22's block stays up, its flag carried in, until its switch is pressed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 22
+player: {x: 696, y: 456, z: 300, facing: NE}
+frames: 120
+flags: [8, 9]
+input:
+  - {frames: 120, buttons: []}
+watch:
+  flags: [8, 9]
+expect:
+  - {field: flag.8, from: 0, to: 34, equals: 0}
+  - {field: flag.9, from: 0, to: 119, equals: 0}
+  - {field: player.underneath, from: 0, to: 34, equals: -1}
+  - {field: player.underneath, from: 35, to: 119, equals: 1}
+  - {field: flags, from: 35, equals: "+8"}
+  - {field: flag.8, from: 35, to: 119, equals: 1}
+  - {field: slot2.offset, from: 0, to: 34, equals: 0}
+  - {field: slot2.z, from: 0, to: 34, equals: 64}
+  - {field: slot2.z, from: 35, values: [63, 62, 61, 60]}
+  - {field: slot2.z, from: 81, values: [17, 16, 16]}
+  - {field: slot2.z, from: 82, to: 119, equals: 16}
+  - {field: slot2.offset, from: 84, to: 119, equals: 6}
+  - {field: slot3.z, from: 0, to: 119, equals: 64}
+  - {field: slot3.offset, from: 0, to: 119, equals: 0}

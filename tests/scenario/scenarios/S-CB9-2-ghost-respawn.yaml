@@ -1,0 +1,55 @@
+# CB9: Room247's ghost generator (slot 1, type 143, SPR_GHOSTGEN) brings its Ghost 2s (type 33,
+# SPR_GHOST2) back. The five ghosts spawn on one spot: InitSpritePositions parks all but slot 2
+# (X $7F, _chkGhost's MoveSpriteOffscreen). A parked one's RunEnemyAI runs CheckRespawnGhost each
+# frame: the generator stands (its Y isn't $7F), so the ghost is put back as it spawned (Init*,
+# CurrentHealth from MaxHealth, SF_HIDDEN, AIState and CombatFlags cleared), its hitbox worked out
+# and its place validated; while another ghost holds the spot it is parked again, else
+# FinishGhostRespawn's B routine materialises it (AIState $20): slots 3, 4, 5 and 6 come back on
+# frames 42, 85, 128 and 171, each once the one before has drifted off the spot. With seed 1 slot 2's
+# roll on frame 180 is a strike, not a grab: it vanishes (AIState $22, $66 on frame 181) and at the
+# vanish's end (frame 194) MoveSpriteOffscreen parks it, still chasing ($10); the next frame
+# CheckRespawnGhost restores it (AIState 0, its spawn script 4) and parks it again, the spot taken,
+# until frame 215: it materialises ($20) and chases from frame 247. The player (health $6000) is
+# drained by the others meanwhile ($5C). Both sides: the model runs the release's own RunEnemyAI
+# (CheckRespawnGhost, FinishGhostRespawn) and EnemyAI_Ghost2.
+id: S-CB9-2-ghost-respawn
+name: Room247's generator brings its ghosts back
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 247
+seed: 1
+player: {x: 344, y: 376, z: 64, facing: NE}
+health: 0x6000
+max_health: 0x6000
+frames: 250
+input:
+  - {frames: 250, buttons: []}
+expect:
+  - {field: frames, equals: 250}
+  - {field: slot2.ai_state, from: 0, values: [0x20]}
+  - {field: slot3.x, from: 0, to: 41, equals: 127}
+  - {field: slot3.x, from: 42, values: [22]}
+  - {field: slot3.ai_state, from: 41, values: [0, 0x20]}
+  - {field: slot3.script, from: 41, values: [4, 0]}
+  - {field: slot4.x, from: 0, to: 84, equals: 127}
+  - {field: slot4.ai_state, from: 84, values: [0, 0x20]}
+  - {field: slot5.x, from: 0, to: 127, equals: 127}
+  - {field: slot5.ai_state, from: 127, values: [0, 0x20]}
+  - {field: slot6.x, from: 0, to: 170, equals: 127}
+  - {field: slot6.ai_state, from: 170, values: [0, 0x20]}
+  - {field: slot6.y, from: 171, values: [21]}
+  - {field: slot6.z, from: 171, values: [72]}
+  - {field: slot2.ai_state, from: 179, values: [0x10, 0x22]}
+  - {field: sounds, from: 181, values: ["$66"]}
+  - {field: slot2.ai_state, from: 180, to: 193, equals: 0x22}
+  - {field: slot2.x, from: 193, values: [22, 127, 127]}
+  - {field: slot2.ai_state, from: 194, values: [0x10, 0]}
+  - {field: slot2.z, from: 194, values: [64, 72]}
+  - {field: slot2.script, from: 194, values: [6, 4]}
+  - {field: slot2.x, from: 194, to: 214, equals: 127}
+  - {field: slot2.ai_state, from: 195, to: 214, equals: 0}
+  - {field: slot2.x, from: 215, to: 249, equals: 22}
+  - {field: slot2.y, from: 215, values: [21]}
+  - {field: slot2.health, from: 215, values: [1792]}
+  - {field: slot2.ai_state, from: 215, to: 246, equals: 0x20}
+  - {field: slot2.ai_state, from: 247, values: [0x10]}
+  - {field: slot2.script, from: 247, values: [6]}

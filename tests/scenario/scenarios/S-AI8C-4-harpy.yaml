@@ -1,0 +1,44 @@
+# CB8C, the enemy AI's Harpies: the game's unused harpy (type 125, SPR_UNUSEDBIRD1: no room places
+# one), injected into Room099 with script 7 (BHVS_PAUSE_60_AI: a pause, then RunSpecialAI), runs the
+# game's EnemyAI_Harpy1 (code/gamelogic/ai/enemies/harpy1.asm) on both sides: the engine's Lua body
+# (entities/enemy_ai/Harpy1.lua, liblandstalker's Harpy.lua under Harpy1's name, with Harpy1.yaml's
+# values) and the model's 68000 run of the release's own AI bank. Idle (AIState 0), it only runs its
+# script (its detection box's result is dropped: it never wakes by itself) until the script's $2B
+# (frame 60) runs its B routine: the wander (AIState $10, script 4, BHVS_WANDER). Beside the player,
+# it claws standing (frame 92: AIState $23, random(100) below its split; the windup $100, the strike
+# $200 from the count's $0F, which hits on frame 107: its AttackStrength 768), back to the wander at
+# the count's $1E (frame 122), homing in with the chase's script (6) while the player's hurt timer
+# runs, and later pounces (frame 315: AIState $20, script 14, BHVS_POUNCE, random(1000) at most 12
+# in its pounce ring), back to the wander as it lands (its airborne bits clear: frame 340). The
+# player's health is the most (99 hearts) so that no hit kills. Every frame's slots, hits and sounds
+# must agree; the same in every release.
+id: S-AI8C-4-harpy
+name: An unused harpy wakes, claws and pounces
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 99
+seed: 7919
+entities:
+  - {inject: {type: 125, x: 264, y: 248, z: 0, facing: NW, speed: 1, behaviour: 7, flags: {hostile: true, no_pickup: true}}}
+player: {x: 200, y: 248, z: 0, facing: SE}
+max_health: 0x6300
+health: 0x6300
+frames: 360
+input:
+  - {frames: 360, buttons: []}
+expect:
+  - {field: slot1.ai_state, from: 0, to: 59, equals: "0"}
+  - {field: slot1.ai_state, from: 59, values: [0, 0x10]}
+  - {field: slot1.script, from: 59, values: [7, 4]}
+  - {field: slot1.ai_state, from: 91, values: [0x10, 0x23]}
+  - {field: slot1.action, from: 92, values: [0, 0x100]}
+  - {field: slot1.action, from: 106, values: [0x100, 0x200]}
+  - {field: hit_taken, from: 106, values: [none, 768/1, none]}
+  - {field: health, from: 106, values: [25344, 24321]}
+  - {field: sounds, from: 107, values: ["$61"]}
+  - {field: slot1.ai_state, from: 121, values: [0x23, 0x10]}
+  - {field: slot1.script, from: 121, values: [0, 4, 6]}
+  - {field: slot1.ai_state, from: 314, values: [0x10, 0x20]}
+  - {field: slot1.script, from: 314, values: [6, 14]}
+  - {field: slot1.action, from: 315, values: [8, 40]}
+  - {field: slot1.ai_state, from: 339, values: [0x20, 0x10]}
+  - {field: slot1.script, from: 339, values: [14, 4]}

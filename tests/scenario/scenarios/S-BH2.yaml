@@ -1,0 +1,45 @@
+# design §9 S-BH2. Room005: six hostile grey balls (type 19, not in EnemyTable, so their scripts
+# run) on nested rectangles, b48-50 `MoveRelative n, TurnCCW, MoveRelative m, TurnCCW, Goto 0`, not
+# no_rotate. Slot 1 (b48, speed index 3 → 4, NE, c(568,680)): `cy = 680 − 4(f+1)` for f 0..63, the
+# walk cycle stepping its frame every 3 ticks (phase += 4, wrapping at 9: spriteanimation.asm:197-301).
+# Frame 63 ends the walk; frame 64 is TurnCCW → NW: no step, action 0, the pose reset to NW's first
+# frame. f 65..100: `cx −= 4`. f 101: TurnCCW → SW. f 102: Goto and the next MoveRelative's step
+# in the same tick (no idle tick). The loop is 204 frames. Slot 3 (b50, speed 1): phase += 1, its
+# frame every 9 ticks.
+id: S-BH2
+name: Room005's grey balls
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+player: {x: 672, y: 552, z: 32, facing: SW}
+frames: 210
+input:
+  - {frames: 210, buttons: []}
+expect:
+  - {field: slot1.script, from: 0, to: 209, equals: 48}
+  - {field: slot1.cy, from: 0, values: [676, 672, 668, 664, 660]}
+  - {field: slot1.cy, from: 63, to: 101, equals: 424}
+  - {field: slot1.cx, from: 0, to: 64, equals: 568}
+  - {field: slot1.facing, from: 0, to: 63, equals: 0}
+  - {field: slot1.action, from: 0, to: 63, equals: 1}
+  - {field: slot1.phase, from: 0, values: [0, 4, 8, 0, 4, 8, 0]}
+  - {field: slot1.frame, from: 0, values: [1, 1, 1, 0, 0, 0, 1, 1, 1, 0]}
+  - {field: slot1.offset, from: 62, values: [0, 2, 3]}
+  # TurnCCW: no step, the pose refreshed
+  - {field: slot1.facing, from: 64, to: 100, equals: 192}
+  - {field: slot1.action, from: 64, values: [0, 4]}
+  - {field: slot1.frame, from: 64, values: [0, 1, 1, 1, 0]}
+  - {field: slot1.cx, from: 64, values: [568, 564, 560, 556]}
+  - {field: slot1.cx, from: 100, to: 101, equals: 424}
+  - {field: slot1.facing, from: 101, equals: 128}
+  - {field: slot1.action, from: 101, values: [0, 2]}
+  - {field: slot1.offset, from: 101, values: [6, 0]}
+  - {field: slot1.cy, from: 102, values: [428, 432]}
+  # the loop
+  - {field: slot1.cy, from: 204, values: [676, 672]}
+  - {field: slot1.offset, from: 204, equals: 0}
+  - {field: slot3.script, from: 0, equals: 50}
+  - {field: slot3.speed, from: 0, equals: 1}
+  - {field: slot3.phase, from: 0, values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 0]}
+  - {field: slot3.frame, from: 0, values: [1, 1, 1, 1, 1, 1, 1, 1, 1, 0]}
+  - {field: slot3.cy, from: 0, values: [615, 614, 613]}
+  - {field: pending_hit, from: 0, to: 209, equals: none}

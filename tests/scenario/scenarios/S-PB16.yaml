@@ -1,0 +1,34 @@
+# Room 424's open floor at level 0, sequence 19 started as the room loads (B for 1 frame, then
+# up-right for 65), the joypad's B held throughout. ProcessControlScript plays the sequence's B on
+# frame 0 whatever the pad holds (gameloop.asm:69-85): HandleJump starts a jump
+# (playerjump.asm:16-23, the latch clear as the room loads) and sets g_JumpButtonLatch. The played
+# up-right clears the latch from frame 1 (ProcessJumpAndFall, playermovement.asm:813-814: the latch
+# keeps only what g_Controller1State holds); the player lands on frame 24. Frame 65 reads the
+# sequence's end and takes the joypad (:79, :91-96): its held B jumps at once, the latch clear (a
+# playback with no B in it lets a held B jump again).
+id: S-PB16
+name: With B held, the played walk lets the latch go and the first live frame jumps
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 424
+behaviours: frozen
+player: {x: 600, y: 680, z: 0, facing: NE, playback: {sequence: 19}}
+frames: 80
+input:
+  - {frames: 80, buttons: [b]}
+expect:
+  - {field: controls, from: 0, values: [0x10, 0x09]}
+  - {field: controls, from: 1, to: 64, equals: 0x09}
+  - {field: controls, from: 65, to: 79, equals: 0x10}
+  - {field: playback.word, from: 0, values: [0x0941, 0x0940]}
+  - {field: playback.word, from: 64, values: [0x0901, 0x0000]}
+  - {field: playback.offset, from: 0, to: 79, equals: 93}
+  - {field: player.cy, from: 0, values: [680, 678]}
+  - {field: player.cy, from: 64, to: 79, equals: 552}
+  - {field: sounds, from: 0, equals: jump}
+  - {field: sounds, from: 1, to: 23, equals: ""}
+  - {field: sounds, from: 24, equals: land}
+  - {field: sounds, from: 25, to: 64, equals: ""}
+  - {field: sounds, from: 65, equals: jump}
+  - {field: sounds, from: 66, to: 79, equals: ""}
+  - {field: player.z, from: 64, values: [0, 4, 8, 11]}
+  - {field: frames, equals: 80}

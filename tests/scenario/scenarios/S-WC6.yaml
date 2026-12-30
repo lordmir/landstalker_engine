@@ -1,0 +1,29 @@
+# WaitForCondition $36 (spritebehaviours.asm:1735-1742) in Room012 (the Swamp Shrine's switch room):
+# slots 1 and 3 (78: WaitForCondition 2 NoLiveEnemies...; 166: ShowWhenCollisionClear,
+# WaitForCondition 2...) wait for the room's four enemies (slots 4-7, hostile) to be dead, which TA_02
+# (triggeractions.asm) reads from their health; since CB7 the engine keeps it, so both wait there,
+# not met, from frame 0, as the model's run of the same condition does (S-CB7-2 kills them). Slot
+# 2 (170: WaitForCondition 1 SomethingStandsOnMe, SetFlag 2,
+# ActivateSwitch, Pause 1, PlaySound $74, Pause 0), the switch, is met as the player, dropped above
+# it, lands on it in frame 7: flag 2 and ActivateSwitch's $6C in that tick, $74 the next.
+id: S-WC6
+name: Room 12's enemies gate waits on their health
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 12
+player: {x: 344, y: 280, z: 64, facing: NE}
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: slot1.stop, from: 0, to: 29, equals: none}
+  - {field: slot1.offset, from: 0, to: 29, equals: 0}
+  - {field: slot3.stop, from: 0, to: 29, equals: none}
+  - {field: slot3.offset, from: 0, to: 29, equals: 1}
+  - {field: slot2.stop, from: 0, to: 29, equals: none}
+  - {field: slot2.offset, from: 0, to: 6, equals: 0}
+  - {field: player.underneath, from: 7, to: 29, equals: 2}
+  - {field: flags, from: 7, equals: "+2"}
+  - {field: sounds, from: 0, to: 6, equals: ""}
+  - {field: sounds, from: 7, equals: "$6C"}
+  - {field: sounds, from: 8, equals: "land $74"}
+  - {field: slot2.offset, from: 8, to: 29, equals: 10}

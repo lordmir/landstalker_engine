@@ -1,0 +1,38 @@
+# TriggerTileSwap $57 (spritebehaviours.asm:2035-2043; DoTileSwap, mapflagchanges.asm:94-119) in
+# Room143 (the intro's giant bird): slot 1's script (649: RepeatBegin 2, then TriggerTileSwap 0,
+# Pause 30, TriggerTileSwap 1, Pause 30, TriggerTileSwap 2, Pause 30, RepeatEnd, TriggerTileSwap 0,
+# Pause 255, back) copies one of three pictures of the bird over the room's map every 30 frames,
+# each swap the moment its command runs (frames 0, 30, 60, 90, 120, 150, 180): the map's layers
+# change (mode 0, rows), the heightmap's one cell is copied onto itself. Frame 0's map is swap 0's
+# (the room as it loads isn't seen), and so are frames 90 and 180's. Without the command bound the
+# script stops at it and the map never changes. The hashes are the same in every release.
+# Slot 2 (B683: LockPlayerInput, Pause 30, StartHiCutscene 289) takes the controller playback's
+# lock on frame 0 (W $00FE, offset 37) and stops at its cutscene on frame 30: the player is held.
+id: S-ST1
+name: Room 143's script cycles its tile swaps
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 143
+player: {x: 536, y: 408, z: 32, facing: NE}
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+expect:
+  - {field: tile_swaps, from: 0, equals: "0"}
+  - {field: tile_swaps, from: 1, to: 29, equals: ""}
+  - {field: tile_swaps, from: 30, equals: "1"}
+  - {field: tile_swaps, from: 31, to: 59, equals: ""}
+  - {field: tile_swaps, from: 60, equals: "2"}
+  - {field: tile_swaps, from: 90, equals: "0"}
+  - {field: tile_swaps, from: 120, equals: "1"}
+  - {field: tile_swaps, from: 150, equals: "2"}
+  - {field: tile_swaps, from: 180, equals: "0"}
+  - {field: tile_swaps, from: 181, to: 199, equals: ""}
+  - {field: map_hash, from: 0, to: 29, equals: 1765662019}
+  - {field: map_hash, from: 30, to: 59, equals: 2096510668}
+  - {field: map_hash, from: 60, to: 89, equals: 746444994}
+  - {field: map_hash, from: 90, to: 119, equals: 1765662019}
+  - {field: map_hash, from: 180, to: 199, equals: 1765662019}
+  - {field: heightmap_hash, from: 0, to: 199, equals: 144933111}
+  - {field: slot1.offset, from: 0, to: 28, equals: 4}
+  - {field: slot1.offset, from: 180, to: 199, equals: 17}
+  - {field: slot1.stop, from: 0, to: 199, equals: none}

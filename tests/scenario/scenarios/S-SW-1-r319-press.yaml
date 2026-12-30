@@ -1,0 +1,55 @@
+# Room319's master switch (entity 0, Behaviour672) and its six copies (entities 3-8: Behaviour000,
+# tile_copy from entity 0, so TileCopySource $10: _roomLoadSprite gives them the master's VRAM
+# tiles). The player drops onto the master: on frame 36 its WaitForCondition passes and
+# ActivateSwitch turns it SW (EB_TurnSW, RefreshSpriteFacing: AnimationIndex 4, AC_FRAME_DIRTY and
+# RF_LAYOUT_DIRTY); that frame's LoadSprites loads SpriteGfx098's frame 1 (the red dome) into the
+# master's tiles, which all seven draw: the six copies show it from the same frame, their own state
+# unchanged (facing NE, animation 0, no script). Pause 2, sound $74 and SetFlag 135 follow (38). The
+# player walks off from 50 so the master shows again from 54. Both sides; drawn (watch: drawn) is
+# the engine's alone. The same in every release.
+id: S-SW-1-r319-press
+name: Room319's master switch pressed lights up its six copies
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 319
+player: {x: 328, y: 416, z: 300, facing: NE}
+frames: 90
+input:
+  - {frames: 50, buttons: []}
+  - {frames: 24, buttons: [down]}
+  - {frames: 16, buttons: []}
+watch:
+  flags: [135]
+  drawn: [1, 4, 5, 6, 7]
+expect:
+  - {field: flag.135, from: 0, to: 37, equals: 0}
+  - {field: flag.135, from: 38, to: 89, equals: 1}
+  - {field: slot1.facing, from: 0, to: 35, equals: 0}
+  - {field: slot1.facing, from: 36, to: 89, equals: 0x80}
+  - {field: slot1.animation, from: 0, to: 35, equals: 0}
+  - {field: slot1.animation, from: 36, to: 89, equals: 1}
+  - {field: slot1.offset, from: 38, to: 89, equals: 10}
+  - {field: sounds, from: 38, values: ["$74"]}
+  - {field: slot4.animation, from: 0, to: 89, equals: 0}
+  - {field: slot5.animation, from: 0, to: 89, equals: 0}
+  - {field: slot6.animation, from: 0, to: 89, equals: 0}
+  - {field: slot7.animation, from: 0, to: 89, equals: 0}
+  - {field: slot8.animation, from: 0, to: 89, equals: 0}
+  - {field: slot9.animation, from: 0, to: 89, equals: 0}
+  - {field: slot9.facing, from: 0, to: 89, equals: 0}
+  - {field: drawn.1.frame, from: 21, to: 35, equals: 0}
+  - {field: drawn.1.frame, from: 36, values: [1]}
+  - {field: drawn.1.frame, from: 54, to: 89, equals: 1}
+  - {field: drawn.4.frame, from: 30, to: 35, equals: 0}
+  - {field: drawn.5.frame, from: 30, to: 35, equals: 0}
+  - {field: drawn.6.frame, from: 30, to: 35, equals: 0}
+  - {field: drawn.7.frame, from: 30, to: 35, equals: 0}
+  - {field: drawn.4.frame, from: 36, to: 89, equals: 1}
+  - {field: drawn.5.frame, from: 36, to: 89, equals: 1}
+  - {field: drawn.6.frame, from: 36, to: 89, equals: 1}
+  - {field: drawn.7.frame, from: 36, to: 89, equals: 1}
+  - {field: drawn.7.hflip, from: 36, to: 89, equals: 0}
+  # Drawn as the engine means to show them (posed: the frame their shared slot holds, GetShownPose)
+  - {field: drawn.4.posed, from: 30, to: 89, equals: 1}
+  - {field: drawn.5.posed, from: 30, to: 89, equals: 1}
+  - {field: drawn.6.posed, from: 30, to: 89, equals: 1}
+  - {field: drawn.7.posed, from: 30, to: 89, equals: 1}

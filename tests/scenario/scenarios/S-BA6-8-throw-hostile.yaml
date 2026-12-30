@@ -1,0 +1,48 @@
+# Button actions step 6: a crate thrown at a hostile Mummy 1 (slot 9, raised floor cell 24,22 so it
+# stands at the crate's height): blocked, SND $4B and facing ^= $80, the crate bounces back and lands.
+# CB7: the Mummy takes the hit (EB_ThrownObject's _toHitEnemy, spritebehaviours.asm:655-680): its
+# knockback script is LoadSpriteBehaviour's $0A + the crate's facing (NE: 0, Behaviour010: TurnSW,
+# SetSpeed2, DisableRotation, TurnNEImmediate, MoveTimed 16, EnableRotation, SetSpeed1,
+# RunSpecialAI), the player's damage (CalculatePlayerDamageOutput: the new game's MaxHealth >> 2
+# less the Mummy 1's Defence 25 << 7 is below $100, so $100, + 1 * Random($60), 15 at that g_RNG:
+# 271), StartEnemyHitstun's IF_HURT and SND_EnemyHit1 ($67) after the $4B. The crate is before the
+# Mummy in the table (slot 8 < 9): no IF_NO_DRAW toggle. The knockback moves it 2 a frame NE for
+# 16 frames (cy 360 to 328), hurt (the flicker), then its RunSpecialAI (frame 51): CB9's Mummy 1
+# B routine (StartEnemyChase: IF_HURT cleared, interact $A0, AIState $10, the chase script 6), so
+# it chases the player again (cy from 328 back towards them). Engine alone.
+id: S-BA6-8-throw-hostile
+name: A thrown crate bounces off an enemy and hurts it
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 1
+entities:
+  - {inject: {type: 22, x: 392, y: 376, z: 32, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 35, x: 392, y: 360, z: 64, facing: SW, speed: 0, behaviour: 0, flags: {hostile: true}}}
+cells:
+  - {x: 24, y: 22, word: 0x0400}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 60
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 23, buttons: []}
+  - {frames: 1, buttons: [b]}
+  - {frames: 1, buttons: [a, b]}
+  - {frames: 33, buttons: []}
+watch: {action: true}
+expect:
+  - {field: frames, equals: 60}
+  - {field: sounds, from: 34, values: ["", "$4B $67", ""]}
+  - {field: slot8.facing, from: 34, values: [0, 128, 128]}
+  - {field: slot8.cy, from: 33, values: [380, 376, 376, 380, 384, 388, 392, 394]}
+  - {field: slot9.health, from: 30, to: 34, equals: 1280}
+  - {field: slot9.health, from: 35, to: 59, equals: 1009}
+  - {field: slot9.script, from: 35, to: 50, equals: 10}
+  - {field: slot9.script, from: 51, to: 59, equals: 6}
+  - {field: slot9.ai_state, from: 50, values: [0, 0x10]}
+  - {field: slot9.interact, from: 34, values: [0xA1, 0xE3, 0xA3, 0xE3]}
+  - {field: slot9.cy, from: 30, to: 35, equals: 360}
+  - {field: slot9.cy, from: 35, values: [360, 358, 356, 354]}
+  - {field: slot9.cy, from: 51, values: [328]}
+  - {field: slot9.interact, from: 51, to: 59, equals: 0xA0}
+  - {field: pending_hit, from: 30, to: 59, equals: "none"}

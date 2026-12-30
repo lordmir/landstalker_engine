@@ -1,0 +1,129 @@
+# Combat CB5b: a night at Gumi's inn (Room608) heals but cures nothing. As S-DS8-3 with the player
+# poisoned (status 1): HandleInnStay's RemoveStatus $80 is bit 7 alone (AddHealth -1: the health
+# filled, 0x100 to 1023), the ailment bits 0-3 untouched, so the poison stays. Engine alone.
+id: S-CB5b-3-inn-poisoned
+name: A night at the inn heals but doesn't cure poison
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 608
+gold: 100
+health: 0x100
+status: 1
+entities:
+  - {slot: 2, x: 504, y: 408, z: 80}
+player: {x: 520, y: 408, z: 0, facing: NW}
+frames: 640
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 630, buttons: [a], every: 2}
+watch: {action: true, items: [0x25]}
+expect:
+  - {field: status, from: 0, to: 639, equals: 1}
+  - {release: US, field: health, from: 0, to: 581, equals: 256}
+  - {release: US, field: health, from: 582, to: 639, equals: 1023}
+  - {release: EUR, field: health, from: 0, to: 581, equals: 256}
+  - {release: EUR, field: health, from: 582, to: 639, equals: 1023}
+  - {release: DE, field: health, from: 0, to: 583, equals: 256}
+  - {release: DE, field: health, from: 584, to: 639, equals: 1023}
+  - {release: FR, field: health, from: 0, to: 581, equals: 256}
+  - {release: FR, field: health, from: 582, to: 639, equals: 1023}
+  - {release: JP, field: health, from: 0, to: 524, equals: 256}
+  - {release: JP, field: health, from: 525, to: 639, equals: 1023}
+  - {release: BETA, field: health, from: 0, to: 572, equals: 256}
+  - {release: BETA, field: health, from: 573, to: 639, equals: 1023}
+  - {release: US, field: gold, from: 0, to: 89, equals: 100}
+  - {release: US, field: gold, from: 90, to: 639, equals: 80}
+  - {release: EUR, field: gold, from: 0, to: 89, equals: 100}
+  - {release: EUR, field: gold, from: 90, to: 639, equals: 80}
+  - {release: DE, field: gold, from: 0, to: 83, equals: 100}
+  - {release: DE, field: gold, from: 84, to: 639, equals: 80}
+  - {release: FR, field: gold, from: 0, to: 75, equals: 100}
+  - {release: FR, field: gold, from: 76, to: 639, equals: 80}
+  - {release: JP, field: gold, from: 0, to: 51, equals: 100}
+  - {release: JP, field: gold, from: 52, to: 639, equals: 80}
+  - {release: BETA, field: gold, from: 0, to: 81, equals: 100}
+  - {release: BETA, field: gold, from: 82, to: 639, equals: 80}
+  - {release: US, field: texts, from: 0, to: 20, equals: 0}
+  - {release: US, field: texts, from: 21, values: [1]}
+  - {release: US, field: texts, from: 22, to: 89, equals: 0}
+  - {release: US, field: texts, from: 90, values: [1]}
+  - {release: US, field: texts, from: 91, to: 595, equals: 0}
+  - {release: US, field: texts, from: 596, values: [1]}
+  - {release: US, field: texts, from: 597, to: 639, equals: 0}
+  - {release: EUR, field: texts, from: 0, to: 20, equals: 0}
+  - {release: EUR, field: texts, from: 21, values: [1]}
+  - {release: EUR, field: texts, from: 22, to: 89, equals: 0}
+  - {release: EUR, field: texts, from: 90, values: [1]}
+  - {release: EUR, field: texts, from: 91, to: 595, equals: 0}
+  - {release: EUR, field: texts, from: 596, values: [1]}
+  - {release: EUR, field: texts, from: 597, to: 639, equals: 0}
+  - {release: DE, field: texts, from: 0, to: 20, equals: 0}
+  - {release: DE, field: texts, from: 21, values: [1]}
+  - {release: DE, field: texts, from: 22, to: 83, equals: 0}
+  - {release: DE, field: texts, from: 84, values: [1]}
+  - {release: DE, field: texts, from: 85, to: 597, equals: 0}
+  - {release: DE, field: texts, from: 598, values: [1]}
+  - {release: DE, field: texts, from: 599, to: 639, equals: 0}
+  - {release: FR, field: texts, from: 0, to: 20, equals: 0}
+  - {release: FR, field: texts, from: 21, values: [1]}
+  - {release: FR, field: texts, from: 22, to: 75, equals: 0}
+  - {release: FR, field: texts, from: 76, values: [1]}
+  - {release: FR, field: texts, from: 77, to: 595, equals: 0}
+  - {release: FR, field: texts, from: 596, values: [1]}
+  - {release: FR, field: texts, from: 597, to: 639, equals: 0}
+  - {release: JP, field: texts, from: 0, to: 20, equals: 0}
+  - {release: JP, field: texts, from: 21, values: [1]}
+  - {release: JP, field: texts, from: 22, to: 51, equals: 0}
+  - {release: JP, field: texts, from: 52, values: [1]}
+  - {release: JP, field: texts, from: 53, to: 538, equals: 0}
+  - {release: JP, field: texts, from: 539, values: [1]}
+  - {release: JP, field: texts, from: 540, to: 639, equals: 0}
+  - {release: BETA, field: texts, from: 0, to: 20, equals: 0}
+  - {release: BETA, field: texts, from: 21, values: [1]}
+  - {release: BETA, field: texts, from: 22, to: 81, equals: 0}
+  - {release: BETA, field: texts, from: 82, values: [1]}
+  - {release: BETA, field: texts, from: 83, to: 586, equals: 0}
+  - {release: BETA, field: texts, from: 587, values: [1]}
+  - {release: BETA, field: texts, from: 588, to: 639, equals: 0}
+  - {release: US, field: text.string, from: 0, to: 20, equals: -1}
+  - {release: US, field: text.string, from: 21, values: [144]}
+  - {release: US, field: text.string, from: 22, to: 89, equals: -1}
+  - {release: US, field: text.string, from: 90, values: [145]}
+  - {release: US, field: text.string, from: 91, to: 595, equals: -1}
+  - {release: US, field: text.string, from: 596, values: [146]}
+  - {release: US, field: text.string, from: 597, to: 639, equals: -1}
+  - {release: EUR, field: text.string, from: 0, to: 20, equals: -1}
+  - {release: EUR, field: text.string, from: 21, values: [144]}
+  - {release: EUR, field: text.string, from: 22, to: 89, equals: -1}
+  - {release: EUR, field: text.string, from: 90, values: [145]}
+  - {release: EUR, field: text.string, from: 91, to: 595, equals: -1}
+  - {release: EUR, field: text.string, from: 596, values: [146]}
+  - {release: EUR, field: text.string, from: 597, to: 639, equals: -1}
+  - {release: DE, field: text.string, from: 0, to: 20, equals: -1}
+  - {release: DE, field: text.string, from: 21, values: [143]}
+  - {release: DE, field: text.string, from: 22, to: 83, equals: -1}
+  - {release: DE, field: text.string, from: 84, values: [130]}
+  - {release: DE, field: text.string, from: 85, to: 597, equals: -1}
+  - {release: DE, field: text.string, from: 598, values: [131]}
+  - {release: DE, field: text.string, from: 599, to: 639, equals: -1}
+  - {release: FR, field: text.string, from: 0, to: 20, equals: -1}
+  - {release: FR, field: text.string, from: 21, values: [142]}
+  - {release: FR, field: text.string, from: 22, to: 75, equals: -1}
+  - {release: FR, field: text.string, from: 76, values: [131]}
+  - {release: FR, field: text.string, from: 77, to: 595, equals: -1}
+  - {release: FR, field: text.string, from: 596, values: [132]}
+  - {release: FR, field: text.string, from: 597, to: 639, equals: -1}
+  - {release: JP, field: text.string, from: 0, to: 20, equals: -1}
+  - {release: JP, field: text.string, from: 21, values: [144]}
+  - {release: JP, field: text.string, from: 22, to: 51, equals: -1}
+  - {release: JP, field: text.string, from: 52, values: [145]}
+  - {release: JP, field: text.string, from: 53, to: 538, equals: -1}
+  - {release: JP, field: text.string, from: 539, values: [146]}
+  - {release: JP, field: text.string, from: 540, to: 639, equals: -1}
+  - {release: BETA, field: text.string, from: 0, to: 20, equals: -1}
+  - {release: BETA, field: text.string, from: 21, values: [148]}
+  - {release: BETA, field: text.string, from: 22, to: 81, equals: -1}
+  - {release: BETA, field: text.string, from: 82, values: [149]}
+  - {release: BETA, field: text.string, from: 83, to: 586, equals: -1}
+  - {release: BETA, field: text.string, from: 587, values: [150]}
+  - {release: BETA, field: text.string, from: 588, to: 639, equals: -1}

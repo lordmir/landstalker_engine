@@ -1,0 +1,18 @@
+# A room's locked door entry as it loads (LockedDoorGfxSwapFlags, CheckRoomGfxFlags,
+# mapflagchanges.asm:9-62): Room779's entry (flag 65, tileswap_index 3) applies the swap with
+# trigger 1 with the flag set, before anything runs (the scripts frozen): the map S-ST7's script
+# makes.
+id: S-ST8
+name: Room 779 loads with its locked door's swap, its flag set
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 779
+player: {x: 408, y: 376, z: 48, facing: NE}
+flags: [65]
+behaviours: frozen
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: tile_swaps, from: 0, to: 2, equals: ""}
+  - {field: heightmap_hash, from: 0, to: 2, equals: 3451663621}
+  - {field: map_hash, from: 0, to: 2, equals: 1036434901}

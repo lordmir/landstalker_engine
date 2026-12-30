@@ -1,0 +1,20 @@
+# Detox Grass on a player who isn't poisoned: the handler's test fails (ReturnFailure: Nothing
+# happened, string $16), nothing is consumed; g_ItemBeingUsed holds the item (UseItem's first write).
+id: I-DETOX-NONE
+name: Detox Grass does nothing without poison
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+items: {18: 1}
+watch:
+  items: [18]
+player: {x: 392, y: 392, z: 32, facing: NE}
+item_use: {frame: 2, item: 18}
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: status, from: 0, to: 29, equals: 0}
+  - {field: item.18, from: 0, to: 29, equals: 1}
+  - {field: item_being_used, from: 0, to: 22, equals: 0}
+  - {field: item_being_used, from: 23, to: 29, equals: 18}

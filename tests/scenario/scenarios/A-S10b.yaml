@@ -1,0 +1,19 @@
+# design_v3 §9.5 A-S10 without the crate: the player falls onto the level-2 floor and walks onto the
+# pit; PIT with SND_FALL on frame 2.
+id: A-S10b
+name: Pit while riding (no crate)
+releases: [US, JP, BETA]
+room: 106
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+cells:
+  - {x: 34, y: 35, word: 0x0200}
+  - {x: 33, y: 35, word: 0x0207}
+player: {x: 546, y: 568, z: 32, facing: NW}
+frames: 6
+input:
+  - {frames: 6, buttons: [up, left]}
+expect:
+  - {field: frames, equals: 3}
+  - {field: floor_event, from: 2, equals: PIT}
+  - {field: floor_event.riding, from: 2, equals: "false"}
+  - {field: floor_event.fall_sound, from: 2, equals: "true"}

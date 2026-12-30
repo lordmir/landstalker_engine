@@ -1,0 +1,52 @@
+# CB8A, the enemy AI's Orc family past the pilot: Room235's Orc Kings (type 5, the routine Orc2:
+# code/gamelogic/ai/enemies/orc2.asm) run the game's EnemyAI_Orc2 on both sides: the engine's Lua body
+# (entities/enemy_ai/Orc2.lua with Orc2.yaml's values) and the model's 68000 run of the release's own
+# AI bank (tests/combat/AiRom.h). The player (health raised, so no collapse ends the run) starts
+# between the two nearest (slots 7 and 8), stands, walks away and back. Both chase from the first
+# frame (AIState $10, script 6); slot 7 clubs standing ($23, script 0: the windup $100 to AnimPhase
+# $0E, the strike $200 from $0F, which hits on frame 33: 1024, the sound $61, the health $4000 to
+# 15160; at $1E, frame 48, the chase again); on frame 109 slot 7 advances ($21, script $11: the
+# moving club, the windup to $0E and the strike from $0F, frame 122) while slot 8 clubs; slot 8's
+# contact on frame 117 and slot 7's next strike (frame 196) hit too. The three Orc Kings farther off
+# (slots 9 to 11) never see the player (AIState 0). Every frame's slots, hits and sounds must agree.
+id: S-AI8A-1-orc2
+name: Room235's Orc Kings chase and club the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 235
+player: {x: 376, y: 456, z: 32, facing: NE}
+health: 0x4000
+max_health: 0x4000
+frames: 240
+input:
+  - {frames: 60, buttons: []}
+  - {frames: 40, buttons: [up]}
+  - {frames: 40, buttons: [down]}
+  - {frames: 100, buttons: []}
+expect:
+  - {field: slot7.ai_state, from: 0, values: [0x10]}
+  - {field: slot8.ai_state, from: 0, values: [0x10]}
+  - {field: slot7.script, from: 0, values: [6]}
+  - {field: slot9.ai_state, from: 0, to: 239, equals: 0}
+  - {field: slot10.ai_state, from: 0, to: 239, equals: 0}
+  - {field: slot11.ai_state, from: 0, to: 239, equals: 0}
+  - {field: slot7.ai_state, from: 17, values: [0x10, 0x23]}
+  - {field: slot7.script, from: 18, values: [0]}
+  - {field: slot7.phase, from: 32, values: [14, 15]}
+  - {field: slot7.action, from: 32, values: [0x100, 0x200]}
+  - {field: hit_taken, from: 32, values: [none, 1024/7, none]}
+  - {field: hit_taken.code, from: 33, values: [64]}
+  - {field: health, from: 32, values: [16384, 15160]}
+  - {field: sounds, from: 32, values: ["", "$61", ""]}
+  - {field: slot7.ai_state, from: 47, values: [0x23, 0x10]}
+  - {field: slot7.phase, from: 47, values: [29, 30]}
+  - {field: slot7.script, from: 48, values: [6]}
+  - {field: slot7.ai_state, from: 108, values: [0x10, 0x21]}
+  - {field: slot7.script, from: 109, values: [17]}
+  - {field: slot7.action, from: 121, values: [0x100, 0x200]}
+  - {field: slot7.phase, from: 121, values: [14, 15]}
+  - {field: slot8.ai_state, from: 109, to: 138, equals: 0x23}
+  - {field: hit_taken, from: 117, values: [1024/8]}
+  - {field: health, from: 117, values: [13956]}
+  - {field: slot7.ai_state, from: 136, values: [0x21, 0x10]}
+  - {field: hit_taken, from: 196, values: [1024/7]}
+  - {field: health, from: 196, values: [12604]}

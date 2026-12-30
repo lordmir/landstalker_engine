@@ -1,0 +1,31 @@
+# Cutscenes C8: a room load inside a cutscene, to the story's variant of the room, with no warp.
+# Room051 (the throne room) with b278 (the Duke, slot 1) replaced by `StartLoCutscene 79,
+# DespawnEntity`. Cutscene079 (CSA_004F): DUKE_THRONE_SCENE (0x091) set, g_CurrentRoom
+# CheckForRoomTransition's (Room051 with 0x091 set: Room052), FadeOutToDarkness (frames 0-20), then
+# WarpToRoomNoFade: no warp at the player's cell, so g_OriginalRoom stays Room051 and the player
+# where they stand; LoadRoom_0 of Room052 on frame 21, FadeInFromDarkness (frames 41-61), the
+# abandon on frame 62.
+id: S-C8-2-duke-variant
+name: A cutscene's reload into the story's variant room
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 51
+scripts:
+  278: [{StartLoCutscene: {Cutscene: 79}}, DespawnEntity]
+player: {x: 440, y: 408, z: 112, facing: NE}
+model: false  # the model doesn't run cutscenes
+watch: {cutscene: true, flags: [0x091]}
+frames: 64
+input:
+  - {frames: 64, buttons: []}
+expect:
+  - {field: flag.0x091, from: 0, to: 63, equals: 1}
+  - {field: cutscene, from: 0, to: 61, equals: 79}
+  - {field: room, from: 0, to: 20, equals: 51}
+  - {field: room, from: 21, to: 63, equals: 52}
+  - {field: original_room, from: 0, to: 63, equals: 51}
+  - {field: player.cx, from: 0, to: 63, equals: 440}
+  - {field: player.cy, from: 0, to: 63, equals: 408}
+  - {field: blanked, from: 20, to: 40, equals: 1}
+  - {field: blanked, from: 41, to: 63, equals: 0}
+  - {field: cutscene.ended, from: 61, values: [-1, 79, -1]}
+  - {field: cutscene.abandoned, from: 62, equals: 1}

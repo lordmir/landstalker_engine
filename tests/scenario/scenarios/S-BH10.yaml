@@ -1,0 +1,29 @@
+# design §9 S-BH10 (step 1c). Room126: slot 10 is a no_rotate, frictionless platform, b893
+# `MoveRelative 48, SetDirNE, MoveRelative 48, SetDirSE, MoveRelative 176, ...`, speed 1, facing
+# NW, at c(424,424) z 136, its top at 144. The player stands on it. Each frame MoveWithPlatform
+# (gameloop.asm:40) carries the player by the platform's step (speed & $F) in its walk direction:
+# NW (`cx` −1) on frames 0..47; frame 48 is SetDirNE (no step, so no carry); NE (`cy` −1) on frames
+# 49..96; frame 97 is SetDirSE; then SE (`cx` +1). The player stays on top (z 144, standing on
+# slot 10).
+id: S-BH10
+name: Room126's platform carries the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 126
+player: {x: 424, y: 424, z: 144, facing: SW}
+frames: 150
+input:
+  - {frames: 150, buttons: []}
+expect:
+  - {field: slot10.script, from: 0, equals: 893}
+  - {field: slot10.cx, from: 0, values: [423, 422, 421]}
+  - {field: player.cx, from: 0, values: [423, 422, 421]}
+  - {field: player.cx, from: 46, values: [377, 376, 376, 376]}
+  - {field: player.cy, from: 0, to: 48, equals: 424}
+  - {field: slot10.facing, from: 47, values: [192, 0]}
+  - {field: player.cy, from: 48, values: [424, 423, 422]}
+  - {field: player.cy, from: 95, values: [377, 376, 376, 376]}
+  - {field: slot10.facing, from: 96, values: [0, 64]}
+  - {field: player.cx, from: 96, values: [376, 376, 377]}
+  - {field: player.cx, from: 149, equals: 428}
+  - {field: player.z, from: 0, to: 149, equals: 144}
+  - {field: player.underneath, from: 0, to: 149, equals: 10}

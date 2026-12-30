@@ -1,0 +1,18 @@
+# Room 21's SE opening (38, 29), walked into from an odd cx (583) so that the player stops in it at
+# SubX 9 (cx 617, frame 16), facing SE, the pad then let go. HandleFloorDoorSE needs SubX above 9
+# (floortypes.asm:80-81: cmpi.b #$09; bls): no walk out, so the player stays at cx 617.
+id: S-PM9
+name: An SE opening at SubX 9 starts no walk
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+behaviours: frozen
+player: {x: 583, y: 472, z: 32, facing: SE}
+frames: 40
+input:
+  - {frames: 17, buttons: [right]}
+  - {frames: 23, buttons: []}
+expect:
+  - {field: player.cx, from: 0, values: [585, 587, 589, 591, 593, 595, 597, 599, 601, 603, 605, 607, 609, 611, 613, 615, 617]}
+  - {field: player.cx, from: 16, to: 39, equals: 617}
+  - {field: floor_event, from: 0, to: 39, equals: none}
+  - {field: frames, equals: 40}

@@ -1,0 +1,174 @@
+# Friday's spell in a cutscene (FridayCastSpell, dialogueactionshelpers.asm:5-16, as CSA_0010, CSA_001D,
+# CSA_002F, CSA_0043, CSA_0053, CSA_0055 and CSA_00C2 run it): Room001, an entity injected whose behaviour
+# starts Cutscene085 (CSA_0055: Friday flies up, her dialogue, the spell, she flies down). The spell's
+# _flashWrite (fridayanimation.asm:264-281) writes CRAM line 0's colours 0 (the backdrop, VDP register 7 $00)
+# and 15 (the room's black) directly, black on odd counts $1F-$3B and $EEE on even ones: frames 54-82 here,
+# the white on 55, 57 ... 81 (as it was with no dialogue frames), after the dialogue (LoadCutsceneDialogue returns before FridayCastSpell). What is
+# drawn (watch: screen): the backdrop white a frame before each white write, on 54, 56 ... 80 (WaitUntilVBlank
+# runs UpdateFridayAnimation before it waits, vdpcopy.asm, and FridayWait only waits, so each write lands at
+# the top of the field that shows the previous frame: RoomSession::GetShownPalette), and no black left where
+# no sprite draws (colour 15 whitened too); the HUD (palette line 3) keeps its colours. The engine's alone: the model doesn't run
+# cutscenes.
+# Re-baselined with the real cutscene dialogue: Friday perches on frame 19, and her dialogue ($061,
+# "Sorry, Nigel... I got a little excited...") prints in the script textbox (its string on frame 23),
+# paged by A pressed every other frame from frame 20 (to 119: the cutscene still holds the game when
+# they stop, in every release); the spell, its strobe and the cutscene's end as before, after it:
+# 56 frames later in the US, European, Japanese and beta releases (the spell's writes on 110-138,
+# the cutscene's end on 140), 72 in the German, 54 in the French. Frame for frame the old run from
+# the spell on (every field but Friday's frame counters, which went on through the dialogue).
+id: F-SPELL-CUTSCENE
+name: Friday's spell in a cutscene strobes the screen white
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+entities:
+  - {inject: {type: 35, x: 392, y: 344, z: 32, facing: SW, speed: 0, behaviour: 14}}
+scripts:
+  14: [{Pause: {Ticks: 2}}, {StartLoCutscene: {Cutscene: 85}}, {Pause: {Ticks: 200}}]
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 200
+input:
+  - {frames: 20, buttons: []}
+  - {frames: 100, buttons: [a], every: 2}
+  - {frames: 80, buttons: []}
+watch: {friday: true, cutscene: true, screen: true, action: true}
+expect:
+  - {release: US, field: friday.current, from: 19, to: 77, equals: 33}
+  - {release: EUR, field: friday.current, from: 19, to: 77, equals: 33}
+  - {release: JP, field: friday.current, from: 19, to: 77, equals: 33}
+  - {release: BETA, field: friday.current, from: 19, to: 77, equals: 33}
+  - {release: US, field: friday.current, from: 78, values: [65]}
+  - {release: EUR, field: friday.current, from: 78, values: [65]}
+  - {release: JP, field: friday.current, from: 78, values: [65]}
+  - {release: BETA, field: friday.current, from: 78, values: [65]}
+  - {release: US, field: friday.current, from: 79, to: 138, equals: 66}
+  - {release: EUR, field: friday.current, from: 79, to: 138, equals: 66}
+  - {release: JP, field: friday.current, from: 79, to: 138, equals: 66}
+  - {release: BETA, field: friday.current, from: 79, to: 138, equals: 66}
+  - {release: US, field: friday.current, from: 139, values: [33]}
+  - {release: EUR, field: friday.current, from: 139, values: [33]}
+  - {release: JP, field: friday.current, from: 139, values: [33]}
+  - {release: BETA, field: friday.current, from: 139, values: [33]}
+  - {release: US, field: friday.current, from: 140, to: 155, equals: 50}
+  - {release: EUR, field: friday.current, from: 140, to: 155, equals: 50}
+  - {release: JP, field: friday.current, from: 140, to: 155, equals: 50}
+  - {release: BETA, field: friday.current, from: 140, to: 155, equals: 50}
+  - {release: US, field: friday.current, from: 156, to: 199, equals: 0}
+  - {release: EUR, field: friday.current, from: 156, to: 199, equals: 0}
+  - {release: JP, field: friday.current, from: 156, to: 199, equals: 0}
+  - {release: BETA, field: friday.current, from: 156, to: 199, equals: 0}
+  - {release: US, field: friday.cram, from: 0, to: 109, equals: 0}
+  - {release: EUR, field: friday.cram, from: 0, to: 109, equals: 0}
+  - {release: JP, field: friday.cram, from: 0, to: 109, equals: 0}
+  - {release: BETA, field: friday.cram, from: 0, to: 109, equals: 0}
+  - {release: US, field: friday.cram, from: 110, to: 138, equals: 2}
+  - {release: EUR, field: friday.cram, from: 110, to: 138, equals: 2}
+  - {release: JP, field: friday.cram, from: 110, to: 138, equals: 2}
+  - {release: BETA, field: friday.cram, from: 110, to: 138, equals: 2}
+  - {release: US, field: friday.cram, from: 139, to: 199, equals: 0}
+  - {release: EUR, field: friday.cram, from: 139, to: 199, equals: 0}
+  - {release: JP, field: friday.cram, from: 139, to: 199, equals: 0}
+  - {release: BETA, field: friday.cram, from: 139, to: 199, equals: 0}
+  - {release: US, field: friday.colour, from: 70, to: 109, equals: -1}
+  - {release: EUR, field: friday.colour, from: 70, to: 109, equals: -1}
+  - {release: JP, field: friday.colour, from: 70, to: 109, equals: -1}
+  - {release: BETA, field: friday.colour, from: 70, to: 109, equals: -1}
+  - {release: US, field: friday.colour, from: 110, values: [0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0]}
+  - {release: EUR, field: friday.colour, from: 110, values: [0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0]}
+  - {release: JP, field: friday.colour, from: 110, values: [0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0]}
+  - {release: BETA, field: friday.colour, from: 110, values: [0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0]}
+  - {release: US, field: friday.colour, from: 139, to: 160, equals: -1}
+  - {release: EUR, field: friday.colour, from: 139, to: 160, equals: -1}
+  - {release: JP, field: friday.colour, from: 139, to: 160, equals: -1}
+  - {release: BETA, field: friday.colour, from: 139, to: 160, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 139, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 139, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 139, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 139, equals: -1}
+  - {release: US, field: cutscene.ended, from: 140, values: [85]}
+  - {release: EUR, field: cutscene.ended, from: 140, values: [85]}
+  - {release: JP, field: cutscene.ended, from: 140, values: [85]}
+  - {release: BETA, field: cutscene.ended, from: 140, values: [85]}
+  - {release: US, field: cutscene.ended, from: 141, to: 199, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 141, to: 199, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 141, to: 199, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 141, to: 199, equals: -1}
+  - {release: US, field: drawn.backdrop, from: 0, to: 109, equals: 0}
+  - {release: EUR, field: drawn.backdrop, from: 0, to: 109, equals: 0}
+  - {release: JP, field: drawn.backdrop, from: 0, to: 109, equals: 0}
+  - {release: BETA, field: drawn.backdrop, from: 0, to: 109, equals: 0}
+  - {release: US, field: drawn.backdrop, from: 110, values: [3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822]}
+  - {release: EUR, field: drawn.backdrop, from: 110, values: [3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822]}
+  - {release: JP, field: drawn.backdrop, from: 110, values: [3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822]}
+  - {release: BETA, field: drawn.backdrop, from: 110, values: [3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822]}
+  - {release: US, field: drawn.backdrop, from: 137, to: 199, equals: 0}
+  - {release: EUR, field: drawn.backdrop, from: 137, to: 199, equals: 0}
+  - {release: JP, field: drawn.backdrop, from: 137, to: 199, equals: 0}
+  - {release: BETA, field: drawn.backdrop, from: 137, to: 199, equals: 0}
+  - {release: US, field: drawn.black, from: 0, to: 109, equals: 1}
+  - {release: EUR, field: drawn.black, from: 0, to: 109, equals: 1}
+  - {release: JP, field: drawn.black, from: 0, to: 109, equals: 1}
+  - {release: BETA, field: drawn.black, from: 0, to: 109, equals: 1}
+  - {release: US, field: drawn.black, from: 110, values: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {release: EUR, field: drawn.black, from: 110, values: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {release: JP, field: drawn.black, from: 110, values: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {release: BETA, field: drawn.black, from: 110, values: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {release: US, field: drawn.black, from: 137, to: 199, equals: 1}
+  - {release: EUR, field: drawn.black, from: 137, to: 199, equals: 1}
+  - {release: JP, field: drawn.black, from: 137, to: 199, equals: 1}
+  - {release: BETA, field: drawn.black, from: 137, to: 199, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 199, equals: 3822}
+  - {field: texts, from: 0, to: 22, equals: 0}
+  - {field: texts, from: 23, values: [1]}
+  - {field: texts, from: 24, to: 199, equals: 0}
+  - {field: text.string, from: 0, to: 22, equals: -1}
+  - {release: US, field: text.string, from: 23, values: [1580]}
+  - {release: EUR, field: text.string, from: 23, values: [1580]}
+  - {field: text.string, from: 24, to: 199, equals: -1}
+  - {release: DE, field: friday.current, from: 19, to: 93, equals: 33}
+  - {release: DE, field: friday.current, from: 94, values: [65]}
+  - {release: DE, field: friday.current, from: 95, to: 154, equals: 66}
+  - {release: DE, field: friday.current, from: 155, values: [33]}
+  - {release: DE, field: friday.current, from: 156, to: 171, equals: 50}
+  - {release: DE, field: friday.current, from: 172, to: 199, equals: 0}
+  - {release: DE, field: friday.cram, from: 0, to: 125, equals: 0}
+  - {release: DE, field: friday.cram, from: 126, to: 154, equals: 2}
+  - {release: DE, field: friday.cram, from: 155, to: 199, equals: 0}
+  - {release: DE, field: friday.colour, from: 70, to: 125, equals: -1}
+  - {release: DE, field: friday.colour, from: 126, values: [0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0]}
+  - {release: DE, field: friday.colour, from: 155, to: 160, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 155, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 156, values: [85]}
+  - {release: DE, field: cutscene.ended, from: 157, to: 199, equals: -1}
+  - {release: DE, field: drawn.backdrop, from: 0, to: 125, equals: 0}
+  - {release: DE, field: drawn.backdrop, from: 126, values: [3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822]}
+  - {release: DE, field: drawn.backdrop, from: 153, to: 199, equals: 0}
+  - {release: DE, field: drawn.black, from: 0, to: 125, equals: 1}
+  - {release: DE, field: drawn.black, from: 126, values: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {release: DE, field: drawn.black, from: 153, to: 199, equals: 1}
+  - {release: DE, field: text.string, from: 23, values: [1121]}
+  - {release: FR, field: friday.current, from: 19, to: 75, equals: 33}
+  - {release: FR, field: friday.current, from: 76, values: [65]}
+  - {release: FR, field: friday.current, from: 77, to: 136, equals: 66}
+  - {release: FR, field: friday.current, from: 137, values: [33]}
+  - {release: FR, field: friday.current, from: 138, to: 153, equals: 50}
+  - {release: FR, field: friday.current, from: 154, to: 199, equals: 0}
+  - {release: FR, field: friday.cram, from: 0, to: 107, equals: 0}
+  - {release: FR, field: friday.cram, from: 108, to: 136, equals: 2}
+  - {release: FR, field: friday.cram, from: 137, to: 199, equals: 0}
+  - {release: FR, field: friday.colour, from: 70, to: 107, equals: -1}
+  - {release: FR, field: friday.colour, from: 108, values: [0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0]}
+  - {release: FR, field: friday.colour, from: 137, to: 160, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 137, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 138, values: [85]}
+  - {release: FR, field: cutscene.ended, from: 139, to: 199, equals: -1}
+  - {release: FR, field: drawn.backdrop, from: 0, to: 107, equals: 0}
+  - {release: FR, field: drawn.backdrop, from: 108, values: [3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822, 0, 3822]}
+  - {release: FR, field: drawn.backdrop, from: 135, to: 199, equals: 0}
+  - {release: FR, field: drawn.black, from: 0, to: 107, equals: 1}
+  - {release: FR, field: drawn.black, from: 108, values: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {release: FR, field: drawn.black, from: 135, to: 199, equals: 1}
+  - {release: FR, field: text.string, from: 23, values: [1119]}
+  - {release: JP, field: text.string, from: 23, values: [1469]}
+  - {release: BETA, field: text.string, from: 23, values: [1567]}
+  - {field: drawn.hud.darkest, from: 0, to: 199, equals: 0x000}

@@ -1,0 +1,25 @@
+# The NE doorway in front of Massan's church (room 592, warp to 597 at (37, 36), DoorTable: none): the
+# doorway cell (37, 36) is $0001 (FLOOR_DOOR_NE, level 0), the cell behind it (37, 35) $2000, then the
+# wall ($4300). Walking up from (37, 38), the player crosses into row 36 at frame 12 (cy 590: _neApply,
+# playermovement.asm:331-346, moves Y and reloads GroundHeight as CentreY's bit 3 flips 0 to 1) and
+# reaches SubY 6 at frame 16 (cy 582). At frame 17 ProcessFloorType (gameloop.asm:24) runs first:
+# HandleFloorDoorNE takes the doorway once SubY is under 7 (floortypes.asm:64-66), finds no door
+# graphic (CheckForDoorNE, doors.asm:35-100), starts the walk through (:73-76) and warps (_doorEnter,
+# DoorWarp: SND_Door, :128-147) before the frame's walk: so the player stays at cy 582, in every
+# release.
+id: S-PM1
+name: A NE doorway takes the player at SubY 6, before the frame's step
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+behaviours: frozen
+player: {x: 600, y: 616, z: 0, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: [up]}
+expect:
+  - {field: player.cy, from: 0, values: [614, 612, 610, 608, 606, 604, 602, 600, 598, 596, 594, 592, 590, 588, 586, 584, 582, 582]}
+  - {field: player.cx, from: 0, to: 17, equals: 600}
+  - {field: floor_event, from: 0, to: 16, equals: none}
+  - {field: floor_event, from: 17, equals: DOOR}
+  - {field: sounds, from: 17, equals: $55}
+  - {field: frames, equals: 18}

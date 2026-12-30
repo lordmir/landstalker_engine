@@ -1,0 +1,33 @@
+# CB3: the lava floor. Room404 (the Labyrinth's Ifrit room, Map522) has four lava cells (FLOOR_LAVA,
+# $29) at level 4 among its floor, (31,32)-(32,33). The player, with health $1000 and no boots,
+# standing on (31,32) at z 64, is hit by HandleLava (floortypes.asm:372-376: no Fireproof Boots, then
+# _floorDamage: standing on the floor itself, no hurt timer) at :24 of frame 0: a contact hit ($80)
+# of $0500, which ProcessPlayerDamage (combat.asm:785-842) takes at :42 the same frame ($0578, the
+# spread's draw $18): sound $61, the hurt timer, and the recoil (DamageRecoilCmd[NE] = 7: 17 frames
+# SW, 2 NE), which walks them off the lava (frame 12). Off it, the timer's end (frame 63) brings no
+# second hit.
+id: S-CB3-1-lava
+name: Lava hurts the player without Fireproof Boots
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 404
+behaviours: frozen
+player: {x: 504, y: 520, z: 64, facing: NE}
+health: 0x1000
+max_health: 0x1000
+frames: 70
+input:
+  - {frames: 70, buttons: []}
+expect:
+  - {field: player.ground, from: 0, to: 11, equals: 0x0429}
+  - {field: player.ground, from: 12, to: 69, equals: 0x0400}
+  - {field: hit_taken, from: 0, equals: 1280/-1}
+  - {field: hit_taken.code, from: 0, equals: 0x80}
+  - {field: hit_taken.damage, from: 0, equals: 0x578}
+  - {field: hit_taken, from: 1, to: 69, equals: none}
+  - {field: health, from: 0, to: 69, equals: 0xA88}
+  - {field: sounds, from: 0, values: ["$61", ""]}
+  - {field: hurt_timer, from: 0, values: [1, 2, 3]}
+  - {field: hurt_timer, from: 62, values: [63, 0, 0]}
+  - {field: playback.word, from: 0, values: [0x0611, 0x0610]}
+  - {field: player.cy, from: 0, values: [520, 522, 524]}
+  - {field: player.cy, from: 18, to: 69, equals: 552}

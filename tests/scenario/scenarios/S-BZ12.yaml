@@ -1,0 +1,33 @@
+# MoveDownUntilCollision onto a sprite: Room068's chef on `DisableGravity, MoveToZPosImmediate 4
+# (Z 64), MoveToXYPosImmediate 18 14, MoveDownUntilCollision`, a no-gravity crate injected at
+# c(296,232) z 0 (z_end 15). Frame 0's tick: FallRate bit 7, Z 64, X 18 Y 14 (spritebehaviours.asm:
+# 1850-1858: SubX and SubY kept, so c(296,232)), and - ProcessNextCmd - the first step down (62).
+# It sinks 2 a tick to 16 (frame 23); frame 24's step to 14 meets the crate (CheckZMoveCollision in
+# MoveSpriteDownToFloor, :1697-1700): landed, undone, Pause 255 loaded; it stands on the crate.
+id: S-BZ12
+name: Down until a sprite underneath
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [DisableGravity, {MoveToZPosImmediate: {Z: 4}}, {MoveToXYPosImmediate: {X: 18, Y: 14}}, MoveDownUntilCollision, {Pause: {Ticks: 255}}]
+entities:
+  - {inject: {type: 22, x: 296, y: 232, z: 0, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot1.x, from: 0, to: 39, equals: 18}
+  - {field: slot1.y, from: 0, to: 39, equals: 14}
+  - {field: slot1.cx, from: 0, to: 39, equals: 296}
+  - {field: slot1.cy, from: 0, to: 39, equals: 232}
+  - {field: slot1.z, from: 0, values: [62, 60, 58]}
+  - {field: slot1.cmd, from: 0, to: 23, equals: 0x40}
+  - {field: slot1.action, from: 0, to: 23, equals: 0x10}
+  - {field: slot1.z, from: 22, values: [18, 16, 16]}
+  - {field: slot1.z, from: 23, to: 39, equals: 16}
+  - {field: slot1.cmd, from: 24, equals: 0}
+  - {field: slot1.param, from: 24, values: [255, 254]}
+  - {field: slot1.action, from: 24, to: 39, equals: 0}
+  - {field: slot1.underneath, from: 24, to: 39, equals: 6}
+  - {field: slot6.z, from: 0, to: 39, equals: 0}

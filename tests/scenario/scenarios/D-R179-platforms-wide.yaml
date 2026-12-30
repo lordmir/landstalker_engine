@@ -1,0 +1,32 @@
+# The two small yellow platforms of room 179 (Waterfall Shrine, the moving platform room) drawn in a
+# 640x360 view, as the user reported them (2026-12-23): the player standing still at (28.10, 27.10)
+# z 80, the round switch pressed (SCRATCH_BIT2, flag $00A, which the room load clears) so the
+# platforms (slots 7 and 8, the same boxes in every release) rise from z 64 to 112. The game lists
+# slot 8 (its anchor 192 pixels left of the player's, the edge of where ProjectSpriteToScreen lists
+# sprites: spriterender.asm:126-182) but not slot 7 (208 left); the view shows both. Slot 8's box
+# is wholly nearer the camera than slot 7's along x, so _overlapOrderFix (spriterender.asm:898-912)
+# always draws 8 in front of 7 when it lists both, whichever comes first. Sorting every sprite in
+# the view (the door, slot 9, among them) and putting the game's back in their places in the game's
+# order drew 7 in front of 8 on every frame here. The engine's alone: the model doesn't sort sprites.
+id: D-R179-platforms-wide
+name: Room 179's yellow platforms in a wide view
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 179
+player: {x: 458, y: 442, z: 80, facing: NW}
+flags: [0x025, 0x079, 0x1D8, 0x1D9]
+items: {0x1D: 0}
+flag_events:
+  - {frame: 0, set: [0x00A], clear: []}
+view: {width: 640, height: 360}
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+watch:
+  draw: [7, 8]
+model: false
+expect:
+  - {field: frames, equals: 120}
+  - {field: slot7.z, from: 119, equals: 112}
+  - {field: slot8.z, from: 119, equals: 112}
+  - {field: draw.8, from: 0, to: 119, equals: 0}
+  - {field: draw.7, from: 0, to: 119, equals: 1}

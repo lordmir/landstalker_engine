@@ -1,0 +1,17 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #34 (customroomactions2.asm:147-154): with g_ControllerPlayback $00FE (the new
+# game's input lock, mapload.asm:149) the entry clears it. A word of $00FE keeps the player's input
+# at 0 (ProcessControlScript, gameloop.asm:73-74 _keepInput). The engine skips the intro and never
+# starts the lock: the word is the model's alone.
+id: R-0751-lock
+name: "Room 751 releases the new game's input lock: the player walks"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 751
+playback: 0x00FE
+player: {x: 600, y: 408, z: 96, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: [up]}
+expect:
+  - {field: player.action, mask: 15, from: 0, to: 3, equals: 1}

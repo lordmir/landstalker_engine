@@ -1,0 +1,65 @@
+# WaitForFlagSet $42, SetFlag $41 and TriggerTileSwap $57 (spritebehaviours.asm:1753-1790,
+# :2035-2043) in Room647 (the Mercator Crypt's main hallway), its scripts waiting on each other.
+# Flag 8 is set before frame 10's tick (in the game a cutscene sets it). That frame slot 3 (360)
+# passes its WaitForFlagSet 8 and swaps 0 and 2 in the same tick (the heightmap changes; the map's
+# layers don't), walks 160 steps, turns, walks 160 more, and on frame 331 swaps 1 and sets flag 9
+# (set already: no change). Slot 2 (357) passes its WaitForFlagSet 8 on frame 10 too: LockPlayerInput
+# (W $00FE: EB_LockPlayerInput, :1727-1731), two 16-step walks, Pause 30, then on frame 72
+# PlaybackInput 33 (W $0A14: down-right for 20 frames, then a hold, played from frame 73) and swaps
+# 0 and 2 again (the map as it was), Pause 30, and on frame 102 sets flag 9. The playback's fetch
+# on frame 92, the step's last, loads the hold (W $00FE from then on; that frame still plays
+# down-right). Slot 1 (358), an earlier slot, sees flag 9 on the next frame (103), walks, and on
+# frame 424 swaps 3 and sets flag 10, which slot 2 then sees in the same tick: it reaches
+# StartLoCutscene, which the scenario's engine doesn't run (cutscenes: false, as the model) (the lock stays: the softlock guard is off in
+# the tests). The played down-right turns the player SE (they don't move: the wall). The hashes are
+# the same in every release.
+# Without Room647's room action (room_actions: false): in the game it always takes some of these
+# slots away (customroomactions1.asm: the list ended at slot 2, or slots 1-2 or 3-4 hidden).
+id: S-ST2
+name: Room 647's scripts wait on each other's flags and swap tiles
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 647
+room_actions: false
+player: {x: 408, y: 600, z: 32, facing: NE}
+flag_events:
+  - {frame: 10, set: [8], clear: []}
+cutscenes: false  # Room647's lock owner reaches Cutscene130 (CSA_0082), which the model doesn't run
+frames: 700
+input:
+  - {frames: 700, buttons: []}
+expect:
+  - {field: slot3.offset, from: 0, to: 9, equals: 0}
+  - {field: slot3.cmd, from: 0, to: 9, equals: 0x42}
+  - {field: tile_swaps, from: 0, to: 9, equals: ""}
+  - {field: tile_swaps, from: 10, equals: "0 2"}
+  - {field: slot3.offset, from: 10, equals: 7}
+  - {field: heightmap_hash, from: 0, to: 9, equals: 103688980}
+  - {field: heightmap_hash, from: 10, to: 330, equals: 3963071956}
+  - {field: playback.word, from: 0, to: 9, equals: 0}
+  - {field: playback.word, from: 10, to: 71, equals: 0x00FE}
+  - {field: tile_swaps, from: 72, equals: "0 2"}
+  - {field: playback.word, from: 72, values: [0x0A14, 0x0A13]}
+  - {field: controls, from: 72, to: 92, values: [0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10]}
+  - {field: playback.word, from: 92, to: 699, equals: 0x00FE}
+  - {field: controls, from: 93, to: 699, equals: 0}
+  - {field: player.facing, from: 0, to: 72, equals: 0}
+  - {field: player.facing, from: 73, to: 699, equals: 64}
+  - {field: player.cx, from: 0, to: 699, equals: 408}
+  - {field: player.cy, from: 0, to: 699, equals: 600}
+  - {field: flags, from: 0, to: 101, equals: ""}
+  - {field: flags, from: 102, equals: "+9"}
+  - {field: slot2.offset, from: 102, to: 423, equals: 25}
+  - {field: slot1.offset, from: 0, to: 102, equals: 0}
+  - {field: slot1.offset, from: 103, equals: 3}
+  - {field: flags, from: 103, to: 423, equals: ""}
+  - {field: tile_swaps, from: 331, equals: "1"}
+  - {field: heightmap_hash, from: 331, to: 423, equals: 289918036}
+  - {field: slot3.offset, from: 331, to: 699, equals: 17}
+  - {field: flags, from: 424, equals: "+10"}
+  - {field: tile_swaps, from: 424, equals: "3"}
+  - {field: heightmap_hash, from: 424, to: 699, equals: 2374063700}
+  - {field: slot1.offset, from: 424, to: 699, equals: 13}
+  - {field: slot2.offset, from: 424, to: 699, equals: 28}
+  - {field: slot2.stop, from: 0, to: 423, equals: none}
+  - {field: slot2.stop, from: 424, to: 699, equals: unsupported}
+  - {field: map_hash, from: 0, to: 699, equals: 2772604960}

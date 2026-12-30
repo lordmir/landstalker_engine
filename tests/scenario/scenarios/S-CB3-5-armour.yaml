@@ -1,0 +1,20 @@
+# CB3: the armour's defence (Player_Defence: UpdatePlayerDefence's ArmourDefence, equipment.yaml's
+# armour_defence). A-S4's contact (Room001's hostile slot 2, strength $0200) with item 12 worn
+# ($80) on frame 1: CalculateEnemyDamageOutput (combat.asm:921-938) takes (strength * defence) >> 8
+# = $0100, plus (base >> 8) * Random($60) (its draw $31, from g_RNG as the pad's reads leave it):
+# $0131, A-S4's $0200 halved before the spread; the health $3FF less it. The model is given the defence the engine works out for the armour
+# (GameRules::PlayerDefence) as its Player_Defence.
+id: S-CB3-5-armour
+name: The armour worn halves a contact hit
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+player: {x: 408, y: 486, z: 32, facing: SW}
+equip: {armour: 12}
+frames: 4
+input:
+  - {frames: 4, buttons: [down, left]}
+expect:
+  - {field: hit_taken, from: 0, values: [none, 512/2, none, none]}
+  - {field: hit_taken.damage, from: 1, equals: 0x131}
+  - {field: health, from: 0, values: [0x3FF, 0x2CE, 0x2CE, 0x2CE]}

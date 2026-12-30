@@ -1,0 +1,193 @@
+# CB12B: Gola's fight opening, the engine's alone (the cutscenes; the model runs none). Room112: the
+# Invisible Cube's Behaviour889 runs cutscene 338 on frame 0 (it starts and ends that frame), then
+# waits on condition 137 (Gola below 100 HP). Gola (slot 2, type 162, EnemyAI_Gola, code/gamelogic/
+# ai/enemies/gola.asm) runs Behaviour888: MoveDownAbsolute 6 (Z 239 to 96 by frame 143), cutscene
+# 339 (frames 144-266: the dialogue box is the stub, answered No), ResetPlayback, MakeHostile and
+# RunSpecialAI. Her B routine rises (state $25, frame 267), at the top (frame 339) she swoops in on
+# the player's line (state $24, BHVS 865, frames 340-411) and, low, breathes fire (state $22, frame
+# 413, $71): the CRAM pulse - colours 0 and 15 deep red ($000E, written as 14) on the first tick of
+# each 3 and black again on the second, with ProjectilePalette2's colours in line 3's 2-5 (pal3.2
+# 206 from frame 414) - and a level-flying fireball every third tick (BHVS_PROJECTILE_LEVEL 872:
+# the first in slot 3 on frame 416), which burns the player on frame 421 ($1400 from slot 3, $61).
+# Her pause over, she rises again (state $25, frame 473). The same in every release.
+# Re-baselined with the real cutscene dialogue (it was the stub's box, answered No): cutscene 339's
+# dialogue ($143) prints in the script textbox and waits for the button, so A is
+# pressed every other frame from frame 145 to two frames before the cutscene's end, each release's
+# own (its text's length). The descent and the cutscene to its dialogue are the old run; her rise
+# and swoop the old run's (the frames above) 34 frames later (28 in the German release, 22 in the
+# Japanese). Her B routine rolls the random numbers where the generator has gone on through the
+# dialogue's frames, so after the swoop her attacks are each release's own run's: the
+# flame breath on frame 639 (528 in the German release, 803 in the Japanese), the pulse
+# from the frame after it, the rise 60 frames on; the hits are each run's.
+id: S-CB12B-11-gola-opening
+name: Gola's fight opens with her descent, cutscene 339 and her flame breath pulsing the backdrop red
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 112
+seed: 1
+player: {x: 464, y: 456, z: 64, facing: NW}
+max_health: 0x6300
+health: 0x6300
+model: false
+frames: 870
+input:
+  - {frames: 145, buttons: []}
+  - {release: US, frames: 155, buttons: [a], every: 2}
+  - {release: EUR, frames: 155, buttons: [a], every: 2}
+  - {release: DE, frames: 149, buttons: [a], every: 2}
+  - {release: FR, frames: 155, buttons: [a], every: 2}
+  - {release: JP, frames: 143, buttons: [a], every: 2}
+  - {release: BETA, frames: 155, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {boss: true, cutscene: true}
+expect:
+  - {field: cutscene.started, from: 0, equals: 338}
+  - {field: cutscene.ended, from: 0, equals: 338}
+  - {field: slot2.z, from: 0, equals: 239}
+  - {field: slot2.z, from: 143, to: 266, equals: 96}
+  - {field: cutscene.started, from: 144, equals: 339}
+  - {field: cutscene, from: 144, to: 266, equals: 339}
+  - {release: US, field: cutscene.ended, from: 301, equals: 339}
+  - {release: EUR, field: cutscene.ended, from: 301, equals: 339}
+  - {release: FR, field: cutscene.ended, from: 301, equals: 339}
+  - {release: BETA, field: cutscene.ended, from: 301, equals: 339}
+  - {release: DE, field: cutscene.ended, from: 295, equals: 339}
+  - {release: JP, field: cutscene.ended, from: 289, equals: 339}
+  - {field: slot2.ai_state, from: 0, to: 266, equals: 0}
+  - {release: US, field: slot2.ai_state, from: 301, to: 372, equals: 0x25}
+  - {release: EUR, field: slot2.ai_state, from: 301, to: 372, equals: 0x25}
+  - {release: FR, field: slot2.ai_state, from: 301, to: 372, equals: 0x25}
+  - {release: BETA, field: slot2.ai_state, from: 301, to: 372, equals: 0x25}
+  - {release: DE, field: slot2.ai_state, from: 295, to: 366, equals: 0x25}
+  - {release: JP, field: slot2.ai_state, from: 289, to: 360, equals: 0x25}
+  - {release: US, field: slot2.ai_state, from: 373, values: [0x10, 0x24]}
+  - {release: EUR, field: slot2.ai_state, from: 373, values: [0x10, 0x24]}
+  - {release: FR, field: slot2.ai_state, from: 373, values: [0x10, 0x24]}
+  - {release: BETA, field: slot2.ai_state, from: 373, values: [0x10, 0x24]}
+  - {release: DE, field: slot2.ai_state, from: 367, values: [0x10, 0x24]}
+  - {release: JP, field: slot2.ai_state, from: 361, values: [0x10, 0x24]}
+  - {release: US, field: slot2.script, from: 374, equals: 865}
+  - {release: EUR, field: slot2.script, from: 374, equals: 865}
+  - {release: FR, field: slot2.script, from: 374, equals: 865}
+  - {release: BETA, field: slot2.script, from: 374, equals: 865}
+  - {release: DE, field: slot2.script, from: 368, equals: 865}
+  - {release: JP, field: slot2.script, from: 362, equals: 865}
+  - {release: US, field: slot2.ai_state, from: 375, to: 445, equals: 0x24}
+  - {release: EUR, field: slot2.ai_state, from: 375, to: 445, equals: 0x24}
+  - {release: FR, field: slot2.ai_state, from: 375, to: 445, equals: 0x24}
+  - {release: BETA, field: slot2.ai_state, from: 375, to: 445, equals: 0x24}
+  - {release: DE, field: slot2.ai_state, from: 369, to: 439, equals: 0x24}
+  - {release: JP, field: slot2.ai_state, from: 363, to: 433, equals: 0x24}
+  - {field: frames, equals: 870}
+  - {field: slot1.script, from: 1, to: 869, equals: 889}
+  - {release: US, field: slot2.ai_state, from: 638, values: [0x10, 0x22]}
+  - {release: US, field: sounds, from: 639, equals: "$71"}
+  - {release: US, field: slot2.script, from: 639, equals: 899}
+  - {release: US, field: cram.0, from: 0, to: 639, equals: 0}
+  - {release: US, field: cram.0, from: 640, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: US, field: cram.15, from: 640, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: US, field: cram.0, from: 697, values: [14, 0]}
+  - {release: US, field: slot2.ai_state, from: 699, equals: 0x25}
+  - {release: US, field: pal3.2, from: 0, to: 448, equals: -1}
+  - {release: US, field: pal3.2, from: 449, to: 869, equals: 206}
+  - {release: US, field: hit_taken, from: 0, to: 462, equals: none}
+  - {release: US, field: hit_taken, from: 463, values: [5120/3]}
+  - {release: US, field: hit_taken, from: 464, to: 526, equals: none}
+  - {release: US, field: hit_taken, from: 527, values: [5120/3]}
+  - {release: US, field: hit_taken, from: 528, to: 590, equals: none}
+  - {release: US, field: hit_taken, from: 591, values: [5120/3]}
+  - {release: US, field: hit_taken, from: 592, to: 657, equals: none}
+  - {release: US, field: hit_taken, from: 658, values: [5120/4]}
+  - {release: US, field: hit_taken, from: 659, to: 669, equals: none}
+  - {release: EUR, field: slot2.ai_state, from: 638, values: [0x10, 0x22]}
+  - {release: EUR, field: sounds, from: 639, equals: "$71"}
+  - {release: EUR, field: slot2.script, from: 639, equals: 899}
+  - {release: EUR, field: cram.0, from: 0, to: 639, equals: 0}
+  - {release: EUR, field: cram.0, from: 640, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: EUR, field: cram.15, from: 640, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: EUR, field: cram.0, from: 697, values: [14, 0]}
+  - {release: EUR, field: slot2.ai_state, from: 699, equals: 0x25}
+  - {release: EUR, field: pal3.2, from: 0, to: 448, equals: -1}
+  - {release: EUR, field: pal3.2, from: 449, to: 869, equals: 206}
+  - {release: EUR, field: hit_taken, from: 0, to: 462, equals: none}
+  - {release: EUR, field: hit_taken, from: 463, values: [5120/3]}
+  - {release: EUR, field: hit_taken, from: 464, to: 526, equals: none}
+  - {release: EUR, field: hit_taken, from: 527, values: [5120/3]}
+  - {release: EUR, field: hit_taken, from: 528, to: 590, equals: none}
+  - {release: EUR, field: hit_taken, from: 591, values: [5120/3]}
+  - {release: EUR, field: hit_taken, from: 592, to: 657, equals: none}
+  - {release: EUR, field: hit_taken, from: 658, values: [5120/4]}
+  - {release: EUR, field: hit_taken, from: 659, to: 669, equals: none}
+  - {release: DE, field: slot2.ai_state, from: 527, values: [0x10, 0x22]}
+  - {release: DE, field: sounds, from: 528, equals: "$71"}
+  - {release: DE, field: slot2.script, from: 528, equals: 899}
+  - {release: DE, field: cram.0, from: 0, to: 528, equals: 0}
+  - {release: DE, field: cram.0, from: 529, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: DE, field: cram.15, from: 529, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: DE, field: cram.0, from: 586, values: [14, 0]}
+  - {release: DE, field: slot2.ai_state, from: 588, equals: 0x25}
+  - {release: DE, field: pal3.2, from: 0, to: 442, equals: -1}
+  - {release: DE, field: pal3.2, from: 443, to: 869, equals: 206}
+  - {release: DE, field: hit_taken, from: 0, to: 462, equals: none}
+  - {release: DE, field: hit_taken, from: 463, values: [5120/3]}
+  - {release: DE, field: hit_taken, from: 464, to: 526, equals: none}
+  - {release: DE, field: hit_taken, from: 527, values: [5120/3]}
+  - {release: DE, field: hit_taken, from: 528, to: 558, equals: none}
+  - {release: FR, field: slot2.ai_state, from: 638, values: [0x10, 0x22]}
+  - {release: FR, field: sounds, from: 639, equals: "$71"}
+  - {release: FR, field: slot2.script, from: 639, equals: 899}
+  - {release: FR, field: cram.0, from: 0, to: 639, equals: 0}
+  - {release: FR, field: cram.0, from: 640, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: FR, field: cram.15, from: 640, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: FR, field: cram.0, from: 697, values: [14, 0]}
+  - {release: FR, field: slot2.ai_state, from: 699, equals: 0x25}
+  - {release: FR, field: pal3.2, from: 0, to: 448, equals: -1}
+  - {release: FR, field: pal3.2, from: 449, to: 869, equals: 206}
+  - {release: FR, field: hit_taken, from: 0, to: 462, equals: none}
+  - {release: FR, field: hit_taken, from: 463, values: [5120/3]}
+  - {release: FR, field: hit_taken, from: 464, to: 526, equals: none}
+  - {release: FR, field: hit_taken, from: 527, values: [5120/3]}
+  - {release: FR, field: hit_taken, from: 528, to: 590, equals: none}
+  - {release: FR, field: hit_taken, from: 591, values: [5120/3]}
+  - {release: FR, field: hit_taken, from: 592, to: 657, equals: none}
+  - {release: FR, field: hit_taken, from: 658, values: [5120/4]}
+  - {release: FR, field: hit_taken, from: 659, to: 669, equals: none}
+  - {release: JP, field: slot2.ai_state, from: 802, values: [0x10, 0x22]}
+  - {release: JP, field: sounds, from: 803, equals: "$71"}
+  - {release: JP, field: slot2.script, from: 803, equals: 899}
+  - {release: JP, field: cram.0, from: 0, to: 803, equals: 0}
+  - {release: JP, field: cram.0, from: 804, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: JP, field: cram.15, from: 804, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: JP, field: cram.0, from: 861, values: [14, 0]}
+  - {release: JP, field: slot2.ai_state, from: 863, equals: 0x25}
+  - {release: JP, field: pal3.2, from: 0, to: 436, equals: -1}
+  - {release: JP, field: pal3.2, from: 437, to: 869, equals: 206}
+  - {release: JP, field: hit_taken, from: 0, to: 456, equals: none}
+  - {release: JP, field: hit_taken, from: 457, values: [5120/3]}
+  - {release: JP, field: hit_taken, from: 458, to: 533, equals: none}
+  - {release: JP, field: hit_taken, from: 534, values: [5120/4]}
+  - {release: JP, field: hit_taken, from: 535, to: 622, equals: none}
+  - {release: JP, field: hit_taken, from: 623, values: [5120/3]}
+  - {release: JP, field: hit_taken, from: 624, to: 686, equals: none}
+  - {release: JP, field: hit_taken, from: 687, values: [5120/3]}
+  - {release: JP, field: hit_taken, from: 688, to: 754, equals: none}
+  - {release: JP, field: hit_taken, from: 755, values: [5120/4]}
+  - {release: JP, field: hit_taken, from: 756, to: 833, equals: none}
+  - {release: BETA, field: slot2.ai_state, from: 638, values: [0x10, 0x22]}
+  - {release: BETA, field: sounds, from: 639, equals: "$71"}
+  - {release: BETA, field: slot2.script, from: 639, equals: 899}
+  - {release: BETA, field: cram.0, from: 0, to: 639, equals: 0}
+  - {release: BETA, field: cram.0, from: 640, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: BETA, field: cram.15, from: 640, values: [14, 0, 0, 14, 0, 0, 14, 0, 0, 14, 0, 0]}
+  - {release: BETA, field: cram.0, from: 697, values: [14, 0]}
+  - {release: BETA, field: slot2.ai_state, from: 699, equals: 0x25}
+  - {release: BETA, field: pal3.2, from: 0, to: 448, equals: -1}
+  - {release: BETA, field: pal3.2, from: 449, to: 869, equals: 206}
+  - {release: BETA, field: hit_taken, from: 0, to: 462, equals: none}
+  - {release: BETA, field: hit_taken, from: 463, values: [5120/3]}
+  - {release: BETA, field: hit_taken, from: 464, to: 526, equals: none}
+  - {release: BETA, field: hit_taken, from: 527, values: [5120/3]}
+  - {release: BETA, field: hit_taken, from: 528, to: 590, equals: none}
+  - {release: BETA, field: hit_taken, from: 591, values: [5120/3]}
+  - {release: BETA, field: hit_taken, from: 592, to: 657, equals: none}
+  - {release: BETA, field: hit_taken, from: 658, values: [5120/4]}
+  - {release: BETA, field: hit_taken, from: 659, to: 669, equals: none}

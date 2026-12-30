@@ -1,0 +1,32 @@
+# Vertical behaviours in a real room: Room279 (Destel Well, the Spectre room), its platform (slot 1,
+# Speed 1, z 136, over floor 16) on b362: MoveDownUntilCollision, Pause 20, MoveUpToInitPos, Pause 20,
+# GoToInstruction 1. The player rides it (z 144). MoveSpriteDownToFloor (spritebehaviours.asm:
+# 1688-1713) steps it down 1 a tick (ACT_FALL) to z 16 on frame 119; frame 120's step to 15 is under
+# the floor (16 > 15): undone, the next command loaded (LoadNextCmd 1), no ACT_FALL. Pause 20 runs
+# frames 121..140; MoveUpToInitPos (:2014-2032) raises it 1 a tick (ACT_JUMP) from frame 141 until Z
+# reaches InitZ 136 (frame 260: Pause 20 loaded), and the player rides it back up.
+id: S-BZ3
+name: Destel Well's sinking platform
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 279
+player: {x: 360, y: 616, z: 144, facing: NE}
+frames: 300
+input:
+  - {frames: 300, buttons: []}
+expect:
+  - {field: slot1.z, from: 0, values: [135, 134, 133]}
+  - {field: slot1.cmd, from: 0, to: 119, equals: 0x40}
+  - {field: slot1.action, from: 0, to: 119, equals: 0x10}
+  - {field: slot1.z, from: 118, values: [17, 16, 16]}
+  - {field: slot1.cmd, from: 120, to: 139, equals: 0}
+  - {field: slot1.param, from: 120, values: [20, 19]}
+  - {field: slot1.action, from: 120, to: 140, equals: 0}
+  - {field: slot1.cmd, from: 140, to: 259, equals: 0x56}
+  - {field: slot1.z, from: 140, values: [16, 17, 18]}
+  - {field: slot1.action, from: 141, to: 260, equals: 0x20}
+  - {field: slot1.z, from: 259, values: [135, 136, 136]}
+  - {field: slot1.cmd, from: 260, to: 279, equals: 0}
+  - {field: slot1.param, from: 260, values: [20, 19]}
+  - {field: player.underneath, from: 0, to: 299, equals: 1}
+  - {field: player.z, from: 119, values: [24, 24]}
+  - {field: player.z, from: 260, equals: 144}

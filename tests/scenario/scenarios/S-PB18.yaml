@@ -1,0 +1,21 @@
+# WaitForCondition 72 (PlaybackHolding: g_ControllerPlayback's timer byte $FE) on a played hold of
+# buttons, in Room068, its first cook's script replaced: [PlaybackInput 33, WaitForCondition 72,
+# SetFlag 8, Pause 0]. Sequence 33 (down-right for 20 frames, then a hold) plays from frame 1; the
+# fetch on frame 20 loads the hold, and that frame's tick meets the wait and sets flag 8.
+id: S-PB18
+name: A script waits for a played hold
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [{PlaybackInput: {InputScript: 33}}, {WaitForCondition: {Condition: 72}}, {SetFlag: {Flag: 8}}, {Pause: {Ticks: 0}}]
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: playback.word, from: 19, values: [0x0A01, 0x00FE]}
+  - {field: slot1.offset, from: 0, to: 19, equals: 2}
+  - {field: slot1.offset, from: 20, to: 39, equals: 7}
+  - {field: flags, from: 0, to: 19, equals: ""}
+  - {field: flags, from: 20, values: ["+8"]}
+  - {field: controls, from: 1, to: 20, equals: 10}

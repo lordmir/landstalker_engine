@@ -1,0 +1,44 @@
+# CB12A: the Nigel double in Mir's Tower (Room782, 8F): type 0 (Nigel), whose AI routine is Miro's
+# (EnemyAI_Miro: the enemy table gives type 0 Miro's code with Nigel's stats), on both sides: the
+# engine's Lua body (entities/enemy_ai/Miro.lua) and the model's 68000 run of the release's AI bank.
+# His script (Behaviour386, slot 9) is the game's without its wait for the skeletons' deaths and the
+# walk in: MakeHostile; the controller (Behaviour387, slot 8) keeps only its health wait,
+# Sprite9HealthBelow100 (condition 67: the fight's end, cutscene 150), which holds. The player stands
+# 2.5 cells SE of him as he lands from his spawn height: on frame 1 he slashes ($26: behaviour 385,
+# pose 15) in the air, his blow landing on 5 ($300 from slot 9, code $42, SND $61), and lands on 9;
+# on 57 he chases ($10, behaviour 6), on 76 he leaps ($21: behaviour 18, the jump pose 9) and on 107
+# chases again. Every frame's slots, poses, hits and sounds must agree with the model; the same in
+# every release.
+id: S-CB12A-6-nigel-miro
+name: Nigel's double (Miro's routine) slashes as he lands, chases and leaps
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 782
+seed: 1
+scripts:
+  386: [MakeHostile, {Pause: {Ticks: 0}}]
+  387: [{WaitForCondition: {Condition: 67}}, {Pause: {Ticks: 0}}]
+player: {x: 440, y: 176, z: 16, facing: NE}
+max_health: 0x6300
+health: 0x6300
+frames: 120
+input:
+  - {frames: 120, buttons: []}
+expect:
+  - {field: frames, equals: 120}
+  - {field: slot9.ai_state, from: 0, values: [16, 0x26]}
+  - {field: slot9.ai_state, from: 1, to: 56, equals: 0x26}
+  - {field: slot9.script, from: 0, values: [384, 385]}
+  - {field: slot9.animation, from: 1, values: [9, 15, 15]}
+  - {field: slot9.ai_counter, from: 1, values: [0, 1, 2, 3, 4, 5, 6, 7, 8]}
+  - {field: slot9.z, from: 0, values: [15, 14, 13, 11, 9, 7, 5, 2, 0, 0]}
+  - {field: hit_taken, from: 4, values: [none, 768/9, none]}
+  - {field: hit_taken.code, from: 5, equals: 0x42}
+  - {field: sounds, from: 5, equals: "$61"}
+  - {field: sounds, from: 9, equals: "land"}
+  - {field: slot9.ai_state, from: 57, to: 75, equals: 16}
+  - {field: slot9.script, from: 57, values: [384, 6]}
+  - {field: slot9.ai_state, from: 76, to: 106, equals: 0x21}
+  - {field: slot9.script, from: 76, equals: 18}
+  - {field: slot9.animation, from: 77, equals: 9}
+  - {field: slot9.ai_state, from: 107, equals: 16}
+  - {field: slot8.param, from: 0, to: 119, equals: 67}

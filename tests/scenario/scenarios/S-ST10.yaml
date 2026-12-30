@@ -1,0 +1,15 @@
+# Room637 as it loads with flag 313 set (RoomGfxSwapFlags, mapflagchanges.asm:9-62): both its
+# entries' swaps, in order (S-ST9 has the first alone). The scripts are frozen.
+id: S-ST10
+name: Room 637 loads with both its swaps, its flag set
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 637
+player: {x: 344, y: 552, z: 32, facing: NE}
+flags: [313]
+behaviours: frozen
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: heightmap_hash, from: 0, to: 2, equals: 3902022267}
+  - {field: map_hash, from: 0, to: 2, equals: 452985197}

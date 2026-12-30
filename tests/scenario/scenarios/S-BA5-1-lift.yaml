@@ -1,0 +1,43 @@
+# Button actions step 5: A on a liftable crate in front (CheckPickUpEntity) starts the carry
+# (_carryUpdate, PlayerActions::CarryUpdate): frame 1 the press is taken (pad cleared), the head
+# raised by the crate's height (62 -> 78), the latch $60 and the grab sound ($5D 'climb'); phase 2
+# grabs (SF_GRABBED $20, crouch pose 4/2), phases to $10 mask the pad to A/C (no jump on B: HandleJump
+# refuses while 0 < g_CarryPhase < held), phase 8 lifts it $18 above the feet with gravity off (z 56,
+# pose 4/1), phase $10 carries it (SF_CARRIED $40, UpdateCarriedSpritePos puts it on the head: z 63,
+# centre over the player), the phase stops at held ($17). Then B jumps (10) and walking uses the carry
+# walk (6). Engine alone: the model runs no action button.
+id: S-BA5-1-lift
+name: Lift a crate, hold it, walk with it
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 1
+behaviours: run
+entities:
+  - {inject: {type: 22, x: 392, y: 376, z: 32, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 60
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 2, buttons: [up, a]}
+  - {frames: 3, buttons: [b]}
+  - {frames: 19, buttons: []}
+  - {frames: 1, buttons: [b]}
+  - {frames: 34, buttons: [up]}
+watch: {action: true}
+expect:
+  - {field: frames, equals: 60}
+  - {field: carry_phase, from: 0, values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 23, 23, 23, 23, 23, 23, 23]}
+  - {field: player.head, from: 0, values: [62, 78, 78]}
+  - {field: sounds, from: 0, values: ["", "climb", ""]}
+  - {field: controls, from: 0, values: [0, 0, 64, 0, 0, 0, 0]}
+  - {field: player.animation, from: 1, values: [0, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]}
+  - {field: player.frame, from: 1, values: [0, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+  - {field: slot8.z, from: 7, values: [32, 56, 56, 56, 56, 56, 56, 56, 56, 63, 63]}
+  - {field: slot8.z_end, from: 7, values: [47, 47, 47, 47, 47, 47, 47, 47, 47, 78, 78]}
+  - {field: slot8.cy, from: 15, values: [376, 392]}
+  - {field: slot8.state_flags, from: 0, values: [0, 0, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 64, 64]}
+  - {field: player.action, from: 2, to: 6, equals: 64}
+  - {field: player.z, from: 2, to: 24, equals: 32}
+  - {field: player.animation, from: 25, to: 26, equals: 10}
+  - {field: sword_mask, from: 0, values: [0, 96, 64, 0]}
+  - {field: player.animation, from: 49, to: 59, equals: 6}

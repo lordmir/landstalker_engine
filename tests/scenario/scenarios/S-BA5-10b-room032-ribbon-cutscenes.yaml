@@ -1,0 +1,125 @@
+# Button actions step 5 with the cutscenes run: Room032's Behaviour324 as the archive has it (no
+# stand-ins, unlike S-BA5-10). The player in its cells: StartLoCutscene 111 (CSA_006F) on frame 2,
+# its dialogue $06F (Friday: "Look, Nigel! Something's falling.") in the script textbox, its string
+# on frame 5, paged by A (pressed every other frame), the cutscene over on frame 52 (60 in the
+# German release, 66 in the French, 40 in the Japanese); then, Behaviour324's 80 frames on,
+# StartLoCutscene 112 (CSA_0070, which sets the ribbon's IF_LIFTABLE; its dialogue $070 appended to
+# the box the first left up) on frame 132; the playback walks the player under it and A lifts it on
+# frame 233; EB_Item's GainItem gives item $18 on frame 249 (its strings each waiting for A), and
+# the carry ends with the ribbon used up on frame 366. Engine alone (the model doesn't run
+# cutscenes).
+# Re-baselined with the real cutscene dialogue (it was the stub's box, two frames): from each
+# cutscene's end the run is the old one frame for frame, 48 frames later after the first (56 DE,
+# 62 FR, 36 JP) and 110 after the second (124 DE, 122 FR, 80 JP); in the German release the
+# carry's end then comes a frame later (GainItem's RestoreBGM waits on the music driver, whose
+# state is the time's since the room's music started), the rest as before.
+id: S-BA5-10b-room032-ribbon-cutscenes
+name: Room032's Blue Ribbon with its cutscenes
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 32
+player: {x: 552, y: 520, z: 16, facing: NW}
+frames: 440
+input:
+  - {frames: 440, buttons: [a], every: 2}
+watch: {action: true, items: [0x18], cutscene: true}
+expect:
+  - {field: cutscene, from: 0, values: [-1, -1]}
+  - {release: US, field: cutscene, from: 2, to: 51, equals: 111}
+  - {release: EUR, field: cutscene, from: 2, to: 51, equals: 111}
+  - {release: BETA, field: cutscene, from: 2, to: 51, equals: 111}
+  - {release: US, field: cutscene, from: 52, to: 131, equals: -1}
+  - {release: EUR, field: cutscene, from: 52, to: 131, equals: -1}
+  - {release: BETA, field: cutscene, from: 52, to: 131, equals: -1}
+  - {release: US, field: cutscene, from: 132, to: 195, equals: 112}
+  - {release: EUR, field: cutscene, from: 132, to: 195, equals: 112}
+  - {release: BETA, field: cutscene, from: 132, to: 195, equals: 112}
+  - {release: US, field: cutscene, from: 196, to: 439, equals: -1}
+  - {release: EUR, field: cutscene, from: 196, to: 439, equals: -1}
+  - {release: BETA, field: cutscene, from: 196, to: 439, equals: -1}
+  - {release: US, field: carried, from: 0, to: 232, equals: -1}
+  - {release: EUR, field: carried, from: 0, to: 232, equals: -1}
+  - {release: BETA, field: carried, from: 0, to: 232, equals: -1}
+  - {release: US, field: carried, from: 233, to: 365, equals: 3}
+  - {release: EUR, field: carried, from: 233, to: 365, equals: 3}
+  - {release: BETA, field: carried, from: 233, to: 365, equals: 3}
+  - {release: US, field: carried, from: 366, to: 439, equals: -1}
+  - {release: EUR, field: carried, from: 366, to: 439, equals: -1}
+  - {release: BETA, field: carried, from: 366, to: 439, equals: -1}
+  - {release: US, field: item.24, from: 0, to: 248, equals: -1}
+  - {release: EUR, field: item.24, from: 0, to: 248, equals: -1}
+  - {release: BETA, field: item.24, from: 0, to: 248, equals: -1}
+  - {release: US, field: item.24, from: 249, to: 439, equals: 1}
+  - {release: EUR, field: item.24, from: 249, to: 439, equals: 1}
+  - {release: BETA, field: item.24, from: 249, to: 439, equals: 1}
+  - {field: texts, from: 0, to: 4, equals: 0}
+  - {field: texts, from: 5, values: [1]}
+  - {release: US, field: texts, from: 6, to: 134, equals: 0}
+  - {release: EUR, field: texts, from: 6, to: 134, equals: 0}
+  - {release: BETA, field: texts, from: 6, to: 134, equals: 0}
+  - {release: US, field: texts, from: 135, values: [1]}
+  - {release: EUR, field: texts, from: 135, values: [1]}
+  - {release: BETA, field: texts, from: 135, values: [1]}
+  - {release: US, field: texts, from: 136, to: 248, equals: 0}
+  - {release: EUR, field: texts, from: 136, to: 248, equals: 0}
+  - {release: BETA, field: texts, from: 136, to: 248, equals: 0}
+  - {release: US, field: texts, from: 249, values: [1]}
+  - {release: EUR, field: texts, from: 249, values: [1]}
+  - {release: BETA, field: texts, from: 249, values: [1]}
+  - {release: US, field: texts, from: 250, to: 271, equals: 0}
+  - {release: EUR, field: texts, from: 250, to: 271, equals: 0}
+  - {release: BETA, field: texts, from: 250, to: 271, equals: 0}
+  - {release: US, field: texts, from: 272, values: [1]}
+  - {release: EUR, field: texts, from: 272, values: [1]}
+  - {release: BETA, field: texts, from: 272, values: [1]}
+  - {release: US, field: texts, from: 273, to: 439, equals: 0}
+  - {release: EUR, field: texts, from: 273, to: 439, equals: 0}
+  - {release: BETA, field: texts, from: 273, to: 439, equals: 0}
+  - {release: DE, field: cutscene, from: 2, to: 59, equals: 111}
+  - {release: DE, field: cutscene, from: 60, to: 139, equals: -1}
+  - {release: DE, field: cutscene, from: 140, to: 209, equals: 112}
+  - {release: DE, field: cutscene, from: 210, to: 439, equals: -1}
+  - {release: DE, field: carried, from: 0, to: 246, equals: -1}
+  - {release: DE, field: carried, from: 247, to: 380, equals: 3}
+  - {release: DE, field: carried, from: 381, to: 439, equals: -1}
+  - {release: DE, field: item.24, from: 0, to: 262, equals: -1}
+  - {release: DE, field: item.24, from: 263, to: 439, equals: 1}
+  - {release: DE, field: texts, from: 6, to: 142, equals: 0}
+  - {release: DE, field: texts, from: 143, values: [1]}
+  - {release: DE, field: texts, from: 144, to: 262, equals: 0}
+  - {release: DE, field: texts, from: 263, values: [1]}
+  - {release: DE, field: texts, from: 264, to: 291, equals: 0}
+  - {release: DE, field: texts, from: 292, values: [1]}
+  - {release: DE, field: texts, from: 293, to: 439, equals: 0}
+  - {release: FR, field: cutscene, from: 2, to: 65, equals: 111}
+  - {release: FR, field: cutscene, from: 66, to: 145, equals: -1}
+  - {release: FR, field: cutscene, from: 146, to: 207, equals: 112}
+  - {release: FR, field: cutscene, from: 208, to: 439, equals: -1}
+  - {release: FR, field: carried, from: 0, to: 244, equals: -1}
+  - {release: FR, field: carried, from: 245, to: 377, equals: 3}
+  - {release: FR, field: carried, from: 378, to: 439, equals: -1}
+  - {release: FR, field: item.24, from: 0, to: 260, equals: -1}
+  - {release: FR, field: item.24, from: 261, to: 439, equals: 1}
+  - {release: FR, field: texts, from: 6, to: 148, equals: 0}
+  - {release: FR, field: texts, from: 149, values: [1]}
+  - {release: FR, field: texts, from: 150, to: 260, equals: 0}
+  - {release: FR, field: texts, from: 261, values: [1]}
+  - {release: FR, field: texts, from: 262, to: 283, equals: 0}
+  - {release: FR, field: texts, from: 284, values: [1]}
+  - {release: FR, field: texts, from: 285, to: 439, equals: 0}
+  - {release: JP, field: cutscene, from: 2, to: 39, equals: 111}
+  - {release: JP, field: cutscene, from: 40, to: 119, equals: -1}
+  - {release: JP, field: cutscene, from: 120, to: 165, equals: 112}
+  - {release: JP, field: cutscene, from: 166, to: 439, equals: -1}
+  - {release: JP, field: carried, from: 0, to: 202, equals: -1}
+  - {release: JP, field: carried, from: 203, to: 335, equals: 3}
+  - {release: JP, field: carried, from: 336, to: 439, equals: -1}
+  - {release: JP, field: item.24, from: 0, to: 218, equals: -1}
+  - {release: JP, field: item.24, from: 219, to: 439, equals: 1}
+  - {release: JP, field: texts, from: 6, to: 122, equals: 0}
+  - {release: JP, field: texts, from: 123, values: [1]}
+  - {release: JP, field: texts, from: 124, to: 218, equals: 0}
+  - {release: JP, field: texts, from: 219, values: [1]}
+  - {release: JP, field: texts, from: 220, to: 237, equals: 0}
+  - {release: JP, field: texts, from: 238, values: [1]}
+  - {release: JP, field: texts, from: 239, to: 439, equals: 0}

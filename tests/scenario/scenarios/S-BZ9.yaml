@@ -1,0 +1,39 @@
+# A jump onto a ledge: Room068's chef (slot 1, Speed 2, c(344,232) z 0, facing NW) on
+# `Jump, MoveRelative 24`, cells (15..19, 14..15) raised to level 1 (z 16). Frame 0's tick runs Jump
+# (JumpRate bit 7; spritebehaviours.asm:1306-1308) and the first step at once; frame 1's
+# ResetSpriteActions starts the jump (ProcessSpriteJump): it rises 4, 4, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1
+# to 28 (frame 12) walking on 2 a frame, its x past the ledge's edge (c 320) while above it, and falls
+# (ACT_FALL) onto the ledge: z 16 from frame 20, on its walk (ACT_WALK, $04, kept throughout).
+id: S-BZ9
+name: A jump onto a ledge
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 68
+scripts:
+  252: [Jump, {MoveRelative: {Steps: 24}}, {Pause: {Ticks: 255}}]
+cells:
+  - {x: 15, y: 14, word: 0x0100}
+  - {x: 16, y: 14, word: 0x0100}
+  - {x: 17, y: 14, word: 0x0100}
+  - {x: 18, y: 14, word: 0x0100}
+  - {x: 19, y: 14, word: 0x0100}
+  - {x: 15, y: 15, word: 0x0100}
+  - {x: 16, y: 15, word: 0x0100}
+  - {x: 17, y: 15, word: 0x0100}
+  - {x: 18, y: 15, word: 0x0100}
+  - {x: 19, y: 15, word: 0x0100}
+player: {x: 392, y: 392, z: 0, facing: SW}
+frames: 40
+input:
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot1.jump_rate, from: 0, values: [128, 1, 2]}
+  - {field: slot1.cmd, from: 0, equals: 0x11}
+  - {field: slot1.param, from: 0, equals: 23}
+  - {field: slot1.z, from: 0, values: [0, 4, 8, 11, 14, 17, 19, 21, 23, 25, 26, 27, 28, 27, 26, 25, 23, 21, 19, 17, 16, 16]}
+  - {field: slot1.cx, from: 0, values: [342, 340, 338]}
+  - {field: slot1.cx, from: 11, values: [320, 318]}
+  - {field: slot1.action, from: 1, to: 12, equals: 0x24}
+  - {field: slot1.action, from: 13, to: 20, equals: 0x14}
+  - {field: slot1.action, from: 21, to: 23, equals: 0x04}
+  - {field: slot1.z, from: 20, to: 39, equals: 16}
+  - {field: slot1.cx, from: 23, to: 39, equals: 296}

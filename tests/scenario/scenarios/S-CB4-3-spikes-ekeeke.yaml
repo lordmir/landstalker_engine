@@ -1,0 +1,117 @@
+# CB4: the EkeEke revive. S-CB4-1's death on Room021's spikes (frame 0), carrying one EkeEke, max
+# health $2000. The end (frame 148): OnFaint, then EkeEkeRecover (playerspecialanim.asm:79-109):
+# the count 1, so CheckAndConsumeItem uses it (none left); Friday FLY_UP then HOVER; Sleep(60), 61
+# VBlanks (frames 148-208); SPELL next; then _waitFriday, a VBlank each until she perches; FLY_DOWN
+# next, the idle pose (SetPlayerIdlePose: facing NE, animation 0 not mirrored), the HUD, and
+# EkeEkeHealthRecover: max(MaxHealth >> 1, $A00) = $1000 (items/item_use.yaml's ekeeke_heal); the
+# count cleared, the hurt timer $10. The rest of that frame (:46 on) runs, and the next frame is the
+# game's again. During the collapse the spikes queued their hit each frame (no hurt timer), held by
+# ProcessPlayerDamage; the next :42 finds the timer running (_UpdateHurtTimer) and drops it: the
+# flicker runs from $11 to $40 (48 frames, IF_NO_DRAW toggled each), the floor gated by the timer
+# meanwhile, and the frame after the timer's end the spikes hit again ($0101: $100 and
+# the spread's draw 1; the player alive).
+# Lua's hooks (API 8): player_death (cause 0), faint_end (3: the revive), revive (item 0, healed
+# $1000). The engine's alone: the model doesn't run the end.
+id: S-CB4-3-spikes-ekeeke
+name: Room 21's spikes kill the player, and Friday revives them with an EkeEke
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+model: false
+player: {x: 536, y: 432, z: 16, facing: NE}
+health: 0x80
+max_health: 0x2000
+items: {0: 1}
+lua:
+  lua.yaml: |
+    api: 8
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [revive]
+    variables:
+      death: {type: i8, lifetime: session, initial: -1}
+      ended: {type: i8, lifetime: session, initial: -1}
+      item: {type: i16, lifetime: session, initial: -1}
+      healed: {type: u16, lifetime: session, initial: 0}
+  revive.lua: |
+    events.on('player_death', function(cause) vars.death = cause end)
+    events.on('faint_end', function(branch) vars.ended = branch end)
+    events.on('revive', function(item, healed) vars.item = item vars.healed = healed end)
+    return {}
+watch:
+  faint: true
+  friday: true
+  screen: true
+  items: [0]
+  vars: [death, ended, item, healed]
+frames: 420
+input:
+  - {frames: 420, buttons: []}
+expect:
+  - {field: health, from: 0, to: 292, equals: 0}
+  - {field: special_animation, from: 147, values: [0x95, 0x96]}
+  - {field: special_animation, from: 148, to: 292, equals: 0x96}
+  - {field: faint.collapse, from: 147, values: [1, 7]}
+  - {field: faint.collapse, from: 149, to: 292, equals: -1}
+  - {field: var.death, from: 0, to: 419, equals: 0}
+  - {field: var.ended, from: 0, to: 147, equals: -1}
+  - {field: var.ended, from: 148, to: 419, equals: 3}
+  - {field: item.0, from: 0, to: 147, equals: 1}
+  - {field: item.0, from: 148, to: 419, equals: 0}
+  - {field: faint.busy, from: 0, to: 147, equals: 0}
+  - {field: faint.busy, from: 148, to: 292, equals: 1}
+  - {field: faint.busy, from: 293, to: 419, equals: 0}
+  - {field: player_flags, from: 147, values: [1, 0]}
+  # Friday: FLY_UP then HOVER from the end's frame; SPELL written after Sleep(60)'s 61 VBlanks; cast
+  # from the hover's end (frame 231); perched at frame 292's VBlank, which the poll finds the next
+  # frame: FLY_DOWN
+  - {field: friday.current, from: 148, equals: 0x02}
+  - {field: friday.next, from: 148, to: 208, equals: 0x11}
+  - {field: friday.next, from: 209, to: 291, equals: 0x41}
+  - {field: friday.current, from: 231, equals: 0x41}
+  - {field: friday.current, from: 292, values: [0x21, 0x31]}
+  - {field: friday.next, from: 293, equals: 0x31}
+  # The pose: the collapse's last ($44 / 4, frame 4) held, then the idle pose (NE: 0, not mirrored)
+  - {field: player.animation, from: 292, values: [17, 0]}
+  - {field: player.frame, from: 292, values: [4, 0]}
+  - {field: player.hflip, from: 292, values: [0, 0]}
+  # The heal and the timer
+  - {field: faint.revived, from: 292, values: [-1, 0x1000, -1]}
+  - {field: health, from: 293, to: 341, equals: 0x1000}
+  - {field: var.item, from: 0, to: 292, equals: -1}
+  - {field: var.item, from: 293, to: 419, equals: 0}
+  - {field: var.healed, from: 293, to: 419, equals: 0x1000}
+  - {field: special_animation, from: 293, to: 419, equals: 0}
+  - {field: hurt_timer, from: 0, to: 292, equals: 0}
+  - {field: hurt_timer, from: 293, values: [0x10, 0x11, 0x12]}
+  - {field: hurt_timer, from: 339, values: [0x3E, 0x3F, 0, 1]}
+  # The hit the spikes queued during the collapse: held to the revive, dropped at frame 294's :42
+  - {field: pending_hit, from: 1, to: 293, equals: 256/-1}
+  - {field: pending_hit, from: 294, to: 419, equals: none}
+  - {field: hit_taken, from: 1, to: 341, equals: none}
+  # The flicker: IF_NO_DRAW on the odd counts $11-$3F (24 frames hidden of the 48)
+  - {field: player_flags, from: 293, values: [0, 0x40, 0, 0x40, 0]}
+  - {field: player_flags, from: 338, values: [0x40, 0, 0x40, 0]}
+  # The spikes again once the timer has ended: a hit, the player alive
+  - {field: hit_taken, from: 342, equals: 256/-1}
+  - {field: sounds, from: 342, values: ["$61", ""]}
+  - {field: hit_taken.damage, from: 342, equals: 0x101}
+  - {field: health, from: 342, to: 405, equals: 0xEFF}
+  # The revive's spell (playerspecialanim.asm:93): its CRAM writes as F-REVIVE's
+  - {field: friday.cram, from: 263, to: 291, equals: 2}
+  - {field: friday.colour, from: 263, values: [0, 0xEEE, 0, 0xEEE]}
+  - {field: friday.colour, from: 291, values: [0, -1]}
+  # What is drawn (watch: screen): the spell's _flashWrite (fridayanimation.asm:264-281) writes CRAM line 0's
+  # colours 0 ($C0000000: the backdrop, VDP register 7 $00) and 15 ($C01E0000: the room's black, InitPalettes'
+  # colour 15) directly, $EEE on even counts $20-$3A and black on odd $1F-$3B: the screen behind her strobes
+  # white 14 times (drawn.black 0: no black left where no sprite draws, colour 15 whitened too) and ends black.
+  # Drawn a frame before the step that writes it: WaitUntilVBlank runs UpdateFridayAnimation before it waits
+  # (vdpcopy.asm), and while the spell runs the game only waits, so each write lands at the top of the field
+  # that shows the previous frame's tiles and sprites (RoomSession::GetShownPalette). The HUD (line 3) keeps
+  # its colours.
+  - {field: drawn.backdrop, from: 0, to: 261, equals: 0x000}
+  - {field: drawn.black, from: 0, to: 261, equals: 1}
+  - {field: drawn.backdrop, from: 262, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: drawn.black, from: 262, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]}
+  - {field: drawn.backdrop, from: 291, to: 419, equals: 0x000}
+  - {field: drawn.black, from: 291, to: 419, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 419, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 419, equals: 0x000}

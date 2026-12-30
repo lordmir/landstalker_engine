@@ -1,0 +1,29 @@
+# DecayFlash: Room350's falling spiked ball (slot 7, b186: Pause 40, MoveDownUntilCollision, PlaySound
+# 88, DecayFlash 0, ResetToInitParams, Pause 40, MakeVisible, GoToInstruction 2;
+# spritebehaviours.asm:2262-2283). It lands on frame 88; frame 89 PlaySound queues $58 and runs on
+# into DecayFlash, whose count goes up each tick (1 that tick): IF_NO_DRAW (InteractFlags $40) flips on
+# each count DecayFlashFrames names ($08, $09, $10, $11, $17, ... $4B, $4C), 27 flips that leave it
+# undrawn, and at $4C (frame 164) ResetToInitParams loads. Frame 165 it goes back up, its
+# InteractFlags as it spawned ($81: drawn again).
+id: S-BC8
+name: A spiked ball's flash
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 350
+player: {x: 360, y: 456, z: 16, facing: SW}
+frames: 170
+input:
+  - {frames: 170, buttons: []}
+expect:
+  - {field: slot7.script, from: 0, to: 169, equals: 186}
+  - {field: slot7.interact, from: 0, to: 95, equals: 0x81}
+  - {field: slot7.z, from: 88, values: [16, 16]}
+  - {field: slot7.offset, from: 88, values: [3, 5]}
+  - {field: slot7.cmd, from: 89, to: 163, equals: 0x5F}
+  - {field: slot7.param, from: 89, values: [1, 2, 3]}
+  - {field: slot7.param, from: 163, values: [75]}
+  - {field: sounds, from: 89, equals: "$58"}
+  - {field: slot7.interact, from: 88, values: [129, 129, 129, 129, 129, 129, 129, 129, 193, 129, 129, 129, 129, 129, 129, 129, 193, 129, 129, 129, 129, 129, 129, 193, 129, 129, 129, 129, 129, 193, 129, 129, 129, 129, 193, 129, 129, 129, 193, 129, 129, 193, 129, 193, 193, 129, 193, 193, 193, 129, 193, 193, 193, 193, 129, 193, 193, 193, 193, 193, 129, 193, 193, 193, 193, 193, 193, 129, 193, 193, 193, 193, 193, 193, 193, 129, 193, 129]}
+  - {field: slot7.offset, from: 163, values: [5, 7, 8]}
+  - {field: slot7.cmd, from: 164, values: [0x4D, 0x00]}
+  - {field: slot7.z, from: 165, equals: 208}
+  - {field: slot7.interact, from: 165, to: 169, equals: 0x81}

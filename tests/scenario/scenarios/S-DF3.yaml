@@ -1,0 +1,42 @@
+# S-DF1, the player then walking south-east from frame 310 over Room021's spike floor (cells $0110,
+# FLOOR_SPIKES) and stopping there. The first hit (frame 306, S-DF1: $0146) starts the hurt timer
+# and the recoil, which plays over the pad to frame 324 and takes the player out of the grey
+# platform's spawn box: ResetToInitParams (spritebehaviours.asm:1871-1899), retried each tick, finds
+# the spot clear in frame 322 (ValidateSpritePosition, gravity.asm:241-262): SF_HIDDEN cleared, on
+# at once to MakeVisible (:583-585) and GoToInstruction 1, where it waits for a rider again, drawn
+# and solid at its spawn height (z 24). The walk goes on from frame 325 to frame 339. While the
+# hurt timer runs HandleFloorSpikes (floortypes.asm:378-392) queues nothing (_floorDamage: the timer
+# must be 0); _UpdateHurtTimer clears it at $40 (frame 369), and the next frame's spikes hit again
+# ($0102, the spread's draw 2): one hit every 64 frames while standing on them.
+id: S-DF3
+name: Room 21's spike floor hurts the player every 64 frames, and the grey platform comes back
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 376, z: 48, facing: NE}
+frames: 380
+input:
+  - {frames: 310, buttons: []}
+  - {frames: 30, buttons: [down]}
+  - {frames: 40, buttons: []}
+expect:
+  - {field: slot11.stop, from: 0, to: 379, equals: none}
+  - {field: player.z, from: 305, to: 379, equals: 16}
+  - {field: slot11.state_flags, from: 299, to: 321, equals: 1}
+  - {field: slot11.cmd, from: 299, to: 321, equals: 0x4D}
+  - {field: slot11.state_flags, from: 322, to: 379, equals: 0}
+  - {field: slot11.interact, from: 322, to: 379, equals: 0x01}
+  - {field: slot11.z, from: 322, to: 379, equals: 24}
+  - {field: slot11.offset, from: 322, to: 379, equals: 0}
+  - {field: slot11.cmd, from: 322, to: 379, equals: 0x36}
+  - {field: controls, from: 323, values: [6, 9, 2]}
+  - {field: player.cy, from: 323, values: [410, 408, 410, 412]}
+  - {field: player.cy, from: 339, to: 370, equals: 438}
+  - {field: hit_taken, from: 306, equals: 256/-1}
+  - {field: hit_taken, from: 307, to: 369, equals: none}
+  - {field: hit_taken, from: 370, equals: 256/-1}
+  - {field: hit_taken.damage, from: 370, equals: 0x102}
+  - {field: hit_taken, from: 371, to: 379, equals: none}
+  - {field: hurt_timer, from: 367, values: [62, 63, 0, 1, 2]}
+  - {field: health, from: 369, values: [0x2B9, 0x1B7]}
+  - {field: sounds, from: 370, equals: "$61"}
+  - {field: player.cy, from: 371, values: [436, 434]}

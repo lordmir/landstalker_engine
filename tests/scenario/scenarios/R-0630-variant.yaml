@@ -1,0 +1,21 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #0 (customroomactions1.asm:10-13) keys on g_OriginalRoom, here 631 itself:
+# CASINO_CORRIDOR_DONE (0x14B) stays set; #10 (:136-145) leaves slot 1 where it spawned with 0x0A4
+# clear.
+id: R-0630-variant
+name: "Room 631 entered by its own name keeps the corridor flag; the NPC stays without 0x0A4"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 631
+flags: [0x14B]
+player: {x: 328, y: 344, z: 16, facing: NE}
+watch:
+  flags: [0x14B]
+cutscenes: false  # Room631's slot 6 starts Cutscene238 on frame 0, which the model doesn't run
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: flag.0x14B, from: 0, equals: 1}
+  - {field: slot1.x, from: 0, equals: 51}
+  - {field: slot1.y, from: 0, equals: 56}

@@ -1,0 +1,38 @@
+# A same-tick loop that sets a flag and swaps tiles is undone, every tick it runs (the engine's
+# LOOP_VISITS policy, EntityBehaviours.cpp; the game would hang in it). Room647, the first two slots'
+# scripts replaced: from frame 2 slot 1 (1000) goes SetFlag 485, TriggerTileSwap 2 (trigger 1),
+# ActivateSwitch and back to the SetFlag, all in one tick. Each such tick is undone, its flag write
+# and its swap's cells with it, so flag 485 never shows (slot 2, 1001, waits on it for ever), no swap
+# is reported and the room's map stays as it loaded. The harness hashes the map every frame, so a
+# swap left in place without being reported would show here as a map hash the model doesn't have.
+# Without Room647's room action (room_actions: false): in the game it always takes some of these
+# slots away (customroomactions1.asm: the list ended at slot 2, or slots 1-2 or 3-4 hidden).
+id: S-ST12
+name: A same-tick loop that sets a flag and swaps tiles is undone, in Room 647
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 647
+room_actions: false
+player: {x: 616, y: 920, z: 16, facing: SW}
+scripts:
+  1000: [{Pause: {Ticks: 3}}, {SetFlag: {Flag: 485}}, {TriggerTileSwap: {Trigger: 2}}, ActivateSwitch, {GoToInstruction: {Command: 2}}]
+  1001: [{WaitForFlagSet: {Flag: 485}}, {TriggerTileSwap: {Trigger: 4}}, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 1, behaviour: 1000}
+  - {slot: 2, behaviour: 1001}
+  - {slot: 3, behaviour: 0}
+  - {slot: 4, behaviour: 0}
+frames: 40
+input:
+  - {frames: 40, buttons: [down]}
+expect:
+  - {field: slot1.stop, from: 0, to: 2, equals: none}
+  - {field: slot1.stop, from: 3, to: 39, equals: loop}
+  - {field: slot1.offset, from: 2, to: 39, equals: 2}
+  - {field: slot1.cmd, from: 2, to: 39, equals: 0x41}
+  - {field: slot2.offset, from: 0, to: 39, equals: 0}
+  - {field: slot2.cmd, from: 0, to: 39, equals: 0x42}
+  - {field: flags, from: 0, to: 39, equals: ""}
+  - {field: tile_swaps, from: 0, to: 39, equals: ""}
+  - {field: sounds, from: 0, to: 39, equals: ""}
+  - {field: heightmap_hash, from: 0, to: 39, equals: 103688980}
+  - {field: map_hash, from: 0, to: 39, equals: 2772604960}

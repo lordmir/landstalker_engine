@@ -1,0 +1,15 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #20 (customroomactions1.asm:281-291): the vase counter (flags 0x09D-0x09F)
+# below 3 leaves slot 2 at Z 0xF0.
+id: R-0694-two
+name: "Room 694 with the vase counter at 2: slot 2 stays up"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 694
+flags: [0x09E]
+player: {x: 408, y: 296, z: 0, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot2.z, from: 0, equals: 240}

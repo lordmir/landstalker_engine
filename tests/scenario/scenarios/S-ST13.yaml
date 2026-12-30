@@ -1,0 +1,19 @@
+# The player's collision map holds the room's load swaps from the start (RoomSession::Enter applies
+# them before the player enters: LoadRoom's CheckRoomGfxFlags runs before the player is placed,
+# mapflagchanges.asm:10-90). Room637 with flag 313 set loads with swap 1, whose heightmap cells are
+# a warp pad (S-ST10): the player, walking north-east from (264, 392), reaches them at frame 5 and
+# the floor warps. On the map as it was before the swap there is no warp pad there. Behaviours run.
+id: S-ST13
+name: Walking onto the warp pad Room 637's flag-313 load swap makes
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 637
+flags: [313]
+player: {x: 264, y: 392, z: 32, facing: NE}
+frames: 40
+input:
+  - {frames: 40, buttons: [up]}
+expect:
+  - {field: floor_event, from: 0, to: 4, equals: none}
+  - {field: floor_event, from: 5, equals: WARP_PAD}
+  - {field: heightmap_hash, from: 0, to: 5, equals: 3902022267}
+  - {field: map_hash, from: 0, to: 5, equals: 452985197}

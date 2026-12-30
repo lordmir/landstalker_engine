@@ -1,0 +1,15 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #33 (customroomactions2.asm:139-146): with LABYRINTH_MIRO_DEAD (0x1C2) set,
+# bclr #SF_HIDDEN on slot 1, which spawns invisible.
+id: R-0417
+name: "Room 417 with LABYRINTH_MIRO_DEAD: slot 1 shown"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 417
+flags: [0x1C2]
+player: {x: 232, y: 440, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot1.state_flags, mask: 1, from: 0, equals: 0}

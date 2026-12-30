@@ -1,0 +1,18 @@
+# TriggerTileSwap $57 (spritebehaviours.asm:2035-2043) in Room779 (Mir's Tower's locked door):
+# slot 3 (379: TriggerTileSwap 1, WaitForCondition 64, ...) swaps 1 (mode 2) on frame 0, and stops
+# at WaitForCondition, which the engine doesn't run yet. The map is the one S-ST8's room load makes
+# with the door's flag set.
+id: S-ST7
+name: Room 779's script makes its locked door's swap
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 779
+player: {x: 408, y: 376, z: 48, facing: NE}
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: tile_swaps, from: 0, equals: "1"}
+  - {field: tile_swaps, from: 1, to: 2, equals: ""}
+  - {field: slot3.offset, from: 0, to: 2, equals: 2}
+  - {field: heightmap_hash, from: 0, to: 2, equals: 3451663621}
+  - {field: map_hash, from: 0, to: 2, equals: 1036434901}

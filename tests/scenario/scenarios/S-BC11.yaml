@@ -1,0 +1,52 @@
+# FollowPlayerWithJump and FollowPlayerNoJump (spritebehaviours.asm:933-1004, the steering's jump
+# test :1031-1055) in Room005, its balls' scripts replaced and a ledge a level up (z 48) added, the
+# player on it: slot 1 (b48: FollowPlayerWithJump 60, Pause 0; made non-hostile and given gravity)
+# heads NE towards them, 4 a step; frame 16 the ledge's edge stops it, one level above its z: JumpRate
+# bit 7 (no step), and from frame 17 it jumps (ProcessSpriteJump: ACT_JUMP), onto the ledge, and
+# follows the player round it until its 60 ticks are done (frame 59), falling off the far side.
+# Slot 6 (b49: FollowPlayerNoJump 60, moved to x 520) turns NE once in line and stands at the edge
+# from frame 24: its jump cancelled every tick, no step, no other way tried.
+id: S-BC11
+name: Following the player onto a ledge
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+scripts:
+  48: [{FollowPlayerWithJump: {Ticks: 60}}, {Pause: {Ticks: 0}}]
+  49: [{FollowPlayerNoJump: {Ticks: 60}}, {Pause: {Ticks: 0}}]
+  50: [{Pause: {Ticks: 0}}]
+entities:
+  - {slot: 1, flags: {hostile: false, no_gravity: false}}
+  - {slot: 2, behaviour: 50}
+  - {slot: 5, behaviour: 50}
+  - {slot: 6, x: 520, y: 680, behaviour: 49, flags: {hostile: false, no_gravity: false}}
+cells:
+  - {x: 33, y: 36, word: 0x0300}
+  - {x: 34, y: 36, word: 0x0300}
+  - {x: 35, y: 36, word: 0x0300}
+  - {x: 36, y: 36, word: 0x0300}
+  - {x: 33, y: 37, word: 0x0300}
+  - {x: 34, y: 37, word: 0x0300}
+  - {x: 35, y: 37, word: 0x0300}
+  - {x: 36, y: 37, word: 0x0300}
+player: {x: 552, y: 600, z: 48, facing: SW}
+frames: 70
+input:
+  - {frames: 70, buttons: []}
+expect:
+  - {field: slot1.cmd, from: 0, to: 58, equals: 0x26}
+  - {field: slot1.param, from: 0, values: [59, 58, 57]}
+  - {field: slot1.offset, from: 59, to: 69, equals: 2}
+  - {field: slot1.cy, from: 14, values: [620, 616, 616, 616]}
+  - {field: slot1.jump_rate, from: 15, values: [0, 128, 1, 2]}
+  - {field: slot1.action, from: 15, values: [1, 0, 32, 32]}
+  - {field: slot1.z, from: 15, values: [32, 32, 36, 40, 43, 46, 49, 51, 53, 55, 57, 58, 59, 60]}
+  - {field: slot1.z, from: 38, to: 44, equals: 48}
+  - {field: slot6.cmd, from: 0, to: 58, equals: 0x2C}
+  - {field: slot6.offset, from: 59, to: 69, equals: 2}
+  - {field: slot6.facing, from: 7, values: [64, 0]}
+  - {field: slot6.cy, from: 23, to: 69, equals: 616}
+  - {field: slot6.cx, from: 7, to: 69, equals: 552}
+  - {field: slot6.z, from: 0, to: 69, equals: 32}
+  - {field: slot6.jump_rate, from: 0, to: 69, equals: 0}
+  - {field: slot6.action, from: 24, to: 69, equals: 0}
+  - {field: player.cy, from: 0, to: 69, equals: 600}

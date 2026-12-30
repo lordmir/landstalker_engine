@@ -1,0 +1,113 @@
+# CB12B: Nole's fight opening, the engine's alone (the cutscenes; the model runs none). Room111: the
+# Invisible Cube's Behaviour885 runs cutscene 335 on frame 0 (Nole, slot 3, not hostile). The player
+# walks NE (Up) onto the lift (slot 1, Behaviour877: SomethingStandsOnMe) on frame 21: tile swap 7,
+# LockPlayerInput (playback $00FE); MoveUntilCollision carries the player up the corridor to frame
+# 292, PlaybackInput 59 walks them off, tile swap 2 on frame 332 (the corridor's heightmap blocked),
+# DecayFlash, flag 8 on frame 408 and the lift gone. Nole's Behaviour884 (WaitForFlagSet 8) starts
+# cutscene 334 that frame (CSA_014E: the corridor's west column ORed $4000, already $4000 after swap
+# 2; the dialogue; Nole shown: interact 0 from frame 410), ended on frame 422 with Nole's theme
+# ($2F); MoveNoClip 32, ResetPlayback (frame 484), MakeHostile and RunSpecialAI: his B routine
+# (state $20, the teleport). On frame 564 he throws his axe (SpawnSmallProjectile into slot 1,
+# BHVS 540, $5C; its TileSource his: Nole.lua's tile_source write), which hits the player on frame 566
+# ($1E00 from slot 1). The same in every release.
+# Re-baselined with the real cutscene dialogue (it was the placeholder's box, frames 408-409): Nole's
+# dialogue ($140, three strings) prints in the script textbox and waits for the button, so A is
+# pressed every other frame from frame 409 to two frames before the cutscene's end, each release's
+# own (its text's length). The run to the dialogue is the old one; from Nole shown to his first
+# teleports the old run's (the frames above) 353 frames later (341 in the German release, 347 in the
+# French, 335 in the Japanese): the end on frame 775 (763, 769, 757). His AI rolls the random
+# numbers where the generator has gone on through the dialogue's frames, so 40 frames into it
+# (the old run's 525) his moves are each release's own run's: his first axe on frame 964 (909 in the German
+# release, 921 in the French, 937 in the Japanese), its hit two frames on (eight, six, twelve).
+id: S-CB12B-8-nole-opening
+name: Nole's fight opens with the lift, cutscene 334 and his first axe
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 111
+seed: 1
+player: {x: 488, y: 840, z: 64, facing: NE}
+max_health: 0x6300
+health: 0x6300
+model: false
+frames: 970
+input:
+  - {frames: 40, buttons: [up]}
+  - {frames: 369, buttons: []}
+  - {release: US, frames: 365, buttons: [a], every: 2}
+  - {release: EUR, frames: 365, buttons: [a], every: 2}
+  - {release: DE, frames: 353, buttons: [a], every: 2}
+  - {release: FR, frames: 359, buttons: [a], every: 2}
+  - {release: JP, frames: 347, buttons: [a], every: 2}
+  - {release: BETA, frames: 365, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {cutscene: true, flags: [8]}
+expect:
+  - {field: frames, equals: 970}
+  - {field: cutscene.started, from: 0, equals: 335}
+  - {field: tile_swaps, from: 21, equals: "7"}
+  - {field: playback.word, from: 20, values: [0, 254]}
+  - {field: slot1.offset, from: 291, values: [7, 10]}
+  - {field: tile_swaps, from: 332, equals: "2"}
+  - {field: heightmap_hash, from: 331, values: [519414098, 2079663105]}
+  - {field: flag.8, from: 407, values: [0, 1]}
+  - {field: cutscene.started, from: 408, equals: 334}
+  - {release: US, field: heightmap_hash, from: 408, to: 877, equals: 2079663105}
+  - {release: EUR, field: heightmap_hash, from: 408, to: 877, equals: 2079663105}
+  - {release: BETA, field: heightmap_hash, from: 408, to: 877, equals: 2079663105}
+  - {release: DE, field: heightmap_hash, from: 408, to: 865, equals: 2079663105}
+  - {release: FR, field: heightmap_hash, from: 408, to: 871, equals: 2079663105}
+  - {release: JP, field: heightmap_hash, from: 408, to: 859, equals: 2079663105}
+  - {field: slot3.interact, from: 409, values: [64]}
+  - {release: US, field: slot3.interact, from: 763, values: [0]}
+  - {release: EUR, field: slot3.interact, from: 763, values: [0]}
+  - {release: BETA, field: slot3.interact, from: 763, values: [0]}
+  - {release: DE, field: slot3.interact, from: 751, values: [0]}
+  - {release: FR, field: slot3.interact, from: 757, values: [0]}
+  - {release: JP, field: slot3.interact, from: 745, values: [0]}
+  - {release: US, field: cutscene.ended, from: 775, equals: 334}
+  - {release: EUR, field: cutscene.ended, from: 775, equals: 334}
+  - {release: BETA, field: cutscene.ended, from: 775, equals: 334}
+  - {release: DE, field: cutscene.ended, from: 763, equals: 334}
+  - {release: FR, field: cutscene.ended, from: 769, equals: 334}
+  - {release: JP, field: cutscene.ended, from: 757, equals: 334}
+  - {release: US, field: sounds, from: 775, equals: "$2F"}
+  - {release: EUR, field: sounds, from: 775, equals: "$2F"}
+  - {release: BETA, field: sounds, from: 775, equals: "$2F"}
+  - {release: DE, field: sounds, from: 763, equals: "$2F"}
+  - {release: FR, field: sounds, from: 769, equals: "$2F"}
+  - {release: JP, field: sounds, from: 757, equals: "$2F"}
+  - {release: US, field: playback.word, from: 836, values: [254, 0]}
+  - {release: EUR, field: playback.word, from: 836, values: [254, 0]}
+  - {release: BETA, field: playback.word, from: 836, values: [254, 0]}
+  - {release: DE, field: playback.word, from: 824, values: [254, 0]}
+  - {release: FR, field: playback.word, from: 830, values: [254, 0]}
+  - {release: JP, field: playback.word, from: 818, values: [254, 0]}
+  - {release: US, field: slot3.interact, from: 837, equals: 128}
+  - {release: EUR, field: slot3.interact, from: 837, equals: 128}
+  - {release: BETA, field: slot3.interact, from: 837, equals: 128}
+  - {release: DE, field: slot3.interact, from: 825, equals: 128}
+  - {release: FR, field: slot3.interact, from: 831, equals: 128}
+  - {release: JP, field: slot3.interact, from: 819, equals: 128}
+  - {release: US, field: slot3.ai_state, from: 836, values: [0, 0x20]}
+  - {release: EUR, field: slot3.ai_state, from: 836, values: [0, 0x20]}
+  - {release: BETA, field: slot3.ai_state, from: 836, values: [0, 0x20]}
+  - {release: DE, field: slot3.ai_state, from: 824, values: [0, 0x20]}
+  - {release: FR, field: slot3.ai_state, from: 830, values: [0, 0x20]}
+  - {release: JP, field: slot3.ai_state, from: 818, values: [0, 0x20]}
+  - {release: US, field: sounds, from: 964, equals: "$5C"}
+  - {release: US, field: slot1.script, from: 964, equals: 540}
+  - {release: US, field: hit_taken, from: 965, values: [none, 7680/1]}
+  - {release: EUR, field: sounds, from: 964, equals: "$5C"}
+  - {release: EUR, field: slot1.script, from: 964, equals: 540}
+  - {release: EUR, field: hit_taken, from: 965, values: [none, 7680/1]}
+  - {release: DE, field: sounds, from: 909, equals: "$5C"}
+  - {release: DE, field: slot1.script, from: 909, equals: 540}
+  - {release: DE, field: hit_taken, from: 916, values: [none, 7680/1]}
+  - {release: FR, field: sounds, from: 921, equals: "$5C"}
+  - {release: FR, field: slot1.script, from: 921, equals: 540}
+  - {release: FR, field: hit_taken, from: 926, values: [none, 7680/1]}
+  - {release: JP, field: sounds, from: 937, equals: "$5C"}
+  - {release: JP, field: slot1.script, from: 937, equals: 540}
+  - {release: JP, field: hit_taken, from: 948, values: [none, 7680/1]}
+  - {release: BETA, field: sounds, from: 964, equals: "$5C"}
+  - {release: BETA, field: slot1.script, from: 964, equals: 540}
+  - {release: BETA, field: hit_taken, from: 965, values: [none, 7680/1]}

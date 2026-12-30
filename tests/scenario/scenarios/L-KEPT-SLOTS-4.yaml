@@ -1,0 +1,77 @@
+# FIX_SPRITE_HIDE's later slots, in the one stock room where they show (door work S6/S6b, Q5): Room
+# 4, the Swamp Shrine's bubble room, entered cleared (flag $06B, its multiple_entity_hides entry
+# {107, min_entity 6}) with its six bubbles (slots 1-6, hostile, not permanent) alive. The room-clear
+# pass ends the list at slot 7, Gate N; slot 8 is Gate S (invisible, Behaviour869:
+# ShowWhenCollisionClear, PlaySound DoorLock, WaitForCondition NoLiveEnemies, SetFlag 107,
+# DespawnEntity). With the Ice Sword (2) and the meter full, the charged swing (A on frame 1) ends on
+# frame 11 in _SpawnChargeProjectile (a hostile before the end: HostileEnemiesPresent), whose
+# FindFreeSpriteSlot takes the first negative slot, 7.
+# - US, EUR, DE, FR (FIX_SPRITE_HIDE: every later slot $FFFF): the projectile is the seventh
+#   sprite and the list ends after it; nothing comes back.
+# - JP, BETA (the later slots kept behind the end, never placed: InitSpritePositions stopped at
+#   the end): the projectile takes Gate N's slot, and InitSpawnedSprite leaves slot 8's X:Y (Gate
+#   S's cell, not zero), so the list reopens: that frame UpdateEntities runs Gate S's script from
+#   its start, which finds its box (none: CentreX/Y and the box are ClearSpriteTable's zeros) clear,
+#   shows it and plays the door-lock sound ($58), then waits for the bubbles to die. With no box it
+#   neither blocks the player nor shows in the game's window (drawn from CentreX/Y 0).
+# The engine's alone (the model leaves at the release: _SpawnChargeProjectile isn't modelled); the
+# kept slots' load is checked against the model by the L-DOOR-LOAD scenarios, and the passes
+# against each ROM by check_flags_oracle_test.
+id: L-KEPT-SLOTS-4
+name: "Room 4 cleared, bubbles alive: a charged Ice Sword's projectile brings Gate S back in JP and the beta"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 4
+flags: [107]
+player: {x: 416, y: 416, z: 32, facing: NE}
+equip: {sword: 2}
+sword_charge: 0x3200
+max_health: 0x6300
+health: 0x6300
+model: false
+frames: 40
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 38, buttons: []}
+expect:
+  - {field: frames, equals: 40}
+  - {field: sounds, from: 1, equals: "$51"}
+  - {field: slot7.script, from: 11, to: 28, equals: 316}
+  - {field: slot7.x, from: 11, values: [26, 26, 26, 26, 26]}
+  - {field: slot7.end, from: 11, to: 39, equals: 0}
+  - {release: US, field: slots, from: 0, to: 10, equals: 6}
+  - {release: US, field: slots, from: 11, to: 39, equals: 7}
+  - {release: US, field: sounds, from: 2, to: 39, equals: ""}
+  - {release: EUR, field: slots, from: 0, to: 10, equals: 6}
+  - {release: EUR, field: slots, from: 11, to: 39, equals: 7}
+  - {release: EUR, field: sounds, from: 2, to: 39, equals: ""}
+  - {release: DE, field: slots, from: 0, to: 10, equals: 6}
+  - {release: DE, field: slots, from: 11, to: 39, equals: 7}
+  - {release: DE, field: sounds, from: 2, to: 39, equals: ""}
+  - {release: FR, field: slots, from: 0, to: 10, equals: 6}
+  - {release: FR, field: slots, from: 11, to: 39, equals: 7}
+  - {release: FR, field: sounds, from: 2, to: 39, equals: ""}
+  - {release: JP, field: slots, from: 0, to: 39, equals: 8}
+  - {release: JP, field: slot7.end, from: 0, to: 10, equals: 1}
+  - {release: JP, field: slot8.end, from: 0, to: 39, equals: 0}
+  - {release: JP, field: slot8.script, from: 0, to: 39, equals: 869}
+  - {release: JP, field: slot8.cmd, from: 0, to: 10, equals: 0x45}
+  - {release: JP, field: slot8.state_flags, mask: 1, from: 0, to: 10, equals: 1}
+  - {release: JP, field: slot8.state_flags, mask: 1, from: 11, to: 39, equals: 0}
+  - {release: JP, field: slot8.cx, from: 0, to: 39, equals: 0}
+  - {release: JP, field: slot8.x, from: 0, to: 39, equals: 34}
+  - {release: JP, field: sounds, from: 2, to: 10, equals: ""}
+  - {release: JP, field: sounds, from: 11, equals: "$58"}
+  - {release: JP, field: sounds, from: 12, to: 39, equals: ""}
+  - {release: BETA, field: slots, from: 0, to: 39, equals: 8}
+  - {release: BETA, field: slot7.end, from: 0, to: 10, equals: 1}
+  - {release: BETA, field: slot8.end, from: 0, to: 39, equals: 0}
+  - {release: BETA, field: slot8.script, from: 0, to: 39, equals: 869}
+  - {release: BETA, field: slot8.cmd, from: 0, to: 10, equals: 0x45}
+  - {release: BETA, field: slot8.state_flags, mask: 1, from: 0, to: 10, equals: 1}
+  - {release: BETA, field: slot8.state_flags, mask: 1, from: 11, to: 39, equals: 0}
+  - {release: BETA, field: slot8.cx, from: 0, to: 39, equals: 0}
+  - {release: BETA, field: slot8.x, from: 0, to: 39, equals: 34}
+  - {release: BETA, field: sounds, from: 2, to: 10, equals: ""}
+  - {release: BETA, field: sounds, from: 11, equals: "$58"}
+  - {release: BETA, field: sounds, from: 12, to: 39, equals: ""}

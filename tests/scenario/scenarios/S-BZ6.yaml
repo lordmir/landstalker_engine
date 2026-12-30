@@ -1,0 +1,34 @@
+# Gravity and ResetToInitParams in a real room: Room195 (the Thieves' Hideout's boulder trap), its
+# boulder (slot 1, no gravity at spawn, z 240 over floor 176) on b222: EnableGravity, MoveRelative 144,
+# SetDirCW, MoveRelative 144, ..., Pause 10, ResetToInitParams, DisableGravity, GoToInstruction 1.
+# EnableGravity (spritebehaviours.asm:1744-1746) chains into the first step (frame 0), and it falls
+# from frame 1. Its run ends in a pit (z 0, frame 540). Frame 542: ResetToInitParams (:1871-1900)
+# puts it back at its spawn (c(392,520), z 240, NE; valid: floor 176 under 240) and chains through
+# DisableGravity, the goto and EnableGravity into the first step again (cy 519); it falls again.
+# The trap's three other boulders (b223-b225: hidden until ShowWhenCollisionClear lets them roll the
+# same way after it) are held where they hide (Pause 0), so that slot 1's run is its own.
+id: S-BZ6
+name: The Thieves' Hideout's boulder trap
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 195
+scripts:
+  223: [{Pause: {Ticks: 0}}]
+  224: [{Pause: {Ticks: 0}}]
+  225: [{Pause: {Ticks: 0}}]
+player: {x: 520, y: 536, z: 16, facing: NE}
+frames: 560
+input:
+  - {frames: 560, buttons: []}
+expect:
+  - {field: slot1.z, from: 0, values: [240, 239, 238]}
+  - {field: slot1.fall_rate, from: 0, values: [0, 1, 2]}
+  - {field: slot1.cy, from: 0, values: [519, 518, 517]}
+  - {field: slot1.z, from: 538, values: [5, 2, 0, 0, 240, 239, 238]}
+  - {field: slot1.cmd, from: 541, equals: 0x4D}
+  - {field: slot1.cx, from: 541, values: [504, 392]}
+  - {field: slot1.cy, from: 541, values: [520, 519, 518]}
+  - {field: slot1.facing, from: 541, values: [0, 0]}
+  - {field: slot1.fall_rate, from: 541, values: [0, 0, 1]}
+  - {field: slot1.cmd, from: 542, equals: 0x11}
+  - {field: slot1.param, from: 542, equals: 143}
+  - {field: slot1.state_flags, from: 0, to: 559, equals: 0}

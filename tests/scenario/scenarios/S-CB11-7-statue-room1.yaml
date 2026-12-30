@@ -1,0 +1,41 @@
+# CB11: the Statue of Gaia in room 1, its two Orcs and two Mushrooms hostile and in the game's
+# window: AnyHostileEnemies finds them, the statue is consumed and the attack queued. The rest of the
+# menu's frame (46) runs _GaiaStatueQuake: g_ChargedSword 4 (the statue's: the Gaia boost), each of
+# the four takes CalculatePlayerDamageOutput boosted ($400 to $2B0 and $25E, $300 to $160 and
+# $188), StartEnemyHitstun (IF_HURT) and BHVS_KNOCKBACK_BACK ($E3); GaiaEffect follows: the rumble
+# and 41 pieces from entry 24 (eight entries taken) on frame 48, the last gone on frame 190, the
+# sword (none) back on 191-192, the rest of frame 46 on 193. The same in every release. The
+# engine's alone (item_use).
+id: S-CB11-7-statue-room1
+name: The Statue of Gaia strikes the enemies in the game's window with the Gaia boost
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+items: {19: 1}
+player: {x: 392, y: 392, z: 32, facing: NE}
+item_use: {frame: 2, item: 19}
+behaviours: frozen
+frames: 196
+input:
+  - {frames: 196, buttons: []}
+watch: {quake: true, items: [19]}
+expect:
+  - {field: frames, equals: 196}
+  - {field: item.19, from: 22, values: [1, 0]}
+  - {field: quake, from: 46, to: 192, equals: 1}
+  - {field: quake, from: 193, to: 195, equals: 0}
+  - {field: slot2.health, from: 45, values: [0x400, 0x2B0]}
+  - {field: slot3.health, from: 45, values: [0x400, 0x25E]}
+  - {field: slot4.health, from: 45, values: [0x300, 0x160]}
+  - {field: slot5.health, from: 45, values: [0x300, 0x188]}
+  - {field: slot2.interact, from: 46, to: 192, equals: 0x82}
+  - {field: slot5.interact, from: 46, to: 192, equals: 0x82}
+  - {field: slot2.script, from: 46, to: 195, equals: 0xE3}
+  - {field: slot5.script, from: 46, to: 195, equals: 0xE3}
+  - {field: vdp_entries, from: 45, equals: 8}
+  - {field: sounds, from: 48, equals: "$59"}
+  - {field: quake.first, from: 48, equals: 24}
+  - {field: quake.pieces, from: 47, values: [0, 41]}
+  - {field: quake.pieces, from: 189, values: [1, 0]}
+  - {field: rng, from: 45, values: [10792, 31165, 31166, 27105]}
+  - {field: rng, from: 192, values: [28607, 28608, 32191]}

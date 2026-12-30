@@ -1,0 +1,43 @@
+# CB12A: Duke's fight opens (Room348, Lake Shrine's treasure room). Duke (slot 5, type 112,
+# EnemyAI_Duke, code/gamelogic/ai/enemies/duke.asm) on both sides: the engine's Lua body
+# (entities/enemy_ai/Duke.lua) and the model's 68000 run of the release's AI bank. His script
+# (Behaviour618) is the game's without its intro (Pause 16, cutscene 242 and the music, which the
+# model doesn't run): MakeHostile, RunSpecialAI. The room's controller (Behaviour619, slot 4) keeps
+# its health waits: AnyLiveEnemy (condition 98) passes at once, Sprite5HealthBelow100 (107, the
+# fight's end: cutscene 243) holds the whole run. The player stands four cells SE of him. He chases
+# (AIState $10) and on frame 7 guards ($21: CF_INVINCIBLE, the guard pose 3/1) for 40 frames, again
+# at 59, 101, 144 and 188; on frame 229 he leaps ($23: the jump's Z arc, 28 at its top), his blow
+# landing on 238 ($C00 from slot 5, code $42, SND $61). Every frame's slots, poses, hits and sounds
+# must agree with the model; the same in every release.
+id: S-CB12A-1-duke-opening
+name: Duke chases, guards and leaps (his intro skipped), the health wait holding
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+scripts:
+  618: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+  619: [{WaitForCondition: {Condition: 98}}, {WaitForCondition: {Condition: 107}}, {Pause: {Ticks: 0}}]
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 260
+input:
+  - {frames: 260, buttons: []}
+expect:
+  - {field: frames, equals: 260}
+  - {field: slot5.ai_state, from: 0, to: 6, equals: 16}
+  - {field: slot5.ai_state, from: 7, to: 46, equals: 33}
+  - {field: slot5.combat, from: 7, values: [64, 65]}
+  - {field: slot5.combat, from: 8, to: 46, equals: 65}
+  - {field: slot5.combat, from: 47, to: 59, equals: 64}
+  - {field: slot5.animation, from: 7, values: [3, 3]}
+  - {field: slot5.frame, from: 7, values: [0, 1]}
+  - {field: slot5.ai_state, from: 47, values: [16]}
+  - {field: slot5.ai_state, from: 59, values: [33]}
+  - {field: slot5.ai_state, from: 228, values: [16, 35]}
+  - {field: slot5.z, from: 229, values: [0, 4, 8, 11, 14, 17, 19, 21, 23, 25, 26, 27, 28, 27, 26, 25, 23, 21, 19, 17, 14, 11, 8, 4, 0]}
+  - {field: hit_taken, from: 237, values: [none, 3072/5, none]}
+  - {field: hit_taken.code, from: 238, equals: 0x42}
+  - {field: sounds, from: 238, equals: "$61"}
+  - {field: slot4.script, from: 0, to: 259, equals: 619}
+  - {field: slot4.param, from: 0, to: 259, equals: 107}

@@ -1,0 +1,39 @@
+# Room319 entered with flag 135 set (its master switch pressed before): CheckPermanentSwitchFlags
+# (roomspriteflags.asm:201-226, in CheckFlags after the hides) turns the master (entity 0) SW with
+# AnimationIndex 4, clears its SF_HIDDEN and its script's word (EB_NULL: it never runs, no sound, no
+# flag set again) and sets RF_LAYOUT_DIRTY. InitRoomSpriteGfx loads every sprite's frame in slot
+# order, the copies' (entities 3-8, unpressed) last into the master's tiles; the load's LoadSprites
+# then reloads the master's (RF_LAYOUT_DIRTY, in the window): all seven show pressed from the first
+# frame. The player walks down from 20 (landing on 42): slot 6 (behind them until 23) shows, slot 8
+# goes to the screen's edge. Both sides (the model's CheckPermanentSwitchFlags, ModelDriver.h);
+# drawn (watch: drawn) is the engine's alone. The same in every release.
+id: S-SW-2-r319-reentry
+name: Room319 entered with its switch's flag set shows all seven pressed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 319
+flags: [135]
+player: {x: 360, y: 440, z: 64, facing: NE}
+frames: 60
+input:
+  - {frames: 20, buttons: []}
+  - {frames: 20, buttons: [down]}
+  - {frames: 20, buttons: []}
+watch:
+  flags: [135]
+  drawn: [1, 4, 5, 6, 7, 8, 9]
+expect:
+  - {field: flag.135, from: 0, to: 59, equals: 1}
+  - {field: sounds, from: 0, to: 19, equals: ""}
+  - {field: slot1.facing, from: 0, to: 59, equals: 0x80}
+  - {field: slot1.animation, from: 0, to: 59, equals: 1}
+  - {field: slot1.cmd, from: 0, to: 59, equals: 0}
+  - {field: slot1.param, from: 0, to: 59, equals: 0}
+  - {field: slot4.animation, from: 0, to: 59, equals: 0}
+  - {field: slot9.animation, from: 0, to: 59, equals: 0}
+  - {field: drawn.1.frame, from: 0, to: 59, equals: 1}
+  - {field: drawn.4.frame, from: 0, to: 59, equals: 1}
+  - {field: drawn.5.frame, from: 0, to: 59, equals: 1}
+  - {field: drawn.6.frame, from: 24, to: 59, equals: 1}
+  - {field: drawn.7.frame, from: 0, to: 59, equals: 1}
+  - {field: drawn.8.frame, from: 0, to: 22, equals: 1}
+  - {field: drawn.9.frame, from: 0, to: 59, equals: 1}

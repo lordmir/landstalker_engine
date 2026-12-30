@@ -1,0 +1,23 @@
+# Room 704's stairs (31, 36-37: $2105, FLOOR_STAIRS at level 1) and pit (30, 30: $0007, level 0) down
+# to Room668, the Mercator inn's 1F: the stairs' entry is RoomExits' 668-to-704 one read backwards
+# (LoadWarps' _chkReverse, roomwarps.asm:112-186), the pit's room RoomFallDestination's for 704
+# (LoadFallClimbDests, :249-279). The player starts a level above and drops onto them, which takes
+# them at frame 9: HandleFloorStairs (floortypes.asm:166-172) through LookupWarpDestination
+# (roomwarps.asm:231-233), HandleFloorPit (floortypes.asm:290-308) writing g_RoomFallDest to
+# g_OriginalRoom (:295). CheckForRoomTransition (roomwarps.asm:286-308) goes through RoomTransitionLookup once, in order, each entry whose room is the room so far and whose flag is set replacing it (entry 64: 668 to 669 on 261).
+id: S-RT16
+name: "The inn's stairs with flag 261 set: Room669"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 704
+behaviours: frozen
+player: {x: 504, y: 584, z: 32, facing: NE}
+flags: [261]
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: floor_event, from: 0, to: 8, equals: none}
+  - {field: floor_event, from: 9, equals: STAIRS}
+  - {field: floor_event.room, from: 9, equals: 669}
+  - {field: floor_event.original, from: 9, equals: 668}
+  - {field: frames, equals: 10}

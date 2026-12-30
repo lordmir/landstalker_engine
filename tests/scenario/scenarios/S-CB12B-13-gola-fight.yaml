@@ -1,0 +1,47 @@
+# CB12B: Gola's fireballs, on both sides (the engine's Lua body, the model's 68000 run of the
+# release's AI bank). Room112's Gola (slot 2, type 162, EnemyAI_Gola) is set going straight away with
+# the cutscenes off: her script (888: MoveDownAbsolute 6, StartHiCutscene 339, ResetPlayback,
+# MakeHostile, RunSpecialAI) is cut to MakeHostile, RunSpecialAI and a Pause 0. Her B routine opens
+# with the swoop (state $24, BHVS 865: Z 238 down to 96 by frame 71); low, she advances along her edge
+# (state $23, BHVS 867, frame 72, $77) and on her count's $A throws one large fireball (frame 82:
+# slot 4, SPR_GOLAFIREBALL, BHVS 837, a cell ahead at her height, 4 a frame), then (frame 93, $77)
+# the spread of three (state $27): on her count's $10 (frame 109) straight, diagonally right and left
+# (slots 5-7: 837, 838, 839). The fireballs fly over the player (Z 64). Every frame's slots, hits and
+# sounds must agree; the same in every release.
+id: S-CB12B-13-gola-fight
+name: Gola swoops in, throws a large fireball, then the spread of three
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 112
+seed: 1
+cutscenes: false
+scripts:
+  888: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+player: {x: 464, y: 456, z: 64, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 140
+input:
+  - {frames: 140, buttons: []}
+expect:
+  - {field: frames, equals: 140}
+  - {field: slot2.ai_state, from: 0, to: 70, equals: 0x24}
+  - {field: slot2.script, from: 0, equals: 865}
+  - {field: slot2.z, from: 0, values: [238, 236]}
+  - {field: slot2.z, from: 71, to: 139, equals: 96}
+  - {field: slot2.ai_state, from: 71, values: [0x10, 0x23]}
+  - {field: slot2.script, from: 72, equals: 867}
+  - {field: sounds, from: 72, equals: "$77"}
+  - {field: slots, from: 81, values: [3, 4]}
+  - {field: slot4.script, from: 82, equals: 837}
+  - {field: slot4.cx, from: 82, values: [430, 434, 438]}
+  - {field: slot4.z, from: 82, to: 120, equals: 96}
+  - {field: slot2.ai_state, from: 92, values: [0x10, 0x27]}
+  - {field: sounds, from: 93, equals: "$77"}
+  - {field: slots, from: 108, values: [4, 7]}
+  - {field: slot5.script, from: 109, equals: 837}
+  - {field: slot6.script, from: 109, equals: 838}
+  - {field: slot7.script, from: 109, equals: 839}
+  - {field: slot6.cy, from: 109, values: [452, 456]}
+  - {field: slot7.cy, from: 109, values: [444, 440]}
+  - {field: slot2.ai_state, from: 125, values: [0x10, 0x23]}
+  - {field: hit_taken, from: 0, to: 139, equals: none}

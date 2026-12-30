@@ -1,0 +1,26 @@
+# HandleGoddessStatue (floortypes.asm:504-530) in Room342 (a goddess statue's shrine): walking
+# south-east along row 25 at level 3 onto the statue's first $2E cell (25,25) with 1 heart of
+# health (0x100): the frame that starts there (frame 4) flashes the screen white (DoVisualEffect
+# VFX_WHITE_FLASH; its effect id 5 in physics.yaml's floors.goddess_statue), waits a VBlank for it and
+# one more for the room's colours (g_RNG 2 more that frame than the pad's read and its VBlank), then
+# restores the health to the maximum (AddHealth $FFFF, capped: the new game's 1023) and plays
+# SND_HealthRecover2 ($5A). The statue's second cell (26,25), from frame 8, heals no more: the cell
+# left (g_PrevGroundHeight) was a statue's. The same in every release.
+id: S-FL3
+name: A goddess statue heals
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 342
+health: 0x100
+player: {x: 392, y: 408, z: 48, facing: SE}
+frames: 24
+input:
+  - {frames: 24, buttons: [down, right]}
+expect:
+  - {field: health, from: 0, to: 3, equals: 256}
+  - {field: health, from: 4, to: 23, equals: 1023}
+  - {field: effects, from: 0, values: ["", "", "", "", "5", ""]}
+  - {field: effects, from: 5, to: 23, equals: ""}
+  - {field: sounds, from: 4, values: ["$5A", ""]}
+  - {field: sounds, from: 5, to: 23, equals: ""}
+  - {field: rng, from: 2, values: [4545, 6060, 7577, 9092]}
+  - {field: player.cx, from: 3, values: [400, 402, 404]}

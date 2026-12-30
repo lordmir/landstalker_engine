@@ -1,0 +1,35 @@
+# The Key can't be used from a sprite door's walk-out zone (design C5). Room 21's door was opened on an
+# earlier visit (flag $033 set: the list ends at the door as the room loads, the door not drawn), so walking SW the player
+# reaches SubY > 9 on the door's floor ($27) facing SW: from frame 3 HandleFloorDoorSW calls
+# PlaybackInput every frame (the playback's first word reloaded on frames 3-5), and ProcessControlScript
+# takes g_Controller1State from the playback, which has no Start. So Start pressed on frame 4
+# (item_use's) opens no menu: no SND_MenuOpen ($68), the Key not used (g_ItemBeingUsed 0, the Key still
+# carried), and the walk-out goes on into Room 23. With the door standing the zone can't be reached
+# (I-KEY-SPRITE: the door's box holds him at SubY 8, where the menu opens).
+id: I-KEY-SPRITE-ZONE
+name: "Start in a sprite door's walk-out zone opens no menu: the walk-out playback has no Start"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+model: false
+flags: [0x033]
+items: {50: 1}
+watch:
+  items: [50]
+  draw: [12]
+player: {x: 488, y: 628, z: 32, facing: SW}
+item_use: {frame: 4, item: 50}
+frames: 22
+input:
+  - {frames: 22, buttons: [down, left]}
+expect:
+  - {field: draw.12, from: 0, to: 21, equals: -1}
+  - {field: slot11.end, from: 0, to: 21, equals: 0}
+  - {field: player.cy, from: 0, values: [630, 632, 634, 636, 638, 640]}
+  - {field: playback.word, from: 0, to: 2, equals: 0}
+  - {field: playback.word, from: 3, to: 5, equals: 1553}
+  - {field: controls, from: 3, to: 20, equals: 6}
+  - {field: sounds, from: 0, to: 20, equals: ""}
+  - {field: item_being_used, from: 0, to: 21, equals: 0}
+  - {field: item.50, from: 0, to: 21, equals: 1}
+  - {field: floor_event, from: 21, equals: DOOR}
+  - {field: floor_event.room, from: 21, equals: 23}

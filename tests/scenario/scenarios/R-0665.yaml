@@ -1,0 +1,23 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #27 (customroomactions2.asm:47-82): unless the second pad holds A+C+Start
+# ($E0, a debug path), the racers (slots 2-5) are made chickens: SpriteType $0F, SpriteGraphic, the
+# palette bits, Height $0B and RotationAndSize $C8 (facing NW, size 8: no pose refresh),
+# RF_LAYOUT_DIRTY set. The engine never holds the second pad (decisions).
+id: R-0665
+name: "Room 665: the racers made chickens"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 665
+player: {x: 232, y: 280, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot2.z_end, from: 0, equals: 26}
+  - {field: slot2.facing, from: 0, equals: 192}
+  - {field: slot3.z_end, from: 0, equals: 26}
+  - {field: slot3.facing, from: 0, equals: 192}
+  - {field: slot4.z_end, from: 0, equals: 26}
+  - {field: slot4.facing, from: 0, equals: 192}
+  - {field: slot5.z_end, from: 0, equals: 26}
+  - {field: slot5.facing, from: 0, equals: 192}

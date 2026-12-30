@@ -1,0 +1,39 @@
+# Friday's spell on frames the game holds for text (RoomSession::Hold: main.cpp's frames while a text
+# reads, no game code run): F-REVIVE's states, frames 100-135 held. WaitUntilVBlank runs
+# UpdateFridayAnimation on every frame the game waits for, a text's too (vdpcopy.asm), so her steps, her
+# spell's CRAM writes (fridayanimation.asm:264-281: line 0's colours 0 and 15, $EEE on even counts $20-$3A,
+# black on odd $1F-$3B, on frames 115-143) and what they show are F-REVIVE's: on held frames the room's
+# colours still go to the view (main.cpp's held frames, session_sprites::ApplyRoomColours), the backdrop
+# white a frame before each white write (RoomSession::GetShownPalette) and no black left where no sprite
+# draws (colour 15 whitened too). The engine's alone: the model doesn't hold frames.
+id: F-SPELL-HELD
+name: Friday's spell strobes the screen on frames held for text too
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+player: {x: 392, y: 392, z: 32, facing: NE}
+friday_events:
+  - {frame: 0, current: 0x01, next: 0x11}
+  - {frame: 60, next: 0x41}
+  - {frame: 145, next: 0x31}
+hold:
+  - {from: 100, to: 135}
+watch:
+  friday: true
+  screen: true
+frames: 166
+input:
+  - {frames: 166, buttons: []}
+expect:
+  - {field: friday.cram, from: 0, to: 114, equals: 0}
+  - {field: friday.cram, from: 115, to: 143, equals: 2}
+  - {field: friday.colour, from: 115, values: [0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0, 0xEEE, 0]}
+  - {field: friday.cram, from: 144, to: 165, equals: 0}
+  - {field: drawn.backdrop, from: 0, to: 113, equals: 0x000}
+  - {field: drawn.black, from: 0, to: 113, equals: 1}
+  - {field: drawn.backdrop, from: 114, values: [0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000, 0xEEE, 0x000]}
+  - {field: drawn.black, from: 114, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]}
+  - {field: drawn.backdrop, from: 143, to: 165, equals: 0x000}
+  - {field: drawn.black, from: 143, to: 165, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 165, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 0, to: 165, equals: 0x000}

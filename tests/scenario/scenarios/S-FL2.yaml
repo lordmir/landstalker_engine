@@ -1,0 +1,23 @@
+# HandleNoleStaircase (floortypes.asm:400-454) down, in Room421: walking north-east on the top
+# flight's $28 cell (57,25), the frame after their sub-position reaches 6 (frame 2 ends at cy 406)
+# ProcessFloorType moves them X -$11, Y +$1C, Z -$70 (physics.yaml's floors.nole_staircase.down):
+# frame 3 starts at (40,53) level 2 (cx 648, cy 854, z 32) and walks on (cy 852), the floor under
+# them $20 and their cell's GroundHeight level 2, its type kept, until the next cell. Facing north-east
+# at sub-position 8 (frame 1) does nothing: only facing south-west goes up. The same in every
+# release.
+id: S-FL2
+name: Down the Nole staircase
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 421
+player: {x: 920, y: 412, z: 144, facing: NE}
+frames: 24
+input:
+  - {frames: 24, buttons: [up, right]}
+expect:
+  - {field: player.cy, from: 0, values: [410, 408, 406, 852, 850]}
+  - {field: player.cx, from: 0, values: [920, 920, 920, 648]}
+  - {field: player.z, from: 0, values: [144, 144, 144, 32]}
+  - {field: player.head, from: 2, values: [174, 62]}
+  - {field: player.floor, from: 1, values: [144, 144, 32, 32]}
+  - {field: player.ground, from: 1, values: [0x0928, 0x0928, 0x0228, 0x0228, 0x0228, 0x0200]}
+  - {field: player.cx, from: 4, to: 23, equals: 648}

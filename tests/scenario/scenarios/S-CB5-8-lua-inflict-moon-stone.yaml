@@ -1,0 +1,63 @@
+# CB5 through the Lua API 9: game.inflict (AddStatusEffect, playerstats.asm:9-44) from a frame hook
+# (after the entities, before :42), with the Moon Stone (item $E) worn. Its 3rd call (frame 2)
+# inflicts confusion: any bit but 0 and 2 is the Moon Stone's to ward (:20-21), refused, silent
+# (false). The 5th (frame 4): paralysis, which only the Mars Stone wards: SND $7A, the bit,
+# g_ParalysisTimer 1200 and g_ParalysisCheckCount 0 (_initParalysis); the hook reads 1200 back, and
+# that frame's :48 counts it to 1199. The 7th (frame 6): poison: SND $7A, g_PoisonStepCounter 0,
+# g_PoisonHitsLeft 8 (_initPoison). The icon: paralysis' (8) from frame 4, the ailment of priority
+# over poison. The engine's alone: the model runs no Lua hooks.
+id: S-CB5-8-lua-inflict-moon-stone
+name: Lua inflicts ailments; the Moon Stone wards off all but poison and paralysis
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+behaviours: frozen
+equip: {ring: 14}
+lua:
+  lua.yaml: |
+    api: 9
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [ail]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+      confused: {type: i8, lifetime: session, initial: -1}
+      paralysed: {type: i8, lifetime: session, initial: -1}
+      poisoned: {type: i8, lifetime: session, initial: -1}
+      timer: {type: u16, lifetime: session, initial: 0}
+      hits: {type: u8, lifetime: session, initial: 0}
+  ail.lua: |
+    local function b(v) if v then return 1 else return 0 end end
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 3 then vars.confused = b(game.inflict('confusion')) end
+      if vars.calls == 5 then vars.paralysed = b(game.inflict('paralysis')) end
+      if vars.calls == 7 then vars.poisoned = b(game.inflict('poison')) end
+      vars.timer = game.paralysis_timer
+      vars.hits = game.poison_hits_left
+    end)
+    return {}
+player: {x: 392, y: 392, z: 32, facing: SW}
+frames: 12
+input:
+  - {frames: 12, buttons: []}
+watch:
+  status: true
+  vars: [calls, confused, paralysed, poisoned, timer, hits]
+expect:
+  - {field: var.confused, from: 0, to: 1, equals: -1}
+  - {field: var.confused, from: 2, to: 11, equals: 0}
+  - {field: sounds, from: 2, equals: ""}
+  - {field: status, from: 0, to: 3, equals: 0}
+  - {field: var.paralysed, from: 4, to: 11, equals: 1}
+  - {field: sounds, from: 4, values: [$7A, ""]}
+  - {field: status, from: 4, values: [4, 4, 5]}
+  - {field: status, from: 6, to: 11, equals: 5}
+  - {field: var.timer, from: 4, values: [1200, 1199, 1198]}
+  - {field: status.paralysis_timer, from: 4, values: [1199, 1198, 1197]}
+  - {field: var.poisoned, from: 6, to: 11, equals: 1}
+  - {field: sounds, from: 6, values: [$7A, ""]}
+  - {field: var.hits, from: 5, values: [0, 8]}
+  - {field: status.poison_hits_left, from: 6, to: 11, equals: 8}
+  - {field: status.poison_steps, from: 6, to: 11, equals: 0}
+  - {field: status.icon_shown, from: 3, values: [-1, 8, 8]}
+  - {field: status.icon_shown, from: 6, to: 11, equals: 8}

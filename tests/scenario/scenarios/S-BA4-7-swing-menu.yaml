@@ -1,0 +1,20 @@
+# Button actions step 4: mid-swing, Start doesn't open the menu (CheckForMenuOpen's tst.b
+# g_SwordSwingFrame, inventorymenu.asm:22; RoomSession::CanOpenMenu). A on frame 1 swings; Start on
+# frame 3 (item_use's press) finds the swing at its frame 3: no menu, so the swing steps on frame
+# by frame and nothing is used. Engine alone.
+id: S-BA4-7-swing-menu
+name: Mid-swing, Start doesn't open the menu
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+player: {x: 392, y: 392, z: 32, facing: NE}
+item_use: {frame: 3, item: 0}
+frames: 6
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 4, buttons: []}
+watch: {action: true}
+expect:
+  - {field: swing_frame, from: 0, values: [0, 1, 2, 3, 4, 5]}
+  - {field: item_being_used, from: 0, to: 5, equals: 0}

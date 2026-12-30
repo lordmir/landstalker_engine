@@ -1,0 +1,15 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #26 (customroomactions2.asm:36-46): with WITCHES_HUT_AWAKE (0x13E) set, bclr
+# #SF_HIDDEN on slot 3, which spawns invisible.
+id: R-0480
+name: "Room 480 with WITCHES_HUT_AWAKE: slot 3 shown"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 480
+flags: [0x13E]
+player: {x: 296, y: 344, z: 32, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot3.state_flags, mask: 1, from: 0, equals: 0}

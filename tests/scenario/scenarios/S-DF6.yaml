@@ -1,0 +1,24 @@
+# Room798 (Helga's Hut, the fourth challenge): slot 2 of its seven grey platforms (slots 2-8, all
+# type 93 with Behaviour625 and speed 0), as Room166's (S-DF5): the player lands on it in frame 12,
+# and after Pause 30 gravity sinks it from z 56 onto the floor under it (z 16, frame 57), where
+# MoveDownUntilCollision, moving it by its Speed of 0 (spritebehaviours.asm:1688-1712), never lands:
+# it stays there, solid and drawn, never flashing.
+id: S-DF6
+name: Room 798's speed-0 grey platform sinks onto the floor and stays there
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 798
+player: {x: 344, y: 360, z: 96, facing: NE}
+frames: 400
+input:
+  - {frames: 400, buttons: []}
+expect:
+  - {field: slot2.stop, from: 0, to: 399, equals: none}
+  - {field: slot2.script, from: 0, to: 399, equals: 625}
+  - {field: slot2.speed, from: 0, to: 399, equals: 0}
+  - {field: player.underneath, from: 12, to: 399, equals: 2}
+  - {field: slot2.z, from: 41, values: [56, 56, 55, 54, 53, 51, 49, 47, 45, 42, 39, 36, 32, 28, 24, 19, 16]}
+  - {field: slot2.z, from: 57, to: 399, equals: 16}
+  - {field: player.z, from: 57, to: 399, equals: 24}
+  - {field: slot2.cmd, from: 42, to: 399, equals: 0x40}
+  - {field: slot2.interact, from: 0, to: 399, equals: 0x01}
+  - {field: slot2.state_flags, from: 0, to: 399, equals: 0}

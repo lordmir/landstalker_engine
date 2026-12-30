@@ -1,0 +1,51 @@
+# Button actions step 7: out of the Massan shop's south-east door carrying a Life Stock lifted
+# there: CheckShopExit sees the carry pose (Player_Action+1 & ACT_PICKUP_MASK == $C0) and runs the
+# record's OnSteal in place of OnLeave (shop_event 3 on the room change's frame), g_ShopItemId
+# still the Life Stock's. The steal's placeholder takes nothing and gives nothing. Engine alone.
+# Re-baselined with the dialogue scripts: the lift's OnPickup prints the price string for real (DS8)
+# from frame 17 and holds the game until a button lets it go on: B (pressed every other frame from
+# frame 20 to 119: A or C would put the Life Stock down once the text is over) closes it, then the walk.
+# OnSteal's script (string $41 for Room608's kind; Room596's own) runs on the room change's frame.
+id: S-BA7-5-shop-steal
+name: Out of the Massan shop's door with a Life Stock
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 596
+entities:
+  - {inject: {type: 254, x: 456, y: 440, z: 0, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 472, y: 440, z: 0, facing: NW}
+frames: 260
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 18, buttons: []}
+  - {frames: 100, buttons: [b], every: 2}
+  - {frames: 140, buttons: [down, right]}
+watch: {action: true, items: [62]}
+expect:
+  - {field: frames, equals: 148}
+  - {field: shop_event, from: 0, to: 146, equals: 0}
+  - {field: shop_event, from: 147, values: [3]}
+  - {field: carried, from: 0, values: [-1]}
+  - {field: carried, from: 1, to: 147, equals: 5}
+  - {field: shop_item, from: 0, to: 16, equals: 0}
+  - {field: shop_item, from: 17, to: 147, equals: 62}
+  - {field: floor_event.room, from: 147, equals: 592}
+  - {field: texts, from: 0, to: 16, equals: 0}
+  - {field: texts, from: 17, values: [1]}
+  - {field: texts, from: 18, to: 146, equals: 0}
+  - {field: texts, from: 147, values: [1]}
+  - {field: text.string, from: 0, to: 16, equals: -1}
+  - {field: text.string, from: 18, to: 146, equals: -1}
+  - {release: US, field: text.string, from: 17, values: [80]}
+  - {release: US, field: text.string, from: 147, values: [85]}
+  - {release: EUR, field: text.string, from: 17, values: [80]}
+  - {release: EUR, field: text.string, from: 147, values: [85]}
+  - {release: DE, field: text.string, from: 17, values: [121]}
+  - {release: DE, field: text.string, from: 147, values: [126]}
+  - {release: FR, field: text.string, from: 17, values: [121]}
+  - {release: FR, field: text.string, from: 147, values: [127]}
+  - {release: JP, field: text.string, from: 17, values: [86]}
+  - {release: JP, field: text.string, from: 147, values: [91]}
+  - {release: BETA, field: text.string, from: 17, values: [86]}
+  - {release: BETA, field: text.string, from: 147, values: [91]}

@@ -1,0 +1,42 @@
+# CB11: the Statue of Gaia (item 19) in room 522 (ROOM_LAVA_STATUE, the Lake Shrine's lava cave),
+# flag $13A (the lava cooled) clear: its Pre pass sets the flag, consumes the statue and queues the
+# attack (queue_gaia_attack: bset #0,(g_GaiaAttackQueued).l) with no hostile there. The menu shuts;
+# the rest of the frame that opened it (frame 46) runs HandleAttack: bclr #0 takes the queue,
+# _GaiaStatueQuake (g_ChargedSword 4, the statue's) runs _ScreenQuakeAttack, which marks nothing (no
+# enemy), but the room is the quake room (charged.quake_room): GaiaEffect all the same. The Gaia
+# Sword equipped for it from no sword (frame 46: LoadMagicSwordGfx's first wait), its tiles (47), the
+# rumble and 41 debris pieces from entry 22 (six entries taken: the statue's and the two chests'
+# frames) on frame 48, the last gone on frame 200; no sword again (201: LoadMagicSwordGfx's one wait,
+# sword 0 loads nothing, so $F180 keeps the Gaia Sword's tiles), the colours (202), then the rest of
+# frame 46. The same in every release. The engine's alone (item_use).
+id: S-CB11-5-statue-room522
+name: The Statue of Gaia in the lava cave quakes with no enemy
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 522
+model: false
+items: {19: 1}
+player: {x: 392, y: 552, z: 112, facing: NW}
+item_use: {frame: 2, item: 19}
+frames: 206
+input:
+  - {frames: 206, buttons: []}
+watch: {quake: true, flags: [0x13A], items: [19]}
+expect:
+  - {field: frames, equals: 206}
+  - {field: flag.0x13A, from: 22, values: [0, 1]}
+  - {field: flag.0x13A, from: 23, to: 205, equals: 1}
+  - {field: item.19, from: 22, values: [1, 0]}
+  - {field: quake, from: 0, to: 45, equals: 0}
+  - {field: quake, from: 46, to: 202, equals: 1}
+  - {field: quake, from: 203, to: 205, equals: 0}
+  - {field: equipped_sword, from: 45, values: [0, 4]}
+  - {field: equipped_sword, from: 200, values: [4, 0, 0, 0]}
+  - {field: effect.f180, from: 45, values: [0, 0, 4]}
+  - {field: effect.f180, from: 201, to: 205, equals: 4}
+  - {field: vdp_entries, from: 45, equals: 6}
+  - {field: sounds, from: 48, equals: "$59"}
+  - {field: quake.pieces, from: 47, values: [0, 41, 41]}
+  - {field: quake.first, from: 48, equals: 22}
+  - {field: quake.pieces, from: 199, values: [1, 0, 0]}
+  - {field: rng, from: 45, values: [6184, 6185, 6186, 36397, 36398]}
+  - {field: rng, from: 200, values: [53212, 53213, 53214, 53215, 55262]}

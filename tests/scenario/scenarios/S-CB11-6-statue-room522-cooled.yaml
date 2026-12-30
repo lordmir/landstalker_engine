@@ -1,0 +1,24 @@
+# CB11: the Statue of Gaia in room 522 with the lava already cooled (flag $13A set): its Pre pass
+# needs a hostile enemy (require: any_hostile_enemies, AnyHostileEnemies over the room's sprites:
+# the goddess statue and the chests aren't): none, so nothing happens. The statue isn't consumed,
+# nothing is queued, no quake runs. The same in every release. The engine's alone (item_use).
+id: S-CB11-6-statue-room522-cooled
+name: The Statue of Gaia does nothing with no enemy once the lava is cooled
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 522
+model: false
+items: {19: 1}
+flags: [0x13A]
+player: {x: 392, y: 552, z: 112, facing: NW}
+item_use: {frame: 2, item: 19}
+frames: 80
+input:
+  - {frames: 80, buttons: []}
+watch: {quake: true, flags: [0x13A], items: [19]}
+expect:
+  - {field: frames, equals: 80}
+  - {field: item_being_used, from: 23, equals: 19}
+  - {field: item.19, from: 0, to: 79, equals: 1}
+  - {field: flag.0x13A, from: 0, to: 79, equals: 1}
+  - {field: quake, from: 0, to: 79, equals: 0}
+  - {field: equipped_sword, from: 0, to: 79, equals: 0}

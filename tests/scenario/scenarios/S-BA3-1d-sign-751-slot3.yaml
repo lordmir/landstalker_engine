@@ -1,0 +1,123 @@
+# Button actions step 3: as S-BA3-1, Room751's sign at (33,51), floor type $14 (bank A, read facing
+# NE): slot (0x14 - 1) & 3 = 3, the room's character 101 (100 in the Japanese release). Engine alone.
+# Re-baselined with the dialogue scripts: its character's script (DS7) prints its strings in the
+# textbox (US 300 then 301 as A, pressed every other frame from frame 12, lets each go on; DE/FR/JP
+# their own).
+id: S-BA3-1d-sign-751-slot3
+name: A wall sign read (slot 3)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 751
+model: false
+player: {x: 536, y: 824, z: 80, facing: NE}
+frames: 120
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 10, buttons: []}
+  - {frames: 108, buttons: [a], every: 2}
+watch: {action: true, cutscene: true}
+expect:
+  - {field: texts, from: 0, to: 2, equals: 0}
+  - {field: texts, from: 3, values: [1]}
+  - {release: US, field: texts, from: 4, to: 65, equals: 0}
+  - {release: US, field: texts, from: 66, values: [1]}
+  - {release: US, field: texts, from: 67, to: 119, equals: 0}
+  - {release: EUR, field: texts, from: 4, to: 65, equals: 0}
+  - {release: EUR, field: texts, from: 66, values: [1]}
+  - {release: EUR, field: texts, from: 67, to: 119, equals: 0}
+  - {release: DE, field: texts, from: 4, to: 119, equals: 0}
+  - {release: FR, field: texts, from: 4, to: 119, equals: 0}
+  - {release: JP, field: texts, from: 4, to: 31, equals: 0}
+  - {release: JP, field: texts, from: 32, values: [1]}
+  - {release: JP, field: texts, from: 33, to: 77, equals: 0}
+  - {release: JP, field: texts, from: 78, values: [1]}
+  - {release: JP, field: texts, from: 79, to: 119, equals: 0}
+  - {release: BETA, field: texts, from: 4, to: 67, equals: 0}
+  - {release: BETA, field: texts, from: 68, values: [1]}
+  - {release: BETA, field: texts, from: 69, to: 119, equals: 0}
+  - {field: text.string, from: 0, to: 2, equals: -1}
+  - {release: US, field: text.string, from: 3, values: [300]}
+  - {release: US, field: text.string, from: 4, to: 65, equals: -1}
+  - {release: US, field: text.string, from: 66, values: [301]}
+  - {release: US, field: text.string, from: 67, to: 119, equals: -1}
+  - {release: EUR, field: text.string, from: 3, values: [300]}
+  - {release: EUR, field: text.string, from: 4, to: 65, equals: -1}
+  - {release: EUR, field: text.string, from: 66, values: [301]}
+  - {release: EUR, field: text.string, from: 67, to: 119, equals: -1}
+  - {release: DE, field: text.string, from: 3, values: [219]}
+  - {release: DE, field: text.string, from: 4, to: 119, equals: -1}
+  - {release: FR, field: text.string, from: 3, values: [219]}
+  - {release: FR, field: text.string, from: 4, to: 119, equals: -1}
+  - {release: JP, field: text.string, from: 3, values: [285]}
+  - {release: JP, field: text.string, from: 4, to: 31, equals: -1}
+  - {release: JP, field: text.string, from: 32, values: [286]}
+  - {release: JP, field: text.string, from: 33, to: 77, equals: -1}
+  - {release: JP, field: text.string, from: 78, values: [287]}
+  - {release: JP, field: text.string, from: 79, to: 119, equals: -1}
+  - {release: BETA, field: text.string, from: 3, values: [300]}
+  - {release: BETA, field: text.string, from: 4, to: 67, equals: -1}
+  - {release: BETA, field: text.string, from: 68, values: [301]}
+  - {release: BETA, field: text.string, from: 69, to: 119, equals: -1}
+  - {field: text.speaker, from: 0, to: 2, equals: -1}
+  - {release: US, field: text.speaker, from: 3, values: [101]}
+  - {release: US, field: text.speaker, from: 4, to: 65, equals: -1}
+  - {release: US, field: text.speaker, from: 66, values: [101]}
+  - {release: US, field: text.speaker, from: 67, to: 119, equals: -1}
+  - {release: EUR, field: text.speaker, from: 3, values: [101]}
+  - {release: EUR, field: text.speaker, from: 4, to: 65, equals: -1}
+  - {release: EUR, field: text.speaker, from: 66, values: [101]}
+  - {release: EUR, field: text.speaker, from: 67, to: 119, equals: -1}
+  - {release: DE, field: text.speaker, from: 3, values: [101]}
+  - {release: DE, field: text.speaker, from: 4, to: 119, equals: -1}
+  - {release: FR, field: text.speaker, from: 3, values: [101]}
+  - {release: FR, field: text.speaker, from: 4, to: 119, equals: -1}
+  - {release: JP, field: text.speaker, from: 3, values: [100]}
+  - {release: JP, field: text.speaker, from: 4, to: 31, equals: -1}
+  - {release: JP, field: text.speaker, from: 32, values: [100]}
+  - {release: JP, field: text.speaker, from: 33, to: 77, equals: -1}
+  - {release: JP, field: text.speaker, from: 78, values: [100]}
+  - {release: JP, field: text.speaker, from: 79, to: 119, equals: -1}
+  - {release: BETA, field: text.speaker, from: 3, values: [101]}
+  - {release: BETA, field: text.speaker, from: 4, to: 67, equals: -1}
+  - {release: BETA, field: text.speaker, from: 68, values: [101]}
+  - {release: BETA, field: text.speaker, from: 69, to: 119, equals: -1}
+  - {field: text.slot, from: 0, to: 2, equals: -1}
+  - {field: text.slot, from: 3, values: [3]}
+  - {release: US, field: text.slot, from: 4, to: 65, equals: -1}
+  - {release: US, field: text.slot, from: 66, values: [3]}
+  - {release: US, field: text.slot, from: 67, to: 119, equals: -1}
+  - {release: EUR, field: text.slot, from: 4, to: 65, equals: -1}
+  - {release: EUR, field: text.slot, from: 66, values: [3]}
+  - {release: EUR, field: text.slot, from: 67, to: 119, equals: -1}
+  - {release: DE, field: text.slot, from: 4, to: 119, equals: -1}
+  - {release: FR, field: text.slot, from: 4, to: 119, equals: -1}
+  - {release: JP, field: text.slot, from: 4, to: 31, equals: -1}
+  - {release: JP, field: text.slot, from: 32, values: [3]}
+  - {release: JP, field: text.slot, from: 33, to: 77, equals: -1}
+  - {release: JP, field: text.slot, from: 78, values: [3]}
+  - {release: JP, field: text.slot, from: 79, to: 119, equals: -1}
+  - {release: BETA, field: text.slot, from: 4, to: 67, equals: -1}
+  - {release: BETA, field: text.slot, from: 68, values: [3]}
+  - {release: BETA, field: text.slot, from: 69, to: 119, equals: -1}
+  - {field: text.sign, from: 0, to: 2, equals: 0}
+  - {field: text.sign, from: 3, values: [1]}
+  - {release: US, field: text.sign, from: 4, to: 65, equals: 0}
+  - {release: US, field: text.sign, from: 66, values: [1]}
+  - {release: US, field: text.sign, from: 67, to: 119, equals: 0}
+  - {release: EUR, field: text.sign, from: 4, to: 65, equals: 0}
+  - {release: EUR, field: text.sign, from: 66, values: [1]}
+  - {release: EUR, field: text.sign, from: 67, to: 119, equals: 0}
+  - {release: DE, field: text.sign, from: 4, to: 119, equals: 0}
+  - {release: FR, field: text.sign, from: 4, to: 119, equals: 0}
+  - {release: JP, field: text.sign, from: 4, to: 31, equals: 0}
+  - {release: JP, field: text.sign, from: 32, values: [1]}
+  - {release: JP, field: text.sign, from: 33, to: 77, equals: 0}
+  - {release: JP, field: text.sign, from: 78, values: [1]}
+  - {release: JP, field: text.sign, from: 79, to: 119, equals: 0}
+  - {release: BETA, field: text.sign, from: 4, to: 67, equals: 0}
+  - {release: BETA, field: text.sign, from: 68, values: [1]}
+  - {release: BETA, field: text.sign, from: 69, to: 119, equals: 0}
+  - {field: cutscene.started, from: 0, to: 119, equals: -1}
+  - {field: cutscene.ended, from: 0, to: 119, equals: -1}
+  - {field: controls, from: 0, values: [0]}
+  - {field: controls, from: 1, to: 40, equals: 64}

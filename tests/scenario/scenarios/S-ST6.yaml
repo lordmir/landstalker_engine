@@ -1,0 +1,18 @@
+# A room's tree warp entry as it loads (CheckTreeWarpFlags, mapflagchanges.asm:63-90, gated by
+# rooms/tile_swaps.yaml's gate flag, TREE_WARPS_OPEN $127 = 295): Room510's entry names flag 280,
+# and with 280 and 281 set the swap with trigger 0 is applied before anything runs. The scripts are
+# frozen, so that the room load alone makes it: the map is the one S-ST5's script makes.
+id: S-ST6
+name: Room 510 loads with its tree warp open
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 510
+player: {x: 488, y: 408, z: 0, facing: NE}
+flags: [280, 281, 295]
+behaviours: frozen
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: tile_swaps, from: 0, to: 2, equals: ""}
+  - {field: heightmap_hash, from: 0, to: 2, equals: 1938117905}
+  - {field: map_hash, from: 0, to: 2, equals: 3418249704}

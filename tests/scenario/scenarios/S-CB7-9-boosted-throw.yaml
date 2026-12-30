@@ -1,0 +1,44 @@
+# CB7: a thrown crate's hit takes the charged swing's boost (EB_ThrownObject's _toHitEnemy calls
+# CalculatePlayerDamageOutput, which reads g_ChargedSword, and nothing clears it but the next
+# swing). As S-BA6-8 (a crate thrown at a hostile Mummy 1 on a raised cell), with the Magic Sword
+# worn and the meter full, the player facing SW first: A on frame 1 swings into the air (priming
+# g_ChargedSword 1, the meter spent), up on frame 26 turns them NE, A on frame 28 picks the crate
+# up, B and A+B on frames 52-53 throw it. It strikes the Mummy on frame 62 ($4B, then _toHitEnemy:
+# $67): $133 at that g_RNG, x1.75 ($1C0 / $100): $219, the Mummy's $500 to $2E7; the knockback's
+# RunSpecialAI on frame 78 runs CB9's Mummy 1 B routine (the chase, script 6). Engine alone.
+id: S-CB7-9-boosted-throw
+name: A crate thrown after a charged swing hits boosted
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 1
+entities:
+  - {inject: {type: 22, x: 392, y: 376, z: 32, facing: NE, speed: 0, flags: {no_gravity: true}}}
+  - {inject: {type: 35, x: 392, y: 360, z: 64, facing: SW, speed: 0, behaviour: 0, flags: {hostile: true}}}
+cells:
+  - {x: 24, y: 22, word: 0x0400}
+player: {x: 392, y: 392, z: 32, facing: SW}
+equip: {sword: 1}
+sword_charge: 0x3200
+frames: 80
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 24, buttons: []}
+  - {frames: 1, buttons: [up]}
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 23, buttons: []}
+  - {frames: 1, buttons: [b]}
+  - {frames: 1, buttons: [a, b]}
+  - {frames: 26, buttons: []}
+watch: {action: true}
+expect:
+  - {field: frames, equals: 80}
+  - {field: sounds, from: 1, equals: "$51"}
+  - {field: charged_sword, from: 1, to: 79, equals: 1}
+  - {field: sword_charge, from: 1, equals: 0}
+  - {field: slot9.health, from: 0, to: 61, equals: 1280}
+  - {field: slot9.health, from: 62, to: 79, equals: 743}
+  - {field: sounds, from: 62, equals: "$4B $67"}
+  - {field: slot9.script, from: 62, to: 77, equals: 10}
+  - {field: slot9.script, from: 78, to: 79, equals: 6}

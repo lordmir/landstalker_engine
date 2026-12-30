@@ -1,0 +1,16 @@
+# E0: no read while the playback plays (ProcessControlScript, gameloop.asm:69-92: its buttons go to
+# g_Controller1State, UpdateControllerInputs isn't called), and the frame a sequence ends reads the
+# pad (_scriptEnd falls into _liveInput). Room001 (seven entities: H 4), sequence 13 (up and left, 3
+# frames: two played, the third read) from the load, B held throughout: frames 0 and 1 the VBlank's
+# 1 alone; frame 2 reads B ($C00 + $2DE) with the H ProjectAllSprites left on frame 1; then live.
+id: S-E0-5-rng-playback-end
+name: Played frames don't step g_RNG; the frame the sequence ends does
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+player: {x: 392, y: 392, z: 32, facing: NE, playback: {sequence: 13}}
+frames: 5
+input:
+  - {frames: 5, buttons: [b]}
+expect:
+  - {field: playback.word, from: 0, values: [0x0502, 0x0501, 0, 0, 0]}
+  - {field: rng, from: 0, values: [1, 2, 3809, 7616, 11423]}

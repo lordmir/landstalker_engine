@@ -1,0 +1,24 @@
+# Room 592's open floor at level 0, the cell (35, 38) made FLOOR_WARP_NE ($000D).
+# The player walks south-east along row 38 at SubY 7, crossing into the cell at frame 11 (cx 560):
+# ProcessFloorType takes its floor type at frame 12.
+# _warpExitNE takes them at SubY under 8 (floortypes.asm:200-202), the floor latched before not
+# a warp pad (_warpIfNewFloor, :206-212): DoorWarp's SND_Door (:143-147).
+id: S-PM16
+name: A NE edge exit crossed sideways at SubY 7 takes the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+behaviours: frozen
+player: {x: 536, y: 615, z: 0, facing: SE}
+frames: 30
+input:
+  - {frames: 30, buttons: [down, right]}
+cells:
+  - {x: 35, y: 38, word: 0x000D}
+expect:
+  - {field: player.cx, from: 0, values: [538, 540, 542, 544, 546, 548, 550, 552, 554, 556, 558, 560]}
+  - {field: player.cy, from: 0, to: 12, equals: 615}
+  - {field: player.cx, from: 12, equals: 560}
+  - {field: floor_event, from: 0, to: 11, equals: none}
+  - {field: floor_event, from: 12, equals: DOOR}
+  - {field: sounds, from: 12, equals: $55}
+  - {field: frames, equals: 13}

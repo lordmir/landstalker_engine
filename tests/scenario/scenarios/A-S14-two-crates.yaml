@@ -1,0 +1,29 @@
+# Two crates come down on the player: Room022's crate (slot 5) drops onto their head as in A-S2, and
+# a second crate injected above it (slot 11) falls onto the first and stays there, so the player
+# carries a stack. When they walk SE out from under it, the bottom crate falls and the top one comes
+# down after it. A-S14-two-crates-long runs the same with the two crates as the 20th and 21st
+# entities.
+id: A-S14-two-crates
+name: Two crates on the head
+releases: [US, JP, BETA]
+room: 22
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+entities:
+  - {inject: {type: 22, x: 552, y: 616, z: 80, facing: NE, speed: 0, flags: {no_rotate: true}}}
+player: {x: 552, y: 616, z: 16, facing: SW}
+frames: 30
+input:
+  - {frames: 14, buttons: []}
+  - {frames: 16, buttons: [down, right]}
+expect:
+  - {field: slot5.underneath, from: 1, to: 20, equals: 0}
+  - {field: slot11.z, from: 0, values: [79, 78, 77, 75, 73, 71, 69, 66, 63, 63]}
+  - {field: slot11.underneath, from: 0, to: 8, equals: -1}
+  - {field: slot11.underneath, from: 9, to: 24, equals: 5}
+  - {field: slot11.underneath, from: 25, to: 29, equals: -1}
+  - {field: player.cx, from: 21, equals: 568}
+  - {field: slot5.underneath, from: 21, to: 29, equals: -1}
+  - {field: slot5.z, from: 21, values: [46, 45, 44, 42, 40]}
+  - {field: slot11.z, from: 21, values: [62, 61, 60, 59, 58]}
+  - {field: player.z, from: 0, to: 29, equals: 16}
+  - {field: player.collided, from: 0, to: 29, equals: "false"}

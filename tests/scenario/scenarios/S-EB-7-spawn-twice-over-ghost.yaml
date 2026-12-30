@@ -1,0 +1,59 @@
+# EB fix-up (review F1): two spawns into the same hidden ghost's slot before its respawn. As
+# S-EB-1, but the mod spawns into slot 5 whenever it is hidden, twice: the first fireball is parked
+# on frame 192 with SF_HIDDEN, so FindFreeSpriteSlot takes the slot again on frame 193 (the generator
+# runs before the slot's CheckRespawnGhost). InitSpawnedSprite writes no Init* field either time, so
+# when the second fireball is parked (frame 196) the respawn (frame 197) still restores the ghost:
+# SPR_GHOST2's sheet (24), SpriteType 33, InitTileSource's line 3 and the spawn script 4, not the
+# first fireball's. The engine's alone (model: false: the model has no mod bodies).
+id: S-EB-7-spawn-twice-over-ghost
+name: Two spawns over a hidden ghost, then the ghost's respawn
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 247
+seed: 1
+player: {x: 344, y: 376, z: 64, facing: NE}
+health: 0x6000
+max_health: 0x6000
+model: false
+files:
+  entities/enemy_ai/GhostGen.lua: |
+    -- ai_api: 14
+    local P = ...
+    local function reset(e)
+        e:load_behaviour(P.stand.behaviour)
+        e.hurt = false
+    end
+    local function tick(e)
+        e.speed = 0
+        if (COUNT or 0) < 2 then
+            for i = 4, 4 do
+                if entity(i).hidden then
+                    local ok, s = e:spawn_projectile(1, 0x100)
+                    if ok then
+                        COUNT = (COUNT or 0) + 1
+                        s.tile_source = (s.tile_source & 0x1FFF) | 0x2000 -- palette line 1
+                    end
+                    break
+                end
+            end
+        end
+        e:on_tick()
+    end
+    return ai.define("GhostGen", {tick = tick, reset = reset})
+frames: 260
+input:
+  - {frames: 185, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 74, buttons: []}
+watch: {ai: true}
+expect:
+  - {field: frames, equals: 260}
+  - {field: slot5.x, from: 191, values: [22, 127, 22, 22, 22, 127, 127]}
+  - {field: slot5.script, from: 188, values: [6, 540, 540, 540, 540, 540, 540, 540, 540, 4]}
+  - {field: ai.5.sprite, from: 188, values: [24, 103, 103, 103, 103, 103, 103, 103, 103, 24]}
+  - {field: ai.5.type, from: 188, values: [33, 135, 135, 135, 135, 135, 135, 135, 135, 33]}
+  - {field: ai.5.line, from: 188, values: [3, 1, 1, 1, 1, 1, 1, 1, 1, 3]}
+  - {field: ai.5.sprite, from: 197, to: 259, equals: 24}
+  - {field: ai.5.type, from: 197, to: 259, equals: 33}
+  - {field: ai.5.line, from: 197, to: 259, equals: 3}
+  - {field: slot5.x, from: 197, to: 257, equals: 127}
+  - {field: slot5.ai_state, from: 258, values: [0x20]}

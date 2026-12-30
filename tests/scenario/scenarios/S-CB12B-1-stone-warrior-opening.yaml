@@ -1,0 +1,31 @@
+# CB12B: the Stone Warrior's opening, up to its first quake. Room288's Stone Warrior (slot 3, type
+# 167, EnemyAI_StoneWarrior, code/gamelogic/ai/enemies/stonewarrior.asm) on both sides (the engine's
+# Lua body, the model's 68000 run of the release's AI bank). The player stands still 80 below it
+# (Y 496, Z 16), inside its detection box ($60 ahead): it chases from frame 0 (state $10), and 32
+# away, within _tryMelee's box, rolls the hammer floor-strike (state $24, frame 49): the raise
+# (ACT_ATTACK1, frame 50), the swing (ACT_ATTACK2 from its count's $10, frame 64; the count up 2 a
+# tick) and at $1E (frame 71) the thud (SND_DoorLock, $58) with the hammer's box live (ACT_ATTACK3):
+# it hits the player ($C00 from slot 3, the hurt sound $61, the knockback playback). On frame 72,
+# at $20, ScreenShake: the model leaves there (S-CB12B-2 runs it, the engine's alone). Every frame's
+# slots, hits and sounds must agree; the same in every release.
+id: S-CB12B-1-stone-warrior-opening
+name: The Stone Warrior chases and strikes the floor; its hammer hits the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 288
+seed: 1
+player: {x: 384, y: 496, z: 16, facing: NE}
+max_health: 0x6300
+health: 0x6300
+frames: 72
+input:
+  - {frames: 72, buttons: []}
+expect:
+  - {field: frames, equals: 72}
+  - {field: slot3.ai_state, from: 0, to: 48, equals: 0x10}
+  - {field: slot3.ai_state, from: 49, to: 71, equals: 0x24}
+  - {field: slot3.action, from: 49, values: [0x0000, 0x0100]}
+  - {field: slot3.action, from: 63, values: [0x0100, 0x0200]}
+  - {field: slot3.action, from: 70, values: [0x0200, 0x0300]}
+  - {field: slot3.ai_counter, from: 62, values: [13, 14, 16, 18, 20, 22, 24, 26, 28, 30]}
+  - {field: sounds, from: 71, equals: "$58 $61"}
+  - {field: hit_taken, from: 70, values: [none, 3072/3]}

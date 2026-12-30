@@ -1,0 +1,29 @@
+# A spawn into the end slot reopens the list. Room 557 (S-CB10-1's: the Reaper, entity 0, and two
+# Mushrooms): the list ended at entity 1 (the first Mushroom) on frame 30, before the tick, on both
+# sides (list_end_events), so both Mushrooms stand outside the room. When the Reaper casts, its
+# SpawnSmallProjectile's FindFreeSpriteSlot takes the end slot (the first negative X word,
+# spritebehaviours.asm:2509-2531) for its fireball, over the first Mushroom; InitSpawnedSprite leaves
+# the next slot (the second Mushroom's X:Y, not zero) alone (:2551-2554), so the list reopens and the
+# second Mushroom's AI runs again from where it stood. The cast comes on frame 106 in every release
+# (the end changes ProjectAllSprites' d6, so g_RNG, from S-CB10-1's run). Both sides, every frame.
+id: L-LISTEND-EVENT-557
+name: "Room 557's list ended at entity 1; the Reaper's fireball spawns into the end slot and reopens it"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 557
+seed: 1
+player: {x: 536, y: 328, z: 16, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 150
+list_end_events:
+  - {frame: 30, slot: 1}
+input:
+  - {frames: 150, buttons: []}
+expect:
+  - {field: slots, from: 0, to: 149, equals: 3}
+  - {field: slot2.end, from: 0, to: 29, equals: 0}
+  - {field: slot2.end, from: 30, to: 105, equals: 1}
+  - {field: slot2.x, from: 30, to: 105, equals: 255}
+  - {field: slot2.end, from: 106, to: 149, equals: 0}
+  - {field: slot2.script, from: 106, equals: 540}
+  - {field: slot3.end, from: 0, equals: 0}

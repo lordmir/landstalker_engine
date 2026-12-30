@@ -1,0 +1,38 @@
+# FlashSpinAppear and an immediate turn pose a sprite as SetSpriteRotationAnimFlags does
+# (loadroomsprites.asm:283-326; spritebehaviours.asm:479-485, :2287-2326), in Room001 with three
+# sprites injected after its seven. Slot 8, a ghost (type 32, high enough for its spot to be valid;
+# b48: FlashSpinAppear 0, Pause 0): not the ghost's spawn pose (animation 2) but its facing's, a
+# quarter turn a frame (SE, SW, NW, NE: animations 1, 1, 0, 0, mirrored for SE and NW). Slot 9, a
+# mushroom (type 54, facing SE, not hostile; b48 too): it lands on frame 13 (its idle pose, mirrored
+# for NW), and from frame 14 each turn gives its ambush pose (animation 6, frame 3), its flip left as
+# it was through every facing. Slot 10, a crate (b49: Turn180Immediate, DespawnEntity): turned round
+# and parked in frame 0, posed for SW at once (animation 1, not mirrored), though UpdateFrames skips
+# a parked sprite.
+id: S-BC15
+name: FlashSpin and a turn before DespawnEntity, posed as the game poses them
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+scripts:
+  48: [{FlashSpinAppear: {Counter: 0}}, {Pause: {Ticks: 0}}]
+  49: [Turn180Immediate, DespawnEntity]
+entities:
+  - {inject: {type: 32, x: 456, y: 456, z: 96, facing: NE, speed: 1, behaviour: 48, flags: {hostile: false, no_gravity: true}}}
+  - {inject: {type: 54, x: 488, y: 424, z: 32, facing: SE, speed: 1, behaviour: 48, flags: {hostile: false}}}
+  - {inject: {type: 22, x: 424, y: 488, z: 32, facing: NE, speed: 1, behaviour: 49, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 80
+input:
+  - {frames: 80, buttons: []}
+expect:
+  - {field: slot8.facing, from: 0, values: [64, 128, 192, 0]}
+  - {field: slot8.animation, from: 0, values: [1, 1, 0, 0]}
+  - {field: slot8.hflip, from: 0, values: [1, 0, 1, 0]}
+  - {field: slot9.animation, from: 13, values: [2, 6]}
+  - {field: slot9.animation, from: 14, to: 79, equals: 6}
+  - {field: slot9.frame, from: 14, to: 79, equals: 3}
+  - {field: slot9.hflip, from: 13, to: 79, equals: 1}
+  - {field: slot9.facing, from: 14, values: [0, 64, 128, 192]}
+  - {field: slot10.x, from: 0, to: 79, equals: 127}
+  - {field: slot10.facing, from: 0, to: 79, equals: 128}
+  - {field: slot10.animation, from: 0, to: 79, equals: 1}
+  - {field: slot10.hflip, from: 0, to: 79, equals: 0}

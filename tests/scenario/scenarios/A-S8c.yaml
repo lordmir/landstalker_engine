@@ -1,0 +1,13 @@
+# design_v3 §9.5 A-S8's control, without the crate: climbs from frame 0.
+id: A-S8c
+name: Headroom on a ladder (no crate)
+releases: [US, JP, BETA]
+room: 276
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 456, y: 536, z: 0, facing: NW}
+frames: 6
+input:
+  - {frames: 6, buttons: [up, left]}
+expect:
+  - {field: player.z, from: 0, values: [1, 2, 3, 4, 5, 6]}
+  - {field: player.action, mask: 0x1000, from: 0, to: 5, equals: 0x1000}

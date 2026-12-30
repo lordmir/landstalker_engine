@@ -1,0 +1,37 @@
+# CB4: the collapse after a death, against the model. Room021's spike floor (cells $0110), the
+# player standing on it with health $0080: HandleFloorSpikes queues the contact hit at :24 of frame
+# 0, ProcessPlayerDamage takes it at :42 (health 0: PlayerDeath, g_PlayerAnimation 1, sound $65),
+# and LoadPlayerSpecialAnimation (GameLoop :45) runs the same frame: the death's first tick is the
+# collapse's (2 on frame 0, IF_NO_ROTATE set). Then one a frame to $95 on frame 147 (the next call
+# is the end's, frame 148: not here, the model doesn't run it). The floor queues its hit again each
+# frame (no hurt timer: a death starts none), which ProcessPlayerDamage leaves pending while
+# g_PlayerAnimation is set. Up is pressed throughout: read at frame 0's :26 (the step NE, before the
+# death), then the death's playback holds the pad (frames 1-128), then _liveInput's lock
+# (gameloop.asm:94-95, :104-106) from frame 129: never read again.
+id: S-CB4-1-spikes-collapse
+name: Room 21's spikes kill the player, who collapses
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 21
+player: {x: 536, y: 432, z: 16, facing: NE}
+health: 0x80
+frames: 148
+input:
+  - {frames: 148, buttons: [up]}
+expect:
+  - {field: hit_taken, from: 0, equals: 256/-1}
+  - {field: hit_taken.code, from: 0, equals: 0x80}
+  - {field: hit_taken, from: 1, to: 147, equals: none}
+  - {field: health, from: 0, to: 147, equals: 0}
+  - {field: sounds, from: 0, values: ["$65", ""]}
+  - {field: special_animation, from: 0, values: [2, 3, 4, 5]}
+  - {field: special_animation, from: 145, values: [0x93, 0x94, 0x95]}
+  - {field: player_flags, from: 0, to: 147, equals: 1}
+  - {field: hurt_timer, from: 0, to: 147, equals: 0}
+  - {field: pending_hit, from: 0, equals: none}
+  - {field: pending_hit, from: 1, to: 147, equals: 256/-1}
+  - {field: playback.word, from: 0, values: [0x81, 0x80]}
+  - {field: playback.word, from: 128, values: [1, 0]}
+  - {field: playback.word, from: 129, to: 147, equals: 0}
+  - {field: controls, from: 0, values: [1, 0]}
+  - {field: controls, from: 1, to: 147, equals: 0}
+  - {field: player.cy, from: 0, to: 147, equals: 430}

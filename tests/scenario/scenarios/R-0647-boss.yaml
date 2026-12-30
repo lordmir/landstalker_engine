@@ -1,0 +1,18 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #13 (customroomactions1.asm:172-199): west of 0x21 with CRYPT_BOSS_DEAD
+# (0x0A6) set, _cryptHideOff ends the list at slot 2 (0x0B3 set first).
+id: R-0647-boss
+name: "Room 647 with every ghost done, entered west, the boss dead: the list ends at slot 2"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 647
+flags: [0x0A8, 0x0A9, 0x0AA, 0x0AB, 0x0AC, 0x0AD, 0x0AE, 0x0AF, 0x0A6]
+player: {x: 328, y: 328, z: 112, facing: NE}
+watch:
+  flags: [0x0B3]
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: flag.0x0B3, from: 0, equals: 1}
+  - {field: slots, from: 0, to: 3, equals: 1}

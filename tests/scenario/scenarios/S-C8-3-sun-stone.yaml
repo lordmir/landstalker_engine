@@ -1,0 +1,85 @@
+# Cutscenes C8: a room load inside a cutscene between white fades, and what the cutscene does after
+# it. Room628 with b508 (the old man, slot 1) replaced by `StartLoCutscene 207, Pause 0`, the Sun
+# Stone carried. Cutscene207 (CSA_00CF): its dialogue ($0BC: the flush, then its script in the script
+# textbox, the string on frame 3, its waits answered by A pressed every 10 frames from frame 1, the
+# presses on 1, 11 and 21: the box over on frame 22 in every release; frames 0-22),
+# SUN_STONE_PLACED (0x131) set, g_CurrentRoom Room629, then SpecialWarp: sound $79, FadeToWhite (7
+# steps of 5 frames: frames 23-57, a step whiter as each starts), WarpToRoomNoFade with no warp at
+# the player's cell (g_OriginalRoom kept: Room628), LoadRoom_0 of Room629 on frame 58 (the engine's
+# load frames, 58-77: LoadRoom_0 clears the scratch flag byte, flags 8-15), FadeFromWhite (frames
+# 78-112); then SCRATCH_EVENT_DONE (0x008) set after the load, so it stays, the Sun Stone taken
+# (CheckAndConsumeItem), and the abandon on frame 113.
+# Re-baselined with the real cutscene dialogue (it was the placeholder's box, frames 0-1): from the
+# flag on, the old run frame for frame, 21 frames later.
+id: S-C8-3-sun-stone
+name: The Sun Stone's warp, the flag after the load kept
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 628
+scripts:
+  508: [{StartLoCutscene: {Cutscene: 207}}, {Pause: {Ticks: 0}}]
+items: {0x1E: 1}
+player: {x: 392, y: 408, z: 16, facing: NE}
+model: false  # the model doesn't run cutscenes
+watch: {action: true, cutscene: true, flags: [0x131, 0x008], items: [0x1E], screen: true}
+frames: 115
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 21, buttons: [a], every: 10}
+  - {frames: 93, buttons: []}
+expect:
+  - {field: cutscene, from: 0, to: 112, equals: 207}
+  - {field: texts, from: 0, to: 2, equals: 0}
+  - {field: texts, from: 3, values: [1]}
+  - {field: texts, from: 4, to: 114, equals: 0}
+  - {field: flag.0x131, from: 0, to: 22, equals: 0}
+  - {field: flag.0x131, from: 23, values: [1]}
+  - {field: darkness, from: 0, to: 22, equals: 0}
+  - {field: darkness, from: 23, values: [-1, -1, -1, -1, -1, -2]}
+  - {field: darkness, from: 53, to: 77, equals: -7}
+  - {field: darkness, from: 78, values: [-6, -6, -6, -6, -6, -5]}
+  - {field: darkness, from: 108, to: 114, equals: 0}
+  - {field: room, from: 0, to: 57, equals: 628}
+  - {field: room, from: 58, to: 114, equals: 629}
+  - {field: original_room, from: 0, to: 114, equals: 628}
+  - {field: flag.0x008, from: 0, to: 112, equals: 0}
+  - {field: flag.0x008, from: 113, to: 114, equals: 1}
+  - {field: item.30, from: 0, to: 112, equals: 1}
+  - {field: item.30, from: 113, to: 114, equals: 0}
+  - {field: cutscene.ended, from: 112, values: [-1, 207, -1]}
+  - {field: cutscene.abandoned, from: 113, equals: 1}
+  # What is drawn (watch: screen): FadeToWhite and FadeFromWhite brighten all 64 colours (DoWhiteFade's d5 63,
+  # palette.asm:148-170): line 0's colour 0, the backdrop, from black a step ($222) up each 5 frames to $EEE, the
+  # whole screen white through the load (drawn.flat), then back; and line 3's, the HUD's, too: its darkest colour
+  # (colour 15, black) likewise (its brightest is $EEE already)
+  - {field: drawn.backdrop, from: 0, to: 22, equals: 0x000}
+  - {field: drawn.hud.darkest, from: 0, to: 22, equals: 0x000}
+  - {field: drawn.backdrop, from: 23, to: 27, equals: 0x222}
+  - {field: drawn.hud.darkest, from: 23, to: 27, equals: 0x222}
+  - {field: drawn.backdrop, from: 28, to: 32, equals: 0x444}
+  - {field: drawn.hud.darkest, from: 28, to: 32, equals: 0x444}
+  - {field: drawn.backdrop, from: 33, to: 37, equals: 0x666}
+  - {field: drawn.hud.darkest, from: 33, to: 37, equals: 0x666}
+  - {field: drawn.backdrop, from: 38, to: 42, equals: 0x888}
+  - {field: drawn.hud.darkest, from: 38, to: 42, equals: 0x888}
+  - {field: drawn.backdrop, from: 43, to: 47, equals: 0xAAA}
+  - {field: drawn.hud.darkest, from: 43, to: 47, equals: 0xAAA}
+  - {field: drawn.backdrop, from: 48, to: 52, equals: 0xCCC}
+  - {field: drawn.hud.darkest, from: 48, to: 52, equals: 0xCCC}
+  - {field: drawn.backdrop, from: 53, to: 77, equals: 0xEEE}
+  - {field: drawn.hud.darkest, from: 53, to: 77, equals: 0xEEE}
+  - {field: drawn.backdrop, from: 78, to: 82, equals: 0xCCC}
+  - {field: drawn.hud.darkest, from: 78, to: 82, equals: 0xCCC}
+  - {field: drawn.backdrop, from: 83, to: 87, equals: 0xAAA}
+  - {field: drawn.hud.darkest, from: 83, to: 87, equals: 0xAAA}
+  - {field: drawn.backdrop, from: 88, to: 92, equals: 0x888}
+  - {field: drawn.hud.darkest, from: 88, to: 92, equals: 0x888}
+  - {field: drawn.backdrop, from: 93, to: 97, equals: 0x666}
+  - {field: drawn.hud.darkest, from: 93, to: 97, equals: 0x666}
+  - {field: drawn.backdrop, from: 98, to: 102, equals: 0x444}
+  - {field: drawn.hud.darkest, from: 98, to: 102, equals: 0x444}
+  - {field: drawn.backdrop, from: 103, to: 107, equals: 0x222}
+  - {field: drawn.hud.darkest, from: 103, to: 107, equals: 0x222}
+  - {field: drawn.backdrop, from: 108, to: 114, equals: 0x000}
+  - {field: drawn.hud.darkest, from: 108, to: 114, equals: 0x000}
+  - {field: drawn.flat, from: 53, to: 77, equals: 1}
+  - {field: drawn.hud.brightest, from: 0, to: 114, equals: 0xEEE}

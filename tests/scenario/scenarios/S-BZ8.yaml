@@ -1,0 +1,39 @@
+# MoveDownUntilCollision, gravity and ResetToInitParams in a real room: Room208 (the Thieves'
+# Hideout's upper entrance), two hostile balls at c(312,312): slot 2 (z 240) resting on slot 1 (z 224,
+# z_end 239). Slot 1 (b229: MoveDownUntilCollision, EnableGravity, MoveRelative 128, Pause 10,
+# DespawnEntity...) sinks 2 a tick (ACT_FALL) to the floor, 112, on frame 55 and lands on frame 56
+# (EnableGravity loaded); it rolls off SW and falls. Slot 2 (b230: Pause 112, MoveDownUntilCollision,
+# EnableGravity, MoveRelative 128, Pause 10, DisableGravity, ResetToInitParams, GoToInstruction 2)
+# sinks from frame 112 to 112 (frame 175), rolls the same way and lands on slot 1 (z 80, frame 301:
+# underneath 1 from 302); frame 315's tick runs DisableGravity, ResetToInitParams (back at c(312,312),
+# z 240) and the goto into MoveDownUntilCollision's first step (238). Slot 1's DespawnEntity (after
+# Pause 10, where it lies) is held as Pause 0, so that slot 2 finds it there.
+id: S-BZ8
+name: The Thieves' Hideout's rolling balls
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 208
+scripts:
+  229: [MoveDownUntilCollision, EnableGravity, {MoveRelative: {Steps: 128}}, {Pause: {Ticks: 10}}, {Pause: {Ticks: 0}}]
+player: {x: 424, y: 312, z: 32, facing: NE}
+frames: 400
+input:
+  - {frames: 400, buttons: []}
+expect:
+  - {field: slot2.underneath, from: 0, values: [1, -1]}
+  - {field: slot1.z, from: 0, values: [222, 220, 218]}
+  - {field: slot1.action, from: 0, to: 55, equals: 0x10}
+  - {field: slot1.z, from: 54, values: [114, 112, 112, 112]}
+  - {field: slot1.cmd, from: 56, equals: 0x38}
+  - {field: slot1.fall_rate, from: 56, values: [0x80, 0]}
+  - {field: slot2.z, from: 111, values: [240, 238, 236]}
+  - {field: slot2.cmd, from: 111, to: 175, equals: 0x40}
+  - {field: slot2.z, from: 174, values: [114, 112, 112]}
+  - {field: slot2.cmd, from: 176, equals: 0x38}
+  - {field: slot2.z, from: 300, values: [84, 80, 80]}
+  - {field: slot2.underneath, from: 302, to: 314, equals: 1}
+  - {field: slot2.cmd, from: 314, equals: 0x39}
+  - {field: slot2.z, from: 314, values: [80, 238]}
+  - {field: slot2.cy, from: 314, values: [568, 312]}
+  - {field: slot2.fall_rate, from: 315, equals: 0x80}
+  - {field: slot2.cmd, from: 315, equals: 0x40}
+  - {field: slot2.underneath, from: 315, equals: -1}

@@ -1,0 +1,21 @@
+# Room 055 (the Entrance Hall)'s NE doorway (35-36, 17: $0101, FLOOR_DOOR_NE at level 1) to Room059,
+# the Main Hall. The player starts on it at SubY 8 and walks NE: at frame 1 HandleFloorDoorNE takes them
+# (floortypes.asm:64-66) and LookupWarpDestination writes Room059 to g_OriginalRoom (roomwarps.asm:231).
+# CheckForRoomTransition (roomwarps.asm:286-308) goes through RoomTransitionLookup once, in order, each entry whose room is the room so far and whose flag is set replacing it: 59 to 60 on 145 (entry 9), 60 to 61 on 191 (10), 61 to 62 on 261 (40): a chain
+# that needs its entries in that order.
+id: S-RT11
+name: "The Main Hall with all three flags: the chain 59-60-61-62"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 55
+behaviours: frozen
+player: {x: 568, y: 280, z: 16, facing: NE}
+flags: [145, 191, 261]
+frames: 30
+input:
+  - {frames: 30, buttons: [up, right]}
+expect:
+  - {field: floor_event, from: 0, to: 0, equals: none}
+  - {field: floor_event, from: 1, equals: DOOR}
+  - {field: floor_event.room, from: 1, equals: 62}
+  - {field: floor_event.original, from: 1, equals: 59}
+  - {field: frames, equals: 2}

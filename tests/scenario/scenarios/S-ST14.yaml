@@ -1,0 +1,16 @@
+# The room's map is grown as it loads to hold every cell its swaps write (GrowMapForTileSwaps):
+# Room244's swap that always applies writes rows above the top of the room's map, which the game's
+# 74x74 buffers hold (mapflagchanges.asm:100-124, 162-240). With them dropped the map hash differs.
+# The scripts are frozen.
+id: S-ST14
+name: Room 244 loads with its always-applied swap, written above its map
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 244
+player: {x: 400, y: 400, z: 0, facing: NE}
+behaviours: frozen
+frames: 3
+input:
+  - {frames: 3, buttons: []}
+expect:
+  - {field: heightmap_hash, from: 0, to: 2, equals: 1432547913}
+  - {field: map_hash, from: 0, to: 2, equals: 207878669}

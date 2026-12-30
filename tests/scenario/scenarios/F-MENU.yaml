@@ -1,0 +1,38 @@
+# Friday hovering while the menu opens and closes: her animation steps through the fade out
+# (FadeOutToDarkness' waits), not once the screen is blanked ($8A18 after its last wait) nor while
+# the menu's window shows ($921C), nor as the menu's close reloads the room (LoadRoom: blanked); from
+# the fade in's first frame (FadeInFromDarkness: $8AB8 first) she goes on where she was.
+id: F-MENU
+name: Friday frozen while the menu shows
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+items: {18: 1}
+player: {x: 392, y: 392, z: 32, facing: NE}
+friday_events:
+  - {frame: 0, current: 0x11, next: 0x11}
+item_use: {frame: 2, item: 18}
+watch:
+  friday: true
+frames: 60
+input:
+  - {frames: 60, buttons: []}
+expect:
+  # Start at frame 2: the fade out's 21 frames step her (2-22), blanked after the last; the menu's
+  # frame doesn't (blanked, its window shown: here it closes at once), nor does it as its close
+  # reloads the room; the fade in's first frame does, unblanked (24)
+  - {field: friday.stepped, from: 0, to: 22, equals: 1}
+  - {field: friday.framecount, from: 22, equals: 92}
+  - {field: blanked, from: 0, to: 21, equals: 0}
+  - {field: blanked, from: 22, to: 23, equals: 1}
+  - {field: friday.stepped, from: 23, equals: 0}
+  - {field: friday.framecount, from: 23, equals: 92}
+  - {field: item_being_used, from: 23, equals: 18}
+  - {field: blanked, from: 24, to: 59, equals: 0}
+  - {field: friday.stepped, from: 24, to: 59, equals: 1}
+  - {field: friday.framecount, from: 24, equals: 96}
+  # The hover's 33rd call (count $80 then its end) and again: HOVER is next
+  - {field: friday.current, from: 32, equals: 0x12}
+  - {field: friday.tiles, from: 33, equals: 0}
+  - {field: friday.current, from: 33, equals: 0x11}
+  - {field: friday.framecount, from: 34, equals: 4}

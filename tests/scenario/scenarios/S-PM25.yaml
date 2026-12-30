@@ -1,0 +1,21 @@
+# S-PM24 with FLAG_INTRO_IN_PROGRESS set (LoadRoomMusic's TestFlag, the release's operands: byte
+# $27, bit 3): the room's load starts no music and leaves g_BGM as it was (mapload.asm:303-304),
+# which in a scenario is no track at all, on both sides. So _padWarp's test of g_BGM against
+# SND_MusicTreeWarp fails (floortypes.asm:255-257) and the pad takes the ordinary warp, which starts
+# with SND_WarpPad (:258-259): the room's own music index can't make it the tree warp.
+id: S-PM25
+name: With the intro's flag set, a room's load leaves g_BGM alone, so no tree warp
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 510
+behaviours: frozen
+player: {x: 712, y: 264, z: 0, facing: NW}
+frames: 30
+flags: [0x13B]
+input:
+  - {frames: 30, buttons: [up, left]}
+expect:
+  - {field: player.cx, from: 0, values: [710, 708, 706, 704, 702, 702]}
+  - {field: floor_event, from: 0, to: 4, equals: none}
+  - {field: floor_event, from: 5, equals: WARP_PAD}
+  - {field: sounds, from: 5, equals: $4D}
+  - {field: frames, equals: 6}

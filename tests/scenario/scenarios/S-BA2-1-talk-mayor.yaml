@@ -1,0 +1,204 @@
+# Button actions step 2, re-baselined with the dialogue scripts (DS7): talking (CheckTalk, _talkStart,
+# PlayerTalk; playeractions.asm). Room605's Mayor (flag 21 set: shown; slot 1, facing SE) is in
+# front of the player facing SW: A pressed on frame 1 turns him to face the player (NE: the player's
+# facing ^ $80) in his talk pose (AnimationIndex 0 for NE, frame 0, no flip), holds the flush's frame
+# (1), then runs his character script (Character009 by g_OriginalRoom's list: speaker 9) in the
+# textbox: its first string on frame 2, the next once A (pressed every other frame from frame 12)
+# has let it go on, and turns him back to SE (AnimationIndex 4, flipped) as the game's frame goes
+# on. A stays in the pad on the action's frames (_talkFinish's andi.b #CTRLBF_AC), the latch then
+# holds it out. The model runs no action button (:31, not mirrored yet): engine alone.
+id: S-BA2-1-talk-mayor
+name: Talking turns the talker and back
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 605
+flags: [21]  # the Mayor, his wife and the chest shown (entity_visibility)
+model: false
+player: {x: 264, y: 264, z: 0, facing: SW}
+frames: 240
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 10, buttons: []}
+  - {frames: 228, buttons: [a], every: 2}
+watch: {action: true}
+expect:
+  - {field: slot1.facing, from: 0, values: [64]}
+  - {release: US, field: slot1.facing, from: 1, to: 199, equals: 0}
+  - {release: US, field: slot1.facing, from: 200, to: 201, equals: 64}
+  - {release: US, field: slot1.facing, from: 202, to: 239, equals: 0}
+  - {release: EUR, field: slot1.facing, from: 1, to: 199, equals: 0}
+  - {release: EUR, field: slot1.facing, from: 200, to: 201, equals: 64}
+  - {release: EUR, field: slot1.facing, from: 202, to: 239, equals: 0}
+  - {release: DE, field: slot1.facing, from: 1, to: 239, equals: 0}
+  - {release: FR, field: slot1.facing, from: 1, to: 227, equals: 0}
+  - {release: FR, field: slot1.facing, from: 228, to: 229, equals: 64}
+  - {release: FR, field: slot1.facing, from: 230, to: 239, equals: 0}
+  - {release: JP, field: slot1.facing, from: 1, to: 137, equals: 0}
+  - {release: JP, field: slot1.facing, from: 138, to: 139, equals: 64}
+  - {release: JP, field: slot1.facing, from: 140, to: 181, equals: 0}
+  - {release: JP, field: slot1.facing, from: 182, to: 183, equals: 64}
+  - {release: JP, field: slot1.facing, from: 184, to: 225, equals: 0}
+  - {release: JP, field: slot1.facing, from: 226, to: 227, equals: 64}
+  - {release: JP, field: slot1.facing, from: 228, to: 239, equals: 0}
+  - {release: BETA, field: slot1.facing, from: 1, to: 199, equals: 0}
+  - {release: BETA, field: slot1.facing, from: 200, to: 201, equals: 64}
+  - {release: BETA, field: slot1.facing, from: 202, to: 239, equals: 0}
+  - {field: slot1.animation, from: 0, values: [1]}
+  - {release: US, field: slot1.animation, from: 1, to: 199, equals: 0}
+  - {release: US, field: slot1.animation, from: 200, to: 201, equals: 1}
+  - {release: US, field: slot1.animation, from: 202, to: 239, equals: 0}
+  - {release: EUR, field: slot1.animation, from: 1, to: 199, equals: 0}
+  - {release: EUR, field: slot1.animation, from: 200, to: 201, equals: 1}
+  - {release: EUR, field: slot1.animation, from: 202, to: 239, equals: 0}
+  - {release: DE, field: slot1.animation, from: 1, to: 239, equals: 0}
+  - {release: FR, field: slot1.animation, from: 1, to: 227, equals: 0}
+  - {release: FR, field: slot1.animation, from: 228, to: 229, equals: 1}
+  - {release: FR, field: slot1.animation, from: 230, to: 239, equals: 0}
+  - {release: JP, field: slot1.animation, from: 1, to: 137, equals: 0}
+  - {release: JP, field: slot1.animation, from: 138, to: 139, equals: 1}
+  - {release: JP, field: slot1.animation, from: 140, to: 181, equals: 0}
+  - {release: JP, field: slot1.animation, from: 182, to: 183, equals: 1}
+  - {release: JP, field: slot1.animation, from: 184, to: 225, equals: 0}
+  - {release: JP, field: slot1.animation, from: 226, to: 227, equals: 1}
+  - {release: JP, field: slot1.animation, from: 228, to: 239, equals: 0}
+  - {release: BETA, field: slot1.animation, from: 1, to: 199, equals: 0}
+  - {release: BETA, field: slot1.animation, from: 200, to: 201, equals: 1}
+  - {release: BETA, field: slot1.animation, from: 202, to: 239, equals: 0}
+  - {field: slot1.hflip, from: 0, values: [1]}
+  - {release: US, field: slot1.hflip, from: 1, to: 199, equals: 0}
+  - {release: US, field: slot1.hflip, from: 200, to: 201, equals: 1}
+  - {release: US, field: slot1.hflip, from: 202, to: 239, equals: 0}
+  - {release: EUR, field: slot1.hflip, from: 1, to: 199, equals: 0}
+  - {release: EUR, field: slot1.hflip, from: 200, to: 201, equals: 1}
+  - {release: EUR, field: slot1.hflip, from: 202, to: 239, equals: 0}
+  - {release: DE, field: slot1.hflip, from: 1, to: 239, equals: 0}
+  - {release: FR, field: slot1.hflip, from: 1, to: 227, equals: 0}
+  - {release: FR, field: slot1.hflip, from: 228, to: 229, equals: 1}
+  - {release: FR, field: slot1.hflip, from: 230, to: 239, equals: 0}
+  - {release: JP, field: slot1.hflip, from: 1, to: 137, equals: 0}
+  - {release: JP, field: slot1.hflip, from: 138, to: 139, equals: 1}
+  - {release: JP, field: slot1.hflip, from: 140, to: 181, equals: 0}
+  - {release: JP, field: slot1.hflip, from: 182, to: 183, equals: 1}
+  - {release: JP, field: slot1.hflip, from: 184, to: 225, equals: 0}
+  - {release: JP, field: slot1.hflip, from: 226, to: 227, equals: 1}
+  - {release: JP, field: slot1.hflip, from: 228, to: 239, equals: 0}
+  - {release: BETA, field: slot1.hflip, from: 1, to: 199, equals: 0}
+  - {release: BETA, field: slot1.hflip, from: 200, to: 201, equals: 1}
+  - {release: BETA, field: slot1.hflip, from: 202, to: 239, equals: 0}
+  - {field: texts, from: 0, to: 1, equals: 0}
+  - {field: texts, from: 2, values: [1]}
+  - {release: US, field: texts, from: 3, to: 87, equals: 0}
+  - {release: US, field: texts, from: 88, values: [1]}
+  - {release: US, field: texts, from: 89, to: 202, equals: 0}
+  - {release: US, field: texts, from: 203, values: [1]}
+  - {release: US, field: texts, from: 204, to: 239, equals: 0}
+  - {release: EUR, field: texts, from: 3, to: 87, equals: 0}
+  - {release: EUR, field: texts, from: 88, values: [1]}
+  - {release: EUR, field: texts, from: 89, to: 202, equals: 0}
+  - {release: EUR, field: texts, from: 203, values: [1]}
+  - {release: EUR, field: texts, from: 204, to: 239, equals: 0}
+  - {release: DE, field: texts, from: 3, to: 239, equals: 0}
+  - {release: FR, field: texts, from: 3, to: 230, equals: 0}
+  - {release: FR, field: texts, from: 231, values: [1]}
+  - {release: FR, field: texts, from: 232, to: 239, equals: 0}
+  - {release: JP, field: texts, from: 3, to: 57, equals: 0}
+  - {release: JP, field: texts, from: 58, values: [1]}
+  - {release: JP, field: texts, from: 59, to: 140, equals: 0}
+  - {release: JP, field: texts, from: 141, values: [1]}
+  - {release: JP, field: texts, from: 142, to: 184, equals: 0}
+  - {release: JP, field: texts, from: 185, values: [1]}
+  - {release: JP, field: texts, from: 186, to: 228, equals: 0}
+  - {release: JP, field: texts, from: 229, values: [1]}
+  - {release: JP, field: texts, from: 230, to: 239, equals: 0}
+  - {release: BETA, field: texts, from: 3, to: 87, equals: 0}
+  - {release: BETA, field: texts, from: 88, values: [1]}
+  - {release: BETA, field: texts, from: 89, to: 202, equals: 0}
+  - {release: BETA, field: texts, from: 203, values: [1]}
+  - {release: BETA, field: texts, from: 204, to: 239, equals: 0}
+  - {field: text.string, from: 0, to: 1, equals: -1}
+  - {release: US, field: text.string, from: 2, values: [480]}
+  - {release: US, field: text.string, from: 3, to: 87, equals: -1}
+  - {release: US, field: text.string, from: 88, values: [481]}
+  - {release: US, field: text.string, from: 89, to: 202, equals: -1}
+  - {release: US, field: text.string, from: 203, values: [482]}
+  - {release: US, field: text.string, from: 204, to: 239, equals: -1}
+  - {release: EUR, field: text.string, from: 2, values: [480]}
+  - {release: EUR, field: text.string, from: 3, to: 87, equals: -1}
+  - {release: EUR, field: text.string, from: 88, values: [481]}
+  - {release: EUR, field: text.string, from: 89, to: 202, equals: -1}
+  - {release: EUR, field: text.string, from: 203, values: [482]}
+  - {release: EUR, field: text.string, from: 204, to: 239, equals: -1}
+  - {release: DE, field: text.string, from: 2, values: [335]}
+  - {release: DE, field: text.string, from: 3, to: 239, equals: -1}
+  - {release: FR, field: text.string, from: 2, values: [335]}
+  - {release: FR, field: text.string, from: 3, to: 230, equals: -1}
+  - {release: FR, field: text.string, from: 231, values: [336]}
+  - {release: FR, field: text.string, from: 232, to: 239, equals: -1}
+  - {release: JP, field: text.string, from: 2, values: [439]}
+  - {release: JP, field: text.string, from: 3, to: 57, equals: -1}
+  - {release: JP, field: text.string, from: 58, values: [440]}
+  - {release: JP, field: text.string, from: 59, to: 140, equals: -1}
+  - {release: JP, field: text.string, from: 141, values: [441]}
+  - {release: JP, field: text.string, from: 142, to: 184, equals: -1}
+  - {release: JP, field: text.string, from: 185, values: [441]}
+  - {release: JP, field: text.string, from: 186, to: 228, equals: -1}
+  - {release: JP, field: text.string, from: 229, values: [441]}
+  - {release: JP, field: text.string, from: 230, to: 239, equals: -1}
+  - {release: BETA, field: text.string, from: 2, values: [473]}
+  - {release: BETA, field: text.string, from: 3, to: 87, equals: -1}
+  - {release: BETA, field: text.string, from: 88, values: [474]}
+  - {release: BETA, field: text.string, from: 89, to: 202, equals: -1}
+  - {release: BETA, field: text.string, from: 203, values: [475]}
+  - {release: BETA, field: text.string, from: 204, to: 239, equals: -1}
+  - {field: text.speaker, from: 0, to: 1, equals: -1}
+  - {field: text.speaker, from: 2, values: [9]}
+  - {release: US, field: text.speaker, from: 3, to: 87, equals: -1}
+  - {release: US, field: text.speaker, from: 88, values: [9]}
+  - {release: US, field: text.speaker, from: 89, to: 202, equals: -1}
+  - {release: US, field: text.speaker, from: 203, values: [9]}
+  - {release: US, field: text.speaker, from: 204, to: 239, equals: -1}
+  - {release: EUR, field: text.speaker, from: 3, to: 87, equals: -1}
+  - {release: EUR, field: text.speaker, from: 88, values: [9]}
+  - {release: EUR, field: text.speaker, from: 89, to: 202, equals: -1}
+  - {release: EUR, field: text.speaker, from: 203, values: [9]}
+  - {release: EUR, field: text.speaker, from: 204, to: 239, equals: -1}
+  - {release: DE, field: text.speaker, from: 3, to: 239, equals: -1}
+  - {release: FR, field: text.speaker, from: 3, to: 230, equals: -1}
+  - {release: FR, field: text.speaker, from: 231, values: [9]}
+  - {release: FR, field: text.speaker, from: 232, to: 239, equals: -1}
+  - {release: JP, field: text.speaker, from: 3, to: 57, equals: -1}
+  - {release: JP, field: text.speaker, from: 58, values: [9]}
+  - {release: JP, field: text.speaker, from: 59, to: 140, equals: -1}
+  - {release: JP, field: text.speaker, from: 141, values: [9]}
+  - {release: JP, field: text.speaker, from: 142, to: 184, equals: -1}
+  - {release: JP, field: text.speaker, from: 185, values: [9]}
+  - {release: JP, field: text.speaker, from: 186, to: 228, equals: -1}
+  - {release: JP, field: text.speaker, from: 229, values: [9]}
+  - {release: JP, field: text.speaker, from: 230, to: 239, equals: -1}
+  - {release: BETA, field: text.speaker, from: 3, to: 87, equals: -1}
+  - {release: BETA, field: text.speaker, from: 88, values: [9]}
+  - {release: BETA, field: text.speaker, from: 89, to: 202, equals: -1}
+  - {release: BETA, field: text.speaker, from: 203, values: [9]}
+  - {release: BETA, field: text.speaker, from: 204, to: 239, equals: -1}
+  - {field: controls, from: 0, values: [0]}
+  - {field: controls, from: 1, to: 11, equals: 64}
+  - {release: US, field: controls, from: 130, to: 200, equals: 64}
+  - {release: US, field: controls, from: 201, values: [0]}
+  - {release: US, field: controls, from: 202, to: 239, equals: 64}
+  - {release: EUR, field: controls, from: 130, to: 200, equals: 64}
+  - {release: EUR, field: controls, from: 201, values: [0]}
+  - {release: EUR, field: controls, from: 202, to: 239, equals: 64}
+  - {release: DE, field: controls, from: 130, to: 239, equals: 64}
+  - {release: FR, field: controls, from: 130, to: 228, equals: 64}
+  - {release: FR, field: controls, from: 229, values: [0]}
+  - {release: FR, field: controls, from: 230, to: 239, equals: 64}
+  - {release: JP, field: controls, from: 130, to: 138, equals: 64}
+  - {release: JP, field: controls, from: 139, values: [0]}
+  - {release: JP, field: controls, from: 140, to: 182, equals: 64}
+  - {release: JP, field: controls, from: 183, values: [0]}
+  - {release: JP, field: controls, from: 184, to: 226, equals: 64}
+  - {release: JP, field: controls, from: 227, values: [0]}
+  - {release: JP, field: controls, from: 228, to: 239, equals: 64}
+  - {release: BETA, field: controls, from: 130, to: 200, equals: 64}
+  - {release: BETA, field: controls, from: 201, values: [0]}
+  - {release: BETA, field: controls, from: 202, to: 239, equals: 64}

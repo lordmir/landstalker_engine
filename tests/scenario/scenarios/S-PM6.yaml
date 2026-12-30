@@ -1,0 +1,31 @@
+# S-PM5 with room 591's FLOOR_DOOR row (20-21, 61) made plain floor ($0800), so nothing warps the
+# player: the walk out runs to its end. Its last start is at frame 19 (HandleFloorDoorSW,
+# floortypes.asm:103-106: $06, timer $12); ProcessControlScript counts the timer down, the
+# sequence's buttons for 17 frames (gameloop.asm:72-85), to frame 35. Frame 36 reads the $80 that
+# ends sequence 3: _scriptEnd clears the playback and that frame takes the joypad (:77-79, :90-96):
+# right. The player faces SW (RotationAndSize bit 6 clear) with the door's STATUS_FLIP_DIR set
+# (:110), so HandleRightButton's _rightFlip goes south-east (HandleDownRight, playermovement.asm:
+# 174-184), and the live step clears the flag (:385-388): on south-east, to the wall at cx 344.
+id: S-PM6
+name: A walk out with no FLOOR_DOOR ends after 17 frames; the joypad then turns through the door's flip
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 591
+behaviours: frozen
+player: {x: 328, y: 920, z: 128, facing: SW}
+frames: 50
+input:
+  - {frames: 17, buttons: [down, left]}
+  - {frames: 33, buttons: [right]}
+cells:
+  - {x: 20, y: 61, word: 0x0800}
+  - {x: 21, y: 61, word: 0x0800}
+expect:
+  - {field: player.cy, from: 0, values: [922, 924, 926, 928, 930, 932, 934, 936, 938, 940, 942, 944, 946, 948, 950, 952, 954, 956, 958, 960, 962, 964, 966, 968, 970, 972, 974, 976, 978, 980, 982, 984]}
+  - {field: player.cy, from: 31, to: 49, equals: 984}
+  - {field: player.cx, from: 0, to: 35, equals: 328}
+  - {field: player.cx, from: 36, values: [330, 332, 334, 336, 338, 340, 342, 344]}
+  - {field: player.cx, from: 43, to: 49, equals: 344}
+  - {field: player.facing, from: 0, to: 35, equals: 128}
+  - {field: player.facing, from: 36, to: 49, equals: 64}
+  - {field: floor_event, from: 0, to: 49, equals: none}
+  - {field: frames, equals: 50}

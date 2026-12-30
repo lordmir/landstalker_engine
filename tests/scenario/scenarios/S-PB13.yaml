@@ -1,0 +1,25 @@
+# LockPlayerInput on a ladder: Room663's ladder (16, 21: FLOOR_LADDER_NW), the player on it at z 40
+# climbing NW, its one entity's script replaced: [Pause 3, LockPlayerInput, Pause 0]. Frame 3's tick
+# locks (W $00FE) and clears Player_Action (EB_LockPlayerInput's clr.w, spritebehaviours.asm:1731),
+# its climb bit ($1000) with it: the player isn't on the ladder any more and falls from frame 4,
+# landing on frame 19.
+id: S-PB13
+name: A lock drops the player off a ladder
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 663
+scripts:
+  749: [{Pause: {Ticks: 3}}, LockPlayerInput, {Pause: {Ticks: 0}}]
+player: {x: 264, y: 344, z: 40, facing: NW}
+frames: 30
+input:
+  - {frames: 30, buttons: [up, left]}
+expect:
+  - {field: playback.word, from: 0, to: 2, equals: 0}
+  - {field: playback.word, from: 3, to: 29, equals: 0x00FE}
+  - {field: player.action, from: 0, values: [0x1010, 0x1000, 0x1000, 0, 16]}
+  - {field: player.action, from: 4, to: 18, equals: 16}
+  - {field: player.action, from: 19, to: 29, equals: 0}
+  - {field: player.z, from: 0, values: [40, 41, 42, 43, 42]}
+  - {field: player.z, from: 18, to: 29, equals: 0}
+  - {field: sounds, from: 19, values: [land]}
+  - {field: controls, from: 3, values: [5, 0]}

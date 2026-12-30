@@ -1,0 +1,18 @@
+# A-S6 with the crate as the 20th entity (A-S1-long's archive): the player rides it down, linked to
+# slot 20.
+id: A-S6-long
+name: Ride a falling crate, as the 20th entity
+releases: [US]
+archive: LONG
+room: 22
+behaviours: frozen  # predates behaviour scripts: its expectations are without them
+player: {x: 552, y: 616, z: 64, facing: NE}
+frames: 15
+input:
+  - {frames: 15, buttons: []}
+model_snapshot: A-S6
+model_slots: {20: 5}
+expect:
+  - {field: player.z, from: 0, values: [63, 62, 61, 59, 57, 55, 53, 50, 47, 44, 40, 36, 32]}
+  - {field: player.underneath, from: 0, to: 12, equals: 20}
+  - {field: player.action, mask: 0x10, from: 0, to: 14, equals: 0}

@@ -1,0 +1,41 @@
+# CB10: a spawn refused, every slot taken. Room557's Reaper 1 (slot 1) as in S-CB10-1, with twelve
+# calm Mushrooms (type 55, behaviour 0) injected at the corridor's far end: the 15 sprites
+# FindFreeSpriteSlot looks at (Sprite1 to Sprite15, combat.yaml's spawn.slots) are all taken. Its
+# teleport tries (AIState $21 on frames 180 and 241, $22 on 302) land on 303 (X 27); on its cast's count $2D
+# (frame 348) it takes the throwing pose (ACT_ATTACK2, 512) and SpawnSmallProjectile's carry (no
+# free slot) ends the cast (_castDone: AIState $10, its count 0) that frame: no sprite is added, no
+# fireball, no hit. Both sides; the same in every release.
+id: S-CB10-2-spawn-refused-full
+name: A Reaper's fireball refused when the 15 sprite slots are all taken
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 557
+seed: 1
+player: {x: 536, y: 328, z: 16, facing: NW}
+max_health: 0x6300
+health: 0x6300
+entities:
+  - {inject: {type: 55, x: 648, y: 312, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 648, y: 328, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 648, y: 344, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 664, y: 312, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 664, y: 328, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 664, y: 344, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 680, y: 312, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 680, y: 328, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 680, y: 344, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 696, y: 312, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 696, y: 328, z: 16, facing: NE, speed: 0, behaviour: 0}}
+  - {inject: {type: 55, x: 696, y: 344, z: 16, facing: NE, speed: 0, behaviour: 0}}
+frames: 400
+input:
+  - {frames: 400, buttons: []}
+expect:
+  - {field: frames, equals: 400}
+  - {field: slots, from: 0, to: 399, equals: 15}
+  - {field: slot1.ai_state, from: 301, values: [0x10, 0x22, 0x20]}
+  - {field: slot1.x, from: 303, equals: 27}
+  - {field: slot1.ai_counter, from: 346, values: [43, 44, 0]}
+  - {field: slot1.ai_state, from: 347, values: [0x20, 0x10]}
+  - {field: slot1.action, from: 348, equals: 512}
+  - {field: hit_taken, from: 300, to: 399, equals: none}
+  - {field: hit_effect, from: 0, to: 399, equals: 0}

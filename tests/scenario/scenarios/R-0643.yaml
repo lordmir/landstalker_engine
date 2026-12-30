@@ -1,0 +1,17 @@
+# A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
+# tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
+# release's own code. #35 (customroomactions2.asm:156-166): with HARBOUR_NPC_MOVED (0x0A5) set, slot
+# 9 to 0x1E,0x1A at Z 0x10.
+id: R-0643
+name: "Room 643 with the harbour NPC moved: slot 9 at 0x1E,0x1A, Z 0x10"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 643
+flags: [0x0A5]
+player: {x: 680, y: 360, z: 16, facing: NE}
+frames: 4
+input:
+  - {frames: 4, buttons: []}
+expect:
+  - {field: slot9.x, from: 0, equals: 30}
+  - {field: slot9.y, from: 0, equals: 26}
+  - {field: slot9.z, from: 0, equals: 16}

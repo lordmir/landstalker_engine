@@ -1,0 +1,32 @@
+# Room 592's open floor at level 0, the cell (27, 41) made FLOOR_DOOR ($0006), the player 6 cells
+# and 14 sixteenths south-east of it, under sequence 26 (PlaybackInput as the room loads: up-left
+# for 57 frames, then no buttons for 65): no door's walk, so no SE/SW gate restarts a door sequence
+# on the way. The walk moves them north-west 2 a frame; HandleFloorDoor sends the player on when the
+# timer byte is 2 (floortypes.asm:185-190, uses.door_warp_timer) and they came from no warp pad
+# (_warpIfNewFloor). The first step's timer reads 2 after frame 54, with the player at cx 448, still
+# in cell 28; frame 55 takes them into the FLOOR_DOOR cell, where the first step ends (frame 56) and
+# the second, read from the table then, counts down from $41 to 2 after frame 119: frame 120's floor
+# handler warps them (no warp entry: the door's warp, SND_Door).
+id: S-PB10
+name: FLOOR_DOOR sends the player on at the timer byte 2 of a later step of any playback
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 592
+behaviours: frozen
+player: {x: 558, y: 664, z: 0, facing: NW, playback: {sequence: 26}}
+frames: 130
+input:
+  - {frames: 130, buttons: []}
+cells:
+  - {x: 27, y: 41, word: 0x0006}
+expect:
+  - {field: player.cx, from: 53, values: [450, 448, 446, 444]}
+  - {field: player.cx, from: 56, to: 120, equals: 444}
+  - {field: player.ground, from: 54, values: [0, 6]}
+  - {field: playback.word, from: 54, values: [0x0502, 0x0501, 0x0041, 0x0040]}
+  - {field: playback.word, from: 118, values: [0x0003, 0x0002, 0x0002]}
+  - {field: playback.offset, from: 0, to: 55, equals: 188}
+  - {field: playback.offset, from: 56, to: 120, equals: 190}
+  - {field: floor_event, from: 0, to: 119, equals: none}
+  - {field: floor_event, from: 120, equals: DOOR}
+  - {field: sounds, from: 120, equals: $55}
+  - {field: frames, equals: 121}

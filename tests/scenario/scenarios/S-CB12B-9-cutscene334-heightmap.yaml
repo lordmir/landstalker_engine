@@ -1,0 +1,75 @@
+# CB12B: cutscene 334 (CSA_014E, Nole's rising before his fight), runnable now (the heightmap step).
+# An injected Mummy 1 starts it (StartHiCutscene, script 14 replaced) on frame 2, before the room's
+# tile swap 2 has blocked the corridor: its or.w run ORs $4000 into g_HeightMap's column X $1D (map
+# space, as a sprite's HeightmapOffset: Y * $94 + X * 2), rows $22 to $34 (three starts, 17 rows
+# each): the heightmap hash goes from the room's own (4141909138) to the one the archive's heightmap
+# gives with those 19 cells ORed (4082743314, worked out from rooms/maps/Map641/heightmap.csv
+# apart). Then its dialogue (0x140, the placeholder) and the caller's poses (animation 3, frames 5
+# and 4, then 1); it ends on frame 16. The same in every release. The engine's alone (cutscenes).
+# Re-baselined with the real cutscene dialogue (it was the placeholder's box, frames 2-3): Nole's
+# dialogue ($140, three strings) prints in the script textbox and waits for the button, so A is
+# pressed every other frame from frame 3 to two frames before the cutscene's end, each release's own
+# (its text's length). The heightmap is ORed as before; the poses and the end are the old run's
+# (the frames above) 353 frames later (341 in the German release, 347 in the French, 335 in the
+# Japanese): the end on frame 369 (357, 363, 351).
+id: S-CB12B-9-cutscene334-heightmap
+name: Cutscene 334 blocks the corridor's west column in the heightmap
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 111
+model: false
+entities:
+  - {inject: {type: 35, x: 392, y: 344, z: 64, facing: SW, speed: 0, behaviour: 14}}
+scripts:
+  14: [{Pause: {Ticks: 2}}, {StartHiCutscene: {Cutscene: 334}}, {Pause: {Ticks: 60}}]
+player: {x: 392, y: 392, z: 64, facing: NE}
+frames: 373
+input:
+  - {frames: 3, buttons: []}
+  - {release: US, frames: 365, buttons: [a], every: 2}
+  - {release: EUR, frames: 365, buttons: [a], every: 2}
+  - {release: DE, frames: 353, buttons: [a], every: 2}
+  - {release: FR, frames: 359, buttons: [a], every: 2}
+  - {release: JP, frames: 347, buttons: [a], every: 2}
+  - {release: BETA, frames: 365, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {cutscene: true}
+expect:
+  - {field: frames, equals: 373}
+  - {field: cutscene.started, from: 2, equals: 334}
+  - {field: heightmap_hash, from: 0, to: 1, equals: 4141909138}
+  - {release: US, field: heightmap_hash, from: 2, to: 372, equals: 4082743314}
+  - {release: EUR, field: heightmap_hash, from: 2, to: 372, equals: 4082743314}
+  - {release: BETA, field: heightmap_hash, from: 2, to: 372, equals: 4082743314}
+  - {release: DE, field: heightmap_hash, from: 2, to: 360, equals: 4082743314}
+  - {release: FR, field: heightmap_hash, from: 2, to: 366, equals: 4082743314}
+  - {release: JP, field: heightmap_hash, from: 2, to: 354, equals: 4082743314}
+  - {release: US, field: slot5.animation, from: 357, values: [3]}
+  - {release: EUR, field: slot5.animation, from: 357, values: [3]}
+  - {release: BETA, field: slot5.animation, from: 357, values: [3]}
+  - {release: DE, field: slot5.animation, from: 345, values: [3]}
+  - {release: FR, field: slot5.animation, from: 351, values: [3]}
+  - {release: JP, field: slot5.animation, from: 339, values: [3]}
+  - {release: US, field: slot5.frame, from: 357, values: [5]}
+  - {release: EUR, field: slot5.frame, from: 357, values: [5]}
+  - {release: BETA, field: slot5.frame, from: 357, values: [5]}
+  - {release: DE, field: slot5.frame, from: 345, values: [5]}
+  - {release: FR, field: slot5.frame, from: 351, values: [5]}
+  - {release: JP, field: slot5.frame, from: 339, values: [5]}
+  - {release: US, field: slot5.frame, from: 363, values: [4]}
+  - {release: EUR, field: slot5.frame, from: 363, values: [4]}
+  - {release: BETA, field: slot5.frame, from: 363, values: [4]}
+  - {release: DE, field: slot5.frame, from: 351, values: [4]}
+  - {release: FR, field: slot5.frame, from: 357, values: [4]}
+  - {release: JP, field: slot5.frame, from: 345, values: [4]}
+  - {release: US, field: cutscene.ended, from: 369, equals: 334}
+  - {release: EUR, field: cutscene.ended, from: 369, equals: 334}
+  - {release: BETA, field: cutscene.ended, from: 369, equals: 334}
+  - {release: DE, field: cutscene.ended, from: 357, equals: 334}
+  - {release: FR, field: cutscene.ended, from: 363, equals: 334}
+  - {release: JP, field: cutscene.ended, from: 351, equals: 334}
+  - {release: US, field: slot5.animation, from: 369, values: [1]}
+  - {release: EUR, field: slot5.animation, from: 369, values: [1]}
+  - {release: BETA, field: slot5.animation, from: 369, values: [1]}
+  - {release: DE, field: slot5.animation, from: 357, values: [1]}
+  - {release: FR, field: slot5.animation, from: 363, values: [1]}
+  - {release: JP, field: slot5.animation, from: 351, values: [1]}

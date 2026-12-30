@@ -1,0 +1,106 @@
+# Dialogue scripts DS8 (shops): an EkeEke (item 0, price 15) lying on the Massan shop's counter
+# (Room596, floor type $E at its height) with 100 gold: EB_Item's not-carried branch runs
+# RunShopItemPutDown, the record's OnPutDown script for real (RunShopDialogue, GetItemShopSellPrice:
+# text item 1 the EkeEke, the number its price x markup >> 4 = 15): its price string and the Yes/No
+# prompt on frame 0; right and A pressed every other frame from frame 10 move to No and take it:
+# the refusal string, no gold taken, nothing given, g_ShopItemId unchanged. Engine alone.
+id: S-DS8-2-shop596-refused
+name: An EkeEke refused on the Massan shop's counter (No)
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 596
+gold: 100
+entities:
+  - {inject: {type: 192, x: 424, y: 472, z: 16, facing: NE, speed: 0, flags: {no_gravity: true}}}
+player: {x: 456, y: 440, z: 0, facing: NW}
+frames: 160
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 150, buttons: [a, right], every: 2}
+watch: {action: true, items: [0]}
+expect:
+  - {field: texts, from: 0, values: [1]}
+  - {release: US, field: texts, from: 1, to: 41, equals: 0}
+  - {release: US, field: texts, from: 42, values: [1]}
+  - {release: US, field: texts, from: 43, to: 159, equals: 0}
+  - {release: EUR, field: texts, from: 1, to: 41, equals: 0}
+  - {release: EUR, field: texts, from: 42, values: [1]}
+  - {release: EUR, field: texts, from: 43, to: 159, equals: 0}
+  - {release: DE, field: texts, from: 1, to: 43, equals: 0}
+  - {release: DE, field: texts, from: 44, values: [1]}
+  - {release: DE, field: texts, from: 45, to: 159, equals: 0}
+  - {release: FR, field: texts, from: 1, to: 53, equals: 0}
+  - {release: FR, field: texts, from: 54, values: [1]}
+  - {release: FR, field: texts, from: 55, to: 159, equals: 0}
+  - {release: JP, field: texts, from: 1, to: 29, equals: 0}
+  - {release: JP, field: texts, from: 30, values: [1]}
+  - {release: JP, field: texts, from: 31, to: 159, equals: 0}
+  - {release: BETA, field: texts, from: 1, to: 41, equals: 0}
+  - {release: BETA, field: texts, from: 42, values: [1]}
+  - {release: BETA, field: texts, from: 43, to: 159, equals: 0}
+  - {release: US, field: text.string, from: 0, values: [81]}
+  - {release: US, field: text.string, from: 1, to: 41, equals: -1}
+  - {release: US, field: text.string, from: 42, values: [84]}
+  - {release: US, field: text.string, from: 43, to: 159, equals: -1}
+  - {release: EUR, field: text.string, from: 0, values: [81]}
+  - {release: EUR, field: text.string, from: 1, to: 41, equals: -1}
+  - {release: EUR, field: text.string, from: 42, values: [84]}
+  - {release: EUR, field: text.string, from: 43, to: 159, equals: -1}
+  - {release: DE, field: text.string, from: 0, values: [124]}
+  - {release: DE, field: text.string, from: 1, to: 43, equals: -1}
+  - {release: DE, field: text.string, from: 44, values: [129]}
+  - {release: DE, field: text.string, from: 45, to: 159, equals: -1}
+  - {release: FR, field: text.string, from: 0, values: [125]}
+  - {release: FR, field: text.string, from: 1, to: 53, equals: -1}
+  - {release: FR, field: text.string, from: 54, values: [130]}
+  - {release: FR, field: text.string, from: 55, to: 159, equals: -1}
+  - {release: JP, field: text.string, from: 0, values: [87]}
+  - {release: JP, field: text.string, from: 1, to: 29, equals: -1}
+  - {release: JP, field: text.string, from: 30, values: [90]}
+  - {release: JP, field: text.string, from: 31, to: 159, equals: -1}
+  - {release: BETA, field: text.string, from: 0, values: [87]}
+  - {release: BETA, field: text.string, from: 1, to: 41, equals: -1}
+  - {release: BETA, field: text.string, from: 42, values: [90]}
+  - {release: BETA, field: text.string, from: 43, to: 159, equals: -1}
+  - {field: text.item, from: 0, values: [0]}
+  - {release: US, field: text.item, from: 1, to: 41, equals: -1}
+  - {release: US, field: text.item, from: 42, values: [0]}
+  - {release: US, field: text.item, from: 43, to: 159, equals: -1}
+  - {release: EUR, field: text.item, from: 1, to: 41, equals: -1}
+  - {release: EUR, field: text.item, from: 42, values: [0]}
+  - {release: EUR, field: text.item, from: 43, to: 159, equals: -1}
+  - {release: DE, field: text.item, from: 1, to: 43, equals: -1}
+  - {release: DE, field: text.item, from: 44, values: [0]}
+  - {release: DE, field: text.item, from: 45, to: 159, equals: -1}
+  - {release: FR, field: text.item, from: 1, to: 53, equals: -1}
+  - {release: FR, field: text.item, from: 54, values: [0]}
+  - {release: FR, field: text.item, from: 55, to: 159, equals: -1}
+  - {release: JP, field: text.item, from: 1, to: 29, equals: -1}
+  - {release: JP, field: text.item, from: 30, values: [0]}
+  - {release: JP, field: text.item, from: 31, to: 159, equals: -1}
+  - {release: BETA, field: text.item, from: 1, to: 41, equals: -1}
+  - {release: BETA, field: text.item, from: 42, values: [0]}
+  - {release: BETA, field: text.item, from: 43, to: 159, equals: -1}
+  - {field: text.number, from: 0, values: [15]}
+  - {release: US, field: text.number, from: 1, to: 41, equals: -1}
+  - {release: US, field: text.number, from: 42, values: [15]}
+  - {release: US, field: text.number, from: 43, to: 159, equals: -1}
+  - {release: EUR, field: text.number, from: 1, to: 41, equals: -1}
+  - {release: EUR, field: text.number, from: 42, values: [15]}
+  - {release: EUR, field: text.number, from: 43, to: 159, equals: -1}
+  - {release: DE, field: text.number, from: 1, to: 43, equals: -1}
+  - {release: DE, field: text.number, from: 44, values: [15]}
+  - {release: DE, field: text.number, from: 45, to: 159, equals: -1}
+  - {release: FR, field: text.number, from: 1, to: 53, equals: -1}
+  - {release: FR, field: text.number, from: 54, values: [15]}
+  - {release: FR, field: text.number, from: 55, to: 159, equals: -1}
+  - {release: JP, field: text.number, from: 1, to: 29, equals: -1}
+  - {release: JP, field: text.number, from: 30, values: [15]}
+  - {release: JP, field: text.number, from: 31, to: 159, equals: -1}
+  - {release: BETA, field: text.number, from: 1, to: 41, equals: -1}
+  - {release: BETA, field: text.number, from: 42, values: [15]}
+  - {release: BETA, field: text.number, from: 43, to: 159, equals: -1}
+  - {field: gold, from: 0, to: 159, equals: 100}
+  - {field: item.0, from: 0, to: 159, equals: -1}
+  - {field: shop_item, from: 0, to: 159, equals: 0}
+  - {field: palette.1, from: 0, to: 159, equals: 3276}

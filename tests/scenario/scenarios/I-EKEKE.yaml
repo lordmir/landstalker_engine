@@ -1,0 +1,28 @@
+# EkeEke used from the menu (UseItem's handler, itemuse1.asm Item000): EkeEkeHealthRecover adds
+# max(g_MaxHealth >> 1, $A00) (here $A00), AddHealth caps it at the maximum, ConsumeItem takes one,
+# and nothing is armed (g_ItemBeingUsed stays 0, the item's id). Start on frame 2 opens the menu
+# (sound $68); the fade out's frames are 3-22; the use runs in the menu (its frames the menu's, not
+# traced), so the heal shows from frame 23, the first after it. The engine's alone: the model has
+# no menu.
+id: I-EKEKE
+name: EkeEke from the menu heals and is consumed
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+items: {0: 2}
+max_health: 0x0A00
+health: 0x0100
+watch:
+  items: [0]
+player: {x: 392, y: 392, z: 32, facing: NE}
+item_use: {frame: 2, item: 0}
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: sounds, from: 2, equals: "$68"}
+  - {field: health, from: 0, to: 22, equals: 0x0100}
+  - {field: item.0, from: 0, to: 22, equals: 2}
+  - {field: health, from: 23, to: 29, equals: 0x0A00}
+  - {field: item.0, from: 23, to: 29, equals: 1}
+  - {field: item_being_used, from: 0, to: 29, equals: 0}

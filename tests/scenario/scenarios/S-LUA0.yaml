@@ -1,0 +1,60 @@
+# A Lua condition's view of the bodies, the engine's (EngineWorld) against the model's RAM
+# (RamWorld over the sprite table, entity.inc), in Room001 with its seven entities and a crate
+# injected after them (slot 8, entity(7); type 22 at S-BC15's spot) on WaitForCondition 200
+# (spritebehaviours.asm:1735-1742), never met. Each frame 200 folds every field API v1 reads without
+# a feature the engine lacks, of the player (x, y, sub_x, sub_y, fine_x, fine_y, z, z_low, floor,
+# on_floor, facing, action, standing_on, fall_jump_rate, walk_backwards) and of every entity (the
+# same less the player's two, and hostile, parked, gravity, ground_type, hitbox_z_end_low,
+# not_solid, type), as numbers (facing 0-3, parked 0-2, standing_on a slot, -1 nothing or -2 the
+# player), into vars.digest: h = (h * 31 + v) & $FFFFFFFF. vars.digest is watched, so a difference in
+# any one field shows on the frame it first happens. The player stands, then walks right and down
+# into the crate.
+id: S-LUA0
+name: A Lua condition reads every body as the game's RAM holds it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+lua:
+  lua.yaml: |
+    api: 1
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: []
+    variables:
+      digest: {type: u32, lifetime: session, initial: 0}
+lua_conditions:
+  200:
+    name: ViewProbe
+    lua: |
+      local FACING = {NE = 0, SE = 1, SW = 2, NW = 3}
+      local h = vars.digest
+      local function mix(v) h = (h * 31 + v) & 0xFFFFFFFF end
+      local function bool(v) if v then return 1 end return 0 end
+      local function parked(v) if v == "xy" then return 2 elseif v == "x" then return 1 end return 0 end
+      local function body(b) if b == nil then return -1 elseif b == player then return -2 end return b.slot end
+      local function common(e)
+        mix(e.x) mix(e.y) mix(e.sub_x) mix(e.sub_y) mix(e.fine_x) mix(e.fine_y) mix(e.z) mix(e.z_low)
+        mix(e.floor) mix(bool(e.on_floor)) mix(FACING[e.facing]) mix(e.action) mix(body(e.standing_on))
+      end
+      common(player)
+      mix(player.fall_jump_rate) mix(bool(player.walk_backwards))
+      for e in entities() do
+        common(e)
+        mix(bool(e.hostile)) mix(parked(e.parked)) mix(bool(e.gravity)) mix(e.ground_type)
+        mix(e.hitbox_z_end_low) mix(bool(e.not_solid)) mix(e.type)
+      end
+      vars.digest = h
+      return false
+scripts:
+  48: [{WaitForCondition: {Condition: 200}}, {Pause: {Ticks: 0}}]
+entities:
+  - {inject: {type: 22, x: 424, y: 488, z: 32, facing: NE, speed: 1, behaviour: 48, flags: {no_gravity: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+frames: 120
+input:
+  - {frames: 20, buttons: []}
+  - {frames: 50, buttons: [right]}
+  - {frames: 50, buttons: [down]}
+watch:
+  vars: [digest]
+expect:
+  - {field: slot8.cmd, from: 0, to: 119, equals: 0x36}
+  - {field: slot8.stop, from: 0, to: 119, equals: none}

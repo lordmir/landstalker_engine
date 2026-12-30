@@ -1,0 +1,43 @@
+# The Key on Room 228's sprite door (floor $26 at (32,24); flag $042, the Locked Door entity 0, the
+# room's first). On frame 54 UnlockDoor ends the list at slot 0: every entity after the door leaves the
+# room with it, the four Giants and the room-clear watcher (Behaviour783) too, alive or not: from that
+# frame no script runs, nothing moves or is drawn (the Giants stand where they were). The watcher never
+# sets the room's clear flag $06A. The player then walks SE out of the door (HandleFloorDoorSE: SubX > 9)
+# into Room 230. (Quirk 3 of the door design: faithful.)
+id: I-KEY-SPRITE-228
+name: "The Key opens Room 228's sprite door, entity 0: the Giants and the watcher after it leave the room"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 228
+model: false
+items: {50: 1}
+watch:
+  flags: [0x042, 0x06A]
+  items: [50]
+  draw: [1, 3, 4, 5, 6]
+player: {x: 516, y: 392, z: 0, facing: SE}
+item_use: {frame: 10, item: 50}
+frames: 122
+input:
+  - {frames: 100, buttons: []}
+  - {frames: 22, buttons: [down, right]}
+expect:
+  - {field: item.50, from: 31, to: 121, equals: 0}
+  - {field: item_being_used, from: 31, to: 121, equals: 0xB2}
+  - {field: flag.0x042, from: 0, to: 53, equals: 0}
+  - {field: flag.0x042, from: 54, to: 121, equals: 1}
+  - {field: flag.0x06A, from: 0, to: 121, equals: 0}
+  - {field: sounds, from: 54, equals: "$58"}
+  - {field: flags, from: 54, equals: "+66"}
+  - {field: slots, from: 0, to: 121, equals: 6}
+  - {field: slot1.end, from: 0, to: 53, equals: 0}
+  - {field: slot1.end, from: 54, to: 121, equals: 1}
+  - {field: slot2.end, from: 0, to: 121, equals: 0}
+  - {field: slot3.cx, from: 54, to: 121, equals: 350}
+  - {field: slot6.cy, from: 54, to: 121, equals: 463}
+  - {field: slot2.script, from: 54, to: 121, equals: 783}
+  - {field: draw.1, from: 55, to: 121, equals: -1}
+  - {field: draw.3, from: 55, to: 121, equals: -1}
+  - {field: draw.6, from: 55, to: 121, equals: -1}
+  - {field: player.ground, from: 0, to: 104, equals: 0x0026}
+  - {field: floor_event, from: 121, equals: DOOR}
+  - {field: floor_event.room, from: 121, equals: 230}

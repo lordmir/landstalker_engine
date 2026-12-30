@@ -1,0 +1,36 @@
+# Room337 (Lake Shrine, the hidden platform room) with flag 407 set: slot 1, a grey platform (type
+# 93, speed 1) spawned invisible, runs Behaviour891: WaitForFlagSet 407, ShowWhenCollisionClear,
+# then Behaviour625's tail from WaitForCondition 1 (S-DF1). Flag 407 set, it shows at once, and
+# waits at WaitForCondition (offset 4) from frame 0. The player lands on it in frame 12; it sinks
+# from z 72 onto the floor (z 32) in frame 54, flashes to frame 130 (InteractFlags $41: undrawn,
+# still carrying the player at z 40), and after Pause 180 ResetToInitParams (frame 310) puts it back
+# at z 72, clear of the player on its top: no SF_HIDDEN (spritebehaviours.asm:1890-1899), and on to
+# MakeVisible and GoToInstruction 3, where SomethingStandsOnMe is met in that tick (the frame's
+# FindSpritesUnderneath, gameloop.asm:35, still has the player on it). The player falls to the floor
+# (z 32, frame 317); from frame 341 the platform sinks onto their head (z 63) and flashes again.
+id: S-DF7
+name: Room 337's hidden grey platform, shown by flag 407, sinks, flashes, and comes back
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 337
+flags: [407]
+player: {x: 376, y: 440, z: 112, facing: NE}
+frames: 440
+input:
+  - {frames: 440, buttons: []}
+expect:
+  - {field: slot1.stop, from: 0, to: 439, equals: none}
+  - {field: slot1.script, from: 0, to: 439, equals: 891}
+  - {field: slot1.offset, from: 0, to: 11, equals: 4}
+  - {field: player.underneath, from: 12, to: 311, equals: 1}
+  - {field: slot1.z, from: 41, values: [72, 71, 69, 67, 65, 62, 59, 56, 53, 49, 45, 41, 36, 32]}
+  - {field: slot1.cmd, from: 54, to: 129, equals: 0x5F}
+  - {field: player.z, from: 54, to: 311, equals: 40}
+  - {field: slot1.interact, from: 130, to: 310, equals: 0x41}
+  - {field: slot1.state_flags, from: 0, to: 439, equals: 0}
+  - {field: slot1.cmd, from: 310, values: [0x4D]}
+  - {field: slot1.z, from: 311, to: 340, equals: 72}
+  - {field: slot1.interact, from: 311, to: 352, equals: 0x01}
+  - {field: player.underneath, from: 312, to: 439, equals: -1}
+  - {field: player.z, from: 317, to: 439, equals: 32}
+  - {field: slot1.z, from: 345, to: 439, equals: 63}
+  - {field: slot1.cmd, from: 345, to: 420, equals: 0x5F}

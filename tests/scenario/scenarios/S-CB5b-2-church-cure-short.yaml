@@ -1,0 +1,138 @@
+# Combat CB5b: the church's cure refused for want of gold. As S-CB5b-1 with 5 gold: Yes, but
+# RemoveGold fails (HandleStatusCure's bcs): NoMoney on (the room's colours darkened), record 0x10's
+# string, NoMoney off; the gold and the poison kept. Engine alone.
+id: S-CB5b-2-church-cure-short
+name: The church refuses the cure when the gold is short
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 607
+gold: 5
+health: 0x100
+status: 1
+entities:
+  - {slot: 2, x: 440, y: 424, z: 80}
+player: {x: 456, y: 424, z: 0, facing: NW}
+frames: 200
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 190, buttons: [a], every: 2}
+watch: {action: true, items: [0x21]}
+expect:
+  - {release: US, field: texts, from: 0, to: 17, equals: 0}
+  - {release: US, field: texts, from: 18, values: [1]}
+  - {release: US, field: texts, from: 19, to: 51, equals: 0}
+  - {release: US, field: texts, from: 52, values: [1]}
+  - {release: US, field: texts, from: 53, to: 119, equals: 0}
+  - {release: US, field: texts, from: 120, values: [1]}
+  - {release: US, field: texts, from: 121, to: 199, equals: 0}
+  - {release: EUR, field: texts, from: 0, to: 17, equals: 0}
+  - {release: EUR, field: texts, from: 18, values: [1]}
+  - {release: EUR, field: texts, from: 19, to: 51, equals: 0}
+  - {release: EUR, field: texts, from: 52, values: [1]}
+  - {release: EUR, field: texts, from: 53, to: 119, equals: 0}
+  - {release: EUR, field: texts, from: 120, values: [1]}
+  - {release: EUR, field: texts, from: 121, to: 199, equals: 0}
+  - {release: DE, field: texts, from: 0, to: 17, equals: 0}
+  - {release: DE, field: texts, from: 18, values: [1]}
+  - {release: DE, field: texts, from: 19, to: 119, equals: 0}
+  - {release: DE, field: texts, from: 120, values: [1]}
+  - {release: DE, field: texts, from: 121, to: 199, equals: 0}
+  - {release: FR, field: texts, from: 0, to: 17, equals: 0}
+  - {release: FR, field: texts, from: 18, values: [1]}
+  - {release: FR, field: texts, from: 19, to: 151, equals: 0}
+  - {release: FR, field: texts, from: 152, values: [1]}
+  - {release: FR, field: texts, from: 153, to: 199, equals: 0}
+  - {release: JP, field: texts, from: 0, to: 17, equals: 0}
+  - {release: JP, field: texts, from: 18, values: [1]}
+  - {release: JP, field: texts, from: 19, to: 71, equals: 0}
+  - {release: JP, field: texts, from: 72, values: [1]}
+  - {release: JP, field: texts, from: 73, to: 167, equals: 0}
+  - {release: JP, field: texts, from: 168, values: [1]}
+  - {release: JP, field: texts, from: 169, to: 199, equals: 0}
+  - {release: BETA, field: texts, from: 0, to: 17, equals: 0}
+  - {release: BETA, field: texts, from: 18, values: [1]}
+  - {release: BETA, field: texts, from: 19, to: 49, equals: 0}
+  - {release: BETA, field: texts, from: 50, values: [1]}
+  - {release: BETA, field: texts, from: 51, to: 117, equals: 0}
+  - {release: BETA, field: texts, from: 118, values: [1]}
+  - {release: BETA, field: texts, from: 119, to: 181, equals: 0}
+  - {release: BETA, field: texts, from: 182, values: [1]}
+  - {release: BETA, field: texts, from: 183, to: 199, equals: 0}
+  - {release: US, field: text.string, from: 0, to: 17, equals: -1}
+  - {release: US, field: text.string, from: 18, values: [93]}
+  - {release: US, field: text.string, from: 19, to: 51, equals: -1}
+  - {release: US, field: text.string, from: 52, values: [94]}
+  - {release: US, field: text.string, from: 53, to: 119, equals: -1}
+  - {release: US, field: text.string, from: 120, values: [98]}
+  - {release: US, field: text.string, from: 121, to: 199, equals: -1}
+  - {release: EUR, field: text.string, from: 0, to: 17, equals: -1}
+  - {release: EUR, field: text.string, from: 18, values: [93]}
+  - {release: EUR, field: text.string, from: 19, to: 51, equals: -1}
+  - {release: EUR, field: text.string, from: 52, values: [94]}
+  - {release: EUR, field: text.string, from: 53, to: 119, equals: -1}
+  - {release: EUR, field: text.string, from: 120, values: [98]}
+  - {release: EUR, field: text.string, from: 121, to: 199, equals: -1}
+  - {release: DE, field: text.string, from: 0, to: 17, equals: -1}
+  - {release: DE, field: text.string, from: 18, values: [87]}
+  - {release: DE, field: text.string, from: 19, to: 119, equals: -1}
+  - {release: DE, field: text.string, from: 120, values: [90]}
+  - {release: DE, field: text.string, from: 121, to: 199, equals: -1}
+  - {release: FR, field: text.string, from: 0, to: 17, equals: -1}
+  - {release: FR, field: text.string, from: 18, values: [87]}
+  - {release: FR, field: text.string, from: 19, to: 151, equals: -1}
+  - {release: FR, field: text.string, from: 152, values: [90]}
+  - {release: FR, field: text.string, from: 153, to: 199, equals: -1}
+  - {release: JP, field: text.string, from: 0, to: 17, equals: -1}
+  - {release: JP, field: text.string, from: 18, values: [99]}
+  - {release: JP, field: text.string, from: 19, to: 71, equals: -1}
+  - {release: JP, field: text.string, from: 72, values: [102]}
+  - {release: JP, field: text.string, from: 73, to: 167, equals: -1}
+  - {release: JP, field: text.string, from: 168, values: [98]}
+  - {release: JP, field: text.string, from: 169, to: 199, equals: -1}
+  - {release: BETA, field: text.string, from: 0, to: 17, equals: -1}
+  - {release: BETA, field: text.string, from: 18, values: [99]}
+  - {release: BETA, field: text.string, from: 19, to: 49, equals: -1}
+  - {release: BETA, field: text.string, from: 50, values: [100]}
+  - {release: BETA, field: text.string, from: 51, to: 117, equals: -1}
+  - {release: BETA, field: text.string, from: 118, values: [103]}
+  - {release: BETA, field: text.string, from: 119, to: 181, equals: -1}
+  - {release: BETA, field: text.string, from: 182, values: [104]}
+  - {release: BETA, field: text.string, from: 183, to: 199, equals: -1}
+  - {field: gold, from: 0, to: 199, equals: 5}
+  - {field: status, from: 0, to: 199, equals: 1}
+  - {release: US, field: palette.1, from: 0, to: 106, equals: 3276}
+  - {release: US, field: palette.1, from: 107, to: 109, equals: 3003}
+  - {release: US, field: palette.1, from: 110, to: 112, equals: 2730}
+  - {release: US, field: palette.1, from: 113, to: 115, equals: 2457}
+  - {release: US, field: palette.1, from: 116, to: 199, equals: 2184}
+  - {release: EUR, field: palette.1, from: 0, to: 106, equals: 3276}
+  - {release: EUR, field: palette.1, from: 107, to: 109, equals: 3003}
+  - {release: EUR, field: palette.1, from: 110, to: 112, equals: 2730}
+  - {release: EUR, field: palette.1, from: 113, to: 115, equals: 2457}
+  - {release: EUR, field: palette.1, from: 116, to: 199, equals: 2184}
+  - {release: DE, field: palette.1, from: 0, to: 106, equals: 3276}
+  - {release: DE, field: palette.1, from: 107, to: 109, equals: 3003}
+  - {release: DE, field: palette.1, from: 110, to: 112, equals: 2730}
+  - {release: DE, field: palette.1, from: 113, to: 115, equals: 2457}
+  - {release: DE, field: palette.1, from: 116, to: 199, equals: 2184}
+  - {release: FR, field: palette.1, from: 0, to: 138, equals: 3276}
+  - {release: FR, field: palette.1, from: 139, to: 141, equals: 3003}
+  - {release: FR, field: palette.1, from: 142, to: 144, equals: 2730}
+  - {release: FR, field: palette.1, from: 145, to: 147, equals: 2457}
+  - {release: FR, field: palette.1, from: 148, to: 199, equals: 2184}
+  - {release: JP, field: palette.1, from: 0, to: 58, equals: 3276}
+  - {release: JP, field: palette.1, from: 59, to: 61, equals: 3003}
+  - {release: JP, field: palette.1, from: 62, to: 64, equals: 2730}
+  - {release: JP, field: palette.1, from: 65, to: 67, equals: 2457}
+  - {release: JP, field: palette.1, from: 68, to: 134, equals: 2184}
+  - {release: JP, field: palette.1, from: 135, to: 137, equals: 2457}
+  - {release: JP, field: palette.1, from: 138, to: 140, equals: 2730}
+  - {release: JP, field: palette.1, from: 141, to: 143, equals: 3003}
+  - {release: JP, field: palette.1, from: 144, to: 199, equals: 3276}
+  - {release: BETA, field: palette.1, from: 0, to: 104, equals: 3276}
+  - {release: BETA, field: palette.1, from: 105, to: 107, equals: 3003}
+  - {release: BETA, field: palette.1, from: 108, to: 110, equals: 2730}
+  - {release: BETA, field: palette.1, from: 111, to: 113, equals: 2457}
+  - {release: BETA, field: palette.1, from: 114, to: 199, equals: 2184}
+  - {field: shop_item, from: 0, to: 17, equals: 0}
+  - {field: shop_item, from: 18, to: 199, equals: 33}

@@ -1,0 +1,53 @@
+# Room 424's open floor at level 0 (the NW doorway cells (28, 36) and (28, 37) on the path made
+# plain floor), sequence 23 started as the room loads: down-left 41, up-left 65, down-left 33,
+# up-left 41, then five times B for 1 frame and up-right for 20, then up-right 25, down-right 17,
+# up-right 17. Each step plays in turn (ProcessControlScript, gameloop.asm:69-85), the steps' B on
+# frames 180, 201, 222, 243 and 264. HandleJump (playerjump.asm:6-27) starts a jump on a B frame
+# only on the ground: frames 180, 222 and 264 jump (SND_Jump); on 201 and 243 the player is still in
+# the air (they land on 204 and 246), and the up-right between clears the jump latch
+# (ProcessJumpAndFall, playermovement.asm:813-814) for the next. Frame 343 reads the sequence's end
+# and gives back the (empty) pad.
+id: S-PB15
+name: A long playback's B steps jump only when the player is on the ground
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 424
+behaviours: frozen
+player: {x: 656, y: 592, z: 0, facing: SW, playback: {sequence: 23}}
+frames: 350
+input:
+  - {frames: 350, buttons: []}
+cells:
+  - {x: 28, y: 36, word: 0x0000}
+  - {x: 28, y: 37, word: 0x0000}
+expect:
+  - {field: controls, from: 0, to: 40, equals: 0x06}
+  - {field: controls, from: 41, to: 105, equals: 0x05}
+  - {field: controls, from: 178, values: [0x05, 0x05, 0x10, 0x09]}
+  - {field: controls, from: 200, values: [0x09, 0x10, 0x09]}
+  - {field: controls, from: 221, values: [0x09, 0x10, 0x09]}
+  - {field: controls, from: 242, values: [0x09, 0x10, 0x09]}
+  - {field: controls, from: 263, values: [0x09, 0x10, 0x09]}
+  - {field: controls, from: 343, to: 349, equals: 0}
+  - {field: sounds, from: 0, to: 179, equals: ""}
+  - {field: sounds, from: 180, equals: jump}
+  - {field: sounds, from: 181, to: 203, equals: ""}
+  - {field: sounds, from: 204, equals: land}
+  - {field: sounds, from: 205, to: 221, equals: ""}
+  - {field: sounds, from: 222, equals: jump}
+  - {field: sounds, from: 223, to: 245, equals: ""}
+  - {field: sounds, from: 246, equals: land}
+  - {field: sounds, from: 247, to: 263, equals: ""}
+  - {field: sounds, from: 264, equals: jump}
+  - {field: sounds, from: 265, to: 287, equals: ""}
+  - {field: sounds, from: 288, equals: land}
+  - {field: sounds, from: 289, to: 349, equals: ""}
+  - {field: player.z, from: 0, to: 179, equals: 0}
+  - {field: player.z, from: 180, values: [4, 8, 11]}
+  - {field: playback.word, from: 179, values: [0x1001, 0x0914, 0x0913]}
+  - {field: playback.word, from: 342, values: [0x0901, 0x0000]}
+  - {field: playback.offset, from: 0, values: [119]}
+  - {field: playback.offset, from: 180, values: [129]}
+  - {field: playback.offset, from: 201, values: [133]}
+  - {field: playback.offset, from: 343, to: 349, equals: 151}
+  - {field: floor_event, from: 0, to: 349, equals: none}
+  - {field: frames, equals: 350}

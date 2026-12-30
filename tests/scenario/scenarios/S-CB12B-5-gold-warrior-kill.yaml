@@ -1,0 +1,51 @@
+# CB12B: the Gold Warrior's fight and its end, the engine's alone (ScreenShake: the model leaves
+# there). Room119's Gold Warrior (slot 2, type 171: EnemyAI_StoneWarrior, the Stone Warrior's routine
+# with its own stats; Behaviour895, RunSpecialAI) starts with the B routine: the chase turned 180
+# and the pounce (state $23 on frame 0). The player (maximum health $FF00) swings every 12 frames
+# (A) for 600 frames: the slam's thud ($58, frame 25) and ScreenShake (frames 26-153, shake.offset 9
+# first); three swings land ($67 on frames 217 and 395: $9600 to $4E00 to $6E0; $66 on 573: dead).
+# The player walks NW (Left) and jumps (B) up into column $11 (frame 724): Behaviour863 (the
+# Invisible Cube: WaitForCondition 2, NoLiveEnemies, then 133, PlayerColumn11) locks the pad
+# (LockPlayerInput: playback $00FE), sets flag 420 (ROOM_119), plays the rumble ($59) and swaps
+# the arena's wall in, trigger 0 to 7 every 10 frames (TriggerTileSwap, Pause 10), then
+# ResetPlayback (frame 794). The same in every release.
+id: S-CB12B-5-gold-warrior-kill
+name: The Gold Warrior killed, the arena's wall closes behind the player in column $11
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 119
+seed: 1
+player: {x: 520, y: 424, z: 0, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+model: false
+frames: 800
+input:
+  - {frames: 600, buttons: [a], every: 12}
+  - {frames: 115, buttons: [left]}
+  - {frames: 85, buttons: [left, b]}
+watch: {boss: true, flags: [420]}
+expect:
+  - {field: frames, equals: 800}
+  - {field: slot2.ai_state, from: 0, to: 25, equals: 0x23}
+  - {field: sounds, from: 25, equals: "$58"}
+  - {field: shake, from: 26, to: 153, equals: 1}
+  - {field: shake.offset, from: 26, values: [9, 0, 9]}
+  - {field: shake, from: 154, equals: 0}
+  - {field: slot2.health, from: 216, values: [0x9600, 0x4E00]}
+  - {field: slot2.health, from: 394, values: [0x4E00, 0x06E0]}
+  - {field: slot2.health, from: 572, values: [0x06E0, 0]}
+  - {field: sounds, from: 573, equals: "$66"}
+  - {field: flag.420, from: 0, to: 723, equals: 0}
+  - {field: flag.420, from: 724, to: 799, equals: 1}
+  - {field: sounds, from: 724, equals: "$59"}
+  - {field: tile_swaps, from: 724, equals: "0"}
+  - {field: tile_swaps, from: 734, equals: "1"}
+  - {field: tile_swaps, from: 744, equals: "2"}
+  - {field: tile_swaps, from: 754, equals: "3"}
+  - {field: tile_swaps, from: 764, equals: "4"}
+  - {field: tile_swaps, from: 774, equals: "5"}
+  - {field: tile_swaps, from: 784, equals: "6"}
+  - {field: tile_swaps, from: 794, equals: "7"}
+  - {field: playback.word, from: 723, values: [0, 254]}
+  - {field: playback.word, from: 724, to: 793, equals: 254}
+  - {field: playback.word, from: 794, equals: 0}

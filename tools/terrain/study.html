@@ -1,0 +1,84 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Labyrinth · Whole tile study</title>
+<style>
+body{margin:3% auto;padding:0 20px;max-width:1160px;background:#101619;color:#e5eeee;font:15px/1.5 system-ui}
+h1,h2{letter-spacing:-.03em;margin:.5em 0}p{color:#bed0d3;max-width:90ch}
+strong,small{color:#80e1c5}button,select{font:inherit;color:inherit;border:1px solid #466069;background:#203139;border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:#80e1c5}canvas{image-rendering:pixelated;background:#080e12;max-width:100%}
+section{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:18px;margin:16px 0}
+aside{padding:15px;background:#192428;border-radius:8px}aside canvas{width:96px;margin:8px}
+table{border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:8px;border-bottom:1px solid #304146}td:first-child,th:first-child{text-align:left}
+@media(max-width:780px){section{display:block}table{font-size:12px}}
+</style>
+<small>LABYRINTH &nbsp; / &nbsp; TILESET 17</small><h1>Shared 8×8 tiles</h1>
+<p id="summary"></p>
+<select id="mode"><option value="review">Reviewed selection</option><option value="original">Designer</option><option value="all">All candidates</option></select>
+<label><input type="checkbox" id="marks" checked> Highlight candidates</label>
+<button id="save">Save review JSON</button>
+<section><canvas id="map"></canvas><aside>
+<button id="prev">←</button> <span id="index"></span> <button id="next">→</button>
+<div><canvas id="before" width="8" height="8"></canvas>→<canvas id="after" width="8" height="8"></canvas></div>
+<strong id="word"></strong><p id="detail"></p>
+<label><input type="checkbox" id="use"> Use this suggestion</label>
+<p>Click a marked tile to inspect it. Mint marks selected replacements. Gold marks alternatives. White marks the current tile.</p>
+</aside></section>
+<h2>Predictions on unseen maps</h2>
+<p id="method"></p>
+<table><thead><tr><th>Test region</th><th>Tiles</th><th>Slots only</th><th>Nearby edges</th><th>Full masks</th><th>Full masks, strong votes only</th></tr></thead><tbody id="results"></tbody></table>
+<p>Each column measures exact visible pixel matches. The last column counts hits among predictions with at least three other maps and 75% agreement. A blank or multi-tile composite cannot score a hit. The vote share measures agreement across maps, not probability of correctness.</p>
+<p>Floor and rim cover top surfaces without and with nearby boundaries. A lip crosses between a floor and wall. Wall includes only vertical faces. The preview leaves partial tiles, hand edits, priority pixels, non-Moss materials and existing native matches alone. Review files record decisions separately from the editable map.</p>
+<script>
+const report=/*REPORT*/;
+const {tiles,palette,stats}=report,$=id=>document.getElementById(id);
+const candidates=tiles.filter(t=>t.candidate).sort((a,b)=>b.share-a.share);
+let current=0;
+const us=tiles.map(t=>t.u),vs=tiles.map(t=>t.v),x0=Math.min(0,...us)-1,y0=Math.min(0,...vs)-1;
+const map=$('map'),g=map.getContext('2d'),size=24;
+map.width=(Math.max(0,...us)-x0+2)*size;map.height=(Math.max(0,...vs)-y0+2)*size;
+function paint(ctx,data,x,y,s){
+    data.forEach((n,i)=>{if(n){ctx.fillStyle=palette[n];ctx.fillRect(x+i%8*s,y+(i>>3)*s,s,s);}});
+}
+function draw(){
+    const selected=candidates[current],mode=$('mode').value;
+    g.clearRect(0,0,map.width,map.height);
+    for(const t of tiles){
+        const x=(t.u-x0)*size,y=(t.v-y0)*size;
+        paint(g,mode==='all'||mode==='review'&&t.change?t.after:t.raw,x,y,size/8);
+        if(t.candidate&&$('marks').checked){
+            g.strokeStyle=t===selected?'white':t.change?'#76ffcc':'#ffbd48';
+            g.lineWidth=t===selected?3:1;g.strokeRect(x+1,y+1,size-2,size-2);
+        }
+    }
+    $('summary').textContent=tiles.filter(t=>t.original==='mixed').length+' placements need composite artwork. '+candidates.length+' have native alternatives to review. '+candidates.filter(t=>t.change).length+' selected.';
+    if(!selected){document.querySelector('aside').hidden=true;return;}
+    $('index').textContent=(current+1)+' / '+candidates.length;
+    for(const id of ['before','after']){
+        const ctx=$(id).getContext('2d');ctx.clearRect(0,0,8,8);
+        paint(ctx,id==='before'?selected.raw:selected.after,0,0,1);
+    }
+    $('word').textContent=selected.group+' · '+selected.word;
+    $('detail').textContent='Cells '+selected.cells.map(c=>'('+c+')').join(' and ')+'. '+Math.round(selected.share*100)+'% vote share across '+selected.n+' maps. '+selected.raw.filter((n,i)=>n!==selected.after[i]).length+' pixels change.';
+    $('use').checked=selected.change;
+}
+$('mode').onchange=$('marks').onchange=draw;
+$('use').onchange=()=>{candidates[current].change=$('use').checked;$('mode').value='review';draw();};
+$('prev').onclick=()=>{current=(current+candidates.length-1)%candidates.length;draw();};
+$('next').onclick=()=>{current=(current+1)%candidates.length;draw();};
+map.onclick=e=>{
+    const i=candidates.findIndex(t=>t.u===x0+Math.floor(e.offsetX*map.width/map.clientWidth/size)&&t.v===y0+Math.floor(e.offsetY*map.height/map.clientHeight/size));
+    if(i>=0){current=i;draw();}
+};
+$('save').onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(candidates,null,2)],{type:'application/json'}));
+    a.download='tile-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+$('method').textContent='Of '+report.maps+' distinct maps, '+report.moss+' had a majority of recognisable Moss interior tiles. Each was tested against the others. Every contributing map has equal voting weight per pattern. Only fully covered tiles are scored.';
+for(const s of stats.filter(s=>s.field==='detail')){
+    const row=$('results').insertRow(),pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—';
+    const score=f=>pct(stats.find(r=>r.set===s.set&&r.group===s.group&&r.field===f).hit,s.total);
+    for(const v of [s.set+' · '+s.group,s.total,score('simple'),score('local'),score('detail'),s.correct+' / '+s.accepted+' · '+pct(s.correct,s.accepted)])row.insertCell().textContent=v;
+}
+draw();
+</script>

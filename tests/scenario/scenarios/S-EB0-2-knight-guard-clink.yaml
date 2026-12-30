@@ -1,0 +1,40 @@
+# M0 (enemy combat F2): a Knight's guard against a real swing, checked against the model's ROM-run
+# :31 and :33 (ModelCombat.h). A Knight 1 (type 29, AI Knight1, health 1792: $0700) injected
+# hostile in Room001 (slot 8, Behaviour000), 10 to the side of the player and facing them, chases
+# (ai_state $10, script 6) towards them. A on frame 6: the swing (ACT_ATTACK1: player.action
+# $0100). Knight1's _tryGuard reads Player_Action's attack byte (& 7): on frame 8 (the swing's
+# frame 3), within $28 ahead and $10 aside, its 15% roll takes: ai_state $22, its guard
+# (ACT_ATTACK3, then ACT_ATTACK4) with CF_INVINCIBLE from frame 9 to 30. The swing's frames 5-19
+# reach it (frames 10-24): HandleAttack's CF_INVINCIBLE test clinks ($52 each frame), the
+# health stays, and the first sets flag $143 (323). The guard ends on frame 31 (back to the chase,
+# CF_INVINCIBLE cleared).
+id: S-EB0-2-knight-guard-clink
+name: A Knight's guard (it reads the player's action) makes a real swing clink
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+entities:
+  - {inject: {type: 29, x: 402, y: 360, z: 32, facing: SW, speed: 2, behaviour: 0, flags: {hostile: true}}}
+player: {x: 392, y: 392, z: 32, facing: NE}
+health: 0x2000
+max_health: 0x2000
+frames: 32
+input:
+  - {frames: 6, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 25, buttons: []}
+watch: {sword: true, flags: [0x143]}
+expect:
+  - {field: frames, equals: 32}
+  - {field: swing_frame, from: 5, values: [0, 1, 2, 3, 4, 5]}
+  - {field: player.action, from: 6, to: 9, equals: 0x0100}
+  - {field: slot8.ai_state, from: 0, to: 7, equals: 0x10}
+  - {field: slot8.ai_state, from: 8, to: 30, equals: 0x22}
+  - {field: slot8.ai_state, from: 31, equals: 0x10}
+  - {field: slot8.combat, from: 0, to: 8, equals: 0}
+  - {field: slot8.combat, from: 9, to: 30, equals: 1}
+  - {field: slot8.combat, from: 31, equals: 0}
+  - {field: sounds, from: 9, values: ["", "$52", "$52"]}
+  - {field: sounds, from: 24, values: ["$52", ""]}
+  - {field: flag.0x143, from: 9, values: [0, 1, 1]}
+  - {field: flags, from: 10, equals: "+323"}
+  - {field: slot8.health, from: 0, to: 31, equals: 1792}

@@ -1,0 +1,17 @@
+# Button actions step 4: as S-BA4-9, the Thunder Sword (3) primes itself.
+# Both sides (M0: the model runs the ROM's :31, :33 and :34, ModelCombat.h).
+id: S-BA4-9b-prime-thunder
+name: The Thunder Sword primes itself
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+player: {x: 392, y: 392, z: 32, facing: NE}
+equip: {sword: 3}
+sword_charge: 0x3200
+frames: 2
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+watch: {sword: true}
+expect:
+  - {field: charged_sword, from: 0, values: [0, 3]}
+  - {field: sword_charge, from: 0, values: [0x3200, 0]}

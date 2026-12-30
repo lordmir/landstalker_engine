@@ -1,0 +1,23 @@
+# InitSpritePositions (loadroomsprites.asm:551-597) as a room loads: each visible sprite, in slot
+# order, checked where it stands (ValidateSpritePosition); the first sprite in its way that isn't the
+# player and spawned drawn as a ghost (_chkGhost, :583-586: cmpi.b #SpriteB_Ghost,
+# InitSpriteGraphic(a1), a1 the sprite in the way) has the one being placed moved off screen
+# (MoveSpriteOffscreen(a5): X and Y $7F, the high bytes of CentreX and CentreY $7F). King Nole's
+# Cave's Room158 as it is: its 6th and 9th entities (slots 5 and 8), ghosts, both stand at (27.5,
+# 26.5, 6.5); slot 8 meets slot 5 and is parked, slot 5 met no ghost before it. Slot 7 (26.5, 25.5,
+# 6.5) stands where the ghost generator, slot 3, does, which isn't a ghost: it stays.
+id: S-IP1
+name: "Room158's two ghosts in one place: the later is parked as the room loads"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 158
+behaviours: frozen
+player: {x: 392, y: 408, z: 192, facing: NE}
+frames: 2
+input:
+  - {frames: 2, buttons: []}
+expect:
+  - {field: slot8.cx, equals: 32696}
+  - {field: slot8.cy, equals: 32680}
+  - {field: slot5.cx, equals: 440}
+  - {field: slot5.cy, equals: 424}
+  - {field: slot7.cx, equals: 424}

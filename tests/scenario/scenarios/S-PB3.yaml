@@ -1,0 +1,28 @@
+# LockPlayerInput $37 (spritebehaviours.asm:1727-1731: jsr PlaybackInput with the lock, then clr.w
+# Player_Action) on Room163's raft (slot 1, b35: LockPlayerInput, then its MoveRelatives). The player
+# stands on the raft holding up. Frame 0's :26 reads the pad (controls 1), then the raft's first tick
+# locks (W $00FE) and clears the player's action: they don't walk that frame (the raft alone moves
+# them, 1 a frame), and from frame 1 the pad is no more read (controls 0). The raft carries the locked
+# player NE, then SE after its TurnCW (frame 145).
+id: S-PB3
+name: A raft locks the player's controls and carries them
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 163
+player: {x: 392, y: 824, z: 8, facing: NE}
+frames: 300
+input:
+  - {frames: 300, buttons: [up]}
+expect:
+  - {field: slot1.script, from: 0, to: 299, equals: 35}
+  - {field: playback.word, from: 0, to: 299, equals: 0x00FE}
+  - {field: controls, from: 0, values: [1, 0]}
+  - {field: controls, from: 1, to: 299, equals: 0}
+  - {field: player.action, from: 0, to: 299, equals: 0}
+  - {field: player.underneath, from: 0, to: 299, equals: 1}
+  - {field: player.z, from: 0, to: 299, equals: 8}
+  - {field: player.facing, from: 0, to: 299, equals: 0}
+  - {field: slot1.cy, from: 0, values: [831, 830, 829]}
+  - {field: player.cy, from: 0, values: [823, 822, 821]}
+  - {field: player.cx, from: 0, to: 144, equals: 392}
+  - {field: player.cx, from: 144, values: [392, 393, 394]}
+  - {field: slot1.cx, from: 144, values: [400, 401, 402]}

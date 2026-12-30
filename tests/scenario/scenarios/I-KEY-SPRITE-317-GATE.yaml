@@ -1,0 +1,22 @@
+# I-KEY-SPRITE-317's walk without the Key: Room 317's list whole, Gate S (entity 2, invisible, solid)
+# stands between the player and the warp to Room 324, and stops him at CentreX 520.
+id: I-KEY-SPRITE-317-GATE
+name: "Without the Key, Room 317's Gate S stops the player short of the way to 324"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 317
+model: false
+equip: {boots: 6}
+watch:
+  flags: [0x03C, 401]
+player: {x: 408, y: 516, z: 32, facing: SW}
+frames: 160
+input:
+  - {frames: 6, buttons: [up, right]}
+  - {frames: 32, buttons: [down, right]}
+  - {frames: 48, buttons: [up, right]}
+  - {frames: 74, buttons: [down, right]}
+expect:
+  - {field: slots, from: 0, to: 159, equals: 3}
+  - {field: player.cy, from: 86, to: 159, equals: 408}
+  - {field: player.cx, from: 110, to: 159, equals: 520}
+  - {field: floor_event, from: 0, to: 159, equals: none}

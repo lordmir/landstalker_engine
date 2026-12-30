@@ -1,0 +1,24 @@
+# Pits in story variants (Rooms 220 and 208, the Thieves' Hideout without water, 219's and 207's on
+# flag 3; Room 160, King Nole's Cave's Boulder Trap Room, 159's on 342) and an original (Room 034):
+# the player starts a level above the pit and drops in, HandleFloorPit (floortypes.asm:290-308) taking
+# them at frame 9. The room below is the original's (LoadFallClimbDests, roomwarps.asm:249-279,
+# FindRoomDest keying on GetOriginalRoomNum(g_CurrentRoom)), which HandleFloorPit writes to
+# g_OriginalRoom (:295), then CheckForRoomTransition (roomwarps.asm:286-308) goes through RoomTransitionLookup once, in order, each entry whose room is the room so far and whose flag is set replacing it (:296-297): 192 to 193 and 185 to 186 on 3 (entries 1,
+# 0), 32 to 33 on 261 (23), 163 to 164 on 342 (93). Room 160's grey ball, which fills its pit, is
+# moved to (24, 53).
+id: S-RT22
+name: "A pit to outside the castle's west side with flag 261: Room033"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 34
+behaviours: frozen
+player: {x: 648, y: 440, z: 16, facing: NE}
+flags: [261]
+frames: 30
+input:
+  - {frames: 30, buttons: []}
+expect:
+  - {field: floor_event, from: 0, to: 8, equals: none}
+  - {field: floor_event, from: 9, equals: PIT}
+  - {field: floor_event.room, from: 9, equals: 33}
+  - {field: floor_event.original, from: 9, equals: 32}
+  - {field: frames, equals: 10}
