@@ -14,6 +14,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ai_engine
@@ -59,13 +60,17 @@ namespace ai_engine
     // step, which the engine's side takes in the kit's call: the oracle sets it from the archive's
     inline uint32_t shake_frames = 0;
 
-    inline Result Run(script::ScriptHost& host, const ai_corpus::Case& c, const std::string& routine = "Orc1")
+    // (hold: each tick's on_tick waits for its stub, which runs here, and the routine is then resumed:
+    // as a cutscene in the script's tick holds the AI's. What it does is the same. holds counts them)
+    inline Result Run(script::ScriptHost& host, const ai_corpus::Case& c, const std::string& routine = "Orc1", bool hold = false,
+                      int* holds = nullptr)
     {
         Result result{c.ram, {}};
         ai_corpus::Stubs stubs;
         stubs.log = &result.log;
         stubs.shake_frames = shake_frames;
         ai_corpus::AiRamWorld world(result.ram, stubs);
+        world.hold = hold;
         stubs.b = [&](uint32_t a5) {
             const int entity = static_cast<int>(a5 / ai_corpus::SPRITE) - 1;
             const auto outcome = host.CallAi(routine, script::ScriptHost::AiEntry::RESET, world, entity);
@@ -83,7 +88,16 @@ namespace ai_engine
             {
                 break;
             }
-            const auto outcome = host.CallAi(routine, script::ScriptHost::AiEntry::TICK, world, 0);
+            auto outcome = host.CallAi(routine, script::ScriptHost::AiEntry::TICK, world, 0);
+            while (outcome.kind == script::ScriptHost::Outcome::Kind::HELD)
+            {
+                stubs.OnTick(result.ram, static_cast<uint32_t>(*std::exchange(world.held, std::nullopt) + 1) * ai_corpus::SPRITE);
+                outcome = host.ResumeAi(world);
+                if (holds)
+                {
+                    ++*holds;
+                }
+            }
             if (outcome.kind != script::ScriptHost::Outcome::Kind::MET)
             {
                 result.log.push_back("tick failed: " + outcome.message);

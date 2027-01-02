@@ -1,5 +1,6 @@
 #include "ShownModel.h"
 
+#include "RetailSine.h"
 #include "RoomLayers.h"
 #include "TileSwaps.h"
 #include "VisualEffect.h"
@@ -36,6 +37,7 @@ OriginalView GameView(int wave_reach, int jump_rise)
 
 int FindWaveReach()
 {
+    const SineTable sine = RetailSine();
     int most = 0;
     for (const VisualEffect::Id id : {VisualEffect::Id::TREE_OUT, VisualEffect::Id::TREE_IN})
     {
@@ -51,7 +53,7 @@ int FindWaveReach()
             }
             for (int line = 0; line < 224; ++line)
             {
-                most = std::max(most, std::abs(effect.LineOffset(line)));
+                most = std::max(most, std::abs(effect.LineOffset(line, sine)));
             }
         }
     }

@@ -201,6 +201,24 @@ namespace script
         bool ai_loading_stock = false;
         // The enemy AI calls under way, nested through $2B (RunSpecialAI) and OnTick
         int ai_depth = 0;
+        // The enemy AI's tick, run on a thread of its own (CallAi: kept from one tick to the next):
+        // whether one runs now, whether its on_tick has left it HELD, and that one's routine, whether
+        // it is a stock body's, and the instructions it has run
+        struct AiTick
+        {
+            int ref = LUA_NOREF;
+            lua_State* thread = nullptr;
+            bool running = false;
+            bool held = false;
+            std::string routine;
+            bool stock = false;
+            uint64_t used = 0;
+        };
+        AiTick ai_tick;
+        // ai_tick's thread made if there is none (false: no memory for it), and let go (held, or ended
+        // in an error: its stack isn't one to start a call on)
+        bool MakeAiThread();
+        void DropAiThread();
         // The chunk names (lua_Debug's source, "=...") of the bodies loaded as stock (the canonical
         // texts, and the archive's bodies that are theirs): their functions run in the stock
         // environment (OpenStockEnv), and debug can't reach their upvalues or locals
@@ -332,6 +350,9 @@ namespace script
     // Coroutines.cpp: co resumed from L with narg values from co's stack (the budget carried, an
     // abort raised again in L), as coroutine.resume's: Lua's status, nres values left on co's
     void ResumeThread(lua_State* L, lua_State* co, int narg, int* status, int* nres);
+    // co, ended in an error, closed from L likewise: its pending to-be-closed variables' __close run (an
+    // error in one is dropped: the first is the call's)
+    void CloseThread(lua_State* L, lua_State* co);
     // An entity's kit method (on_tick, load_behaviour, player_in_range, try_hit_player), or null
     lua_CFunction AiMethod(std::string_view key);
     // (API 13, CB9) The player's kit method (load_behaviour: a drain's tail with a5 = Player_X), or null

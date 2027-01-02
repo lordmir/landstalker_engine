@@ -1,0 +1,45 @@
+# Zak's fight up to its hand-off (Room492, flag 343 set): Behaviour630 waits for ZakHealthBelow100
+# (110: TriggerAction_6E, triggeractions.asm:1476-1479, Sprite4 below $6400), LockPlayerInput
+# ($FE), Pause 2 and StartLoCutscene 252, where both sides stop. The player has maximum health
+# $FF00, so a swing takes some 60 points, and is kept beside the boss (player_places) while the
+# sword swings every 12 frames: the fight is won by the sword's own hits ($67) and is short. The
+# model (the release's own code) must agree on every frame. BO-E3 has what follows.
+id: BO-M3-zak-beaten
+name: Zak beaten, ZakHealthBelow100, lock and Pause 2, then cutscene 252
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 492
+seed: 1
+flags: [24, 343]
+cutscenes: false
+scripts:
+  629:
+    - MakeHostile
+    - {PlaySound: {Sound: 47}}
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+  630:
+    - {WaitForFlagClear: {Flag: 312}}
+    - {WaitForCondition: {Condition: 110}}
+    - LockPlayerInput
+    - {Pause: {Ticks: 2}}
+    - {StartLoCutscene: {Cutscene: 252}}
+    - {Pause: {Ticks: 0}}
+    - {StartLoCutscene: {Cutscene: 254}}
+    - ResetPlayback
+    - {SetFlag: {Flag: 312}}
+    - DespawnEntity
+player: {x: 584, y: 490, z: 160, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 70
+input:
+  - {frames: 42, buttons: [a], every: 12}
+  - {frames: 28, buttons: []}
+player_places:
+  - {frame: 10, to: 42, at: 4, x: 0, y: 26, z: 0, facing: NE}
+expect:
+  - {field: frames, equals: 70}
+  - {field: sounds, from: 16, equals: "$67"}
+  - {field: playback.word, from: 39, values: [0, 254]}
+  - {field: slot3.stop, from: 41, values: [none, "unsupported"]}
+  - {field: slot3.script, from: 69, equals: 630}

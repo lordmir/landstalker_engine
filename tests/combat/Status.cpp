@@ -5,6 +5,7 @@
 // the paralysis timer and the Healing Boots (combat.asm:953-1016), LoadStatusGfx's count and choice
 // (statusanim.asm:11-47), the confusion's directions and _liveInput's mask (gameloop.asm:69-111).
 // Then in a RoomSession on a hand-made room: the room load's two icon steps and the icon shown, the
+// menu close's steps (the count kept, none in the menu or in the black after it), the
 // poison's flash and its restore the next tick, a poison death, the paralysis' hold on the pad, the
 // confusion's walk, the debug cycle, Lua's inflict (InflictStatus), an item's inflict through the
 // session's item world and through the menu's (items::MenuWorld: the state changed, its sound the
@@ -550,6 +551,57 @@ namespace
         CHECK_EQ(plain.state->transient.combat.status_icon_counter, 0);
     }
 
+    // The inventory menu's close loads the room again (_cmReload's LoadRoom, mapload.asm:281-294):
+    // no InitPlayerForRoom, so the icon's count is kept, then InitRoomSpriteGfx's step and, with the
+    // player listed, LoadSprites'. Nothing steps it in the menu, in the black or in the fade in
+    void TestMenuCloseIcon()
+    {
+        // hidden: IF_NO_DRAW (the hurt flicker) as the menu closes, so LoadSprites doesn't list the player
+        for (const bool hidden : {false, true})
+        {
+            Session s(CURSE);
+            const uint8_t& count = s.state->transient.combat.status_icon_counter;
+            const uint8_t& tiles = s.state->transient.combat.effect_tiles.a280;
+            for (int t = 0; t < 5; ++t)
+            {
+                s.session.OnTick({});
+            }
+            CHECK_EQ(count, 7);
+            CHECK_EQ(tiles, 13);
+            // (The frame that opens the menu hasn't come to its LoadSprites)
+            s.session.OnTick(Pad(false, false, true));
+            for (int t = 0; t < 60 && !s.session.InMenu(); ++t)
+            {
+                s.session.OnTick({});
+            }
+            CHECK(s.session.InMenu());
+            for (int t = 0; t < 5; ++t)
+            {
+                s.session.OnTick({});
+            }
+            CHECK_EQ(count, 7);
+            s.state->transient.combat.no_draw = hidden;
+            s.session.CloseMenu();
+            s.session.OnTick({});
+            CHECK(!s.session.InMenu());
+            // Two steps, 7 and 8: the second loads the curse's other frame. One alone doesn't
+            const uint8_t closed = hidden ? 8 : 9;
+            CHECK_EQ(count, closed);
+            CHECK_EQ(tiles, hidden ? 13 : 14);
+            int frames = 0;
+            for (; frames < 200 && s.session.IsBusy(); ++frames)
+            {
+                s.session.OnTick({});
+                CHECK_EQ(count, closed);
+            }
+            CHECK(frames > 19 && frames < 200);
+            // The game's frames again: a step each while the player is listed
+            s.session.OnTick({});
+            CHECK_EQ(count, hidden ? 8 : 10);
+            CHECK(s.Icon() == (hidden ? std::nullopt : std::optional<std::size_t>{13}));
+        }
+    }
+
     // (CB10) The player's burn: _chkHitOverlay (spriterender.asm:431-467) draws the $9880 tiles'
     // two pieces in place of the player's while IF_HURT is set with a hit effect bit (RenderFlags
     // & 7), $18 tiles on in an odd VBlank; the hurt timer's stage $10 clears the bits, and the
@@ -954,6 +1006,7 @@ int main()
     TestIcon();
     TestPad();
     TestSessionIcon();
+    TestMenuCloseIcon();
     TestSessionBurn();
     TestSessionPoison();
     TestSessionDeath();

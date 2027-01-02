@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameRandom.h"
+#include "SineTable.h"
 
 #include <array>
 #include <cstdint>
@@ -26,9 +27,6 @@ public:
     struct Star
     {
         int radius = 0, angle = 0, age = 255, rate = 0;
-        // Its sprite's top left, from the middle of the game's screen (160, 112), which is 8 pixels
-        // below the player's anchor
-        int x = 0, y = 0;
     };
 
     // NoleWarp's waits (nolewarpfx.asm), in frames: Sleep(n) waits n + 1 frames (WaitUntilVBlank,
@@ -75,8 +73,8 @@ public:
     int Tick(GameRandom& random);
 
     // The tree warp: how far line y of the screen is shifted to the right (_twBuildHScroll adds it to the
-    // planes' H-scroll)
-    int LineOffset(int y) const;
+    // planes' H-scroll), by the game's sine table
+    int LineOffset(int y, const SineTable& sine) const;
     bool Waves() const { return Active() && (id == Id::TREE_OUT || id == Id::TREE_IN); }
     // The warp pad's sweep: its frame (see BandEnd), or -1
     int Sweep() const { return Active() && id <= Id::PAD_ALT ? frame - 1 : -1; }
@@ -96,10 +94,19 @@ public:
     // The stars to show (the Nole warp's), the first Count() of Stars()
     const Star* Stars() const { return stars.data(); }
     int Count() const { return count; }
+    // A star's sprite's top left, from the middle of the game's screen (160, 112), which is 8 pixels
+    // below the player's anchor, by the game's sine table
+    struct Offset
+    {
+        int x = 0, y = 0;
+    };
+    Offset Place(const Star& star, const SineTable& sine) const;
     // Changes whenever the colours shown do
     int PaletteKey() const { return (((brightness + 7) + 16 * dim) * 4 + flash) * 16 + kazalt + 1; }
 
-    // The game's sine table (SineTable): 256 steps to a turn, in 256ths, rounded towards zero
+    // The game's sine table, computed (256 steps to a turn, in 256ths, rounded towards zero): the Spell
+    // Book's only, until it takes the archive's (RoomDialogue.cpp's GameSine). The effects here read
+    // the table they are given.
     static int Sine(int angle);
 
 private:

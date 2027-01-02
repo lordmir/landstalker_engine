@@ -1,0 +1,65 @@
+# Nole's fight ends (Room111): Behaviour886 waits for NoleHealthBelow100 (135: TriggerAction_87,
+# triggeractions.asm:1806-1809, Sprite3 below $6400), LockPlayerInput the same frame, Pause 30,
+# PlayerNotHurtOrCollapsing (138: TriggerAction_8A, :1848-1853), ResetPlayback; then the player at
+# the throne (136: TriggerAction_88, :1816-1829) locks again, the fanfare ($0B) plays and the Duke
+# walks in, turns the player (RotatePlayer 3) and sets flag 9 up to StartHiCutscene 337, where
+# both sides stop. The player has maximum health $FF00, so a swing takes some 60 points, and is
+# kept beside the boss (player_places) while the sword swings every 12 frames: the fight is won by
+# the sword's own hits ($67) and is short. (Model) The release's own code runs beside it: AI,
+# hits, the condition's handler, the script and the room's exit must agree on every frame.
+# Cutscenes are left out on both sides (their lines dropped from the scripts: the model runs none;
+# the intro too); BO-E6 has them. (Nole isn't hidden here: cutscene 342 does that.)
+id: BO-M6-nole-beaten
+name: Nole beaten, lock, released, then the Duke walks in and turns the player, up to cutscene 337
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 111
+seed: 1
+cutscenes: false
+scripts:
+  884:
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+  886:
+    - {WaitForCondition: {Condition: 135}}
+    - LockPlayerInput
+    - {Pause: {Ticks: 30}}
+    - {WaitForCondition: {Condition: 138}}
+    - ResetPlayback
+    - {WaitForCondition: {Condition: 136}}
+    - LockPlayerInput
+    - {PlaySound: {Sound: 11}}
+    - {MoveToXYPosImmediate: {X: 36, Y: 33}}
+    - {MoveNoClip: {Steps: 160}}
+    - TurnNWImmediate
+    - {MoveNoClip: {Steps: 160}}
+    - {RotatePlayer: {Direction: 3}}
+    - TurnSE
+    - {Pause: {Ticks: 10}}
+    - {SetFlag: {Flag: 9}}
+    - {StartHiCutscene: {Cutscene: 337}}
+    - {Pause: {Ticks: 0}}
+player: {x: 488, y: 488, z: 64, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 622
+input:
+  - {frames: 2, buttons: []}
+  - {frames: 160, buttons: [a], every: 12}
+  - {frames: 40, buttons: []}
+  - {frames: 60, buttons: [right, up]}
+  - {frames: 360, buttons: []}
+player_places:
+  - {frame: 2, to: 162, at: 3, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 200, x: 464, y: 440, z: 64, facing: NE}
+watch: {flags: [9]}
+expect:
+  - {field: frames, equals: 622}
+  - {field: sounds, from: 6, equals: "$67"}
+  - {field: playback.word, from: 113, values: [0, 254]}
+  - {field: playback.word, from: 143, values: [254, 0]}
+  - {field: playback.word, from: 221, values: [0, 254]}
+  - {field: sounds, from: 222, equals: "$0B"}
+  - {field: flag.9, from: 552, values: [0, 1]}
+  - {field: player.facing, from: 541, values: [64, 192]}
+  - {field: slot4.stop, from: 552, values: [none, "unsupported"]}
+  - {field: slot4.script, from: 621, equals: 886}

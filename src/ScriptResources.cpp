@@ -1,6 +1,7 @@
 #include "ScriptResources.h"
 #include "AssetFiles.h"
 #include "AssetSource.h"
+#include "PreferencesFolder.h"
 #include "ScriptFiles.h"
 #include "script/Storage.h"
 
@@ -75,14 +76,8 @@ namespace
         }
         return std::filesystem::path("/persist") / "mods";
 #else
-        char* pref = SDL_GetPrefPath("landstalker_engine", PROJECT_NAME);
-        if (!pref)
-        {
-            return {};
-        }
-        std::filesystem::path root = std::filesystem::path(reinterpret_cast<const char8_t*>(pref)) / "mods";
-        SDL_free(pref);
-        return root;
+        const std::filesystem::path folder = PreferencesFolder();
+        return folder.empty() ? folder : folder / "mods";
 #endif
     }
 }
@@ -135,10 +130,9 @@ script::Ceiling ReadLuaCeiling(int argc, char* argv[])
     // The preferences folder's settings.yaml, natively (the web's preferences folder isn't kept)
     std::optional<std::filesystem::path> settings;
 #ifndef __EMSCRIPTEN__
-    if (char* pref = SDL_GetPrefPath("landstalker_engine", PROJECT_NAME))
+    if (const std::filesystem::path folder = PreferencesFolder(); !folder.empty())
     {
-        settings = std::filesystem::path(reinterpret_cast<const char8_t*>(pref)) / "settings.yaml";
-        SDL_free(pref);
+        settings = folder / "settings.yaml";
     }
 #endif
     return ScriptFiles::ReadCeiling(ScriptFiles::Arguments(argc, argv), settings, [](const std::string& message) {

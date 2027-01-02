@@ -1,13 +1,13 @@
 # The Short Cake (item 54), roll 0 (seed 0), with C held through the menu's close (from frame 10 to
-# 163) and A pressed with it every 8 frames from 44, then A alone every 8 frames from 164. The
+# 182) and A pressed with it every 8 frames from 63, then A alone every 8 frames from 183. The
 # dialogue's one wait (the {5E} at its string's end: _hcpRelease, then _hcpPress, on A, B and C)
 # reads the hardware pad, as UpdateControllerInputs does: with C held no frame has A, B and C all let
-# go, so the wait's release comes only at 165 (164 has A), its press at 172; ClearTextbox's two
-# frames, and the effects (health $FF, no EkeEke) come in frame 174 in every release, the last read's
+# go, so the wait's release comes only at 184 (183 has A), its press at 191; ClearTextbox's two
+# frames, and the effects (health $FF, no EkeEke) come in frame 193 in every release, the last read's
 # A swinging the sword in it (as I-SHORTCAKE-NO). The engine's post-menu mask (the buttons held
 # through the menu's close ignored until let go: the session's own, not the game's) isn't the
-# dialogue's: through it C would be hidden and the A presses from 44 would end the box at 134 (US,
-# EUR, BETA), 118 (DE), 110 (JP) or 150 (FR).
+# dialogue's: through it C would be hidden and the A presses from 63 would end the box at 153 (US,
+# EUR, BETA), 137 (DE), 129 (JP) or 169 (FR).
 id: I-SHORTCAKE-HELD
 name: "The Short Cake with C held through the menu's close: the dialogue's waits read the hardware pad, not the post-menu mask"
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -22,10 +22,10 @@ watch:
   action: true
 player: {x: 392, y: 392, z: 32, facing: NE}
 item_use: {frame: 2, item: 54}
-frames: 260
+frames: 279
 input:
   - {frames: 10, buttons: []}
-  - {frames: 34, buttons: [c]}
+  - {frames: 53, buttons: [c]}
   - {frames: 1, buttons: [a, c]}
   - {frames: 7, buttons: [c]}
   - {frames: 1, buttons: [a, c]}
@@ -59,14 +59,14 @@ input:
   - {frames: 100, buttons: [a], every: 8}
 expect:
   - {field: sounds, from: 2, equals: "$68"}
-  - {field: item_being_used, from: 23, to: 259, equals: 0xB6}
-  - {field: texts, from: 49, equals: 1}
-  - {field: text.speaker, from: 49, equals: 1001}
-  - {field: health, from: 0, to: 173, equals: 0x0300}
-  - {field: item.0, from: 0, to: 173, equals: 4}
-  - {field: swing_frame, from: 0, to: 173, equals: 0}
-  - {field: health, from: 174, to: 259, equals: 0xFF}
-  - {field: item.0, from: 174, to: 259, equals: 0}
-  - {field: controls, from: 174, values: [0x40, 0]}
-  - {field: sounds, from: 174, equals: "$51"}
-  - {field: swing_frame, from: 174, values: [1, 2]}
+  - {field: item_being_used, from: 23, to: 278, equals: 0xB6}
+  - {field: texts, from: 68, equals: 1}
+  - {field: text.speaker, from: 68, equals: 1001}
+  - {field: health, from: 0, to: 192, equals: 0x0300}
+  - {field: item.0, from: 0, to: 192, equals: 4}
+  - {field: swing_frame, from: 0, to: 192, equals: 0}
+  - {field: health, from: 193, to: 278, equals: 0xFF}
+  - {field: item.0, from: 193, to: 278, equals: 0}
+  - {field: controls, from: 193, values: [0x40, 0]}
+  - {field: sounds, from: 193, equals: "$51"}
+  - {field: swing_frame, from: 193, values: [1, 2]}

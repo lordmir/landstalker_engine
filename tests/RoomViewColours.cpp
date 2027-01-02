@@ -13,14 +13,17 @@
 // with 32-bit ones, through SDL's software renderer in a window of the dummy video driver (no window
 // shows). Needs no ROM or archive.
 #include "Check.h"
+#include "GameRandom.h"
 #include "Graphics.h"
 #include "HeadlessWindow.h"
 #include "Palette.h"
 #include "RoomView.h"
+#include "SineTable.h"
 #include "VisualEffect.h"
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -80,9 +83,9 @@ namespace
         std::vector<SDL_Color> pixels;
         int w = 0, h = 0;
 
-        explicit Scene(bool indexed)
+        explicit Scene(bool indexed, float scale = 1.0f)
             : graphics(HeadlessWindow(WIDTH, HEIGHT, "RoomView colours test")),
-              view(std::make_unique<RoomView>(graphics, 1.0f))
+              view(std::make_unique<RoomView>(graphics, scale))
         {
             view->UseIndexedTextures(indexed);
         }
@@ -388,6 +391,24 @@ namespace
         scene.Shoot();
         CHECK_MSG(scene.CountRgb(LINE_COLOUR) == tiles && scene.CountRgb(TILE_COLOUR) == 0 && scene.Count(0x0CCC) == words,
                   mode + ": an animated own colour's tiles coloured again");
+        // Blocks changed and a tile animated since the room was set: theirs as the others'
+        RoomGraphics moving = room;
+        RoomTileAnimation tile;
+        tile.first_tile = 1;
+        tile.tile_count = 1;
+        tile.frame_count = 2;
+        tile.frames.width = tile.frames.height = 8;
+        tile.frames.bpp = 8;
+        tile.frames.tiles = {room.tileset.tiles[1], Solid(OWN)};
+        moving.animations = {tile};
+        scene.view->SetRoom(moving);
+        scene.view->SetTileFrames({1});
+        scene.Shoot();
+        CHECK_MSG(scene.CountRgb(TILE_COLOUR) == tiles + words && scene.Count(0x0CCC) == 0, mode + ": an animated tile in an own colour");
+        moving.map.foreground.assign(moving.map.foreground.size(), 1);
+        scene.view->RefreshMap(moving);
+        scene.Shoot();
+        CHECK_MSG(scene.CountRgb(TILE_COLOUR) > tiles + words && scene.Count(0x0CCC) == 0, mode + ": changed blocks in an own colour");
         // Another room's line has none of it
         scene.view->SetRoom(room);
         scene.Shoot();
@@ -540,6 +561,50 @@ namespace
         scene.view->SetRoomPalette(room_line);
         check("its tone, the colour animated");
     }
+
+    // The effects' waves and stars by the sine table the view is given (SetSineTable: the archive's), none
+    // of its own
+    void CheckSineTable()
+    {
+        // (A game pixel to one of the output's: the software renderer leaves out a line half that high)
+        Scene scene(false, Graphics::UNITS_PER_GAME_PIXEL);
+        scene.view->SetRoom(MakeRoom());
+        scene.view->CentreOn(CENTRE_X, CENTRE_Y);
+        const auto shoot = [&](VisualEffect::Id id, int ticks, int sine)
+        {
+            GameRandom random;
+            VisualEffect effect;
+            effect.Start(id);
+            for (int i = 0; i < ticks; ++i)
+            {
+                effect.Tick(random);
+            }
+            SineTable table;
+            table.values.fill(static_cast<int16_t>(sine));
+            scene.view->SetSineTable(table);
+            scene.view->SetColourState(effect, 0);
+            scene.Shoot();
+            return scene.pixels;
+        };
+        const auto same = [](const SDL_Color& a, const SDL_Color& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
+        // On the way out the waves' counter goes down from $FF, and their amplitude is $100 less it: at 200,
+        // while the room still shows, a sine of 256 shifts each line 56 / 4
+        constexpr int TICKS = 1 + VisualEffect::TREE_LEAD + 255 - 200, SHIFT = 14;
+        const auto flat = shoot(VisualEffect::Id::TREE_OUT, TICKS, 0);
+        const auto shifted = shoot(VisualEffect::Id::TREE_OUT, TICKS, 256);
+        int wrong = 0, apart = 0;
+        for (std::size_t at = 0; at < flat.size() && at < shifted.size(); ++at)
+        {
+            const std::size_t x = at % static_cast<std::size_t>(scene.w);
+            wrong += x >= SHIFT && !same(shifted[at], flat[at - SHIFT]);
+            apart += !same(shifted[at], flat[at]);
+        }
+        CHECK_MSG(!flat.empty() && flat.size() == shifted.size() && wrong == 0, "the waves by the view's sine table: " + std::to_string(wrong) + " pixels wrong");
+        CHECK_MSG(apart > 0, "the waves show");
+        const auto column = shoot(VisualEffect::Id::NOLE_IN, 200, 0);
+        const auto fountain = shoot(VisualEffect::Id::NOLE_IN, 200, 128);
+        CHECK_MSG(!std::equal(column.begin(), column.end(), fountain.begin(), fountain.end(), same), "the stars by the view's sine table");
+    }
 }
 
 int main()
@@ -556,6 +621,7 @@ int main()
     CheckOwn(true);
     CheckLines(false);
     CheckLines(true);
+    CheckSineTable();
     std::printf("room_view_colours_test: %d checks passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

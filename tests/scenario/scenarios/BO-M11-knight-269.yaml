@@ -1,0 +1,68 @@
+# The knight of Room 269 killed: Behaviour524 (the block) sets 310, Behaviour541 320, in the frame
+# he dies; Behaviour543 locks the player, the three women walk out (541 to 543) and the last
+# releases the lock as she leaves. The cutscene before the fight is dropped (the model runs none);
+# the rest is the game's. The player has maximum health $FF00, so a swing takes some 60 points,
+# and is kept beside the enemy (player_places) while the sword swings every 12 frames: it dies by
+# the sword's own hits ($66) and soon.
+id: BO-M11-knight-269
+name: Room 269's knight killed, flags 310 and 320, lock, the women walk out
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 269
+seed: 1
+cutscenes: false
+scripts:
+  523:
+    - {Pause: {Ticks: 15}}
+    - LockPlayerInput
+    - {MoveNoClip: {Steps: 32}}
+    - TurnSWImmediate
+    - {MoveNoClip: {Steps: 48}}
+    - ResetPlayback
+    - MakeHostile
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+  541:
+    - {WaitForCondition: {Condition: 98}}
+    - {WaitForCondition: {Condition: 2}}
+    - {SetFlag: {Flag: 320}}
+    - {MoveNoClip: {Steps: 32}}
+    - TurnSWImmediate
+    - {MoveNoClip: {Steps: 80}}
+    - DespawnEntity
+  542:
+    - {WaitForCondition: {Condition: 98}}
+    - {WaitForCondition: {Condition: 2}}
+    - {Pause: {Ticks: 16}}
+    - {MoveNoClip: {Steps: 48}}
+    - TurnSEImmediate
+    - {MoveNoClip: {Steps: 24}}
+    - TurnSWImmediate
+    - {MoveNoClip: {Steps: 40}}
+    - DespawnEntity
+player: {x: 440, y: 520, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 410
+input:
+  - {frames: 110, buttons: []}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 200, buttons: []}
+  - {frames: 40, buttons: [left, down]}
+player_places:
+  - {frame: 110, to: 170, at: 1, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 370, x: 440, y: 504, z: 16, facing: SW}
+watch: {flags: [310, 320]}
+expect:
+  - {field: frames, equals: 398}
+  - {field: playback.word, from: 14, values: [0, 254]}
+  - {field: playback.word, from: 94, values: [254, 0]}
+  - {field: sounds, from: 114, equals: "$66"}
+  - {field: flag.310, from: 113, values: [0, 1]}
+  - {field: flag.320, from: 113, values: [0, 1]}
+  - {field: playback.word, from: 113, values: [0, 254]}
+  - {field: playback.word, from: 257, values: [254, 0]}
+  - {field: slot2.x, from: 113, values: [28, 127]}
+  - {field: slot3.x, from: 225, values: [27, 127]}
+  - {field: slot4.x, from: 241, values: [27, 127]}
+  - {field: slot5.x, from: 257, values: [28, 127]}
+  - {field: floor_event.room, from: 397, equals: 268}

@@ -2,7 +2,9 @@
 // file, see docs/assets_format.md) that the engine can load instead of a ROM.
 
 #include "AssetExporter.h"
+#include "AssetFiles.h"
 #include "RomValidation.h"
+#include "ScreenFiles.h"
 #include "ZipWriter.h"
 
 #include <cstring>
@@ -10,6 +12,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -68,7 +71,7 @@ int main(int argc, char** argv)
 
         ZipWriter zip(output);
         std::size_t bytes = 0;
-        exporter.Export([&](const std::string& path, const std::vector<uint8_t>& data)
+        auto warnings = exporter.Export([&](const std::string& path, const std::vector<uint8_t>& data)
         {
             zip.Add(path, data);
             bytes += data.size();
@@ -77,6 +80,15 @@ int main(int argc, char** argv)
         std::cout << "Wrote " << output.string() << ": " << zip.GetEntryCount() << " files, "
                   << (bytes + 1023) / 1024 << " KiB uncompressed, "
                   << (std::filesystem::file_size(output) + 1023) / 1024 << " KiB compressed\n";
+        // And the screens it has that the engine won't take
+        for (std::string& refused : ScreenFiles::RefusedWarnings(ZipFiles(output), exporter.GetLeftOutScreens()))
+        {
+            warnings.push_back(std::move(refused));
+        }
+        for (const std::string& warning : warnings)
+        {
+            std::cerr << "Warning: " << warning << "\n";
+        }
     }
     catch (const RomValidationError& e)
     {

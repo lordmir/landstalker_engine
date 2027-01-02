@@ -1,0 +1,47 @@
+# Spinner's fight ends (Room410): Behaviour799 waits for flag 448 clear and SpinnerHealthBelow100
+# (125: TriggerAction_7D, triggeractions.asm:1697-1700, Sprite3 below $6400), LockPlayerInput,
+# Pause 18, ResetPlayback, TriggerTileSwap 0, flag 448 and ShowWhenCollisionClear (its chest). The
+# player has maximum health $FF00, so a swing takes some 60 points, and is kept beside the boss
+# (player_places) while the sword swings every 12 frames: the fight is won by the sword's own hits
+# ($67) and is short. (Model) The release's own code runs beside it: AI, hits, the condition's
+# handler, the script and the room's exit must agree on every frame. Cutscenes are left out on
+# both sides (their lines dropped from the scripts: the model runs none; the intro too); BO-E4 has
+# them.
+id: BO-M4-spinner-beaten
+name: Spinner beaten, lock, tile swap 0, flag 448, the chest shown
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 410
+seed: 1
+cutscenes: false
+scripts:
+  799:
+    - {WaitForFlagClear: {Flag: 448}}
+    - {WaitForCondition: {Condition: 125}}
+    - LockPlayerInput
+    - {Pause: {Ticks: 18}}
+    - ResetPlayback
+    - {TriggerTileSwap: {Trigger: 0}}
+    - {SetFlag: {Flag: 448}}
+    - ShowWhenCollisionClear
+    - {Pause: {Ticks: 0}}
+  798:
+    - MakeHostile
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+player: {x: 680, y: 672, z: 32, facing: SE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 112
+input:
+  - {frames: 42, buttons: [a], every: 12}
+  - {frames: 70, buttons: []}
+player_places:
+  - {frame: 10, to: 40, at: 3, x: 0, y: 26, z: 0, facing: NE}
+watch: {flags: [448]}
+expect:
+  - {field: frames, equals: 112}
+  - {field: sounds, from: 10, equals: "$67"}
+  - {field: playback.word, from: 27, values: [0, 254]}
+  - {field: playback.word, from: 45, values: [254, 0]}
+  - {field: tile_swaps, from: 46, equals: "0"}
+  - {field: flag.448, from: 45, values: [0, 1]}

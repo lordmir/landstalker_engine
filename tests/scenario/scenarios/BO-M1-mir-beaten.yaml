@@ -1,0 +1,50 @@
+# Mir's fight ends (Room784). Behaviour390 waits for MirHealthBelow100 (condition 68:
+# TriggerAction_44, triggeractions.asm:982-985, Sprite4's CurrentHealth below $6400): his 128
+# points are 58 after one swing. LockPlayerInput the same frame ($FE), Pause 30, flag 191,
+# ResetPlayback; Behaviour391's two platforms wait for 191 and rise, and the way out (Room783) is
+# open. The player has maximum health $FF00, so a swing takes some 60 points, and is kept beside
+# the boss (player_places) while the sword swings every 12 frames: the fight is won by the sword's
+# own hits ($67) and is short. (Model) The release's own code runs beside it: AI, hits, the
+# condition's handler, the script and the room's exit must agree on every frame. Cutscenes are
+# left out on both sides (their lines dropped from the scripts: the model runs none; the intro
+# too); BO-E1 has them.
+id: BO-M1-mir-beaten
+name: Mir beaten, lock, flag 191, his platforms rise and the stairs lead to Room783
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 784
+seed: 1
+cutscenes: false
+scripts:
+  390:
+    - {WaitForCondition: {Condition: 68}}
+    - LockPlayerInput
+    - {Pause: {Ticks: 30}}
+    - {SetFlag: {Flag: 191}}
+    - ResetPlayback
+    - {Pause: {Ticks: 0}}
+  381:
+    - MakeHostile
+    - {Pause: {Ticks: 0}}
+player: {x: 368, y: 424, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 136
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 15, buttons: [a], every: 12}
+  - {frames: 60, buttons: []}
+  - {frames: 60, buttons: [left, down]}
+player_places:
+  - {frame: 1, to: 16, at: 4, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 78, x: 368, y: 448, z: 16, facing: SW}
+watch: {flags: [191]}
+expect:
+  - {field: frames, equals: 108}
+  - {field: sounds, from: 5, equals: "$67"}
+  - {field: playback.word, from: 4, values: [0, 254]}
+  - {field: flag.191, from: 34, values: [0, 1]}
+  - {field: playback.word, from: 34, values: [254, 0]}
+  - {field: slot1.z, from: 35, values: [8, 9]}
+  - {field: slot1.z, from: 107, equals: 48}
+  - {field: slot2.z, from: 107, equals: 48}
+  - {field: floor_event.room, from: 107, equals: 783}

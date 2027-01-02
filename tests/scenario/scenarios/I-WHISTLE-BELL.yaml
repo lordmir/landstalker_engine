@@ -1,6 +1,6 @@
-# The Einstein Whistle as in I-WHISTLE (its frames there: P = 46), with the Bell carried once and none
+# The Einstein Whistle as in I-WHISTLE (its frames there: P = 65), with the Bell carried once and none
 # left. Room560's chest holds a Life Stock in every release: WarpToRoom's CheckBell, as the first load's
-# fade in is over (P+422 = 468), queues $69 before the whistle's tune ($0D) in the same frame: the tune a
+# fade in is over (P+422 = 487), queues $69 before the whistle's tune ($0D) in the same frame: the tune a
 # VBlank later. Back in Room564, with no Life Stock: no chime, the music alone.
 id: I-WHISTLE-BELL
 name: "The Einstein Whistle with the Bell: the Life Stock's chime in Room560, before the tune"
@@ -12,27 +12,27 @@ through_doors: true
 items: {32: 1, 53: 0}
 player: {x: 776, y: 504, z: 16, facing: NE}
 item_use: {frame: 2, item: 32}
-frames: 900
+frames: 919
 input:
-  - {frames: 470, buttons: []}
+  - {frames: 489, buttons: []}
   - {frames: 430, buttons: [a], every: 8}
 watch: {cutscene: true, sound: true, flags: [0x130], items: [53]}
 expect:
-  - {field: item.53, from: 0, to: 899, equals: 0}
-  - {field: sound.sent, from: 46, values: ["$0D", ""]}
-  - {field: room, from: 427, to: 470, equals: 560}
-  - {field: sound.sent, from: 428, to: 467, equals: ""}
-  - {field: sounds, from: 468, equals: "$69 $0D"}
-  - {field: sound.sent, from: 468, values: ["$69", "$0D", ""]}
-  - {release: US, field: room, from: 797, to: 899, equals: 564}
-  - {release: US, field: sounds, from: 838, equals: "$13 $51"}
-  - {release: EUR, field: room, from: 797, to: 899, equals: 564}
-  - {release: EUR, field: sounds, from: 838, equals: "$13 $51"}
-  - {release: DE, field: room, from: 837, to: 899, equals: 564}
-  - {release: DE, field: sounds, from: 878, equals: "$13 $51"}
-  - {release: FR, field: room, from: 813, to: 899, equals: 564}
-  - {release: FR, field: sounds, from: 854, equals: "$13 $51"}
-  - {release: JP, field: room, from: 717, to: 899, equals: 564}
-  - {release: JP, field: sounds, from: 758, equals: "$13 $51"}
-  - {release: BETA, field: room, from: 797, to: 899, equals: 564}
-  - {release: BETA, field: sounds, from: 838, equals: "$13 $51"}
+  - {field: item.53, from: 0, to: 918, equals: 0}
+  - {field: sound.sent, from: 65, values: ["$0D", ""]}
+  - {field: room, from: 446, to: 489, equals: 560}
+  - {field: sound.sent, from: 447, to: 486, equals: ""}
+  - {field: sounds, from: 487, equals: "$69 $0D"}
+  - {field: sound.sent, from: 487, values: ["$69", "$0D", ""]}
+  - {release: US, field: room, from: 816, to: 918, equals: 564}
+  - {release: US, field: sounds, from: 857, equals: "$13 $51"}
+  - {release: EUR, field: room, from: 816, to: 918, equals: 564}
+  - {release: EUR, field: sounds, from: 857, equals: "$13 $51"}
+  - {release: DE, field: room, from: 856, to: 918, equals: 564}
+  - {release: DE, field: sounds, from: 897, equals: "$13 $51"}
+  - {release: FR, field: room, from: 832, to: 918, equals: 564}
+  - {release: FR, field: sounds, from: 873, equals: "$13 $51"}
+  - {release: JP, field: room, from: 736, to: 918, equals: 564}
+  - {release: JP, field: sounds, from: 777, equals: "$13 $51"}
+  - {release: BETA, field: room, from: 816, to: 918, equals: 564}
+  - {release: BETA, field: sounds, from: 857, equals: "$13 $51"}

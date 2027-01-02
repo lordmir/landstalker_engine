@@ -1,0 +1,23 @@
+# Room460 loaded with its first tree cut on an earlier visit (flag $175): hidden by the load
+# (CheckSacredTreeFlags), its slot keeps the tree's graphic, so the swing that cuts the second counts it
+# (SetSacredTreeCutFlag, roomspriteflags.asm:348-387) and sets the second's flag, $176. Both sides (the
+# model runs the ROM's :31, :33 and :34).
+id: T-TREES-460-second
+name: "Room 460: the second tree cut on a later visit sets its own flag"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 460
+flags: [0x018, 0x175]
+player: {x: 384, y: 292, z: 16, facing: NE}
+frames: 20
+input:
+  - {frames: 1, buttons: [a]}
+  - {frames: 19, buttons: []}
+watch: {sword: true, flags: [0x175, 0x176]}
+expect:
+  - {field: frames, equals: 20}
+  - {field: slot1.x, from: 0, to: 19, equals: 127}
+  - {field: slot2.x, from: 0, to: 3, equals: 24}
+  - {field: slot2.x, from: 4, to: 19, equals: 127}
+  - {field: flag.0x175, from: 0, to: 19, equals: 1}
+  - {field: flag.0x176, from: 0, to: 3, equals: 0}
+  - {field: flag.0x176, from: 4, to: 19, equals: 1}

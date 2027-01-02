@@ -48,7 +48,8 @@ std::vector<uint8_t> RomFiles::MakeArchive() const
 {
     std::lock_guard<std::mutex> guard(lock);
     ZipWriter zip;
-    exporter->Export([&zip](const std::string& file, const std::vector<uint8_t>& data) { zip.Add(file, data); });
+    // What it leaves out is in its manifest, and in this source's: AssetSource::GetArchiveWarning
+    static_cast<void>(exporter->Export([&zip](const std::string& file, const std::vector<uint8_t>& data) { zip.Add(file, data); }));
     return zip.FinishInMemory();
 }
 

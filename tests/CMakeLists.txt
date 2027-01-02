@@ -144,6 +144,102 @@ add_executable(physics_read_test physics/PhysicsRead.cpp)
 target_include_directories(physics_read_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(physics_read_test PRIVATE dds520_assets)
 
+# liblandstalker's composition of the static screens' pictures (ScreenPictures: graphics/pictures/
+# and screens/layout.yaml in the archive), their palettes and the title's blue fade in the archive,
+# and the Sega logo section's end, against an independent composition and golden hashes
+# (data/screen_pictures.txt), on each release's retail ROM and disassembly build (md5-checked). The
+# disassembly directory and the retail ROMs' directory are the user's, given as arguments: not run
+# by ctest.
+add_executable(screen_pictures_test screens/ScreenPictures.cpp)
+target_include_directories(screen_pictures_test PRIVATE ${CMAKE_SOURCE_DIR}/src/assets)
+target_compile_definitions(screen_pictures_test PRIVATE SCREEN_PICTURES_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/screens/data/screen_pictures.txt")
+target_link_libraries(screen_pictures_test PRIVATE dds520_assets landstalker yaml-cpp::yaml-cpp)
+
+# liblandstalker's read of the static screens' rules (ScreenRules: screens/islandmap.yaml,
+# lithograph.yaml, startup.yaml, fades.yaml and graphics/effects/SineTable.yaml, from the screens'
+# code) from each release's retail ROM and disassembly build (md5-checked), against values written by
+# hand, and its write back: each value alone changes its operand only, read-only values, counts and
+# foreign code refused. Writes a copy of the code in the temporary folder. The disassembly directory
+# and the retail ROMs' directory are the user's, given as arguments: not run by ctest.
+add_executable(screen_rules_read_test screens/ScreenRulesRead.cpp)
+target_link_libraries(screen_rules_read_test PRIVATE landstalker yaml-cpp::yaml-cpp)
+
+# The engine's reading of the static screens' files (src/screens/ScreenRules, src/assets/ScreenFiles:
+# their rules, layout, palettes and pictures, each screen off on its own) on hand-made ones
+add_executable(screen_files_test screens/ScreenFilesTest.cpp)
+target_link_libraries(screen_files_test PRIVATE dds520_assets yaml-cpp::yaml-cpp)
+add_test(NAME screen_files COMMAND screen_files_test)
+
+# What the engine has of the static screens (AssetSource's rules, layout, colours, pictures and sine
+# table) from each release's ROM and the disassembly, against values written by hand, the build's words
+# and liblandstalker's composition, and sources without some of their files. The disassembly directory
+# and the retail ROMs' directory are the user's, given as arguments: not run by ctest.
+add_executable(screen_data_read_test screens/ScreenDataRead.cpp)
+target_link_libraries(screen_data_read_test PRIVATE dds520_assets landstalker)
+
+# Archives of a game with a static screen liblandstalker doesn't know (manifest.yaml's left_out): made
+# without that screen and with a warning, from changed ROMs and a changed disassembly, and opened again;
+# extract_assets is run too, where it is built. The arguments are screen_data_read_test's.
+add_executable(archive_left_out_test screens/ArchiveLeftOut.cpp)
+target_link_libraries(archive_left_out_test PRIVATE dds520_assets landstalker yaml-cpp::yaml-cpp)
+if(TARGET extract_assets)
+    add_dependencies(archive_left_out_test extract_assets)
+    target_compile_definitions(archive_left_out_test PRIVATE EXTRACT_ASSETS="$<TARGET_FILE:extract_assets>")
+endif()
+
+# The static screens' oracle machine (screens/ScreenMachine.h): each release's build of the
+# disassembly on the 68000 core, its VBlank's RAM side at a wait (the queues, counters, clock, sound
+# pop), lag's late VINTs held by the mask, the per-frame instruction cap, the null VDP with DoDMAFill
+# and DoDMACopy recorded, Friday's gated update, against what the asm says. The disassembly
+# directory is the user's, given as an argument (builds md5-checked): not run by ctest.
+add_executable(screen_machine_test screens/ScreenMachine.cpp)
+
+# The static screens' engine side (src/screens: the palette and what shows, lag, the fades against
+# DarkenPalette written out from the asm, the island map and its label, the lithograph) and
+# the start-up (src/boot) on hand-made data.
+# SDL for Palette.h's colours only: no window.
+add_executable(screens_test
+    screens/ScreensTest.cpp
+    screens/BootTest.cpp
+    screens/IslandMapTest.cpp
+    screens/LithographTest.cpp)
+target_link_libraries(screens_test PRIVATE dds520_core SDL3::SDL3)
+add_test(NAME screens COMMAND screens_test)
+
+# The static screens' programs beside each release's own code on the oracle machine, every VBlank
+# compared: the palette fades, the island map, the lithograph and the start-up, also as a whole from the
+# reset vector (and their pictures' cells, composed from the build). The disassembly directory (builds md5-checked) and the archives are the user's,
+# given as arguments: not run by ctest.
+add_executable(screens_oracle_test
+    screens/ScreensOracle.cpp
+    screens/BootOracle.cpp
+    screens/IslandMapOracle.cpp
+    screens/LithographOracle.cpp)
+target_link_libraries(screens_oracle_test PRIVATE dds520_core landstalker)
+
+# The static screens as the window shows them (src/ScreenView, src/ImageTexture, where Graphics puts
+# their frame): hand-made ones against a plain compositor, through SDL's software renderer (no window on
+# screen). Given archives (the user's: not run by ctest), each screen's own frames, under the HUD and
+# the textbox.
+add_executable(screens_draw_test
+    screens/ScreensDraw.cpp
+    ${CMAKE_SOURCE_DIR}/src/DefaultAssets.cpp
+    ${CMAKE_SOURCE_DIR}/src/DialogueBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/Font.cpp
+    ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
+    ${CMAKE_SOURCE_DIR}/src/Hud.cpp
+    ${CMAKE_SOURCE_DIR}/src/ImageTexture.cpp
+    ${CMAKE_SOURCE_DIR}/src/Keyboard.cpp
+    ${CMAKE_SOURCE_DIR}/src/Palette.cpp
+    ${CMAKE_SOURCE_DIR}/src/ScreenView.cpp
+    ${CMAKE_SOURCE_DIR}/src/Texture.cpp
+    ${CMAKE_SOURCE_DIR}/src/UIBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/Utils.cpp
+    ${CMAKE_SOURCE_DIR}/src/VarWidthFont.cpp)
+target_compile_definitions(screens_draw_test PRIVATE ENGINE_ASSETS_DIR="${ENGINE_ASSETS_DIR}")
+target_link_libraries(screens_draw_test PRIVATE dds520_core SDL3::SDL3)
+add_test(NAME screens_draw COMMAND screens_draw_test)
+
 # liblandstalker's read of the values the game keeps in its code for warp pads, room music and
 # equipment (RoomData::GetRoomEffects, GetRoomMusic, SpriteData::GetEquipmentRules) from each
 # release's ROM and the disassembly, its refusals and its write back into a ROM and into a copy of
@@ -235,7 +331,7 @@ target_link_libraries(behaviour_read_test PRIVATE dds520_assets landstalker)
 
 # The visual effects (src/VisualEffect) frame by frame: their timings, colours, sounds and stars
 add_executable(effects_tests VisualEffect.cpp)
-target_include_directories(effects_tests PRIVATE collision reference)
+target_include_directories(effects_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} collision reference)
 target_link_libraries(effects_tests PRIVATE dds520_core)
 add_test(NAME effects COMMAND effects_tests)
 
@@ -269,6 +365,13 @@ add_executable(room_changes_test RoomChanges.cpp)
 target_include_directories(room_changes_test PRIVATE collision)
 target_link_libraries(room_changes_test PRIVATE dds520_core)
 add_test(NAME room_changes COMMAND room_changes_test)
+
+# The frames the inventory menu's close takes to load the room again (MenuReload.cpp), the same in
+# every room. Needs no ROM or archive.
+add_executable(menu_reload_test MenuReload.cpp)
+target_include_directories(menu_reload_test PRIVATE collision)
+target_link_libraries(menu_reload_test PRIVATE dds520_core)
+add_test(NAME menu_reload COMMAND menu_reload_test)
 
 # The doors' walks with the controller playback (Player::BeginTick, floortypes.asm:64-190): the
 # sequences the table's uses name, the lock's branches of each door and of FLOOR_DOOR, and
@@ -340,7 +443,8 @@ add_test(NAME faint COMMAND faint_test)
 # The player's status effects (combat/Status.h, CB5): the rules' strict read, AddStatusEffect for
 # each bit and ring, UpdatePlayerStatusEffects' poison steps, hits, flash, wear-off and death, the
 # paralysis timer and the Healing Boots, LoadStatusGfx's count and choice, the confusion and the
-# paralysis' pad; in a RoomSession on a hand-made room the room load's icon steps, the flash and its
+# paralysis' pad; in a RoomSession on a hand-made room the room load's icon steps, the menu close's,
+# the flash and its
 # restore, a poison death, the pad's hold, the confusion's walk, the debug cycle, the rings' wards
 # and a session without the rules. Needs no ROM or archive.
 add_executable(status_test combat/Status.cpp)
@@ -458,7 +562,7 @@ add_test(NAME view_mask_files COMMAND view_mask_files_test)
 # against a brute-force sweep of every position the player can stand at, masks passing and failing.
 # Needs no ROM or archive.
 add_library(view_masks_model STATIC view_masks/ShownModel.cpp view_masks/ViewMaskCheck.cpp ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp)
-target_include_directories(view_masks_model PUBLIC view_masks)
+target_include_directories(view_masks_model PUBLIC view_masks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(view_masks_model PUBLIC dds520_core)
 add_executable(view_masks_model_test view_masks/ViewMasksModel.cpp)
 target_include_directories(view_masks_model_test PRIVATE collision)
@@ -477,6 +581,59 @@ add_executable(menu_tests Menu.cpp)
 target_include_directories(menu_tests PRIVATE collision)
 target_link_libraries(menu_tests PRIVATE dds520_core)
 add_test(NAME menu COMMAND menu_tests)
+
+# The load screen's logic (src/LoadScreenModel.h) on hand-made rules and slots, frame by frame. Needs no
+# ROM or archive.
+add_executable(load_screen_model_test LoadScreenModel.cpp)
+target_include_directories(load_screen_model_test PRIVATE collision)
+target_link_libraries(load_screen_model_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(load_screen_model_test PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME load_screen_model COMMAND load_screen_model_test)
+
+# The save slots (src/saves/SaveStore.h) over a storage in memory and a folder on disk, and a write
+# that fails (src/script/Storage.h). Needs no ROM or archive.
+add_executable(save_store_test saves/SaveStore.cpp)
+target_include_directories(save_store_test PRIVATE collision)
+target_link_libraries(save_store_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(save_store_test PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME save_store COMMAND save_store_test)
+
+# A save's text (src/saves/SaveFile.h) and saving to a slot (src/saves/Saver.h) on a made-up archive, with a
+# sample file of each version of the format. Needs no ROM or archive.
+add_executable(save_file_test saves/SaveFile.cpp)
+target_include_directories(save_file_test PRIVATE collision)
+target_link_libraries(save_file_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(save_file_test PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME save_file COMMAND save_file_test ${CMAKE_CURRENT_SOURCE_DIR}/saves/data)
+# Saves in each release's archive, moved between them, and against the ROM's own SaveGame, run on the 68000
+# interpreter. The archives and ROMs are the user's, given as arguments (DATA RELEASE=ARCHIVE.zip RELEASE=ROM.bin...).
+add_executable(save_file_archives_test saves/SaveFileArchives.cpp)
+target_include_directories(save_file_archives_test PRIVATE collision conditions ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(save_file_archives_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(save_file_archives_test PRIVATE -Wall -Wextra)
+endif()
+
+# The engine's preferences folder (src/PreferencesFolder.h) and its old name's, in a folder of the test's own.
+# Linux only: elsewhere the system says where it is.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(preferences_folder_test PreferencesFolder.cpp ${CMAKE_SOURCE_DIR}/src/PreferencesFolder.cpp)
+    target_include_directories(preferences_folder_test PRIVATE collision ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(preferences_folder_test PRIVATE SDL3::SDL3)
+    add_test(NAME preferences_folder COMMAND preferences_folder_test)
+    # The ROM kept there (src/RomProvider.h), with a stand-in for the file dialog's program
+    add_executable(rom_provider_test RomProvider.cpp ${CMAKE_SOURCE_DIR}/src/PreferencesFolder.cpp ${CMAKE_SOURCE_DIR}/src/RomProvider.cpp)
+    target_include_directories(rom_provider_test PRIVATE collision ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(rom_provider_test PRIVATE PROJECT_NAME="rom_provider_test" ROM_PATH="/no/bundled/rom")
+    target_link_libraries(rom_provider_test PRIVATE SDL3::SDL3)
+    add_test(NAME rom_provider COMMAND rom_provider_test)
+endif()
 
 # Item use (src/items/ItemUseRunner.h) on hand-written item files: the runner's frames, texts,
 # default, placeholder and B-skip, and the post-use pass in the menu's close (RoomSession). Needs no
@@ -835,11 +992,12 @@ target_link_libraries(room_action_rooms_test PRIVATE dds520_core)
 
 # The room load's flag passes (the room actions, then RoomEntities::ApplyFlagTables: the visibility
 # and one-time tables, the cleared room's and the locked door's end of the list, the permanent
-# switches) on each archive's rooms against that release's own CheckFlags run whole by the 68000
-# oracle (rooms/RoomActionOracle.h, its sacred trees stubbed), given each archive's ROM (--rom): every
-# byte of work RAM the ROM writes is the engine's, but the X:Y FIX_SPRITE_HIDE clears after an end,
-# counted per release; every branch of the flag passes seen both ways; every sprite door ends the
-# list. The archives and ROMs are the user's, given as arguments: not run by ctest.
+# switches, the sacred trees cut) on each archive's rooms against that release's own CheckFlags run
+# whole by the 68000 oracle (rooms/RoomActionOracle.h), given each archive's ROM (--rom): every byte
+# of work RAM the ROM writes is the engine's, the X:Y FIX_SPRITE_HIDE clears after an end too (counted
+# per release); every branch of the flag passes seen both ways; every sprite door ends the list; every
+# tree of every room with sacred trees hidden and left. The archives and ROMs are the user's, given as
+# arguments: not run by ctest.
 add_executable(check_flags_oracle_test rooms/CheckFlagsOracle.cpp)
 target_include_directories(check_flags_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
 target_link_libraries(check_flags_oracle_test PRIVATE dds520_core)
@@ -957,16 +1115,17 @@ target_include_directories(conditions_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE
 target_link_libraries(conditions_engine_test PRIVATE dds520_core)
 add_test(NAME conditions_engine COMMAND conditions_engine_test
          ${CMAKE_SOURCE_DIR}/modules/liblandstalker/tests/data/conditions)
-foreach(target IN ITEMS friday_tests friday_oracle_test m68k_cpu_test combat_oracle_test player_damage_oracle_test enemy_damage_oracle_test faint_oracle_test status_oracle_test combat_read_test action_rules_read_test action_oracle_test chest_lid_drawn_test sign_census_test condition_oracle_test condition_archive_test engine_oracle_test conditions_engine_test room_action_oracle_test room_action_rooms_test check_flags_oracle_test)
+foreach(target IN ITEMS friday_tests friday_oracle_test m68k_cpu_test screen_machine_test screen_files_test screen_data_read_test archive_left_out_test screens_test screens_oracle_test combat_oracle_test player_damage_oracle_test enemy_damage_oracle_test faint_oracle_test status_oracle_test combat_read_test action_rules_read_test action_oracle_test chest_lid_drawn_test sign_census_test condition_oracle_test condition_archive_test engine_oracle_test conditions_engine_test room_action_oracle_test room_action_rooms_test check_flags_oracle_test)
     if(NOT MSVC)
         target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
 
-# (Not equipment_test, room_view_sprites_test, room_view_refresh_test, room_view_colours_test or room_view_mask_test: they build the engine's drawing sources, which the
+# (Not equipment_test, room_view_sprites_test, room_view_refresh_test, room_view_colours_test, room_view_mask_test or
+# screens_draw_test: they build the engine's drawing sources, which the
 # engine builds without these)
-foreach(target IN ITEMS collision_tests reference_model_test arrival_rom_test reference_behaviour_test reference_behaviour_commands_test model_trace scenario_test physics_read_test code_tables_read_test
-        archive_check elevator_rooms_test scratch_flag_rooms_test sprite_list_end_test key_doors_test effects_tests warp_pads_test room_changes_test room_load_passes_test room_actions_test room_action_load_test special_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_frames_test sprite_order_rom_test behaviour_program_tests behaviour_read_test
+foreach(target IN ITEMS collision_tests reference_model_test arrival_rom_test reference_behaviour_test reference_behaviour_commands_test model_trace scenario_test physics_read_test code_tables_read_test screen_pictures_test screen_rules_read_test
+        archive_check elevator_rooms_test scratch_flag_rooms_test sprite_list_end_test key_doors_test effects_tests warp_pads_test room_changes_test menu_reload_test room_load_passes_test room_actions_test room_action_load_test special_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_frames_test sprite_order_rom_test behaviour_program_tests behaviour_read_test
         entity_behaviours_test behaviour_commands_test carry_commands_test state_commands_test tile_swaps_test view_mask_files_test view_masks_model view_masks_model_test view_masks_check state_tests state_menu_test state_session_test state_data_test ll_state_read_test
         combat_state_test player_actions_test player_damage_test faint_test status_test ai_oracle_test enemy_ai_engine_test)
     if(NOT MSVC)
@@ -1020,6 +1179,16 @@ if(NOT MSVC)
     target_compile_options(cutscene_suspend_test PRIVATE -Wall -Wextra)
 endif()
 
+# A cutscene inside an enemy AI's tick (Room226's knight) against each ROM's own UpdateEntities on the
+# 68000 interpreter (cutscenes/AiCutsceneOracle.cpp), and which entities could start one there. Data:
+# archives and ROMs (ai_cutscene_oracle_test [--golden FILE] ARCHIVE ROM ...), run by the data checks.
+add_executable(ai_cutscene_oracle_test cutscenes/AiCutsceneOracle.cpp)
+target_include_directories(ai_cutscene_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ai_cutscene_oracle_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(ai_cutscene_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
 # Cutscenes as RoomSession runs them (RoomCutscenes.cpp): the frozen frames, the capability check,
 # hand-over, the dialogue in the script textbox (its prompts, its holds, what a room load or an item's
 # post-use does to it), the white fades, a room load, the hitbox and centre words, on a hand-made
@@ -1056,7 +1225,7 @@ add_executable(vanilla_frames_test
     ${CMAKE_SOURCE_DIR}/src/UIBox.cpp
     ${CMAKE_SOURCE_DIR}/src/Utils.cpp
     ${CMAKE_SOURCE_DIR}/src/VarWidthFont.cpp)
-target_include_directories(vanilla_frames_test PRIVATE collision)
+target_include_directories(vanilla_frames_test PRIVATE collision ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(vanilla_frames_test PRIVATE ENGINE_ASSETS_DIR="${ENGINE_ASSETS_DIR}")
 target_link_libraries(vanilla_frames_test PRIVATE dds520_core dds520_clock SDL3::SDL3)
 # (The engine's drawing sources aren't built with -Wall: only these two, without -Wextra for

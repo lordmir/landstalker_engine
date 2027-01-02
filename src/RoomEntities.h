@@ -49,10 +49,7 @@
 // with the one pressed. The engine draws whole frames: a shared slot's frame is drawn as its sprite's
 // own frame for it, which is the game's picture where the frames' pieces are laid out alike.
 //
-// Not done yet: attacking and being hurt (the poses for them), the opened chests, and the
-// flag tables but for the four that hide or remove entities and the permanent switches
-// (RoomEntityFlags::visibility, one_time_events, multiple_entity_hides, locked_doors and
-// permanent_switches: the sacred trees do nothing until a flag is set).
+// Not done yet: attacking and being hurt (the poses for them), and the opened chests.
 class RoomEntities
 {
 public:
@@ -210,6 +207,8 @@ public:
     //   (EntitySpawnRules::flag_hides_clear_later_slots) every later slot is written over too, and
     //   the entities after the end are gone; without it (the Japanese release, the beta) the game
     //   keeps them behind the end (KeptAfterEnd), where a spawn into the end slot brings them back.
+    //   Last, the sacred trees already cut (CheckSacredTreeFlags) are HideSprited, wherever they are
+    //   in the table: over the end itself, that reopens the list.
     // - Place: the entities, up to the end of the list (EndOfList), from their records as those
     //   passes left them, and where the game keeps the slots after a flag pass's end
     //   (KeptAfterEnd), every record, those from the end on behind it (LoadEnd); the bodies are then
@@ -428,8 +427,8 @@ public:
     const std::vector<Entity>& GetEntities() const { return entities; }
     // Whether the last ApplyFlagTables' cleared room or opened door ended the list (its entity among
     // the records) in a release whose _checkAndHide keeps the later slots (flag_hides_clear_later_
-    // slots false: no FIX_SPRITE_HIDE): Place then keeps every record, those after the end as the
-    // game leaves them
+    // slots false: no FIX_SPRITE_HIDE), or a cut tree's HideSprite wrote over one of those it
+    // cleared: Place then keeps every record, those after the end as the game leaves them
     bool KeptAfterEnd() const { return kept_after_end; }
     // The entities before the end of the list as the room loads (EndOfList of the records Place
     // took: InitSpritePositions' bmi, loadroomsprites.asm:555-557, and InitRoomSpriteGfx's dbmi stop

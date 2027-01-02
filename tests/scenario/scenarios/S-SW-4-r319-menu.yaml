@@ -13,23 +13,23 @@ flags: [135]
 items: {18: 1}
 player: {x: 360, y: 440, z: 64, facing: NE}
 item_use: {frame: 2, item: 18}
-frames: 60
+frames: 79
 input:
-  - {frames: 60, buttons: []}
+  - {frames: 79, buttons: []}
 watch:
   flags: [135]
   drawn: [1, 4, 5, 7, 8, 9]
 expect:
-  - {field: flag.135, from: 0, to: 59, equals: 1}
+  - {field: flag.135, from: 0, to: 78, equals: 1}
   - {field: item_being_used, from: 23, equals: 18}
-  - {field: slot1.facing, from: 0, to: 59, equals: 0x80}
-  - {field: slot1.animation, from: 0, to: 59, equals: 1}
+  - {field: slot1.facing, from: 0, to: 78, equals: 0x80}
+  - {field: slot1.animation, from: 0, to: 78, equals: 1}
   - {field: drawn.1.frame, from: 0, to: 1, equals: 1}
   - {field: drawn.4.frame, from: 0, to: 1, equals: 1}
   - {field: drawn.9.frame, from: 0, to: 1, equals: 1}
-  - {field: drawn.1.frame, from: 46, to: 59, equals: 0}
-  - {field: drawn.4.frame, from: 46, to: 59, equals: 0}
-  - {field: drawn.5.frame, from: 46, to: 59, equals: 0}
-  - {field: drawn.7.frame, from: 46, to: 59, equals: 0}
-  - {field: drawn.8.frame, from: 46, to: 59, equals: 0}
-  - {field: drawn.9.frame, from: 46, to: 59, equals: 0}
+  - {field: drawn.1.frame, from: 65, to: 78, equals: 0}
+  - {field: drawn.4.frame, from: 65, to: 78, equals: 0}
+  - {field: drawn.5.frame, from: 65, to: 78, equals: 0}
+  - {field: drawn.7.frame, from: 65, to: 78, equals: 0}
+  - {field: drawn.8.frame, from: 65, to: 78, equals: 0}
+  - {field: drawn.9.frame, from: 65, to: 78, equals: 0}

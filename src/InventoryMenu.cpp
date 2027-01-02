@@ -152,24 +152,31 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, std::shared_ptr<con
     const auto& rules = assets.GetEntitySpawnRules();
     const auto& types = assets.GetEntityTypes();
     const auto sheet = assets.GetSprite(rules.item_sprite);
+    // (Pictures that are refused change nothing the game does: the menu is there, without the items')
     if (!sheet.picture_error.empty())
     {
-        throw std::runtime_error(sheet.picture_error);
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The inventory menu's items can't be seen: %s", sheet.picture_error.c_str());
     }
-    TileImages frames;
-    frames.width = sheet.frame_width;
-    frames.height = sheet.frame_height;
-    frames.bpp = 8;
-    frames.tiles = sheet.frames;
-    frames.colours = sheet.colours;
-    frames.rgba = sheet.rgba;
-    frames.own = sheet.own;
-    icons = std::make_unique<Texture>(graphics, frames);
+    else
+    {
+        TileImages frames;
+        frames.width = sheet.frame_width;
+        frames.height = sheet.frame_height;
+        frames.bpp = 8;
+        frames.tiles = sheet.frames;
+        frames.colours = sheet.colours;
+        frames.rgba = sheet.rgba;
+        frames.own = sheet.own;
+        icons = std::make_unique<Texture>(graphics, frames);
+    }
     // The items' colours (InvItemPal)
     const PaletteLine items_line = read_line("InvItemPal", 16);
     ShownLine item_colours = shown_line(items_line.words);
     item_colours.own = items_line.own;
-    icons->Show(item_colours);
+    if (icons)
+    {
+        icons->Show(item_colours);
+    }
     font.SetColours(item_colours.code, {0, 1});
     window = assets.GetTextboxTilemap("InvScreenTilemap");
     cursor = sprite("MenuCursor2BPP", 32, item_colours, {0, 5, 10, 15});
@@ -197,8 +204,11 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, std::shared_ptr<con
     grey.shade = GreyRgb;
     grey.own = Shaded(items_line.own, GreyRgb);
     grey.own.Overlay(grey_line.own);
-    depleted_icons = std::make_unique<Texture>(*icons);
-    depleted_icons->Show(grey);
+    if (icons)
+    {
+        depleted_icons = std::make_unique<Texture>(*icons);
+        depleted_icons->Show(grey);
+    }
     depleted_font.SetColours(grey.code, {0, 1});
 
     // InitEquipGreyedOutPal derives the unequipped colours from InvItemPal, every colour alike.
@@ -208,8 +218,11 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, std::shared_ptr<con
     ShownLine dim = shown_line(dim_words);
     dim.shade = [tone = EquipDimTone()](uint32_t rgba) { return ToneRgb(rgba, tone); };
     dim.own = Shaded(items_line.own, dim.shade);
-    dim_icons = std::make_unique<Texture>(*icons);
-    dim_icons->Show(dim);
+    if (icons)
+    {
+        dim_icons = std::make_unique<Texture>(*icons);
+        dim_icons->Show(dim);
+    }
 
     const auto load_item = [&](uint8_t entry)
     {
@@ -220,7 +233,7 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, std::shared_ptr<con
         pose.animation = (id & rules.item_animation_mask) >> rules.item_animation_shift;
         pose.frame = id & rules.item_frame_mask;
         const auto frame = ChooseSheetFrame(sheet, pose);
-        return ItemArt{MenuText(assets.GetItemOrMenuString(id), german), frame ? int(frame->index) : -1,
+        return ItemArt{MenuText(assets.GetItemOrMenuString(id), german), icons && frame ? int(frame->index) : -1,
                        item && type->second.item_properties->max_quantity > 1,
                        item ? type->second.item_properties->use_verb : uint16_t{0}};
     };

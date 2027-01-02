@@ -17,6 +17,9 @@
 //   slots false) keeps the later records behind the end: entities, bodies never placed (no box) and
 //   scripts not run, the end's body list_end, which a spawn into the end slot reopens; one with it
 //   drops them;
+// - the sacred trees already cut (CheckSacredTreeFlags): the nth flag, set, HideSprites the nth entity
+//   drawn with the tree's graphic, those hidden before or behind the list's end counted too; over the
+//   slot that ended the list it reopens it, to the next slot if the later ones were cleared;
 // - a record's BehavParam and BehavCmd written between the spawn and the behaviours' reset (as
 //   DoCustomRoomActions' clr.w BehavParam does) is what its script runs with, and its body's word; a
 //   record moved there (as MoveSprite does) has its body where it was moved, and its Init* where it
@@ -297,7 +300,8 @@ namespace
         CHECK_EQ(s->Bodies(), 3u);
         CHECK_EQ(s->Scripts(), 2u);
         CHECK(s->session.GetEntities().GetRecords().at(2).ends_list);
-        CHECK(!s->session.GetEntities().GetRecords().at(3).ends_list);
+        // And every later slot's X:Y $FFFF too (_hideLoop, FIX_SPRITE_HIDE: the fixture's rules)
+        CHECK(s->session.GetEntities().GetRecords().at(3).ends_list);
         // The flag clear: the door stands
         CHECK_EQ(with({{{DOOR_FLAG, 2}}, {}, {}, {}, {}})->Entities(), 4u);
         // The door at slot 0 (Rooms 228 and 317): the room is empty
@@ -466,6 +470,117 @@ namespace
             const Run r = run(false, {}, {}, {}, 1, true);
             CHECK(!r.Entities().KeptAfterEnd());
             CHECK_EQ(r.s->Bodies(), 2u);
+        }
+    }
+
+    // CheckSacredTreeFlags (roomspriteflags.asm:297-342), last: the room's nth flag hides the nth
+    // entity drawn with the tree's graphic (spawn_rules' tree_graphic), counted from the first slot by
+    // the graphic alone. Entities 1, 3 and 4 are the trees, 0, 2 and 5 crates
+    void CheckSacredTrees()
+    {
+        constexpr uint16_t TREE_FLAG = 0x170;
+        constexpr std::size_t COUNT = 6;
+        const auto run = [](bool clears, const std::vector<int>& cut, std::optional<int> cleared_from = {}, std::optional<int> hidden = {},
+                            int flag_count = 3)
+        {
+            RoomEntities::Data data = MakeEntityData();
+            auto types = std::make_shared<EntityTypes>(*data.types);
+            (*types)[OTHER_TYPE] = EntityType{"Tree", OTHER_SPRITE, {}, {}, 0, {}, {}};
+            data.types = types;
+            auto rules = std::make_shared<EntitySpawnRules>(*data.rules);
+            rules->flag_hides_clear_later_slots = clears;
+            rules->tree_graphic = OTHER_SPRITE;
+            data.rules = rules;
+            const auto crate = data.sheets(CRATE_SPRITE);
+            data.sheets = [crate](uint8_t id) { return id == CRATE_SPRITE || id == OTHER_SPRITE ? crate : nullptr; };
+            RoomGraphics room = MakeRoom();
+            room.entities.clear();
+            for (int k = 0; k < static_cast<int>(COUNT); ++k)
+            {
+                room.entities.push_back(MakeCrate(13 + 2 * k, 14));
+            }
+            for (const std::size_t tree : {1u, 3u, 4u})
+            {
+                room.entities[tree].type = OTHER_TYPE;
+            }
+            for (int k = 0; k < flag_count; ++k)
+            {
+                room.entity_flags.sacred_trees.push_back(static_cast<uint16_t>(TREE_FLAG + k));
+            }
+            auto state = MakeState(false);
+            for (const int tree : cut)
+            {
+                state->flags.Set(static_cast<uint16_t>(TREE_FLAG + tree));
+            }
+            if (cleared_from)
+            {
+                room.entity_flags.multiple_entity_hides = {{CLEARED_FLAG, *cleared_from}};
+                state->flags.Set(CLEARED_FLAG);
+            }
+            if (hidden)
+            {
+                room.entity_flags.visibility.push_back(RoomEntityFlags::Visibility{HIDE_FLAG, *hidden, false});
+            }
+            return std::make_unique<Session>(std::move(room), state, std::move(data));
+        };
+        // Which entities are hidden: '1' a body parked by X and Y, '$' one that ends the list
+        const auto shown = [](const Session& s)
+        {
+            std::string text;
+            for (std::size_t k = 1; k < s.Bodies(); ++k)
+            {
+                const SpriteBody& body = s.session.GetBodies()[k];
+                text += body.list_end ? '$' : body.parked == SpriteBody::Parked::XY ? '1' : '0';
+            }
+            return text;
+        };
+        for (const bool clears : {true, false})
+        {
+            CHECK_MSG(shown(*run(clears, {})) == "000000", std::string("the trees hidden: ") + shown(*run(clears, {})) + ", not " + "000000");
+            CHECK_MSG(shown(*run(clears, {0})) == "010000", std::string("the trees hidden: ") + shown(*run(clears, {0})) + ", not " + "010000");
+            CHECK_MSG(shown(*run(clears, {1})) == "000100", std::string("the trees hidden: ") + shown(*run(clears, {1})) + ", not " + "000100");
+            CHECK_MSG(shown(*run(clears, {0, 2})) == "010010", std::string("the trees hidden: ") + shown(*run(clears, {0, 2})) + ", not " + "010010");
+            CHECK_MSG(shown(*run(clears, {0, 1, 2})) == "010110", std::string("the trees hidden: ") + shown(*run(clears, {0, 1, 2})) + ", not " + "010110");
+            // A tree the visibility table hid counts: the second flag is still entity 3's
+            CHECK_MSG(shown(*run(clears, {1}, {}, 1)) == "010100", std::string("the trees hidden: ") + shown(*run(clears, {1}, {}, 1)) + ", not " + "010100");
+            // A crate hidden doesn't
+            CHECK_MSG(shown(*run(clears, {1}, {}, 0)) == "100100", std::string("the trees hidden: ") + shown(*run(clears, {1}, {}, 0)) + ", not " + "100100");
+            // A flag past the trees hides nothing here (the game's scan runs on past the table)
+            CHECK_MSG(shown(*run(clears, {3}, {}, {}, 4)) == "000000", std::string("the trees hidden: ") + shown(*run(clears, {3}, {}, {}, 4)) + ", not " + "000000");
+            CHECK(!run(clears, {0, 1, 2})->session.GetEntities().KeptAfterEnd());
+        }
+        // Hidden as HideSprite hides: SF_HIDDEN, and the engine's hidden_by_flags
+        {
+            const auto s = run(true, {1});
+            CHECK(s->session.GetBodies().at(4).state_flags & SpriteBody::SF_HIDDEN);
+            CHECK(s->session.GetEntities().GetEntities().at(3).hidden_by_flags);
+            CHECK_EQ(s->session.GetBodies().at(4).graphic, OTHER_SPRITE);
+        }
+        // Over the slot the cleared room's entry ended the list at: reopened. The FIX build's next slot
+        // ends it again, unless it is a cut tree's too; the others keep the whole room
+        {
+            const auto s = run(true, {0}, 1);
+            CHECK_MSG(shown(*s) == "01", std::string("the trees hidden: ") + shown(*s) + ", not " + "01");
+            CHECK_EQ(s->session.GetEntities().LoadEnd(), 2u);
+            CHECK(!s->session.GetEntities().KeptAfterEnd());
+            CHECK_MSG(shown(*run(true, {1, 2}, 3)) == "00011", std::string("the trees hidden: ") + shown(*run(true, {1, 2}, 3)) + ", not " + "00011");
+            const auto kept = run(false, {0}, 1);
+            CHECK_MSG(shown(*kept) == "010000", std::string("the trees hidden: ") + shown(*kept) + ", not " + "010000");
+            CHECK_EQ(kept->session.GetEntities().LoadEnd(), COUNT);
+            CHECK_EQ(kept->session.ListLength(), COUNT);
+            CHECK(kept->session.GetBodies().at(3).centre_x != 0);
+        }
+        // Behind the end: counted there, and hidden, the list ended before it as it was. The FIX
+        // build's cleared slots are then kept, each an end but the tree's
+        {
+            const auto s = run(true, {1}, 2);
+            CHECK_MSG(shown(*s) == "00$1$$", std::string("the trees hidden: ") + shown(*s) + ", not " + "00$1$$");
+            CHECK(s->session.GetEntities().KeptAfterEnd());
+            CHECK_EQ(s->session.GetEntities().LoadEnd(), 2u);
+            CHECK_EQ(s->session.ListLength(), 2u);
+            const auto kept = run(false, {1}, 2);
+            CHECK_MSG(shown(*kept) == "00$100", std::string("the trees hidden: ") + shown(*kept) + ", not " + "00$100");
+            CHECK_EQ(kept->session.ListLength(), 2u);
         }
     }
 
@@ -802,6 +917,7 @@ int main()
                                       std::pair{"CheckMultipleHides", &CheckMultipleHides},
                                       std::pair{"CheckLockedDoors", &CheckLockedDoors},
                                       std::pair{"CheckKeptSlots", &CheckKeptSlots},
+                                      std::pair{"CheckSacredTrees", &CheckSacredTrees},
                                       std::pair{"CheckRecordWrites", &CheckRecordWrites},
                                       std::pair{"CheckSwitchesAndTileSlots", &CheckSwitchesAndTileSlots},
                                       std::pair{"CheckSharedTilesInSession", &CheckSharedTilesInSession}})

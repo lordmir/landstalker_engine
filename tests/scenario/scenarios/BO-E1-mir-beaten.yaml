@@ -1,0 +1,86 @@
+# Mir from the door to the way out (Room784): cutscenes 146 to 148, he turns hostile; the sword's
+# first hit ends the fight (BO-M1: condition 68), LockPlayerInput, 30 frames on cutscene 152, then
+# flag 191 and 153 (he is talkable, not hostile), ResetPlayback; the platforms have risen and the
+# stairs lead to Room783. The player has maximum health $FF00, so a swing takes some 60 points,
+# and is kept beside the boss (player_places) while the sword swings every 12 frames: the fight is
+# won by the sword's own hits ($67) and is short. The engine's alone: the real scripts with their
+# cutscenes (their text and length the release's own; what they do is tests/cutscenes' comparison
+# with the ROM).
+id: BO-E1-mir-beaten
+name: Mir beaten, cutscenes 152 and 153, flag 191, the lock released, the stairs to Room783
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 784
+seed: 1
+model: false
+player: {x: 368, y: 424, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 2240
+input:
+  - {frames: 900, buttons: [a], every: 2}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 1140, buttons: [a], every: 2}
+  - {frames: 80, buttons: []}
+  - {frames: 60, buttons: [left, down]}
+player_places:
+  - {frame: 900, to: 960, at: 4, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 2160, x: 368, y: 448, z: 16, facing: SW}
+watch: {cutscene: true, sound: true, flags: [191]}
+expect:
+  - {field: frames, equals: 2210}
+  - {release: US, field: cutscene.ended, from: 834, equals: 148}
+  - {release: EUR, field: cutscene.ended, from: 834, equals: 148}
+  - {release: DE, field: cutscene.ended, from: 870, equals: 148}
+  - {release: FR, field: cutscene.ended, from: 852, equals: 148}
+  - {release: JP, field: cutscene.ended, from: 690, equals: 148}
+  - {release: BETA, field: cutscene.ended, from: 834, equals: 148}
+  - {release: US, field: playback.word, from: 833, values: [254, 0]}
+  - {release: EUR, field: playback.word, from: 833, values: [254, 0]}
+  - {release: DE, field: playback.word, from: 869, values: [254, 0]}
+  - {release: FR, field: playback.word, from: 851, values: [254, 0]}
+  - {release: JP, field: playback.word, from: 689, values: [254, 0]}
+  - {release: BETA, field: playback.word, from: 833, values: [254, 0]}
+  - {release: US, field: sounds, from: 900, equals: "$67"}
+  - {release: EUR, field: sounds, from: 900, equals: "$67"}
+  - {release: DE, field: sounds, from: 916, equals: "$67"}
+  - {release: FR, field: sounds, from: 900, equals: "$67"}
+  - {release: JP, field: sounds, from: 900, equals: "$67"}
+  - {release: BETA, field: sounds, from: 900, equals: "$67"}
+  - {release: US, field: playback.word, from: 899, values: [0, 254]}
+  - {release: EUR, field: playback.word, from: 899, values: [0, 254]}
+  - {release: DE, field: playback.word, from: 915, values: [0, 254]}
+  - {release: FR, field: playback.word, from: 899, values: [0, 254]}
+  - {release: JP, field: playback.word, from: 899, values: [0, 254]}
+  - {release: BETA, field: playback.word, from: 899, values: [0, 254]}
+  - {release: US, field: cutscene.started, from: 930, equals: 152}
+  - {release: EUR, field: cutscene.started, from: 930, equals: 152}
+  - {release: DE, field: cutscene.started, from: 946, equals: 152}
+  - {release: FR, field: cutscene.started, from: 930, equals: 152}
+  - {release: JP, field: cutscene.started, from: 930, equals: 152}
+  - {release: BETA, field: cutscene.started, from: 930, equals: 152}
+  - {release: US, field: cutscene.started, from: 2014, equals: 153}
+  - {release: EUR, field: cutscene.started, from: 2014, equals: 153}
+  - {release: DE, field: cutscene.started, from: 2084, equals: 153}
+  - {release: FR, field: cutscene.started, from: 2008, equals: 153}
+  - {release: JP, field: cutscene.started, from: 1574, equals: 153}
+  - {release: BETA, field: cutscene.started, from: 2012, equals: 153}
+  - {release: US, field: flag.191, from: 2013, values: [0, 1]}
+  - {release: EUR, field: flag.191, from: 2013, values: [0, 1]}
+  - {release: DE, field: flag.191, from: 2083, values: [0, 1]}
+  - {release: FR, field: flag.191, from: 2007, values: [0, 1]}
+  - {release: JP, field: flag.191, from: 1573, values: [0, 1]}
+  - {release: BETA, field: flag.191, from: 2011, values: [0, 1]}
+  - {release: US, field: playback.word, from: 2013, values: [254, 0]}
+  - {release: EUR, field: playback.word, from: 2013, values: [254, 0]}
+  - {release: DE, field: playback.word, from: 2083, values: [254, 0]}
+  - {release: FR, field: playback.word, from: 2007, values: [254, 0]}
+  - {release: JP, field: playback.word, from: 1573, values: [254, 0]}
+  - {release: BETA, field: playback.word, from: 2011, values: [254, 0]}
+  - {release: US, field: slot4.interact, from: 2013, values: [144, 16]}
+  - {release: EUR, field: slot4.interact, from: 2013, values: [144, 16]}
+  - {release: DE, field: slot4.interact, from: 2083, values: [144, 16]}
+  - {release: FR, field: slot4.interact, from: 2007, values: [144, 16]}
+  - {release: JP, field: slot4.interact, from: 1573, values: [144, 16]}
+  - {release: BETA, field: slot4.interact, from: 2011, values: [144, 16]}
+  - {field: slot1.z, from: 2209, equals: 48}
+  - {field: floor_event.room, from: 2209, equals: 783}

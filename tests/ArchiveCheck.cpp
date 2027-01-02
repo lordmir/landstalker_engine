@@ -2542,6 +2542,9 @@ namespace
         for (const std::string& path : paths)
         {
             const bool palette = path.rfind("graphics/palettes/", 0) == 0;
+            // (The static screens' pictures aren't line-relative: each says its colours, and its values are
+            // the screen's 64 slots)
+            const bool picture = path.rfind("graphics/pictures/", 0) == 0;
             if (path.size() > 5 && path.substr(path.size() - 5) == ".yaml")
             {
                 ++yamls;
@@ -2552,8 +2555,15 @@ namespace
                 }
                 CHECK_MSG(!yaml["own_slots"] && !yaml["own_colours"], path + ": a vanilla palette has no own colours");
                 const YAML::Node colours = yaml["colours"];
-                CHECK_MSG(!(colours && colours.IsScalar()), path + ": a vanilla image isn't colours: " +
-                                                                (colours && colours.IsScalar() ? colours.Scalar() : std::string()));
+                if (picture)
+                {
+                    CHECK_MSG(colours && colours.IsScalar() && colours.Scalar() == "slots", path + ": a vanilla picture is colours: slots");
+                }
+                else
+                {
+                    CHECK_MSG(!(colours && colours.IsScalar()), path + ": a vanilla image isn't colours: " +
+                                                                    (colours && colours.IsScalar() ? colours.Scalar() : std::string()));
+                }
                 if (!palette)
                 {
                     continue;
@@ -2604,8 +2614,9 @@ namespace
                 const std::string error = Thrown([&] {
                     const IndexedPng image = DecodeIndexedPng(files.ReadRequired(path), path);
                     const auto most = std::max_element(image.pixels.begin(), image.pixels.end());
-                    CHECK_MSG(most == image.pixels.end() || *most < 16,
-                              path + ": a vanilla image's values are 0-15, not " + std::to_string(most == image.pixels.end() ? 0 : *most));
+                    CHECK_MSG(most == image.pixels.end() || *most < (picture ? 64 : 16),
+                              path + ": a vanilla image's values are 0-" + (picture ? "63" : "15") + ", not " +
+                                  std::to_string(most == image.pixels.end() ? 0 : *most));
                 });
                 CHECK_MSG(error.empty(), path + ": a vanilla image is indexed: " + error);
             }

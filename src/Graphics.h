@@ -48,6 +48,21 @@ public:
     // but fewer when that wouldn't leave room for the smallest view (as on a phone), and never
     // less than one.
     static int ChoosePixelSize(int output_width, int output_height, float display_scale);
+
+    // Where a static screen's frame of width by height game pixels goes, in view units: in the middle
+    // of the window, each of its game pixels ScreenPixelSize across
+    SDL_FRect GetScreenFrame(int width, int height) const;
+    // How many of the output's pixels across to draw a game pixel of such a frame: as many as the
+    // rooms', if the frame fits (the game's own always does), or else the most with which it does,
+    // and never less than one
+    static int ScreenPixelSize(int output_width, int output_height, int rooms_pixel_size, int width, int height);
+    // The frame in the output's pixels: a whole number of game pixels from the output's corner, so up to
+    // one left of or above the middle. One too big is cut off as much at either side.
+    static SDL_Rect ScreenFrameOutputPixels(int output_width, int output_height, int pixel_size, int width, int height);
+
+    // Fit the view as on a display of this scale, whatever the window's is (0: the window's), from the
+    // next UpdateView. For the tests
+    void SetDisplayScale(float scale) { given_scale = scale; }
 private:
     void Draw(const std::vector<std::shared_ptr<IDrawable>> drawables);
     
@@ -57,6 +72,7 @@ private:
     unsigned int whole_height = 0;
     int output_width = 0;
     int output_height = 0;
+    float given_scale = 0.0f;
     int pixel_size = 0; // Output pixels per game pixel; 0 until the view is first fitted
     SDL_Window *window = nullptr;
     SDL_Renderer *renderer = nullptr;

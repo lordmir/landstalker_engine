@@ -1,0 +1,51 @@
+# Mir's Tower's Room782 from the four skeletons to Miro's defeat: NoLiveEnemies (2), the player
+# near the stairs (66) and Miro drops in (Behaviour386, the game's). Behaviour387 waits for
+# MiroHealthBelow100MirTower (67: TriggerAction_43, triggeractions.asm:973-976, Sprite9 below
+# $6400), LockPlayerInput and, after cutscene 150's handover, flag 189, which Behaviours 388 and
+# 389's platforms wait for: here the controller sets it itself and stops (what follows is Miro's:
+# his walk starts where he stands, BO-E8). The player has maximum health $FF00, so a swing takes
+# some 60 points, and is kept beside the boss (player_places) while the sword swings every 12
+# frames: the fight is won by the sword's own hits ($67) and is short. (Model) The release's own
+# code runs beside it: AI, hits, the condition's handler, the script and the room's exit must
+# agree on every frame. Cutscenes are left out on both sides (their lines dropped from the
+# scripts: the model runs none; the intro too); BO-E8 has them.
+id: BO-M8-miro-mirs-tower
+name: Miro beaten in Mir's Tower, the lock, flag 189, his platforms answer
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 782
+seed: 1
+cutscenes: false
+scripts:
+  387:
+    - {WaitForCondition: {Condition: 67}}
+    - LockPlayerInput
+    - {SetFlag: {Flag: 189}}
+    - {Pause: {Ticks: 0}}
+player: {x: 440, y: 420, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 468
+input:
+  - {frames: 202, buttons: [a], every: 12}
+  - {frames: 118, buttons: []}
+  - {frames: 48, buttons: [a], every: 12}
+  - {frames: 100, buttons: []}
+player_places:
+  - {frame: 2, to: 48, at: 1, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 52, to: 98, at: 2, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 102, to: 148, at: 3, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 152, to: 198, at: 4, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 210, x: 368, y: 376, z: 16, facing: NE}
+  - {frame: 320, to: 360, at: 9, x: 0, y: 26, z: 0, facing: NE}
+watch: {flags: [189]}
+expect:
+  - {field: frames, equals: 468}
+  - {field: sounds, from: 4, equals: "$66"}
+  - {field: sounds, from: 152, equals: "$66"}
+  - {field: sounds, from: 324, equals: "$67"}
+  - {field: playback.word, from: 323, values: [0, 254]}
+  - {field: flag.189, from: 323, values: [0, 1]}
+  - {field: slot5.z, from: 325, values: [40, 39]}
+  - {field: slot6.z, from: 324, values: [0, 1]}
+  - {field: slot5.z, from: 467, equals: 16}
+  - {field: slot6.z, from: 467, equals: 48}

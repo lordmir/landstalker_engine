@@ -364,7 +364,8 @@ namespace
     // model's UpdateSpriteFrame and :43 keep it), the chests opened (the story's) and an entity's
     // health (CurrentHealth: the engine's enemy damage keeps it, CB7); and (M0) the action word's
     // attack bits and take-damage bit, which the model's :31, :33 and :42 now write (ModelCombat.h,
-    // damage_model.h), as the engine's do
+    // damage_model.h), as the engine's do. (A condition of the archive's also reads g_PlayerHurtTimer
+    // and g_PlayerAnimation, PLAYER_STATUS: ModelCondition gives them)
     uint32_t ModelFeatures()
     {
         return world::GAME_STATE | world::MEMORY | world::PLAYBACK | world::PREV_ACTION | world::CHEST_INDEX | world::HEALTH |
@@ -408,14 +409,16 @@ namespace
         {
             state.ram.SetU8(ram::CHEST_OPEN_FLAGS + static_cast<uint32_t>(i), w.story.chests[i]);
         }
-        // g_ControllerPlayback
+        // g_ControllerPlayback, g_PlayerHurtTimer and g_PlayerAnimation ($8A's: :42 and :45 keep them)
         state.SetPlayback(w.r.controllerPlayback);
+        state.SetPlayerHurtTimer(w.r.playerHurtTimer);
+        state.SetPlayerAnimation(w.r.playerAnimation);
         state.self_entity = slot - 1;
         // POLICY: where the engine stops
         try
         {
             RamState scratch = state;
-            ram_world::Run(condition, scratch, ModelFeatures());
+            ram_world::Run(condition, scratch, ModelFeatures() | world::PLAYER_STATUS);
         }
         catch (const world::Unsupported& unsupported)
         {
@@ -1537,6 +1540,22 @@ namespace
                     session.EndSpriteList(static_cast<std::size_t>(event.slot));
                 }
             }
+            for (const scenario::PlayerPlace& event : s.player_places)
+            {
+                // (Not in a cutscene, where nobody moves: the model runs none)
+                if (frame < event.from || frame > event.to || session.GetCutsceneId())
+                {
+                    continue;
+                }
+                const auto place = [&session](int slot)
+                {
+                    const SpriteBody& body = session.GetBodies().at(static_cast<std::size_t>(slot));
+                    return scenario::Place{body.centre_x, body.centre_y, body.box.z};
+                };
+                const scenario::Place to = scenario::PlacedAt(event, place(0), event.at ? std::optional(place(*event.at)) : std::nullopt);
+                session.PlacePlayer({to.x >> 4, to.y >> 4, to.x & 15, to.y & 15, to.z,
+                                     event.facing ? ToFacing(*event.facing) : session.GetPlayer().GetPosition().facing});
+            }
             for (const scenario::FridayEvent& event : s.friday_events)
             {
                 if (event.frame == frame)
@@ -2101,6 +2120,37 @@ namespace
                     world.r.Terminate(to);
                 }
             }
+            for (const scenario::PlayerPlace& event : s.player_places)
+            {
+                if (frame < event.from || frame > event.to)
+                {
+                    continue;
+                }
+                const auto struct_of = [&](int slot)
+                {
+                    const int to = ToModelSlot(slot, s.model_slots, model_slots);
+                    if (to < 0)
+                    {
+                        throw std::runtime_error("player_places: the model has no slot " + std::to_string(slot));
+                    }
+                    return static_cast<uint32_t>(to) * lsgm::SPRITE_SIZE;
+                };
+                const auto place = [&world](uint32_t a)
+                { return scenario::Place{world.r.w(a + lsgm::off::CentreX), world.r.w(a + lsgm::off::CentreY), world.r.w(a + lsgm::off::Z)}; };
+                const scenario::Place to = scenario::PlacedAt(event, place(lsgm::kPlayer),
+                                                              event.at ? std::optional(place(struct_of(*event.at))) : std::nullopt);
+                world.r.sb(lsgm::off::X, static_cast<uint8_t>(to.x >> 4));
+                world.r.sb(lsgm::off::Y, static_cast<uint8_t>(to.y >> 4));
+                world.r.sb(lsgm::off::SubX, static_cast<uint8_t>(to.x & 15));
+                world.r.sb(lsgm::off::SubY, static_cast<uint8_t>(to.y & 15));
+                world.r.sw(lsgm::off::Z, static_cast<uint16_t>(to.z));
+                if (event.facing)
+                {
+                    world.r.sb(lsgm::off::RotationAndSize, static_cast<uint8_t>((world.r.b(lsgm::off::RotationAndSize) & ~lsgm::DIR_MASK) |
+                                                                                scenario::FacingByte(*event.facing)));
+                }
+                lsgm::CalcSpriteHitbox(world.r, lsgm::kPlayer);
+            }
             // A frame for the model's host too (its Lua conditions' total, limits.dispatch), as the
             // engine's session begins one each frame
             if (host)
@@ -2411,6 +2461,7 @@ int main(int argc, char** argv)
             continue;
         }
         const std::vector<scenario::FlagEvent> every_release_flag_events = s.flag_events;
+        const std::vector<scenario::PlayerPlace> every_release_player_places = s.player_places;
         for (const std::string& release : s.releases)
         {
             if (own_colours && !archive_paths.count(s.archive.value_or(release)))
@@ -2419,7 +2470,7 @@ int main(int argc, char** argv)
             }
             ++runs;
             const std::string label = s.id + " " + release;
-            // (Input runs, flag events and item_use with a release) the release's own
+            // (Input runs, flag events, player places and item_use with a release) the release's own
             if (const auto own = s.release_pads.find(release); own != s.release_pads.end())
             {
                 s.pads = own->second;
@@ -2429,6 +2480,8 @@ int main(int argc, char** argv)
             {
                 s.flag_events.insert(s.flag_events.end(), own->second.begin(), own->second.end());
             }
+            s.player_places = every_release_player_places;
+            std::erase_if(s.player_places, [&release](const scenario::PlayerPlace& event) { return event.release && *event.release != release; });
             if (!s.release_item_use.empty())
             {
                 const auto own = s.release_item_use.find(release);

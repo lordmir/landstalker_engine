@@ -1,5 +1,7 @@
 #include "RomProvider.h"
 
+#include "PreferencesFolder.h"
+
 #include <system_error>
 
 #ifdef __EMSCRIPTEN__
@@ -23,6 +25,44 @@ static const char* WEB_PICKED_PATH = "/tmp/picked_rom.bin";     // In memory unt
 // A ROM or an assets archive, told apart by their contents when loaded
 static const char* CACHE_FILENAME = "landstalker.bin";
 
+// For a message. (string() throws on Windows for a name its code page doesn't have.)
+static std::string PathText(const std::filesystem::path& path)
+{
+    const auto utf8 = path.u8string();
+    return std::string(utf8.begin(), utf8.end());
+}
+
+#ifndef __EMSCRIPTEN__
+// Copies a file into another's place. That one stays as it was until the copy is whole, so a full disk
+// or a kill doesn't cost it.
+static void Replace(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec)
+{
+    namespace fs = std::filesystem;
+    fs::path fresh = to;
+    fresh += ".new";
+    std::error_code ignored;
+    fs::remove(fresh, ignored); // (One a kill left may be read-only)
+    fs::copy_file(from, fresh, ec);
+    // (copy_file can call a copy cut short done)
+    if (!ec)
+    {
+        const auto size = fs::file_size(from, ec);
+        if (!ec && fs::file_size(fresh, ignored) != size)
+        {
+            ec = std::make_error_code(std::errc::io_error);
+        }
+    }
+    if (!ec)
+    {
+        fs::rename(fresh, to, ec);
+    }
+    if (ec)
+    {
+        fs::remove(fresh, ignored);
+    }
+}
+#endif
+
 RomProvider::RomProvider(SDL_Window* window)
     : window(window)
 {
@@ -42,10 +82,9 @@ void RomProvider::Start()
     cache_path = WEB_CACHE_PATH;
     js_rom_picker_start(WEB_CACHE_PATH, WEB_PICKED_PATH);
 #else
-    if (char* pref = SDL_GetPrefPath("landstalker_engine", PROJECT_NAME))
+    if (const std::filesystem::path folder = PreferencesFolder(); !folder.empty())
     {
-        cache_path = std::filesystem::path(pref) / CACHE_FILENAME;
-        SDL_free(pref);
+        cache_path = folder / CACHE_FILENAME;
     }
     if (!cache_path.empty() && std::filesystem::exists(cache_path, ec))
     {
@@ -105,7 +144,7 @@ void RomProvider::Change()
 
 void RomProvider::Accept()
 {
-    SDL_Log("Using: %s", path.string().c_str());
+    SDL_Log("Using: %s", PathText(path).c_str());
     have_rom = true;
     {
         std::lock_guard lock(mutex);
@@ -122,14 +161,14 @@ void RomProvider::Accept()
     {
         std::error_code ec;
         std::filesystem::create_directories(cache_path.parent_path(), ec);
-        std::filesystem::copy_file(path, cache_path, std::filesystem::copy_options::overwrite_existing, ec);
+        Replace(path, cache_path, ec);
         if (ec)
         {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Could not cache the file at %s: %s", cache_path.string().c_str(), ec.message().c_str());
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Could not cache the file at %s: %s", PathText(cache_path).c_str(), ec.message().c_str());
         }
         else
         {
-            SDL_Log("Cached the file at %s", cache_path.string().c_str());
+            SDL_Log("Cached the file at %s", PathText(cache_path).c_str());
         }
     }
 #endif
@@ -137,7 +176,7 @@ void RomProvider::Accept()
 
 void RomProvider::Reject(const std::string& error)
 {
-    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to load %s: %s", path.string().c_str(), error.c_str());
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to load %s: %s", PathText(path).c_str(), error.c_str());
     std::unique_lock lock(mutex);
     if (bundled)
     {
@@ -150,11 +189,7 @@ void RomProvider::Reject(const std::string& error)
 #ifdef __EMSCRIPTEN__
     js_rom_picker_reject(error.c_str());
 #else
-    if (path == cache_path)
-    {
-        std::error_code ec;
-        std::filesystem::remove(cache_path, ec);
-    }
+    // (The one kept stays until another has loaded: it may be the user's only copy, and right for a newer engine)
     AskUser(error);
 #endif
 }

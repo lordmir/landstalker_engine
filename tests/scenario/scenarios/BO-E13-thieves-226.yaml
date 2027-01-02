@@ -1,0 +1,78 @@
+# Room 226's boss with his cutscene (32) and the way out through the gate; BO-M12 compares the
+# fight. The player has maximum health $FF00, so a swing takes some 60 points, and is kept beside
+# the enemy (player_places) while the sword swings every 12 frames: it dies by the sword's own
+# hits ($66) and soon. The engine's alone: the real scripts with their cutscenes (their text and
+# length the release's own; what they do is tests/cutscenes' comparison with the ROM).
+id: BO-E13-thieves-226
+name: Room 226's boss from his talk to the open gate
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 226
+seed: 1
+model: false
+player: {x: 472, y: 376, z: 32, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+frames: 600
+input:
+  - {frames: 30, buttons: []}
+  - {frames: 60, buttons: [left]}
+  - {frames: 240, buttons: [a], every: 2}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 90, buttons: [a], every: 2}
+  - {frames: 60, buttons: []}
+  - {frames: 60, buttons: [left, up]}
+player_places:
+  - {frame: 330, to: 390, at: 1, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 480, x: 312, y: 376, z: 64, facing: NW}
+watch: {cutscene: true, sound: true, flags: [81, 89]}
+expect:
+  - {field: frames, equals: 558}
+  - {release: US, field: cutscene.ended, from: 158, equals: 32}
+  - {release: EUR, field: cutscene.ended, from: 158, equals: 32}
+  - {release: DE, field: cutscene.ended, from: 154, equals: 32}
+  - {release: FR, field: cutscene.ended, from: 150, equals: 32}
+  - {release: JP, field: cutscene.ended, from: 156, equals: 32}
+  - {release: BETA, field: cutscene.ended, from: 158, equals: 32}
+  - {release: US, field: playback.word, from: 205, values: [254, 0]}
+  - {release: EUR, field: playback.word, from: 205, values: [254, 0]}
+  - {release: DE, field: playback.word, from: 201, values: [254, 0]}
+  - {release: FR, field: playback.word, from: 197, values: [254, 0]}
+  - {release: JP, field: playback.word, from: 203, values: [254, 0]}
+  - {release: BETA, field: playback.word, from: 205, values: [254, 0]}
+  - {release: US, field: sounds, from: 345, equals: "$66"}
+  - {release: EUR, field: sounds, from: 345, equals: "$66"}
+  - {release: DE, field: sounds, from: 319, equals: "$66"}
+  - {release: FR, field: sounds, from: 284, equals: "$66"}
+  - {release: JP, field: sounds, from: 290, equals: "$66"}
+  - {release: BETA, field: sounds, from: 345, equals: "$66"}
+  - {release: US, field: flag.81, from: 344, values: [0, 1]}
+  - {release: EUR, field: flag.81, from: 344, values: [0, 1]}
+  - {release: DE, field: flag.81, from: 318, values: [0, 1]}
+  - {release: FR, field: flag.81, from: 283, values: [0, 1]}
+  - {release: JP, field: flag.81, from: 289, values: [0, 1]}
+  - {release: BETA, field: flag.81, from: 344, values: [0, 1]}
+  - {release: US, field: flag.89, from: 344, values: [0, 1]}
+  - {release: EUR, field: flag.89, from: 344, values: [0, 1]}
+  - {release: DE, field: flag.89, from: 318, values: [0, 1]}
+  - {release: FR, field: flag.89, from: 283, values: [0, 1]}
+  - {release: JP, field: flag.89, from: 289, values: [0, 1]}
+  - {release: BETA, field: flag.89, from: 344, values: [0, 1]}
+  - {release: US, field: tile_swaps, from: 345, equals: "0"}
+  - {release: EUR, field: tile_swaps, from: 345, equals: "0"}
+  - {release: DE, field: tile_swaps, from: 319, equals: "0"}
+  - {release: FR, field: tile_swaps, from: 284, equals: "0"}
+  - {release: JP, field: tile_swaps, from: 290, equals: "0"}
+  - {release: BETA, field: tile_swaps, from: 345, equals: "0"}
+  - {release: US, field: slot2.x, from: 344, values: [29, 127]}
+  - {release: EUR, field: slot2.x, from: 344, values: [29, 127]}
+  - {release: DE, field: slot2.x, from: 318, values: [29, 127]}
+  - {release: FR, field: slot2.x, from: 283, values: [29, 127]}
+  - {release: JP, field: slot2.x, from: 289, values: [29, 127]}
+  - {release: BETA, field: slot2.x, from: 344, values: [29, 127]}
+  - {release: US, field: slot8.x, from: 344, values: [11, 127]}
+  - {release: EUR, field: slot8.x, from: 344, values: [11, 127]}
+  - {release: DE, field: slot8.x, from: 318, values: [11, 127]}
+  - {release: FR, field: slot8.x, from: 283, values: [11, 127]}
+  - {release: JP, field: slot8.x, from: 289, values: [11, 127]}
+  - {release: BETA, field: slot8.x, from: 344, values: [11, 127]}
+  - {field: floor_event.room, from: 557, equals: 224}

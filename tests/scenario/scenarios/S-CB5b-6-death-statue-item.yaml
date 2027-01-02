@@ -14,15 +14,15 @@ watch:
   items: [44, 0x14, 0x13, 0x2D, 0x12, 0x15, 0x2E, 0x16, 0]
 player: {x: 392, y: 392, z: 32, facing: NE}
 item_use: {frame: 2, item: 44}
-frames: 60
+frames: 79
 input:
-  - {frames: 60, buttons: []}
+  - {frames: 79, buttons: []}
 expect:
-  - {field: status, from: 0, to: 59, equals: 0}
-  - {field: health, from: 0, to: 59, equals: 512}
+  - {field: status, from: 0, to: 78, equals: 0}
+  - {field: health, from: 0, to: 78, equals: 512}
   - {field: item.44, from: 0, to: 22, equals: 1}
-  - {field: item.44, from: 23, to: 59, equals: 0}
+  - {field: item.44, from: 23, to: 78, equals: 0}
   - {field: item.45, from: 0, to: 22, equals: -1}
-  - {field: item.45, from: 23, to: 59, equals: 9}
+  - {field: item.45, from: 23, to: 78, equals: 9}
   - {field: item_being_used, from: 0, to: 22, equals: 0}
-  - {field: item_being_used, from: 23, to: 59, equals: 44}
+  - {field: item_being_used, from: 23, to: 78, equals: 44}

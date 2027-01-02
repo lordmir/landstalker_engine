@@ -1,0 +1,24 @@
+# The menu's close runs no flag pass: LoadRoom (mapload.asm:281-298, not LoadRoom_0) calls
+# InitRoomSpriteGfx and LoadSprites but not InitSprites, so CheckFlags doesn't run again. Room460's
+# first tree's flag ($175) set on frame 2 with its tree standing, the menu opened and closed: the tree
+# still stands. Engine alone.
+id: T-TREES-460-menu
+name: "Room 460: a tree's flag set mid-room hides nothing as the menu closes"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 460
+player: {x: 384, y: 320, z: 16, facing: NE}
+model: false
+frames: 100
+flag_events:
+  - {frame: 2, set: [0x175]}
+menu: {frame: 5}
+input:
+  - {frames: 100, buttons: []}
+watch: {look: true, flags: [0x175]}
+expect:
+  - {field: frames, equals: 100}
+  - {field: flag.0x175, from: 2, to: 99, equals: 1}
+  - {field: in_menu, from: 25, equals: 1}
+  - {field: in_menu, from: 99, equals: 0}
+  - {field: slot1.x, from: 0, to: 99, equals: 23}
+  - {field: slot1.state_flags, from: 0, to: 99, equals: 0}

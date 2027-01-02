@@ -1,9 +1,9 @@
 # The Short Cake (item 54) from the menu, the roll 0 (seed 0): PostUseShortcake (itempostuse.asm:127)
-# draws GenerateRandomNumber(2) in the post-use pass's first frame (46), takes j_FlushDMACopyQueue's
+# draws GenerateRandomNumber(2) in the post-use pass's first frame (65), takes j_FlushDMACopyQueue's
 # frame there, then j_PlayCutsceneScript($152) runs the archive's entry in the script textbox
 # (dialogue/cutscene_dialogue.yaml's $152, ScriptID $AB3: SetGlobalSpeaker Friday, OpenTextbox's two
-# frames 47-48, her string shown from 49: "What's this! SHORTcake?!!..."), its wait on the hardware
-# pad (A every 8 frames from 40). Only once the box has closed (ClearTextbox's two frames after the last press) do
+# frames 66-67, her string shown from 68: "What's this! SHORTcake?!!..."), its wait on the hardware
+# pad (A every 8 frames from 59). Only once the box has closed (ClearTextbox's two frames after the last press) do
 # the effects come, in the same frame: health $FF, EkeEke 0 (set_item). RunItemPostUse returns into
 # that frame (gameloop.asm:27), whose :28 on read g_Controller1State as the dialogue's last
 # UpdateControllerInputs left it: the last wait's A, though the pad holds nothing then, so
@@ -23,61 +23,61 @@ watch:
   action: true
 player: {x: 392, y: 392, z: 32, facing: NE}
 item_use: {frame: 2, item: 54}
-frames: 160
+frames: 179
 input:
-  - {frames: 40, buttons: []}
+  - {frames: 59, buttons: []}
   - {frames: 120, buttons: [a], every: 8}
 expect:
   - {field: sounds, from: 2, equals: "$68"}
   - {field: item.54, from: 0, to: 22, equals: 1}
-  - {field: item.54, from: 23, to: 159, equals: 0}
-  - {field: item_being_used, from: 23, to: 159, equals: 0xB6}
-  - {field: texts, from: 23, to: 48, equals: 0}
-  - {field: texts, from: 49, equals: 1}
-  - {field: text.speaker, from: 49, equals: 1001}
-  - {release: US, field: text.string, from: 49, equals: 2173}
-  - {release: EUR, field: text.string, from: 49, equals: 2173}
-  - {release: DE, field: text.string, from: 49, equals: 1496}
-  - {release: FR, field: text.string, from: 49, equals: 1494}
-  - {release: JP, field: text.string, from: 49, equals: 2024}
-  - {release: BETA, field: text.string, from: 49, equals: 2147}
-  - {field: texts, from: 50, to: 159, equals: 0}
-  # The box's end: US, EUR and BETA 130 (the last press 128), DE and JP 114 (112), FR 146 (144)
-  - {release: US, field: health, from: 0, to: 129, equals: 0x0300}
-  - {release: US, field: item.0, from: 0, to: 129, equals: 4}
-  - {release: US, field: health, from: 130, to: 159, equals: 0xFF}
-  - {release: US, field: item.0, from: 130, to: 159, equals: 0}
-  - {release: US, field: swing_frame, from: 0, to: 129, equals: 0}
-  - {release: US, field: controls, from: 130, values: [0x40, 0]}
-  - {release: US, field: sounds, from: 130, equals: "$51"}
-  - {release: US, field: swing_frame, from: 130, values: [1, 2]}
-  - {release: EUR, field: health, from: 0, to: 129, equals: 0x0300}
-  - {release: EUR, field: health, from: 130, to: 159, equals: 0xFF}
-  - {release: EUR, field: item.0, from: 130, to: 159, equals: 0}
-  - {release: EUR, field: controls, from: 130, values: [0x40, 0]}
-  - {release: EUR, field: sounds, from: 130, equals: "$51"}
-  - {release: EUR, field: swing_frame, from: 129, values: [0, 1]}
-  - {release: BETA, field: health, from: 0, to: 129, equals: 0x0300}
-  - {release: BETA, field: health, from: 130, to: 159, equals: 0xFF}
-  - {release: BETA, field: item.0, from: 130, to: 159, equals: 0}
-  - {release: BETA, field: controls, from: 130, values: [0x40, 0]}
-  - {release: BETA, field: sounds, from: 130, equals: "$51"}
-  - {release: BETA, field: swing_frame, from: 129, values: [0, 1]}
-  - {release: DE, field: health, from: 0, to: 113, equals: 0x0300}
-  - {release: DE, field: health, from: 114, to: 159, equals: 0xFF}
-  - {release: DE, field: item.0, from: 114, to: 159, equals: 0}
-  - {release: DE, field: controls, from: 114, values: [0x40, 0]}
-  - {release: DE, field: sounds, from: 114, equals: "$51"}
-  - {release: DE, field: swing_frame, from: 113, values: [0, 1]}
-  - {release: JP, field: health, from: 0, to: 113, equals: 0x0300}
-  - {release: JP, field: health, from: 114, to: 159, equals: 0xFF}
-  - {release: JP, field: item.0, from: 114, to: 159, equals: 0}
-  - {release: JP, field: controls, from: 114, values: [0x40, 0]}
-  - {release: JP, field: sounds, from: 114, equals: "$51"}
-  - {release: JP, field: swing_frame, from: 113, values: [0, 1]}
-  - {release: FR, field: health, from: 0, to: 145, equals: 0x0300}
-  - {release: FR, field: health, from: 146, to: 159, equals: 0xFF}
-  - {release: FR, field: item.0, from: 146, to: 159, equals: 0}
-  - {release: FR, field: controls, from: 146, values: [0x40, 0]}
-  - {release: FR, field: sounds, from: 146, equals: "$51"}
-  - {release: FR, field: swing_frame, from: 145, values: [0, 1]}
+  - {field: item.54, from: 23, to: 178, equals: 0}
+  - {field: item_being_used, from: 23, to: 178, equals: 0xB6}
+  - {field: texts, from: 23, to: 67, equals: 0}
+  - {field: texts, from: 68, equals: 1}
+  - {field: text.speaker, from: 68, equals: 1001}
+  - {release: US, field: text.string, from: 68, equals: 2173}
+  - {release: EUR, field: text.string, from: 68, equals: 2173}
+  - {release: DE, field: text.string, from: 68, equals: 1496}
+  - {release: FR, field: text.string, from: 68, equals: 1494}
+  - {release: JP, field: text.string, from: 68, equals: 2024}
+  - {release: BETA, field: text.string, from: 68, equals: 2147}
+  - {field: texts, from: 69, to: 178, equals: 0}
+  # The box's end: US, EUR and BETA 149 (the last press 147), DE and JP 133 (131), FR 165 (163)
+  - {release: US, field: health, from: 0, to: 148, equals: 0x0300}
+  - {release: US, field: item.0, from: 0, to: 148, equals: 4}
+  - {release: US, field: health, from: 149, to: 178, equals: 0xFF}
+  - {release: US, field: item.0, from: 149, to: 178, equals: 0}
+  - {release: US, field: swing_frame, from: 0, to: 148, equals: 0}
+  - {release: US, field: controls, from: 149, values: [0x40, 0]}
+  - {release: US, field: sounds, from: 149, equals: "$51"}
+  - {release: US, field: swing_frame, from: 149, values: [1, 2]}
+  - {release: EUR, field: health, from: 0, to: 148, equals: 0x0300}
+  - {release: EUR, field: health, from: 149, to: 178, equals: 0xFF}
+  - {release: EUR, field: item.0, from: 149, to: 178, equals: 0}
+  - {release: EUR, field: controls, from: 149, values: [0x40, 0]}
+  - {release: EUR, field: sounds, from: 149, equals: "$51"}
+  - {release: EUR, field: swing_frame, from: 148, values: [0, 1]}
+  - {release: BETA, field: health, from: 0, to: 148, equals: 0x0300}
+  - {release: BETA, field: health, from: 149, to: 178, equals: 0xFF}
+  - {release: BETA, field: item.0, from: 149, to: 178, equals: 0}
+  - {release: BETA, field: controls, from: 149, values: [0x40, 0]}
+  - {release: BETA, field: sounds, from: 149, equals: "$51"}
+  - {release: BETA, field: swing_frame, from: 148, values: [0, 1]}
+  - {release: DE, field: health, from: 0, to: 132, equals: 0x0300}
+  - {release: DE, field: health, from: 133, to: 178, equals: 0xFF}
+  - {release: DE, field: item.0, from: 133, to: 178, equals: 0}
+  - {release: DE, field: controls, from: 133, values: [0x40, 0]}
+  - {release: DE, field: sounds, from: 133, equals: "$51"}
+  - {release: DE, field: swing_frame, from: 132, values: [0, 1]}
+  - {release: JP, field: health, from: 0, to: 132, equals: 0x0300}
+  - {release: JP, field: health, from: 133, to: 178, equals: 0xFF}
+  - {release: JP, field: item.0, from: 133, to: 178, equals: 0}
+  - {release: JP, field: controls, from: 133, values: [0x40, 0]}
+  - {release: JP, field: sounds, from: 133, equals: "$51"}
+  - {release: JP, field: swing_frame, from: 132, values: [0, 1]}
+  - {release: FR, field: health, from: 0, to: 164, equals: 0x0300}
+  - {release: FR, field: health, from: 165, to: 178, equals: 0xFF}
+  - {release: FR, field: item.0, from: 165, to: 178, equals: 0}
+  - {release: FR, field: controls, from: 165, values: [0x40, 0]}
+  - {release: FR, field: sounds, from: 165, equals: "$51"}
+  - {release: FR, field: swing_frame, from: 164, values: [0, 1]}

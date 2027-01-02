@@ -1,0 +1,44 @@
+# The Duke's fight up to its hand-off (Room348): Behaviour619 waits for AnyLiveEnemy (98), then
+# DukeHealthBelow100 (107: TriggerAction_6B, triggeractions.asm:1443-1446, Sprite5 below $6400),
+# then Pause 4, then StartLoCutscene 243, where both sides stop (no lock before it: the Duke and
+# the player go on for the 4 frames). The player has maximum health $FF00, so a swing takes some
+# 60 points, and is kept beside the boss (player_places) while the sword swings every 12 frames:
+# the fight is won by the sword's own hits ($67) and is short. The model (the release's own code)
+# must agree on every frame. M-243-duke-surrender has what follows, BO-E2 the whole.
+id: BO-M2-duke-beaten
+name: The Duke beaten, AnyLiveEnemy, DukeHealthBelow100 and Pause 4, then cutscene 243
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+cutscenes: false
+scripts:
+  618:
+    - MakeHostile
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+  619:
+    - {WaitForCondition: {Condition: 98}}
+    - {WaitForCondition: {Condition: 107}}
+    - {Pause: {Ticks: 4}}
+    - {StartLoCutscene: {Cutscene: 243}}
+    - {Pause: {Ticks: 0}}
+    - {SetTargetPosition: {X: 18.75, Y: 18.75}}
+    - MoveToTargetPosition
+    - TurnNW
+    - {SetFlag: {Flag: 461}}
+    - {WaitForFlagSet: {Flag: 9}}
+    - TurnSE
+    - {Pause: {Ticks: 0}}
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+frames: 90
+input:
+  - {frames: 90, buttons: [a], every: 12}
+player_places:
+  - {frame: 10, to: 86, at: 5, x: 0, y: 26, z: 0, facing: NE}
+expect:
+  - {field: frames, equals: 90}
+  - {field: sounds, from: 52, equals: "$67"}
+  - {field: slot4.stop, from: 79, values: [none, "unsupported"]}
+  - {field: slot4.script, from: 89, equals: 619}

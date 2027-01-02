@@ -1,0 +1,44 @@
+# Gola's fight ends (Room112): Behaviour889 waits for GolaHealthBelow100 (137: TriggerAction_89,
+# triggeractions.asm:1836-1839, Sprite2 below $6400) and PlayerNotHurtOrCollapsing (138), then
+# Pause 60, LockPlayerInput, Pause 30 and StartHiCutscene 340 (the ending), where both sides stop.
+# The player has maximum health $FF00, so a swing takes some 60 points, and is kept beside the
+# boss (player_places) while the sword swings every 12 frames: the fight is won by the sword's own
+# hits ($67) and is short. (Model) The release's own code runs beside it: AI, hits, the
+# condition's handler, the script and the room's exit must agree on every frame. Cutscenes are
+# left out on both sides (their lines dropped from the scripts: the model runs none; the intro
+# too); BO-E7 has them. (Gola isn't hidden here: cutscene 341 does that.)
+id: BO-M7-gola-beaten
+name: Gola beaten, the player not hurt, Pause 60, lock, Pause 30, up to cutscene 340, the ending
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 112
+seed: 1
+cutscenes: false
+scripts:
+  888:
+    - MakeHostile
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+  889:
+    - {WaitForCondition: {Condition: 137}}
+    - {WaitForCondition: {Condition: 138}}
+    - {Pause: {Ticks: 60}}
+    - LockPlayerInput
+    - {Pause: {Ticks: 30}}
+    - {StartHiCutscene: {Cutscene: 340}}
+    - {Pause: {Ticks: 0}}
+player: {x: 464, y: 456, z: 64, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+frames: 192
+input:
+  - {frames: 2, buttons: []}
+  - {frames: 30, buttons: [a], every: 12}
+  - {frames: 160, buttons: []}
+player_places:
+  - {frame: 2, to: 32, at: 2, x: 0, y: 26, z: 0, facing: NE}
+expect:
+  - {field: frames, equals: 192}
+  - {field: sounds, from: 6, equals: "$67"}
+  - {field: playback.word, from: 89, values: [0, 254]}
+  - {field: slot1.stop, from: 119, values: [none, "unsupported"]}
+  - {field: slot1.script, from: 191, equals: 889}

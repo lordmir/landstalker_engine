@@ -94,8 +94,22 @@ namespace script
         int OnTick(lua_State* L)
         {
             const int body = CheckEntity(L, "on_tick");
-            NeedFeatures(L, "e:on_tick", world::ENEMY_AI).OnTick(body);
-            return 0;
+            world::World& world = NeedFeatures(L, "e:on_tick", world::ENEMY_AI);
+            // (A cutscene or text that script starts runs there, inside the call: the AI's tick waits for
+            // it. Only the tick itself can: not a coroutine of the script's own, whose yield would go to
+            // it, nor a call through C, table.sort's or a B routine's)
+            ScriptHost::Impl::AiTick& tick = HostOf(L).ai_tick;
+            if (!tick.running || L != tick.thread || !lua_isyieldable(L))
+            {
+                world.OnTick(body);
+                return 0;
+            }
+            if (!world.OnTickHeld(body))
+            {
+                return 0;
+            }
+            tick.held = true;
+            return lua_yield(L, 0);
         }
 
         // e:load_behaviour(n): move.w #n,BehaviourLUTIndex(a5); bsr j_j_LoadSpriteBehaviour

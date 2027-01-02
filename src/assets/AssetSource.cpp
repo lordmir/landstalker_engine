@@ -10,6 +10,7 @@
 #include "ItemUseFiles.h"
 #include "RoomActionFiles.h"
 #include "RomFiles.h"
+#include "ScreenFiles.h"
 #include "ScriptFiles.h"
 #include "TileSwaps.h"
 #include "ViewMaskFiles.h"
@@ -90,24 +91,6 @@ namespace
             pos = end + 1;
         }
         return lines;
-    }
-
-    // Names from the archive's YAML files become paths within it: keep them to a single file name
-    bool IsAssetName(const std::string& name)
-    {
-        if (name.empty() || name.front() == '.')
-        {
-            return false;
-        }
-        for (const char c : name)
-        {
-            const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-            if (!alnum && c != '_' && c != '-' && c != '.')
-            {
-                return false;
-            }
-        }
-        return true;
     }
 
     std::string_view Trim(std::string_view text)
@@ -208,6 +191,17 @@ namespace
             }
         }
         return rows;
+    }
+
+    // What was read, or its error thrown
+    template <class T>
+    const T& Required(const std::optional<T>& read, const std::string& error)
+    {
+        if (!read)
+        {
+            throw std::runtime_error(error);
+        }
+        return *read;
     }
 
     // A colour as "#RRGGBB", converted to the Mega Drive's colour steps
@@ -501,10 +495,9 @@ namespace
                     std::to_string(animation.first_tile + animation.tile_count - 1) + ", but the tileset has " +
                     std::to_string(room.tileset.tiles.size()) + " tiles");
             }
-            if (animation.frames.width != 8 || animation.frames.height != 8 ||
-                (animation.frames.bpp > 4 && animation.frames.own.Empty()))
+            if (animation.frames.width != 8 || animation.frames.height != 8)
             {
-                throw std::runtime_error(what + " is not 8x8 4bpp tiles, as a room tileset's are");
+                throw std::runtime_error(what + " is not 8x8 tiles, as a room tileset's are");
             }
             const std::size_t needed = static_cast<std::size_t>(animation.frame_count) * animation.tile_count;
             if (animation.frames.tiles.size() < needed)
@@ -545,6 +538,17 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
     }
 
     language = GetString(manifest, "language");
+    // What a whole archive doesn't have; the rest opens whatever it holds
+    if (const YAML::Node list = manifest[ArchiveRules::LEFT_OUT]; list && list.IsSequence())
+    {
+        for (const YAML::Node& entry : list)
+        {
+            if (entry.IsMap())
+            {
+                left_out.push_back({GetString(entry, "screen"), GetString(entry, "reason")});
+            }
+        }
+    }
     const YAML::Node source = manifest["source"];
     const std::string region = source && source.IsMap() ? GetString(source, "region") : std::string{};
     const std::string source_type = source && source.IsMap() ? GetString(source, "type") : std::string{};
@@ -625,6 +629,7 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
         spawn_rules->enemy_stats.defence_shift = static_cast<int>(combat_rules->Get("enemy_stats", "defence_shift"));
         spawn_rules->enemy_stats.attack_mask = static_cast<int>(combat_rules->Get("enemy_stats", "attack_mask"));
         spawn_rules->enemy_stats.attack_shift = static_cast<int>(combat_rules->Get("enemy_stats", "attack_shift"));
+        spawn_rules->tree_graphic = static_cast<uint8_t>(combat_rules->Get("enemy_death", "tree_graphic"));
         entity_types = ReadEntityTypes(*spawn_rules);
     }
     catch (const std::exception& e)
@@ -658,6 +663,21 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
         friday_rules.reset();
         friday_error = e.what();
     }
+    try
+    {
+        sine_table = ScreenFiles::ReadSineTable(*files);
+    }
+    catch (const std::exception& e)
+    {
+        sine_error = e.what();
+    }
+    screen_data = std::make_shared<const screens::ScreenData>(ScreenFiles::Read(*files, sine_table, sine_error, left_out));
+    // (Files added to the archive since)
+    std::erase_if(left_out, [this](const ArchiveRules::LeftOutScreen& l)
+    {
+        return (l.screen == "islandmap" && screen_data->islandmap) || (l.screen == "lithograph" && screen_data->lithograph) ||
+               (l.screen == "startup" && screen_data->startup);
+    });
     try
     {
         action_rules = ReadActionRules();
@@ -874,6 +894,20 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
 }
 
 AssetSource::~AssetSource() = default;
+
+std::string AssetSource::GetArchiveWarning() const
+{
+    std::string text;
+    for (const auto& screen : left_out)
+    {
+        text += (text.empty() ? "" : "\n") + ArchiveRules::LeftOutWarning(screen);
+    }
+    for (const std::string& refused : ScreenFiles::RefusedWarnings(*screen_data, left_out))
+    {
+        text += (text.empty() ? "" : "\n") + refused;
+    }
+    return text;
+}
 
 std::vector<uint8_t> AssetSource::MakeArchive() const
 {
@@ -1671,7 +1705,7 @@ RoomGraphics AssetSource::GetRoom(uint16_t index) const
 
     const std::string tileset_base = "graphics/tilesets/" + out.info.tileset;
     out.tileset = ReadTileImages(*files, tileset_base, AllowedColours::OWN);
-    if (out.tileset.width != 8 || out.tileset.height != 8 || (out.tileset.bpp != 4 && out.tileset.own.Empty()))
+    if (out.tileset.width != 8 || out.tileset.height != 8 || (out.tileset.bpp < 4 && out.tileset.own.Empty()))
     {
         throw std::runtime_error(tileset_base + ".yaml in " + files->GetName() + " is not 8x8 4bpp tiles, as a room tileset must be");
     }
@@ -2071,6 +2105,7 @@ RoomTransitions AssetSource::ReadRoomTransitionTable(ChestTable& chests) const
                 throw std::runtime_error(file + ": a room with no_chests_flag has no chests");
             }
             chests.offsets.push_back(flagged ? 0 : static_cast<uint8_t>(chests.contents.size()));
+            chests.counts.push_back(room_chests.size());
             for (std::size_t i = 0; i < room_chests.size(); ++i)
             {
                 YAML::Node item;
@@ -3441,6 +3476,41 @@ const FridayRules& AssetSource::GetFridayRules() const
         throw std::runtime_error(friday_error);
     }
     return *friday_rules;
+}
+
+const SineTable& AssetSource::GetSineTable() const
+{
+    return Required(sine_table, sine_error);
+}
+
+const screens::IslandMapRules& AssetSource::GetIslandMapRules() const
+{
+    return Required(screen_data->islandmap, screen_data->islandmap_error).rules;
+}
+
+const screens::LithographRules& AssetSource::GetLithographRules() const
+{
+    return Required(screen_data->lithograph, screen_data->lithograph_error).rules;
+}
+
+const screens::StartupRules& AssetSource::GetStartupRules() const
+{
+    return Required(screen_data->startup, screen_data->startup_error).rules;
+}
+
+const screens::FadeRules& AssetSource::GetScreenFades() const
+{
+    return Required(screen_data->fades, screen_data->fades_error);
+}
+
+const screens::Layout& AssetSource::GetScreenLayout() const
+{
+    return Required(screen_data->layout, screen_data->layout_error);
+}
+
+screens::Picture AssetSource::GetPicture(const std::string& name) const
+{
+    return ScreenFiles::ReadPicture(*files, name);
 }
 
 FridayRules AssetSource::ReadFridayRules() const

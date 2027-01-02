@@ -1,8 +1,10 @@
 // coroutine (docs/lua_api.md, The language): stock, but each resume carries the call's budget into
 // the coroutine and back (Lua's count hook is per thread, and a new thread copies its creator's
 // count: a coroutine kept in a global and resumed in a later call would run on a stale one), and
-// resume, wrap and close can't swallow an abort. create, yield, status, running and isyieldable
-// are stock.
+// resume, wrap and close can't swallow an abort. An enemy AI's tick runs on a thread of the host's
+// (ScriptHost::CallAi) that only its e:on_tick() may leave: yield, running and isyieldable read there
+// as on the main thread, and status shows that one running, so a script can neither leave its tick half
+// done nor hold the thread. create is stock.
 
 #include "Binding.h"
 
@@ -159,11 +161,56 @@ namespace script
             return 1;
         }
 
+        // Whether L is the thread of the enemy AI's tick, which scripts are shown as the main one
+        bool IsAiThread(lua_State* L)
+        {
+            return L == HostOf(L).ai_tick.thread;
+        }
+
+        // lcorolib.c's yield; the AI's tick can't (lua_yieldk's own message on the main thread)
+        int Yield(lua_State* L)
+        {
+            if (IsAiThread(L))
+            {
+                lua_pushliteral(L, "attempt to yield from outside a coroutine");
+                return lua_error(L);
+            }
+            return lua_yield(L, lua_gettop(L));
+        }
+
+        // lcorolib.c's running and isyieldable
+        int Running(lua_State* L)
+        {
+            if (IsAiThread(L))
+            {
+                lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+                lua_pushboolean(L, 1);
+                return 2;
+            }
+            lua_pushboolean(L, lua_pushthread(L));
+            return 2;
+        }
+
+        int IsYieldable(lua_State* L)
+        {
+            lua_State* co = lua_isnone(L, 1) ? L : CheckCoroutine(L);
+            lua_pushboolean(L, !IsAiThread(co) && lua_isyieldable(co));
+            return 1;
+        }
+
+        bool IsMain(lua_State* L, lua_State* co)
+        {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+            const bool main = lua_tothread(L, -1) == co;
+            lua_pop(L, 1);
+            return main;
+        }
+
         enum class Status : uint8_t { RUNNING, DEAD, SUSPENDED, NORMAL };
 
         Status StatusOf(lua_State* L, lua_State* co)
         {
-            if (L == co)
+            if (L == co || (IsAiThread(L) && IsMain(L, co)))
             {
                 return Status::RUNNING;
             }
@@ -183,6 +230,14 @@ namespace script
             default:
                 return Status::DEAD;
             }
+        }
+
+        // lcorolib.c's status
+        int StatusName(lua_State* L)
+        {
+            static constexpr const char* NAMES[] = {"running", "dead", "suspended", "normal"};
+            lua_pushstring(L, NAMES[static_cast<int>(StatusOf(L, CheckCoroutine(L)))]);
+            return 1;
         }
 
         int Close(lua_State* L)
@@ -220,10 +275,22 @@ namespace script
         PassAbort(L, *status);
     }
 
+    void CloseThread(lua_State* L, lua_State* co)
+    {
+        int status = LUA_OK;
+        {
+            Transfer transfer(L, co);
+            status = lua_closethread(co, L);
+        }
+        PassAbort(L, status);
+    }
+
     void OpenCoroutines(lua_State* L)
     {
         luaL_requiref(L, LUA_COLIBNAME, luaopen_coroutine, 1);
-        const luaL_Reg replaced[] = {{"create", Create}, {"resume", Resume}, {"wrap", Wrap}, {"close", Close}, {nullptr, nullptr}};
+        const luaL_Reg replaced[] = {{"create", Create}, {"resume", Resume}, {"wrap", Wrap}, {"close", Close},
+                                     {"yield", Yield},   {"running", Running}, {"isyieldable", IsYieldable},
+                                     {"status", StatusName}, {nullptr, nullptr}};
         luaL_setfuncs(L, replaced, 0);
         lua_pop(L, 1);
     }

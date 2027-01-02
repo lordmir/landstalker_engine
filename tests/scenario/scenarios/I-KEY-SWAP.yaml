@@ -1,7 +1,7 @@
 # The Key on Room 1's tile-swap door (floor $1A at (39,19); LockedDoorGfxSwapFlags: flag $034, swap 0).
 # ItemUseKey consumes it with no door check ($1A-$1C) and arms the post-use (g_ItemBeingUsed $B2). Start
 # on frame 2 opens the menu; the fade out, the menu and the fade in pass, and the post-use pass runs on
-# frame 46: PostUseKey plays SND_DoorLock ($58); UnlockDoorTileSwap finds the entry of id $08
+# frame 65: PostUseKey plays SND_DoorLock ($58); UnlockDoorTileSwap finds the entry of id $08
 # ((($1A - $1A) << 3) + 8), sets flag $034 and swaps tiles 0 at once; then the ground word is read again
 # from the swapped heightmap ($021A to $0201: FLOOR_DOOR_NE). The player stands in the cell's near half
 # (SubY 4 < 7), so the next frame's ProcessFloorType starts the door walk into Room 9 (the room has no
@@ -19,28 +19,28 @@ watch:
   items: [50]
 player: {x: 632, y: 308, z: 32, facing: NE}
 item_use: {frame: 2, item: 50}
-frames: 220
+frames: 239
 input:
-  - {frames: 120, buttons: []}
+  - {frames: 139, buttons: []}
   - {frames: 100, buttons: [down, left]}
 expect:
   - {field: item.50, from: 0, to: 22, equals: 1}
-  - {field: item.50, from: 23, to: 219, equals: 0}
+  - {field: item.50, from: 23, to: 238, equals: 0}
   - {field: item_being_used, from: 0, to: 22, equals: 0}
-  - {field: item_being_used, from: 23, to: 219, equals: 0xB2}
-  - {field: flag.0x034, from: 0, to: 45, equals: 0}
-  - {field: flag.0x034, from: 46, to: 219, equals: 1}
-  - {field: sounds, from: 46, equals: "$58"}
-  - {field: tile_swaps, from: 3, to: 45, equals: ""}
-  - {field: tile_swaps, from: 46, equals: "0"}
-  - {field: flags, from: 46, equals: "+52"}
-  - {field: player.ground, from: 0, to: 45, equals: 0x021A}
-  - {field: player.ground, from: 46, to: 47, equals: 0x0201}
-  - {field: heightmap_hash, from: 0, to: 45, equals: 837635178}
-  - {field: heightmap_hash, from: 46, to: 67, equals: 3104593630}
-  - {field: floor_event, from: 47, equals: DOOR}
-  - {field: floor_event.room, from: 47, equals: 9}
-  - {field: floor_event, from: 144, equals: DOOR}
-  - {field: floor_event.room, from: 144, equals: 1}
-  - {field: heightmap_hash, from: 165, to: 219, equals: 3104593630}
-  - {field: player.ground, from: 165, to: 208, equals: 0x0201}
+  - {field: item_being_used, from: 23, to: 238, equals: 0xB2}
+  - {field: flag.0x034, from: 0, to: 64, equals: 0}
+  - {field: flag.0x034, from: 65, to: 238, equals: 1}
+  - {field: sounds, from: 65, equals: "$58"}
+  - {field: tile_swaps, from: 3, to: 64, equals: ""}
+  - {field: tile_swaps, from: 65, equals: "0"}
+  - {field: flags, from: 65, equals: "+52"}
+  - {field: player.ground, from: 0, to: 64, equals: 0x021A}
+  - {field: player.ground, from: 65, to: 66, equals: 0x0201}
+  - {field: heightmap_hash, from: 0, to: 64, equals: 837635178}
+  - {field: heightmap_hash, from: 65, to: 86, equals: 3104593630}
+  - {field: floor_event, from: 66, equals: DOOR}
+  - {field: floor_event.room, from: 66, equals: 9}
+  - {field: floor_event, from: 163, equals: DOOR}
+  - {field: floor_event.room, from: 163, equals: 1}
+  - {field: heightmap_hash, from: 184, to: 238, equals: 3104593630}
+  - {field: player.ground, from: 184, to: 227, equals: 0x0201}

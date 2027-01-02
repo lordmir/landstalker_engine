@@ -1,6 +1,6 @@
 # The Short Cake (item 54) from the menu, the other roll (seed $0800): j_PlayCutsceneScript($153),
-# Friday's "Thanks, Nigel!..." from frame 49 (as I-SHORTCAKE-NO's: the roll and the flush frame 46,
-# OpenTextbox 47-48), its waits answered with B and Left together every 8 frames from 40. Once the box
+# Friday's "Thanks, Nigel!..." from frame 68 (as I-SHORTCAKE-NO's: the roll and the flush frame 65,
+# OpenTextbox 66-67), its waits answered with B and Left together every 8 frames from 59. Once the box
 # has closed, in the same frame: EkeEke 9 (set_item) and health $FFFF added (AddHealth caps it at the
 # maximum, $0A00). The frame goes on with g_Controller1State as the last wait's read left it, B and
 # Left, though the pad holds nothing then: ProcessJumpAndFall (:30) jumps (the jump sound, jump_rate 1)
@@ -19,63 +19,63 @@ watch:
   action: true
 player: {x: 392, y: 392, z: 32, facing: NE}
 item_use: {frame: 2, item: 54}
-frames: 140
+frames: 159
 input:
-  - {frames: 40, buttons: []}
+  - {frames: 59, buttons: []}
   - {frames: 100, buttons: [b, left], every: 8}
 expect:
   - {field: sounds, from: 2, equals: "$68"}
-  - {field: item.54, from: 23, to: 139, equals: 0}
-  - {field: item_being_used, from: 23, to: 139, equals: 0xB6}
-  - {field: texts, from: 23, to: 48, equals: 0}
-  - {field: texts, from: 49, equals: 1}
-  - {field: text.speaker, from: 49, equals: 1001}
-  - {release: US, field: text.string, from: 49, equals: 2174}
-  - {release: EUR, field: text.string, from: 49, equals: 2174}
-  - {release: DE, field: text.string, from: 49, equals: 1497}
-  - {release: FR, field: text.string, from: 49, equals: 1495}
-  - {release: JP, field: text.string, from: 49, equals: 2025}
-  - {release: BETA, field: text.string, from: 49, equals: 2148}
-  - {field: texts, from: 50, to: 139, equals: 0}
-  # The box's end: US, EUR, FR and BETA 114 (the last press 112), DE and JP 122 (120)
-  - {release: US, field: health, from: 0, to: 113, equals: 0x0300}
-  - {release: US, field: item.0, from: 0, to: 113, equals: 4}
-  - {release: US, field: player.cy, from: 0, to: 113, equals: 392}
-  - {release: US, field: player.z, from: 0, to: 113, equals: 32}
-  - {release: US, field: health, from: 114, to: 139, equals: 0x0A00}
-  - {release: US, field: item.0, from: 114, to: 139, equals: 9}
-  - {release: US, field: controls, from: 114, values: [0x14, 0]}
-  - {release: US, field: sounds, from: 114, equals: jump}
-  - {release: US, field: player.jump_rate, from: 114, values: [1, 2]}
-  - {release: US, field: player.facing, from: 113, values: [0, 128]}
-  - {release: US, field: player.cy, from: 114, equals: 394}
-  - {release: EUR, field: health, from: 0, to: 113, equals: 0x0300}
-  - {release: EUR, field: health, from: 114, to: 139, equals: 0x0A00}
-  - {release: EUR, field: item.0, from: 114, to: 139, equals: 9}
-  - {release: EUR, field: controls, from: 114, values: [0x14, 0]}
-  - {release: EUR, field: sounds, from: 114, equals: jump}
-  - {release: EUR, field: player.facing, from: 113, values: [0, 128]}
-  - {release: FR, field: health, from: 0, to: 113, equals: 0x0300}
-  - {release: FR, field: health, from: 114, to: 139, equals: 0x0A00}
-  - {release: FR, field: item.0, from: 114, to: 139, equals: 9}
-  - {release: FR, field: controls, from: 114, values: [0x14, 0]}
-  - {release: FR, field: sounds, from: 114, equals: jump}
-  - {release: FR, field: player.facing, from: 113, values: [0, 128]}
-  - {release: BETA, field: health, from: 0, to: 113, equals: 0x0300}
-  - {release: BETA, field: health, from: 114, to: 139, equals: 0x0A00}
-  - {release: BETA, field: item.0, from: 114, to: 139, equals: 9}
-  - {release: BETA, field: controls, from: 114, values: [0x14, 0]}
-  - {release: BETA, field: sounds, from: 114, equals: jump}
-  - {release: BETA, field: player.facing, from: 113, values: [0, 128]}
-  - {release: DE, field: health, from: 0, to: 121, equals: 0x0300}
-  - {release: DE, field: health, from: 122, to: 139, equals: 0x0A00}
-  - {release: DE, field: item.0, from: 122, to: 139, equals: 9}
-  - {release: DE, field: controls, from: 122, values: [0x14, 0]}
-  - {release: DE, field: sounds, from: 122, equals: jump}
-  - {release: DE, field: player.facing, from: 121, values: [0, 128]}
-  - {release: JP, field: health, from: 0, to: 121, equals: 0x0300}
-  - {release: JP, field: health, from: 122, to: 139, equals: 0x0A00}
-  - {release: JP, field: item.0, from: 122, to: 139, equals: 9}
-  - {release: JP, field: controls, from: 122, values: [0x14, 0]}
-  - {release: JP, field: sounds, from: 122, equals: jump}
-  - {release: JP, field: player.facing, from: 121, values: [0, 128]}
+  - {field: item.54, from: 23, to: 158, equals: 0}
+  - {field: item_being_used, from: 23, to: 158, equals: 0xB6}
+  - {field: texts, from: 23, to: 67, equals: 0}
+  - {field: texts, from: 68, equals: 1}
+  - {field: text.speaker, from: 68, equals: 1001}
+  - {release: US, field: text.string, from: 68, equals: 2174}
+  - {release: EUR, field: text.string, from: 68, equals: 2174}
+  - {release: DE, field: text.string, from: 68, equals: 1497}
+  - {release: FR, field: text.string, from: 68, equals: 1495}
+  - {release: JP, field: text.string, from: 68, equals: 2025}
+  - {release: BETA, field: text.string, from: 68, equals: 2148}
+  - {field: texts, from: 69, to: 158, equals: 0}
+  # The box's end: US, EUR, FR and BETA 133 (the last press 131), DE and JP 141 (139)
+  - {release: US, field: health, from: 0, to: 132, equals: 0x0300}
+  - {release: US, field: item.0, from: 0, to: 132, equals: 4}
+  - {release: US, field: player.cy, from: 0, to: 132, equals: 392}
+  - {release: US, field: player.z, from: 0, to: 132, equals: 32}
+  - {release: US, field: health, from: 133, to: 158, equals: 0x0A00}
+  - {release: US, field: item.0, from: 133, to: 158, equals: 9}
+  - {release: US, field: controls, from: 133, values: [0x14, 0]}
+  - {release: US, field: sounds, from: 133, equals: jump}
+  - {release: US, field: player.jump_rate, from: 133, values: [1, 2]}
+  - {release: US, field: player.facing, from: 132, values: [0, 128]}
+  - {release: US, field: player.cy, from: 133, equals: 394}
+  - {release: EUR, field: health, from: 0, to: 132, equals: 0x0300}
+  - {release: EUR, field: health, from: 133, to: 158, equals: 0x0A00}
+  - {release: EUR, field: item.0, from: 133, to: 158, equals: 9}
+  - {release: EUR, field: controls, from: 133, values: [0x14, 0]}
+  - {release: EUR, field: sounds, from: 133, equals: jump}
+  - {release: EUR, field: player.facing, from: 132, values: [0, 128]}
+  - {release: FR, field: health, from: 0, to: 132, equals: 0x0300}
+  - {release: FR, field: health, from: 133, to: 158, equals: 0x0A00}
+  - {release: FR, field: item.0, from: 133, to: 158, equals: 9}
+  - {release: FR, field: controls, from: 133, values: [0x14, 0]}
+  - {release: FR, field: sounds, from: 133, equals: jump}
+  - {release: FR, field: player.facing, from: 132, values: [0, 128]}
+  - {release: BETA, field: health, from: 0, to: 132, equals: 0x0300}
+  - {release: BETA, field: health, from: 133, to: 158, equals: 0x0A00}
+  - {release: BETA, field: item.0, from: 133, to: 158, equals: 9}
+  - {release: BETA, field: controls, from: 133, values: [0x14, 0]}
+  - {release: BETA, field: sounds, from: 133, equals: jump}
+  - {release: BETA, field: player.facing, from: 132, values: [0, 128]}
+  - {release: DE, field: health, from: 0, to: 140, equals: 0x0300}
+  - {release: DE, field: health, from: 141, to: 158, equals: 0x0A00}
+  - {release: DE, field: item.0, from: 141, to: 158, equals: 9}
+  - {release: DE, field: controls, from: 141, values: [0x14, 0]}
+  - {release: DE, field: sounds, from: 141, equals: jump}
+  - {release: DE, field: player.facing, from: 140, values: [0, 128]}
+  - {release: JP, field: health, from: 0, to: 140, equals: 0x0300}
+  - {release: JP, field: health, from: 141, to: 158, equals: 0x0A00}
+  - {release: JP, field: item.0, from: 141, to: 158, equals: 9}
+  - {release: JP, field: controls, from: 141, values: [0x14, 0]}
+  - {release: JP, field: sounds, from: 141, equals: jump}
+  - {release: JP, field: player.facing, from: 140, values: [0, 128]}

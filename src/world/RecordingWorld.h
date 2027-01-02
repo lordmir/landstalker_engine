@@ -130,6 +130,12 @@ namespace world
             inner.OnTick(body);
             record.push_back("on_tick(" + std::to_string(body) + ")");
         }
+        bool OnTickHeld(int body) override
+        {
+            const bool held = inner.OnTickHeld(body);
+            record.push_back("on_tick(" + std::to_string(body) + ")" + (held ? " held" : ""));
+            return held;
+        }
         // (API 13, CB9)
         bool PositionValid(int body) const override
         {

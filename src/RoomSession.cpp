@@ -1115,6 +1115,7 @@ void RoomSession::RunGameFrame(const Joypad& pad)
         menu_closed = false;
         steps.push_back({Step::Kind::FADE_OUT, FADE_FRAMES});
         steps.push_back({Step::Kind::MENU, 0});
+        steps.push_back({Step::Kind::RELOAD, RELOAD_WAITS}); // (The menu's end counts its frames)
         steps.push_back({Step::Kind::FADE_IN, FADE_FRAMES});
         steps.push_back({Step::Kind::SWORD_GFX, 1}); // (CloseMenu counts its frames)
         RunStep();
@@ -1959,7 +1960,7 @@ void RoomSession::OnEntitiesStopped(std::size_t stopped_at)
                 StartPrintText();
                 return;
             }
-            StartCutscene(*stopped);
+            StartCutscene(behaviours.GetSuspended()->index);
             return;
         }
         // (CB12B) A boss's ScreenShake inside its AI's tick: its frames, then the entities after it
@@ -3210,6 +3211,11 @@ void RoomSession::RunStep()
         SetDarkness(BLACK);
         window = true;
         break;
+    case Step::Kind::RELOAD:
+        // _cmReload's LoadRoom and InitRoomDisplay (the room's own changes are made as the menu's
+        // step ends): the screen black and blanked until FadeInFromDarkness
+        SetDarkness(BLACK);
+        break;
     case Step::Kind::SWORD_GFX:
         // LoadMagicSwordGfx: the room shown, its frames waited; with a sword, its graphics at
         // $F180 after the first (CB11)
@@ -3262,6 +3268,7 @@ void RoomSession::RunStep()
             StopCompressedRotating();
             StepStatusIcon(true);
             StepStatusIcon((body.interact & SpriteBody::IF_NO_DRAW) == 0 || body.layout_dirty);
+            steps[1].frames = GetReloadFrames();
         }
         else if (step.kind == Step::Kind::FADE_OUT)
         {
@@ -4181,6 +4188,13 @@ void RoomSession::EndSpriteList(std::size_t entity)
     }
 }
 
+void RoomSession::PlacePlayer(const EntityPosition& place)
+{
+    player.SetPosition(place);
+    player.RefreshGround();
+    player.SetHead(static_cast<uint16_t>(place.z + player.GetSprites().front().height - 1));
+}
+
 const std::vector<RoomSession::ShownSprite>& RoomSession::GetSprites() const
 {
     return sprites;
@@ -4231,4 +4245,9 @@ void RoomSession::SetFrameCounter(uint16_t value)
 void RoomSession::SetLoadFrames(int frames)
 {
     load_frames = std::max(frames, 1);
+}
+
+int RoomSession::GetReloadFrames() const
+{
+    return RELOAD_WAITS + std::max(load_frames - LOAD_WAITS, 0);
 }

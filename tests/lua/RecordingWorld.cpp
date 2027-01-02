@@ -72,6 +72,7 @@ namespace
         bool TryHitPlayer(int, uint16_t, uint16_t, uint16_t) override { return Call("TryHitPlayer"), false; }
         void LoadBehaviour(int, uint16_t) override { Call("LoadBehaviour"); }
         void OnTick(int) override { Call("OnTick"); }
+        bool OnTickHeld(int) override { return Call("OnTickHeld"), true; }
         bool PositionValid(int) const override { return Call("PositionValid"), true; }
         void MoveOffscreen(int) override { Call("MoveOffscreen"); }
         uint16_t RemoveHealth(uint16_t) override { return Call("RemoveHealth"), 0; }
@@ -123,6 +124,7 @@ namespace
             {"TryHitPlayer", [](world::World& w) { (void)w.TryHitPlayer(0, 1, 2, 3); }},
             {"LoadBehaviour", [](world::World& w) { w.LoadBehaviour(0, 1); }},
             {"OnTick", [](world::World& w) { w.OnTick(0); }},
+            {"OnTickHeld", [](world::World& w) { CHECK(w.OnTickHeld(0)); }}, // (its answer the world's)
             {"PositionValid", [](world::World& w) { (void)w.PositionValid(0); }},
             {"MoveOffscreen", [](world::World& w) { w.MoveOffscreen(0); }},
             {"RemoveHealth", [](world::World& w) { (void)w.RemoveHealth(1); }},

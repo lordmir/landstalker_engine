@@ -945,7 +945,7 @@ RoomView::RowWarp RoomView::GetWaveWarp() const
     RowWarp warp;
     for (int y = 0; y < GetViewHeight(); ++y)
     {
-        warp.offsets.push_back(static_cast<float>(effect.LineOffset(y)));
+        warp.offsets.push_back(static_cast<float>(effect.LineOffset(y, sine_table)));
     }
     return warp;
 }
@@ -1213,7 +1213,13 @@ SDL_Texture* RoomView::GetHighSpriteTexture(std::size_t index)
     const SpriteSheet& sheet = *sprite_sheets.at(sprite.sheet).sheet;
     const SDL_Rect rect = GetSpriteRect(sprite, sheet);
     std::vector<int> key{sprite.sheet, static_cast<int>(sprite.frame), sprite.hflip ? 1 : 0};
-    std::vector<std::pair<const SpriteDraw*, SDL_Rect>> covering;
+    struct Covering
+    {
+        const SpriteDraw* front;
+        SDL_Rect rect;
+        std::bitset<256> unseen; // Its pixels that cover nothing: 0, and own colours of alpha 0 (the line's over the sheet's)
+    };
+    std::vector<Covering> covering;
     for (std::size_t i = 0; i < index; ++i)
     {
         const SpriteDraw& front = sprites[i];
@@ -1221,13 +1227,24 @@ SDL_Texture* RoomView::GetHighSpriteTexture(std::size_t index)
         {
             continue; // A high-priority one is drawn over it anyway; one that can't be drawn covers nothing
         }
-        const SDL_Rect front_rect = GetSpriteRect(front, *sprite_sheets.at(front.sheet).sheet);
+        const SpriteSheet& front_sheet = *sprite_sheets.at(front.sheet).sheet;
+        const SDL_Rect front_rect = GetSpriteRect(front, front_sheet);
         if (!SDL_HasRectIntersection(&rect, &front_rect))
         {
             continue;
         }
-        covering.emplace_back(&front, front_rect);
         key.insert(key.end(), {front.sheet, static_cast<int>(front.frame), front.hflip ? 1 : 0, front_rect.x - rect.x, front_rect.y - rect.y});
+        std::bitset<256> unseen{1};
+        const OwnColours& line = FindPalette(front.palette)->colours.own; // GetSpriteTexture found it
+        for (int value = OwnColours::FIRST; value <= OwnColours::LAST; ++value)
+        {
+            if (front_sheet.own.Has(value) && AlphaOf((line.Has(value) ? line : front_sheet.own).rgba[static_cast<std::size_t>(value)]) == 0)
+            {
+                unseen.set(static_cast<std::size_t>(value));
+                key.push_back(-value); // (A sheet's key is never negative)
+            }
+        }
+        covering.push_back(Covering{&front, front_rect, unseen});
     }
     if (covering.empty())
     {
@@ -1263,7 +1280,7 @@ SDL_Texture* RoomView::GetHighSpriteTexture(std::size_t index)
             // Where it is in the room's pixels: the frame's column u is drawn mirrored if it is
             const int x = rect.x + (sprite.hflip ? rect.w - 1 - u : u);
             const int y = rect.y + v;
-            for (const auto& [front, front_rect] : covering)
+            for (const auto& [front, front_rect, unseen] : covering)
             {
                 const int fx = x - front_rect.x;
                 const int fy = y - front_rect.y;
@@ -1274,7 +1291,7 @@ SDL_Texture* RoomView::GetHighSpriteTexture(std::size_t index)
                 const auto& front_pixels = sprite_sheets.at(front->sheet).sheet->frames[front->frame];
                 const int fu = front->hflip ? front_rect.w - 1 - fx : fx;
                 // (Whatever colour it has: one with a little alpha covers too)
-                if (front_pixels[static_cast<std::size_t>(fy) * front_rect.w + fu] != 0)
+                if (!unseen[front_pixels[static_cast<std::size_t>(fy) * front_rect.w + fu]])
                 {
                     pixel = 0;
                 }
@@ -1421,7 +1438,7 @@ void RoomView::DrawEffect(SDL_Renderer* renderer) const
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         for (int i = 0; i < effect.Count(); ++i)
         {
-            const auto& star = effect.Stars()[i];
+            const auto star = effect.Place(effect.Stars()[i], sine_table);
             const float x = centre_left + star.x;
             const float y = centre_top + star.y;
             // Rows 0-2 of colour 13, 3 wide from x + 1, and row 1 5 wide from x; then colour 14 in

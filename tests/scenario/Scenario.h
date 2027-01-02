@@ -137,6 +137,14 @@
 //                                     # RoomSession::EndSpriteList, the model's Ram::Terminate of the
 //                                     # slot's model slot); the frame's controller read still adds the
 //                                     # d6 of the last LoadSprites, as the Key's mid-frame write leaves it
+//   player_places:                    # optional: the player placed before a frame's tick, on both
+//     - {frame: 40, to: 44, at: 4, x: 0, y: 24, z: 0, facing: NE}   # sides (beside a boss that
+//                                     # keeps away, or past a walk): any of x, y (centre, sixteenths),
+//                                     # z and facing, their box and ground cell as CalcSpriteHitbox
+//                                     # makes them, the rest as it was. at: x, y and z count from that
+//                                     # entity's (its 1-based slot; one left out: the entity's own).
+//                                     # to: each frame to that one (else the one), but not during a
+//                                     # cutscene; release: R, optionally, one release's only
 //   scripts:                          # optional: behaviour scripts in place of the archive's, by
 //     14: [Jump, {MoveTimed: {Ticks: 32}}]   # index, as entities/behaviours/ writes them (the
 //                                     # engine reads them from the archive, the model from
@@ -413,6 +421,30 @@ namespace scenario
         int slot = 0; // the room's entity (list index slot + 1)
     };
 
+    struct PlayerPlace
+    {
+        int from = 0, to = 0;
+        std::optional<int> at; // the entity (1-based) x, y and z count from
+        std::optional<int> x, y, z;
+        std::optional<std::string> facing;
+        std::optional<std::string> release;
+    };
+
+    // Where a player_places entry puts the player: here is where they are, at the entity it counts
+    // from (x, y, z: the centre and Z)
+    struct Place
+    {
+        int x = 0, y = 0, z = 0;
+    };
+    inline Place PlacedAt(const PlayerPlace& event, const Place& here, const std::optional<Place>& at)
+    {
+        if (at)
+        {
+            return {at->x + event.x.value_or(0), at->y + event.y.value_or(0), at->z + event.z.value_or(0)};
+        }
+        return {event.x.value_or(here.x), event.y.value_or(here.y), event.z.value_or(here.z)};
+    }
+
     struct FridayEvent
     {
         int frame = 0;
@@ -478,6 +510,7 @@ namespace scenario
         // text's length is the release's) each release's own, run with the rest
         std::map<std::string, std::vector<FlagEvent>> release_flag_events;
         std::vector<ListEndEvent> list_end_events;
+        std::vector<PlayerPlace> player_places;
         std::map<int, YAML::Node> scripts;
         std::map<std::string, std::string> lua;   // lua/<path>: its text
         std::map<std::string, std::string> files; // (EB fix-up) archive path: its text, the engine's alone
@@ -944,6 +977,42 @@ namespace scenario
                 throw std::runtime_error(path + ": list_end_events: slot counts the room's entities from 0");
             }
             s.list_end_events.push_back(event);
+        }
+        for (const auto& node : root["player_places"])
+        {
+            PlayerPlace event;
+            static const char* const ints[] = {"x", "y", "z", "at"};
+            std::optional<int>* const fields[] = {&event.x, &event.y, &event.z, &event.at};
+            for (const auto& entry : node)
+            {
+                const std::string key = entry.first.as<std::string>();
+                const auto known = std::find(std::begin(ints), std::end(ints), key);
+                if (known != std::end(ints))
+                {
+                    *fields[known - std::begin(ints)] = entry.second.as<int>();
+                }
+                else if (key != "frame" && key != "to" && key != "facing" && key != "release")
+                {
+                    throw std::runtime_error(path + ": player_places has an unknown key " + key);
+                }
+            }
+            event.from = node["frame"].as<int>();
+            event.to = node["to"].as<int>(event.from);
+            if (node["facing"])
+            {
+                event.facing = node["facing"].as<std::string>();
+                FacingByte(*event.facing);
+            }
+            event.release = release_of(node);
+            if (!event.x && !event.y && !event.z && !event.facing && !event.at)
+            {
+                throw std::runtime_error(path + ": a player_places entry needs any of at, x, y, z and facing");
+            }
+            if ((event.at && *event.at < 1) || event.to < event.from)
+            {
+                throw std::runtime_error(path + ": player_places: slots count from 1 and to is frame or later");
+            }
+            s.player_places.push_back(event);
         }
         for (const auto& entry : root["scripts"])
         {

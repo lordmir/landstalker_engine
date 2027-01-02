@@ -12,7 +12,7 @@
 // the browser with a file chooser on the page. A picked ROM is cached once it has loaded
 // successfully (in the user's data directory, or the browser's IndexedDB storage), so it is only
 // asked for once. The user can pick a different one later (Change, or the page's "Change ROM"
-// button); it only replaces the current ROM once it has loaded.
+// button); it only replaces the current ROM, and the one kept, once it has loaded.
 //
 // Finding a ROM can involve waiting for the user, so poll for it once a frame.
 class RomProvider
@@ -40,7 +40,7 @@ public:
     void Change();
     // The ROM loaded: cache it if it isn't already
     void Accept();
-    // The ROM didn't load: forget it if it was cached, show why, and ask for another
+    // The ROM didn't load: show why, and ask for another. A cached one is kept until that has loaded.
     void Reject(const std::string& error);
 
 private:

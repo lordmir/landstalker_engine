@@ -1,0 +1,44 @@
+# The knight of Room 242 killed, as BO-M9: Behaviours 526 and 525, flag 311. The cutscene before
+# the fight is dropped (the model runs none); the rest is the game's. The player has maximum
+# health $FF00, so a swing takes some 60 points, and is kept beside the enemy (player_places)
+# while the sword swings every 12 frames: it dies by the sword's own hits ($66) and soon.
+id: BO-M10-knight-242
+name: Room 242's knight killed, flag 311, the block leaves the way out
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 242
+seed: 1
+cutscenes: false
+scripts:
+  526:
+    - {Pause: {Ticks: 16}}
+    - LockPlayerInput
+    - {MoveNoClip: {Steps: 32}}
+    - Jump
+    - {MoveNoClip: {Steps: 32}}
+    - Jump
+    - {MoveNoClip: {Steps: 32}}
+    - ResetPlayback
+    - MakeHostile
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+player: {x: 408, y: 504, z: 48, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 270
+input:
+  - {frames: 150, buttons: []}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 20, buttons: []}
+  - {frames: 40, buttons: [left, down]}
+player_places:
+  - {frame: 150, to: 210, at: 7, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 230, x: 408, y: 504, z: 48, facing: SW}
+watch: {flags: [311]}
+expect:
+  - {field: frames, equals: 258}
+  - {field: playback.word, from: 15, values: [0, 254]}
+  - {field: playback.word, from: 111, values: [254, 0]}
+  - {field: sounds, from: 166, equals: "$66"}
+  - {field: flag.311, from: 165, values: [0, 1]}
+  - {field: slot6.x, from: 165, values: [26, 127]}
+  - {field: floor_event.room, from: 257, equals: 241}

@@ -142,6 +142,12 @@ struct EntitySpawnRules
     // next slot) brings them back (RoomEntities::KeptAfterEnd)
     bool flag_hides_clear_later_slots = true;
 
+    // As the room loads, the trees already cut (RoomEntityFlags::sacred_trees) are counted among the
+    // entities drawn with this sprite (FindTree, roomspriteflags.asm:327-342). From
+    // entities/combat.yaml's enemy_death (not spawn_rules.yaml), which the cut counts them by too
+    // (combat::EnemyDamageRules::tree_graphic)
+    uint8_t tree_graphic = 0;
+
     // How GetEnemyStats (loadroomsprites.asm:468-512) decodes an enemy's stats, from
     // entities/combat.yaml's enemy_stats (not spawn_rules.yaml): health invincible_health makes it
     // invincible (CF_INVINCIBLE); its attack is (attack & attack_mask) << attack_shift

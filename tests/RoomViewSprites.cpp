@@ -267,6 +267,55 @@ namespace
         CHECK(scene.ShowsRgb(46, 44, TRUE_COLOUR));
         CHECK(scene.Shows(50, 44, RED));
         CHECK(scene.Shows(58, 44, RED));
+        // Each frame its own colours
+        auto two = std::make_shared<SpriteSheet>(*MakeRgbSheet());
+        two->frames.emplace_back(SIZE * SIZE, uint8_t{1});
+        two->rgba.emplace_back(SIZE * SIZE, OWN_COLOUR);
+        scene.view->SetSpriteSheet(RGB_SHEET, two);
+        scene.DrawSprites({draw(RGB_SHEET, 0, 40, false), draw(RGB_SHEET, 1, 60, false)});
+        CHECK(scene.ShowsRgb(44, 44, TRUE_COLOUR));
+        CHECK(scene.ShowsRgb(64, 44, OWN_COLOUR));
+        // A sprite partly covered, under a fade and back: what shows of it in the colours of each
+        for (const int level : {0, 3, 0})
+        {
+            scene.view->SetColourState({}, level);
+            scene.DrawSprites({draw(SPRITE_SHEET, 1, 40, false), draw(SPRITE_SHEET, 0, 48, true), draw(OWN_SHEET, 0, 50, true)});
+            CHECK(scene.ShowsRgb(50, 44, ShadeRgb(GenesisToRgb(GREEN), level)));
+            CHECK(scene.ShowsRgb(60, 44, ShadeRgb(GenesisToRgb(RED), level)));
+            CHECK(scene.ShowsRgb(65, 44, ShadeRgb(OWN_COLOUR, level)));
+        }
+        // An own colour of alpha 0 hides nothing, its sheet's or its line's over it (and another line's, the
+        // sprites where they were)
+        constexpr uint32_t CLEAR = Rgba(0x64, 0x9B, 0xF2, 0);
+        auto clear = std::make_shared<SpriteSheet>(*MakeOwnSheet());
+        clear->own.Set(OWN, CLEAR);
+        PaletteLine line;
+        line.words[RED_INDEX] = RED;
+        const auto covered = [&](std::shared_ptr<const SpriteSheet> sheet, std::optional<uint32_t> over)
+        {
+            line.own = {};
+            if (over)
+            {
+                line.own.Set(OWN, *over);
+            }
+            scene.view->SetSpriteSheet(OWN_SHEET, std::move(sheet));
+            scene.view->SetSpritePalette(0, line);
+        };
+        const auto shows = [&](uint32_t colour)
+        {
+            scene.DrawSprites({draw(OWN_SHEET, 0, 40, false), draw(SPRITE_SHEET, 0, 44, true)});
+            CHECK(scene.ShowsRgb(50, 44, colour));
+            CHECK(scene.Shows(58, 44, RED));
+        };
+        covered(clear, std::nullopt);
+        shows(GenesisToRgb(RED));
+        covered(clear, TRUE_COLOUR);
+        shows(TRUE_COLOUR);
+        covered(MakeOwnSheet(), CLEAR);
+        shows(GenesisToRgb(RED));
+        line.own = {};
+        scene.view->SetSpritePalette(0, line);
+        shows(OWN_COLOUR);
         // A sheet whose pictures can't be shown: nothing is drawn, and nothing hidden
         auto refused = EmptySheet();
         refused->frames.emplace_back();

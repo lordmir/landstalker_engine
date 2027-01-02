@@ -14,7 +14,7 @@ items: {18: 1}
 player: {x: 360, y: 456, z: 0, facing: NW}
 max_health: 0x6300
 health: 0x6300
-frames: 330
+frames: 349
 item_use:
   - {release: US, frame: 220, item: 18}
   - {release: EUR, frame: 220, item: 18}
@@ -33,30 +33,30 @@ input:
   - {frames: 1, buttons: []}
 watch: {sound: true, items: [18]}
 expect:
-  - {field: frames, equals: 330}
-  - {field: music, from: 0, to: 329, equals: 3}
-  - {field: item.18, from: 0, to: 329, equals: 1}
+  - {field: frames, equals: 349}
+  - {field: music, from: 0, to: 348, equals: 3}
+  - {field: item.18, from: 0, to: 348, equals: 1}
   - {release: US, field: sound.sent, from: 213, values: ["$2F", "", "", "", "", "", "", "$68"]}
-  - {release: US, field: sound.sent, from: 221, to: 265, equals: ""}
-  - {release: US, field: sound.top, from: 213, to: 329, equals: 0x2F}
+  - {release: US, field: sound.sent, from: 221, to: 284, equals: ""}
+  - {release: US, field: sound.top, from: 213, to: 348, equals: 0x2F}
   - {release: US, field: item_being_used, from: 240, values: [0, 18]}
   - {release: EUR, field: sound.sent, from: 213, values: ["$2F", "", "", "", "", "", "", "$68"]}
-  - {release: EUR, field: sound.sent, from: 221, to: 265, equals: ""}
-  - {release: EUR, field: sound.top, from: 213, to: 329, equals: 0x2F}
+  - {release: EUR, field: sound.sent, from: 221, to: 284, equals: ""}
+  - {release: EUR, field: sound.top, from: 213, to: 348, equals: 0x2F}
   - {release: EUR, field: item_being_used, from: 240, values: [0, 18]}
   - {release: DE, field: sound.sent, from: 263, values: ["$2F", "", "", "", "", "", "", "$68"]}
-  - {release: DE, field: sound.sent, from: 271, to: 315, equals: ""}
-  - {release: DE, field: sound.top, from: 263, to: 329, equals: 0x2F}
+  - {release: DE, field: sound.sent, from: 271, to: 334, equals: ""}
+  - {release: DE, field: sound.top, from: 263, to: 348, equals: 0x2F}
   - {release: DE, field: item_being_used, from: 290, values: [0, 18]}
   - {release: FR, field: sound.sent, from: 209, values: ["$2F", "", "", "", "", "", "", "$68"]}
-  - {release: FR, field: sound.sent, from: 217, to: 261, equals: ""}
-  - {release: FR, field: sound.top, from: 209, to: 329, equals: 0x2F}
+  - {release: FR, field: sound.sent, from: 217, to: 280, equals: ""}
+  - {release: FR, field: sound.top, from: 209, to: 348, equals: 0x2F}
   - {release: FR, field: item_being_used, from: 236, values: [0, 18]}
   - {release: JP, field: sound.sent, from: 185, values: ["$2F", "", "", "", "", "", "", "$68"]}
-  - {release: JP, field: sound.sent, from: 193, to: 237, equals: ""}
-  - {release: JP, field: sound.top, from: 185, to: 329, equals: 0x2F}
+  - {release: JP, field: sound.sent, from: 193, to: 256, equals: ""}
+  - {release: JP, field: sound.top, from: 185, to: 348, equals: 0x2F}
   - {release: JP, field: item_being_used, from: 212, values: [0, 18]}
   - {release: BETA, field: sound.sent, from: 215, values: ["$2F", "", "", "", "", "", "", "$68"]}
-  - {release: BETA, field: sound.sent, from: 223, to: 267, equals: ""}
-  - {release: BETA, field: sound.top, from: 215, to: 329, equals: 0x2F}
+  - {release: BETA, field: sound.sent, from: 223, to: 286, equals: ""}
+  - {release: BETA, field: sound.top, from: 215, to: 348, equals: 0x2F}
   - {release: BETA, field: item_being_used, from: 242, values: [0, 18]}

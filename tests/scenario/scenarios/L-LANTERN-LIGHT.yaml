@@ -2,7 +2,7 @@
 # opens the menu (21 frames of fade out); the use sets the flag (ItemUseLantern, itemuse1.asm:102) and
 # the Lantern stays, and as the menu closes the room's parameters are loaded again (LoadRoomParams'
 # SetRoomPal, mapload.asm:663, CheckIfRoomIsLit's carry): LabrynthLitPal in place of the room's palette,
-# in the first frame of the fade in, 23. Colour 1 is every room palette's.
+# on frame 23, in the black before the fade in. Colour 1 is every room palette's.
 id: L-LANTERN-LIGHT
 name: "The Lantern lights Room368: its flag set, its colours the lit ones from the menu's close"
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -12,18 +12,18 @@ items: {26: 1}
 watch: {action: true, flags: [0x1F0], items: [26]}
 player: {x: 328, y: 488, z: 0, facing: SW}
 item_use: {frame: 2, item: 26}
-frames: 50
+frames: 69
 input:
-  - {frames: 50, buttons: []}
+  - {frames: 69, buttons: []}
 expect:
-  - {field: item.26, from: 0, to: 49, equals: 1}
+  - {field: item.26, from: 0, to: 68, equals: 1}
   - {field: item_being_used, from: 0, to: 22, equals: 0}
-  - {field: item_being_used, from: 23, to: 49, equals: 26}
-  - {field: palette.1, from: 0, to: 49, equals: 0xCCC}
-  - {field: item_text, from: 0, to: 49, equals: -1}
+  - {field: item_being_used, from: 23, to: 68, equals: 26}
+  - {field: palette.1, from: 0, to: 68, equals: 0xCCC}
+  - {field: item_text, from: 0, to: 68, equals: -1}
   - {field: flag.0x1F0, from: 0, to: 22, equals: 0}
-  - {field: flag.0x1F0, from: 23, to: 49, equals: 1}
+  - {field: flag.0x1F0, from: 23, to: 68, equals: 1}
   - {field: palette.2, from: 0, to: 22, equals: 0x000}
   - {field: palette.3, from: 0, to: 22, equals: 0x000}
-  - {field: palette.2, from: 23, to: 49, equals: 0x8EE}
-  - {field: palette.3, from: 23, to: 49, equals: 0x240}
+  - {field: palette.2, from: 23, to: 68, equals: 0x8EE}
+  - {field: palette.3, from: 23, to: 68, equals: 0x240}

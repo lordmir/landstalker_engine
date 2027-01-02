@@ -106,10 +106,15 @@
 //   IF_NO_DRAW (both marks) and by SF_HIDDEN (never, the mark kept if it is listed);
 // - IF_NO_ROTATE for a sprite a room's load or the menu's close shows a compressed frame of;
 // - a rotation of the player in a graphic with a spawn pose of its own: _initAmbush's AIState and CombatFlags.
+// - a cutscene that starts inside an enemy AI's tick, in the script of another entity than the AI's:
+//   its caller the script's entity, its frames holding the AI and every entity after it; then the
+//   script's tick, the AI's, the entities from after the AI's on; one that faults stops its caller's
+//   script and ends the AI's tick there, those same entities running.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
 #include "../collision/PlaybackFixture.h"
 #include "../actions/HeadlessText.h"
+#include "../combat/AiEngine.h"
 
 #include "RoomSession.h"
 #include "SessionSounds.h"
@@ -147,6 +152,8 @@ constexpr uint8_t SPRITE = 1;
 // and damage frames)
 constexpr uint16_t DUKE_TYPE = 2;
 constexpr uint8_t DUKE_SPRITE = 2;
+// An enemy, its AI's routine Orc1's (the body a test gives)
+constexpr uint16_t ENEMY_TYPE = 3;
 constexpr uint16_t ROOM = 1;
 constexpr uint16_t OTHER_ROOM = 2;
 constexpr uint16_t LIFE_STOCK = 62;
@@ -500,7 +507,8 @@ std::shared_ptr<const script::ScriptLibrary> MakeLibrary()
     return library;
 }
 
-RoomEntities::Data MakeEntityData(bool lua = false)
+// ai: an enemy AI's tick, a function of e (ENEMY_TYPE's, with lua)
+RoomEntities::Data MakeEntityData(bool lua = false, const std::string& ai = {})
 {
     auto types = std::make_shared<EntityTypes>();
     (*types)[TYPE] = EntityType{"Npc", SPRITE, {}, {}, 0, {}, {}};
@@ -530,6 +538,19 @@ RoomEntities::Data MakeEntityData(bool lua = false)
     if (lua)
     {
         data.scripts = MakeLibrary();
+    }
+    if (!ai.empty())
+    {
+        (*types)[ENEMY_TYPE] = EntityType{"Enemy", SPRITE, {}, {}, 0, {}, {}};
+        (*types)[ENEMY_TYPE].enemy_stats = EntityType::EnemyStats{5, 3, 0, 0, 0, 0};
+        rules->enemy_stats = {0xFF, 7, 0x7F, 8};
+        auto behaviours = MakeBehaviours();
+        behaviours->enemy_ai_types = {ENEMY_TYPE};
+        behaviours->enemy_ai_routines = {"Orc1"};
+        data.behaviours = behaviours;
+        auto library = ai_engine::MakeLibrary({}, {{"Orc1", "return ai.define('Orc1', {tick = function(e)\n" + ai + "\nend})\n"}});
+        library->modules = data.scripts->modules;
+        data.scripts = library;
     }
     return data;
 }
@@ -583,8 +604,9 @@ struct Session
 {
     std::shared_ptr<GameState> state = MakeState();
     RoomSession session;
-    explicit Session(const std::vector<uint16_t>& scripts, bool cutscenes = true, bool lua = false)
-        : session([](uint16_t index) { return index == MISSING_ROOM ? throw std::runtime_error("no room 3") : MakeRoom(index); }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeEntityData(lua), state)
+    // ai: entity 0 is an enemy with this AI
+    explicit Session(const std::vector<uint16_t>& scripts, bool cutscenes = true, bool lua = false, const std::string& ai = {})
+        : session([](uint16_t index) { return index == MISSING_ROOM ? throw std::runtime_error("no room 3") : MakeRoom(index); }, MakePhysics(), MakeInputPlayback(), RoomMusic{}, MakeEntityData(lua, ai), state)
     {
         if (cutscenes)
         {
@@ -596,6 +618,11 @@ struct Session
         {
             room.entities.push_back(MakeEntity(x, 14, script));
             x += 2;
+        }
+        if (!ai.empty())
+        {
+            room.entities.at(0).type = ENEMY_TYPE;
+            room.entities.at(0).hostile = true;
         }
         session.Enter(std::move(room), PLAYER);
     }
@@ -1940,6 +1967,39 @@ void LuaCutscenes()
     CHECK_EQ(f.State(0).cmd, CUTSCENE);
     CHECK(CountLogs("line 4: broken") >= 1u);
     CHECK_EQ(CountLogs("Lua: end " + std::to_string(LUA_FAULT) + " 1"), 1u);
+}
+
+// A cutscene inside an enemy AI's tick, in another entity's script: entity 0's AI ticks entity 2's.
+// Entity 1 (AFTER: a Pause) shows who ran after it
+void InsideAi()
+{
+    const std::string ai = "if e.ai_state ~= 0 then return end\ne.ai_state = 1\nentity(2):on_tick()\ne.ai_state = 2";
+    const auto ai_state = [](const Session& s) { return static_cast<int>(s.session.GetBodies().at(1).ai_state); };
+    logs.clear();
+    Session s({HALT, AFTER, WAITER}, true, true, ai);
+    s.Tick(3);
+    CHECK(s.session.InCutscene());
+    CHECK_EQ(ai_state(s), 1);
+    CHECK_EQ(s.State(1).param, 2);
+    CHECK_EQ(CountLogs("Lua: start " + std::to_string(WAIT_THEN_FLAG) + " 2"), 1u);
+    s.Tick();
+    CHECK(!s.session.InCutscene());
+    CHECK(s.Flag(8) && s.Flag(9));
+    CHECK_EQ(ai_state(s), 2);
+    CHECK_EQ(s.State(1).param, 1);
+    // The fault: entity 2's script stops, the AI's tick ends at its on_tick, entity 1 runs
+    Session f({HALT, AFTER, LUA_FAULTER}, true, true, ai);
+    f.Tick();
+    CHECK(f.session.InCutscene() && f.Flag(22));
+    CHECK_EQ(f.State(1).param, 2);
+    f.Tick();
+    CHECK(!f.session.InCutscene());
+    CHECK(f.State(2).stopped == Stop::FAULT && !f.Flag(25));
+    CHECK(f.State(0).stopped == Stop::NONE);
+    CHECK_EQ(ai_state(f), 1);
+    CHECK_EQ(f.State(1).param, 1);
+    f.Tick(2);
+    CHECK(f.Flag(10));
 }
 
 // CurePaletteEffect's colours (script_visualfx.asm): colours 1 to 14 of a line, 8 steps of
@@ -4165,6 +4225,7 @@ int main()
     LoadRoom();
     WriteBox();
     LuaCutscenes();
+    InsideAi();
     FrozenSprites();
     Loops();
     TalkRefusals();

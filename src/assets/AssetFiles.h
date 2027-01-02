@@ -86,6 +86,10 @@ private:
     std::string name;
 };
 
+// Whether name is a single file name (no folder, not hidden): names in the archive's YAML files become
+// paths within it
+bool IsAssetName(const std::string& name);
+
 // A bitmap: <base>.png, an indexed PNG holding the tiles in a grid, and <base>.yaml, describing them
 // (docs/assets_format.md, Bitmaps). Throws, naming the file, if it can't be read, or if it is true
 // colour or uses colours that allowed doesn't let it.

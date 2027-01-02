@@ -1,0 +1,41 @@
+# The Mummy of Room 651 killed: Behaviour557's chest waits for NoLiveEnemies and falls. The
+# cutscene before the fight is dropped (the model runs none); the rest is the game's. The player
+# has maximum health $FF00, so a swing takes some 60 points, and is kept beside the enemy
+# (player_places) while the sword swings every 12 frames: it dies by the sword's own hits ($66)
+# and soon.
+id: BO-M13-mummy-651
+name: The Mummy killed, its chest appears and falls
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 651
+seed: 1
+cutscenes: false
+scripts:
+  556:
+    - MakeInvisible
+    - {WaitForFlagSet: {Flag: 8}}
+    - LockPlayerInput
+    - {MoveToXYPosImmediate: {X: 21, Y: 24}}
+    - {MoveToZPosImmediate: {Z: 1}}
+    - {DecayFlash: {Counter: 0}}
+    - ResetPlayback
+    - MakeHostile
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+player: {x: 344, y: 424, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 320
+input:
+  - {frames: 140, buttons: []}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 120, buttons: []}
+player_places:
+  - {frame: 140, to: 200, at: 1, x: 0, y: 26, z: 0, facing: NE}
+watch: {flags: []}
+expect:
+  - {field: frames, equals: 320}
+  - {field: playback.word, from: 0, values: [0, 254]}
+  - {field: playback.word, from: 76, values: [254, 0]}
+  - {field: sounds, from: 144, equals: "$66"}
+  - {field: slot2.z, from: 144, values: [240, 239]}
+  - {field: slot2.z, from: 319, equals: 32}

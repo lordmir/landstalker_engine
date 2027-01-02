@@ -1,8 +1,8 @@
 # The Key on Room 317's sprite door (floor $27 at (25,32); flag $03C, the Locked Door entity 0) with the
-# Square Switch (entity 1) unpressed. On frame 54 UnlockDoor ends the list at slot 0: the switch and Gate
+# Square Switch (entity 1) unpressed. On frame 73 UnlockDoor ends the list at slot 0: the switch and Gate
 # S (entity 2, Behaviour790, which waits for the switch's flag 401 before it despawns) leave the room
 # with the door. The player then walks round the spiked walkway (Iron Boots worn) to Gate S's place and
-# through it, into the warp to Room 324 on frame 189, flag 401 never set (quirk 4: the way opens without
+# through it, into the warp to Room 324 on frame 208, flag 401 never set (quirk 4: the way opens without
 # the switch). I-KEY-SPRITE-317-GATE: without the Key, Gate S stops him there.
 id: I-KEY-SPRITE-317
 name: "The Key opens Room 317's sprite door, entity 0: the switch and Gate S leave with it, the way to 324 opens"
@@ -16,25 +16,25 @@ watch:
   items: [50]
 player: {x: 408, y: 516, z: 32, facing: SW}
 item_use: {frame: 10, item: 50}
-frames: 190
+frames: 209
 input:
-  - {frames: 60, buttons: []}
+  - {frames: 79, buttons: []}
   - {frames: 6, buttons: [up, right]}
   - {frames: 32, buttons: [down, right]}
   - {frames: 48, buttons: [up, right]}
   - {frames: 44, buttons: [down, right]}
 expect:
-  - {field: item.50, from: 31, to: 189, equals: 0}
-  - {field: flag.0x03C, from: 0, to: 53, equals: 0}
-  - {field: flag.0x03C, from: 54, to: 189, equals: 1}
-  - {field: flag.401, from: 0, to: 189, equals: 0}
-  - {field: sounds, from: 54, equals: "$58"}
-  - {field: flags, from: 54, equals: "+60"}
-  - {field: slots, from: 0, to: 189, equals: 3}
-  - {field: slot1.end, from: 0, to: 53, equals: 0}
-  - {field: slot1.end, from: 54, to: 189, equals: 1}
-  - {field: slot3.cx, from: 54, to: 189, equals: 544}
-  - {field: player.cx, from: 181, equals: 544}
-  - {field: player.cy, from: 150, to: 189, equals: 408}
-  - {field: floor_event, from: 189, equals: DOOR}
-  - {field: floor_event.room, from: 189, equals: 324}
+  - {field: item.50, from: 31, to: 208, equals: 0}
+  - {field: flag.0x03C, from: 0, to: 72, equals: 0}
+  - {field: flag.0x03C, from: 73, to: 208, equals: 1}
+  - {field: flag.401, from: 0, to: 208, equals: 0}
+  - {field: sounds, from: 73, equals: "$58"}
+  - {field: flags, from: 73, equals: "+60"}
+  - {field: slots, from: 0, to: 208, equals: 3}
+  - {field: slot1.end, from: 0, to: 72, equals: 0}
+  - {field: slot1.end, from: 73, to: 208, equals: 1}
+  - {field: slot3.cx, from: 73, to: 208, equals: 544}
+  - {field: player.cx, from: 200, equals: 544}
+  - {field: player.cy, from: 169, to: 208, equals: 408}
+  - {field: floor_event, from: 208, equals: DOOR}
+  - {field: floor_event.room, from: 208, equals: 324}

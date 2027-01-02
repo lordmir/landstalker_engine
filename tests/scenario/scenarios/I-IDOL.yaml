@@ -3,8 +3,8 @@
 # closes and the room has faded in, RunItemPostUse plays sound $59 and swaps tiles 0 (DoTileSwap
 # $08), Sleeps 30 (31 frames), swaps tiles 1 ($10) and sets flag 6. Start on frame 40 (after the
 # fall to the floor) opens the menu; the fade out's frames are 41-60, the use is in the menu, the
-# fade in's 61-82, LoadMagicSwordGfx's frame 83 (no sword); the post-use pass starts on frame 84.
-# The player's controls are back the frame the pass ends (115).
+# reload's 62-80, the fade in's 81-101, LoadMagicSwordGfx's frame 102 (no sword); the post-use pass starts on frame 103.
+# The player's controls are back the frame the pass ends (134).
 id: I-IDOL
 name: The Idol Stone opens the Swamp Shrine after the menu closes
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -15,16 +15,16 @@ watch:
   flags: [0x006]
 player: {x: 232, y: 424, z: 200, facing: NE}
 item_use: {frame: 40, item: 49}
-frames: 120
+frames: 139
 input:
-  - {frames: 120, buttons: []}
+  - {frames: 139, buttons: []}
 expect:
   - {field: item_being_used, from: 0, to: 60, equals: 0}
-  - {field: item_being_used, from: 61, to: 119, equals: 0xB1}
-  - {field: sounds, from: 84, equals: "$59"}
-  - {field: tile_swaps, from: 84, equals: "0"}
-  - {field: tile_swaps, from: 85, to: 114, equals: ""}
-  - {field: flag.0x006, from: 0, to: 114, equals: 0}
-  - {field: tile_swaps, from: 115, equals: "1"}
-  - {field: flags, from: 115, equals: "+6"}
-  - {field: flag.0x006, from: 115, to: 119, equals: 1}
+  - {field: item_being_used, from: 61, to: 138, equals: 0xB1}
+  - {field: sounds, from: 103, equals: "$59"}
+  - {field: tile_swaps, from: 103, equals: "0"}
+  - {field: tile_swaps, from: 104, to: 133, equals: ""}
+  - {field: flag.0x006, from: 0, to: 133, equals: 0}
+  - {field: tile_swaps, from: 134, equals: "1"}
+  - {field: flags, from: 134, equals: "+6"}
+  - {field: flag.0x006, from: 134, to: 138, equals: 1}

@@ -520,12 +520,19 @@ namespace
             CHECK_EQ(session.GetDarkness(), 7);
         }
         CHECK_EQ(static_cast<uint16_t>(session.GetFrameCounter() - frames), 100);
-        // Closed with B and Start held: the room fades in, then the frame the menu opened on goes on,
-        // with no buttons; those held stay ignored until let go
+        // Closed with B and Start held: the room loads again in black, then fades in, then the frame
+        // the menu opened on goes on, with no buttons; those held stay ignored until let go
         const Joypad held{.b = true, .start = true};
         session.CloseMenu();
         session.OnTick(held);
         CHECK(!session.InMenu() && session.IsBusy());
+        CHECK_EQ(session.GetReloadFrames(), 19);
+        for (int i = 0; i < 19; ++i)
+        {
+            session.OnTick(held);
+            CHECK_EQ(session.GetDarkness(), 7);
+            CHECK(!session.InMenu() && session.IsBusy() && session.IsScreenBlanked());
+        }
         for (int i = 0; i < RoomSession::FADE_FRAMES; ++i)
         {
             session.OnTick(held);
@@ -562,7 +569,7 @@ namespace
         again.CloseMenu();
         again.OnTick(NONE);
         CHECK(!again.InMenu());
-        for (int i = 0; i < RoomSession::FADE_FRAMES + 30; ++i)
+        for (int i = 0; i < again.GetReloadFrames() + RoomSession::FADE_FRAMES + 30; ++i)
         {
             again.OnTick(B);
             CHECK(!again.GetPlayer().GetState().jumped);

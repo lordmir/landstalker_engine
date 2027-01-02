@@ -385,6 +385,23 @@ bool ZipFiles::IsZipFile(const std::filesystem::path& path)
     return file.read(magic, sizeof(magic)) && magic[0] == 'P' && magic[1] == 'K' && magic[2] == 3 && magic[3] == 4;
 }
 
+bool IsAssetName(const std::string& name)
+{
+    if (name.empty() || name.front() == '.')
+    {
+        return false;
+    }
+    for (const char c : name)
+    {
+        const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        if (!alnum && c != '_' && c != '-' && c != '.')
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 TileImages ReadTileImages(const AssetFiles& files, const std::string& base, AllowedColours allowed)
 {
     const std::string yaml_path = base + ".yaml";

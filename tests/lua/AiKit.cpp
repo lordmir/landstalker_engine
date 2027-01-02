@@ -19,7 +19,13 @@
 //   writes ai.random, ai.common or ai.stock's tables leaves the stock AI's digest, stock, with no
 //   failure; debug's getupvalue, setupvalue, upvaluejoin, getlocal and setlocal refuse its
 //   functions and frames;
-// - ai.define from a module that a call requires mid-session is refused, at the start it isn't.
+// - ai.define from a module that a call requires mid-session is refused, at the start it isn't;
+// - a tick its on_tick holds (a cutscene in the script's tick: HELD, then ResumeAi): every stock
+//   routine does over the corpus what it does unheld; a mod's can't leave its tick half done:
+//   coroutine.yield raises in it (and coroutine.running, isyieldable say the main thread), an on_tick
+//   it can't wait in (its own coroutine's, table.sort's, reset's) isn't held, its budget is one for all its
+//   parts, a failure after the hold undoes what came after it only, and a tick never resumed is let
+//   go at the next one.
 // Exits 1 if a check fails.
 #include "../collision/Check.h"
 #include "../combat/AiEngine.h"
@@ -424,10 +430,188 @@ namespace
         CHECK_EQ(deepest, script::MAX_AI_DEPTH);
         (void)world;
     }
+
+    void CheckHeld()
+    {
+        // The stock routines
+        {
+            logs.clear();
+            ScriptHost host(ai_engine::MakeLibrary(), Logger());
+            const auto corpus = ai_corpus::QuickCorpus(0xC0B7, 150);
+            int held_routines = 0, routines = 0;
+            for (const std::string& routine : Landstalker::EnemyAi::Modules())
+            {
+                if (routine == "ai_common")
+                {
+                    continue;
+                }
+                ++routines;
+                int holds = 0, differ = 0;
+                for (const ai_corpus::Case& c : corpus)
+                {
+                    const ai_engine::Result plain = ai_engine::Run(host, c, routine);
+                    const ai_engine::Result held = ai_engine::Run(host, c, routine, true, &holds);
+                    differ += !(plain.log == held.log && plain.ram == held.ram);
+                }
+                CHECK_MSG(differ == 0, routine + ": " + std::to_string(differ) + " cases run otherwise when held");
+                held_routines += holds > 0;
+            }
+            std::printf("Enemy AI held: %d of %d routines\n", held_routines, routines);
+            CHECK_EQ(held_routines, routines);
+            CHECK_MSG(logs.empty(), logs.empty() ? std::string() : logs.front());
+        }
+
+        // A mod's: its body's tick (of e), with h the corpus's sprite and the stub's tick left out
+        struct Mod
+        {
+            ScriptHost host;
+            ai_corpus::AiRam ram;
+            ai_corpus::Stubs stubs;
+            ai_corpus::AiRamWorld world{ram, stubs};
+            static std::shared_ptr<const script::ScriptLibrary> Library(const std::string& tick, const std::string& before, script::Limit ai,
+                                                                        script::Limit total)
+            {
+                auto library = ai_engine::MakeLibrary({}, {{"Orc1", before + "\nreturn ai.define('Orc1', {tick = function(e)\n" + tick +
+                                                                        "\nend, reset = function(e) e:on_tick() end})\n"}});
+                library->limits.ai = ai;
+                library->limits.dispatch = total;
+                return library;
+            }
+            explicit Mod(const std::string& tick, const std::string& before = {}, script::Limit ai = 100000, script::Limit total = std::nullopt)
+                : host(Library(tick, before, ai, total), Logger())
+            {
+                world.hold = true;
+            }
+            ScriptHost::Outcome Tick(ScriptHost::AiEntry entry = ScriptHost::AiEntry::TICK) { return host.CallAi("Orc1", entry, world, 0); }
+            ScriptHost::Outcome Resume() { return host.ResumeAi(world); }
+            uint8_t State() const { return ram.spr[ai_corpus::SPRITE + ai_corpus::off::AI_STATE]; }
+            uint8_t Counter() const { return ram.spr[ai_corpus::SPRITE + ai_corpus::off::AI_COUNTER]; }
+        };
+        // Two holds, its locals and a for loop kept over them; nothing held, nothing to resume
+        {
+            Mod m("local n = 1\nfor i = 1, 2 do n = n + i e.ai_state = n e:on_tick() end\ne.ai_counter = n * 10");
+            CHECK(m.Resume().kind == Kind::NOT_MET);
+            CHECK(m.Tick().kind == Kind::HELD);
+            CHECK_EQ(m.State(), 2);
+            CHECK(m.world.held == std::optional<int>(0));
+            CHECK(m.Resume().kind == Kind::HELD);
+            CHECK_EQ(m.State(), 4);
+            CHECK_EQ(m.Counter(), 0);
+            CHECK(m.Resume().kind == Kind::MET);
+            CHECK_EQ(m.Counter(), 40);
+            CHECK(m.Resume().kind == Kind::NOT_MET);
+        }
+        // coroutine.yield in the tick raises as on the main thread, before and after a hold; what
+        // came before the hold stays
+        {
+            Mod m("coroutine.yield()");
+            const auto outcome = m.Tick();
+            CHECK_MSG(outcome.kind == Kind::FAULT && Has(outcome.message, "attempt to yield from outside a coroutine"), outcome.message);
+            Mod after("e.ai_state = 5 e:on_tick() e.ai_state = 6 coroutine.yield()");
+            CHECK(after.Tick().kind == Kind::HELD);
+            const auto late = after.Resume();
+            CHECK_MSG(late.kind == Kind::FAULT && Has(late.message, "attempt to yield from outside a coroutine"), late.message);
+            CHECK_EQ(after.State(), 5);
+            CHECK(after.Resume().kind == Kind::NOT_MET);
+            CHECK(after.Tick().kind == Kind::HELD); // (a new tick, from its start)
+        }
+        // What the tick's thread looks like: the main one
+        {
+            Mod m("local t, main = coroutine.running()\n"
+                  "e.ai_state = (main and not coroutine.isyieldable() and not coroutine.isyieldable(t) and t == MAIN) and 1 or 2\n"
+                  "local own = coroutine.wrap(function() local _, m = coroutine.running() return not m and coroutine.isyieldable() end)\n"
+                  "e.ai_counter = own() and 1 or 2",
+                  "MAIN = coroutine.running()");
+            const auto outcome = m.Tick();
+            CHECK_MSG(outcome.kind == Kind::MET, outcome.message);
+            CHECK_EQ(m.State(), 1);
+            CHECK_EQ(m.Counter(), 1);
+        }
+        {
+            Mod m("e.ai_state = coroutine.status(coroutine.running()) == 'running' and 1 or 2");
+            CHECK(m.Tick().kind == Kind::MET);
+            CHECK_EQ(m.State(), 1);
+        }
+        // A tick that fails closes its to-be-closed variables, before a hold and after one
+        for (const char* tick : {"if CLOSED then e.ai_state = 7 return end local c <close> = C error('x')",
+                                 "if CLOSED then e.ai_state = 7 return end local c <close> = C e:on_tick() error('x')"})
+        {
+            Mod m(tick, "C = setmetatable({}, {__close = function() CLOSED = true end})");
+            auto outcome = m.Tick();
+            outcome = outcome.kind == Kind::HELD ? m.Resume() : outcome;
+            CHECK_MSG(outcome.kind == Kind::FAULT && Has(outcome.message, "x"), outcome.message);
+            CHECK_MSG(Has(outcome.traceback, "stack traceback:") && Has(outcome.traceback, "error"), outcome.traceback);
+            CHECK(m.Tick().kind == Kind::MET);
+            CHECK_EQ(m.State(), 7);
+        }
+        // An on_tick it can't wait in isn't held: the plain OnTick's. In a coroutine of its own, under
+        // table.sort, in the B routine
+        for (const char* tick : {"coroutine.wrap(function() e:on_tick() e.ai_state = 7 end)()",
+                                 "table.sort({2, 1}, function(a, b) e:on_tick() e.ai_state = 7 return a < b end)"})
+        {
+            Mod m(tick);
+            const auto outcome = m.Tick();
+            CHECK_MSG(outcome.kind == Kind::MET, outcome.message);
+            CHECK(!m.world.held);
+            CHECK_EQ(m.State(), 7);
+        }
+        {
+            Mod m("");
+            CHECK(m.Tick(ScriptHost::AiEntry::RESET).kind == Kind::MET);
+            CHECK(!m.world.held);
+        }
+        // pcall'd, it is held all the same, and an error past the hold is the pcall's
+        {
+            Mod m("local ok = pcall(function() e:on_tick() error('x') end)\ne.ai_state = ok and 1 or 2");
+            CHECK(m.Tick().kind == Kind::HELD);
+            CHECK(m.Resume().kind == Kind::MET);
+            CHECK_EQ(m.State(), 2);
+        }
+        // One budget for its parts: a hold doesn't renew it, and the message names the whole limit
+        {
+            const std::string spin = "for i = 1, 3000 do end\n";
+            Mod m(spin + "e:on_tick()\n" + spin + "e:on_tick()\n" + spin, {}, 8000);
+            CHECK(m.Tick().kind == Kind::HELD);
+            CHECK(m.Resume().kind == Kind::HELD);
+            const auto outcome = m.Resume();
+            CHECK_MSG(outcome.kind == Kind::FAULT && Has(outcome.message, "8000") && Has(outcome.message, "limits.ai"), outcome.message);
+            // (the next tick's is whole)
+            CHECK(m.Tick().kind == Kind::HELD);
+            CHECK(m.Resume().kind == Kind::HELD);
+            // A loop of holds ends at it too
+            Mod loop("while true do e:on_tick() end", {}, 700);
+            auto last = loop.Tick();
+            int resumes = 0;
+            for (; last.kind == Kind::HELD && resumes < 2000; ++resumes)
+            {
+                last = loop.Resume();
+            }
+            CHECK_MSG(last.kind == Kind::FAULT && Has(last.message, "limits.ai"), last.message);
+        }
+        // The frame's total: the part after the hold is a dispatch of its own
+        {
+            Mod m("for i = 1, 300 do end e:on_tick() for i = 1, 300 do end e.ai_state = 3", {}, 100000, 500);
+            m.host.BeginFrame();
+            CHECK(m.Tick().kind == Kind::HELD);
+            CHECK(m.Resume().kind == Kind::MET);
+            CHECK_EQ(m.State(), 3);
+        }
+        // Never resumed (the room left): the next tick is a new one
+        {
+            Mod m("e.ai_counter = e.ai_counter + 1 e:on_tick() e.ai_state = 9");
+            CHECK(m.Tick().kind == Kind::HELD);
+            CHECK(m.Tick().kind == Kind::HELD);
+            CHECK_EQ(m.Counter(), 2);
+            CHECK_EQ(m.State(), 0);
+            CHECK(m.Resume().kind == Kind::MET);
+            CHECK_EQ(m.State(), 9);
+        }
+    }
 }
 
 int main()
 {
+    CheckHeld();
     CheckGolden();
     CheckStateless();
     CheckDefine();

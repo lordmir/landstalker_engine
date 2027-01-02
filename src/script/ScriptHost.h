@@ -117,6 +117,7 @@ namespace script
                 NOT_MET,
                 FAULT,       // an error, the budget, the memory, or a result that isn't a boolean
                 UNSUPPORTED, // it read state the world doesn't keep (missing)
+                HELD,        // an enemy AI's tick whose on_tick a cutscene or a text holds (CallAi, ResumeAi)
             };
             Kind kind = Kind::NOT_MET;
             std::string message;       // FAULT, UNSUPPORTED: "Condition200.yaml (Lua) line 2: ...", at most 4096 bytes
@@ -148,12 +149,23 @@ namespace script
         // ai.define) under limits.ai, within the frame's total. A call may run inside another (its
         // kit's OnTick reaching $2B): its own budget, the outer one's world given back after. Never
         // throws.
+        //   A tick runs on a thread of the host's own (scripts never see it: coroutine.running gives
+        // the main one there, coroutine.yield raises as on it), so that its e:on_tick() can wait: HELD
+        // when the script's tick it ran is held by a cutscene or a text (World::OnTickHeld). What it
+        // wrote stays (the player sees it), and ResumeAi goes on with it, once. One never resumed (its
+        // room left) is let go at the next tick.
         enum class AiEntry : uint8_t
         {
             TICK,
             RESET,
         };
         Outcome CallAi(std::string_view routine, AiEntry entry, world::World& world, int self);
+        // The held tick goes on from its e:on_tick(), which returns, up to its end (MET) or its next hold
+        // (HELD): on world, on what its budget has left (the tick's in all), a mod's within a dispatch
+        // of its own (as a body's segment), so that other Lua of the frame can't have spent it. FAULT,
+        // UNSUPPORTED: what it wrote from here on is rolled back, the tick over. NOT_MET (message: why):
+        // the frame's total stopped it (rolled back, over), or no tick is held. Never throws.
+        Outcome ResumeAi(world::World& world);
 
         // Whether a script registered a function for hook (events.on)
         bool HasHook(std::string_view hook) const;

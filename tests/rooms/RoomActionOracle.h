@@ -15,8 +15,7 @@
 //
 // Chain::CHECK_FLAGS runs CheckFlags whole instead, from its lea (its passes, in its order:
 // DoCustomRoomActions, CheckRoomFlagsToHideSprites, CheckFlagsToHideMultipleSprites,
-// CheckLockedDoorSpriteFlags, CheckPermanentSwitchFlags, CheckSacredTreeFlags: Passes()), the last
-// one stubbed (a call to it returns at once) until the engine applies the sacred trees.
+// CheckLockedDoorSpriteFlags, CheckPermanentSwitchFlags, CheckSacredTreeFlags: Passes()).
 //
 // Header-only, C++20, standard library only.
 #pragma once
@@ -49,7 +48,7 @@ namespace room_action_oracle
                            RENDER_FLAGS = 0x48, ANIM_FLAGS = 0x6F;
     }
 
-    // What an Oracle runs: DoCustomRoomActions alone, or CheckFlags whole (its last pass stubbed)
+    // What an Oracle runs: DoCustomRoomActions alone, or CheckFlags whole
     enum class Chain
     {
         ROOM_ACTIONS,
@@ -61,7 +60,6 @@ namespace room_action_oracle
     public:
         // CheckFlags' calls, in its order (Passes())
         static constexpr std::size_t PASS_COUNT = 6;
-        static constexpr std::size_t SACRED_TREES = 5; // CheckSacredTreeFlags: stubbed in Chain::CHECK_FLAGS
 
         // Analyses the ROM: throws m68k::Unsupported if any reachable instruction is one the
         // interpreter lacks, std::runtime_error if CheckFlags' bytes aren't found exactly once, or
@@ -150,12 +148,6 @@ namespace room_action_oracle
             }
             while (cpu.pc != RETURN_SENTINEL)
             {
-                if (cpu.pc == stub && stub != 0)
-                {
-                    // The stubbed pass: returns at once (rts)
-                    cpu.pc = cpu.Pop(4) & 0xFFFFFF;
-                    continue;
-                }
                 if (++result.steps > max_steps)
                 {
                     throw m68k::Error(cpu.pc, "the room actions ran " + std::to_string(max_steps) + " steps");
@@ -185,7 +177,6 @@ namespace room_action_oracle
         std::unordered_map<uint32_t, m68k::Instr> decoded;
         uint32_t check_flags = 0;
         uint32_t head = 0;
-        uint32_t stub = 0; // a pass not run (Chain::CHECK_FLAGS: CheckSacredTreeFlags), or 0
         std::vector<uint32_t> passes;
         std::vector<uint32_t> branch_sites;
 
@@ -258,7 +249,6 @@ namespace room_action_oracle
             if (chain == Chain::CHECK_FLAGS)
             {
                 head = check_flags;
-                stub = passes[SACRED_TREES];
             }
             // Every instruction reachable from the chain's head, its callees and theirs
             std::vector<uint32_t> work{head};
@@ -267,7 +257,7 @@ namespace room_action_oracle
             {
                 const uint32_t pc = work.back();
                 work.pop_back();
-                if (!seen.insert(pc).second || (stub != 0 && pc == stub))
+                if (!seen.insert(pc).second)
                 {
                     continue;
                 }

@@ -1,0 +1,90 @@
+# The Duke (Room348) from his intro (cutscene 242, the boss music $2F) to what follows his defeat:
+# 243 on the 4th frame after the hit that takes him below 100, he is no longer hostile, walks off
+# and sets flag 461, the three chests fall (Behaviour917), and the player at the far end
+# (condition 108) starts Zak's scene: cutscene 245, flag 9, 246. (CD-9 has the rest of it, to
+# Room784.) The player has maximum health $FF00, so a swing takes some 60 points, and is kept
+# beside the boss (player_places) while the sword swings every 12 frames: the fight is won by the
+# sword's own hits ($67) and is short. The engine's alone: the real scripts with their cutscenes
+# (their text and length the release's own; what they do is tests/cutscenes' comparison with the
+# ROM).
+id: BO-E2-duke-beaten
+name: The Duke beaten, cutscene 243, flag 461, the chests, then Zak's cutscenes 245 and 246
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+model: false
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+frames: 1400
+input:
+  - {frames: 17, buttons: []}
+  - {frames: 283, buttons: [a], every: 2}
+  - {frames: 90, buttons: [a], every: 12}
+  - {frames: 490, buttons: [a], every: 2}
+  - {frames: 100, buttons: []}
+  - {frames: 20, buttons: [right, up]}
+  - {frames: 400, buttons: [a], every: 2}
+player_places:
+  - {frame: 300, to: 390, at: 5, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 700, x: 360, y: 344, z: 16, facing: NE}
+watch: {cutscene: true, sound: true, flags: [9, 461]}
+expect:
+  - {field: frames, equals: 1400}
+  - {release: US, field: cutscene.ended, from: 213, equals: 242}
+  - {release: EUR, field: cutscene.ended, from: 213, equals: 242}
+  - {release: DE, field: cutscene.ended, from: 263, equals: 242}
+  - {release: FR, field: cutscene.ended, from: 209, equals: 242}
+  - {release: JP, field: cutscene.ended, from: 185, equals: 242}
+  - {release: BETA, field: cutscene.ended, from: 215, equals: 242}
+  - {release: US, field: sound.sent, from: 213, equals: "$2F"}
+  - {release: EUR, field: sound.sent, from: 213, equals: "$2F"}
+  - {release: DE, field: sound.sent, from: 263, equals: "$2F"}
+  - {release: FR, field: sound.sent, from: 209, equals: "$2F"}
+  - {release: JP, field: sound.sent, from: 185, equals: "$2F"}
+  - {release: BETA, field: sound.sent, from: 215, equals: "$2F"}
+  - {release: US, field: sounds, from: 304, equals: "$67"}
+  - {release: EUR, field: sounds, from: 304, equals: "$67"}
+  - {release: DE, field: sounds, from: 364, equals: "$67"}
+  - {release: FR, field: sounds, from: 304, equals: "$67"}
+  - {release: JP, field: sounds, from: 316, equals: "$67"}
+  - {release: BETA, field: sounds, from: 307, equals: "$67"}
+  - {release: US, field: cutscene.started, from: 308, equals: 243}
+  - {release: EUR, field: cutscene.started, from: 308, equals: 243}
+  - {release: DE, field: cutscene.started, from: 368, equals: 243}
+  - {release: FR, field: cutscene.started, from: 308, equals: 243}
+  - {release: JP, field: cutscene.started, from: 320, equals: 243}
+  - {release: BETA, field: cutscene.started, from: 311, equals: 243}
+  - {release: US, field: sound.sent, from: 308, equals: "$03"}
+  - {release: EUR, field: sound.sent, from: 308, equals: "$03"}
+  - {release: DE, field: sound.sent, from: 368, equals: "$03"}
+  - {release: FR, field: sound.sent, from: 308, equals: "$03"}
+  - {release: JP, field: sound.sent, from: 320, equals: "$03"}
+  - {release: BETA, field: sound.sent, from: 311, equals: "$03"}
+  - {release: US, field: cutscene.ended, from: 470, equals: 243}
+  - {release: EUR, field: cutscene.ended, from: 470, equals: 243}
+  - {release: DE, field: cutscene.ended, from: 540, equals: 243}
+  - {release: FR, field: cutscene.ended, from: 468, equals: 243}
+  - {release: JP, field: cutscene.ended, from: 362, equals: 243}
+  - {release: BETA, field: cutscene.ended, from: 350, equals: 243}
+  - {release: US, field: slot5.interact, from: 469, values: [147, 16]}
+  - {release: EUR, field: slot5.interact, from: 469, values: [147, 16]}
+  - {release: DE, field: slot5.interact, from: 539, values: [147, 16]}
+  - {release: FR, field: slot5.interact, from: 467, values: [147, 16]}
+  - {release: JP, field: slot5.interact, from: 1382, values: [16, 0]}
+  - {release: BETA, field: slot5.interact, from: 349, values: [147, 16]}
+  - {release: US, field: flag.461, from: 550, values: [0, 1]}
+  - {release: EUR, field: flag.461, from: 550, values: [0, 1]}
+  - {release: DE, field: flag.461, from: 625, values: [0, 1]}
+  - {release: FR, field: flag.461, from: 550, values: [0, 1]}
+  - {release: JP, field: flag.461, from: 437, values: [0, 1]}
+  - {release: BETA, field: flag.461, from: 431, values: [0, 1]}
+  - {release: US, field: slot1.z, from: 1399, equals: 16}
+  - {release: EUR, field: slot1.z, from: 1399, equals: 16}
+  - {release: DE, field: slot1.z, from: 1399, equals: 16}
+  - {release: FR, field: slot1.z, from: 1399, equals: 16}
+  - {release: JP, field: slot1.z, from: 1399, equals: 8}
+  - {release: BETA, field: slot1.z, from: 1399, equals: 16}
+  - {field: cutscene.started, from: 992, equals: 245}
+  - {field: flag.9, from: 1043, values: [0, 1]}
+  - {field: cutscene.started, from: 1076, equals: 246}

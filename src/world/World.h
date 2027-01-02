@@ -188,6 +188,14 @@ namespace world
         virtual bool TryHitPlayer(int, uint16_t, uint16_t, uint16_t) { throw Unsupported{ENEMY_AI}; }
         virtual void LoadBehaviour(int, uint16_t) { throw Unsupported{ENEMY_AI}; }
         virtual void OnTick(int) { throw Unsupported{ENEMY_AI}; }
+        // OnTick for a caller that can wait (an enemy AI's own tick): true if a cutscene or a text its
+        // script starts holds the frame inside the slot's tick, where OnTick would refuse the command.
+        // The caller then waits (ScriptHost::ResumeAi), the slot's tick over by the time it goes on.
+        virtual bool OnTickHeld(int body)
+        {
+            OnTick(body);
+            return false;
+        }
         // (API 13, CB9) ValidateSpritePosition (gravity.asm:241-265) for the slot as it stands: no
         // sprite overlapping its box (CheckForCollision) and no floor above its z (GetHighestFloorUnder):
         // true where the game's carry is clear. MoveSpriteOffscreen (enemyaicommon.asm:9-16): X, Y

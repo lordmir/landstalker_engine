@@ -1,0 +1,24 @@
+# The menu closed in T-TREES-564-reopened's room: the close runs no flag pass and loads the room again
+# as it is, so the cut tree (slot 3, hidden by CheckSacredTreeFlags as the room loaded) stays cut, and
+# the black takes the close's 19 frames (after the fade out's last frame and the menu's), as in every
+# room. Engine alone.
+id: T-TREES-564-menu
+name: "Room 564: a cut tree stays cut through the menu's close"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 564
+flags: [0x130, 0x17A]
+player: {x: 776, y: 504, z: 16, facing: NE}
+behaviours: frozen
+model: false
+menu: {frame: 5}
+frames: 100
+input:
+  - {frames: 100, buttons: []}
+watch: {cutscene: true}
+expect:
+  - {field: frames, equals: 100}
+  - {field: blanked, from: 0, to: 24, equals: 0}
+  - {field: blanked, from: 25, to: 45, equals: 1}
+  - {field: blanked, from: 46, to: 99, equals: 0}
+  - {field: slot3.x, from: 0, to: 99, equals: 127}
+  - {field: slot3.state_flags, from: 0, to: 99, equals: 1}

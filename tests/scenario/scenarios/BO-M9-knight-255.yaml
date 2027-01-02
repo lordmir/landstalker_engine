@@ -1,0 +1,44 @@
+# The knight of Room 255 killed: Behaviour522 locks, walks him in and releases; Behaviour521 (the
+# block) waits for NoLiveEnemies and sets flag 309 in the frame he dies ($66) and despawns; the
+# door is open. The cutscene before the fight is dropped (the model runs none); the rest is the
+# game's. The player has maximum health $FF00, so a swing takes some 60 points, and is kept beside
+# the enemy (player_places) while the sword swings every 12 frames: it dies by the sword's own
+# hits ($66) and soon.
+id: BO-M9-knight-255
+name: Room 255's knight killed, NoLiveEnemies, flag 309, the block leaves the way to Room254
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 255
+seed: 1
+cutscenes: false
+scripts:
+  522:
+    - {Pause: {Ticks: 15}}
+    - LockPlayerInput
+    - {MoveNoClip: {Steps: 32}}
+    - TurnSWImmediate
+    - {MoveNoClip: {Steps: 48}}
+    - ResetPlayback
+    - MakeHostile
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+player: {x: 440, y: 520, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 230
+input:
+  - {frames: 110, buttons: []}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 20, buttons: []}
+  - {frames: 40, buttons: [left, down]}
+player_places:
+  - {frame: 110, to: 170, at: 6, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 190, x: 440, y: 504, z: 16, facing: SW}
+watch: {flags: [309]}
+expect:
+  - {field: frames, equals: 218}
+  - {field: playback.word, from: 14, values: [0, 254]}
+  - {field: playback.word, from: 94, values: [254, 0]}
+  - {field: sounds, from: 114, equals: "$66"}
+  - {field: flag.309, from: 113, values: [0, 1]}
+  - {field: slot5.x, from: 113, values: [28, 127]}
+  - {field: floor_event.room, from: 217, equals: 254}

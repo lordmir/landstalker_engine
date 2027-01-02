@@ -434,8 +434,8 @@ void CheckPostUse()
             }
             state->transient.item_being_used = static_cast<uint8_t>(armed ? 0x80 | 49 : 49);
             session.CloseMenu(armed);
-            session.OnTick(Joypad{}); // the menu's step ends (the reload)
-            for (int i = 0; i < RoomSession::FADE_FRAMES; ++i)
+            session.OnTick(Joypad{}); // the menu's step ends (the reload, then its frames in black)
+            for (int i = 0; i < session.GetReloadFrames() + RoomSession::FADE_FRAMES; ++i)
             {
                 session.OnTick(Joypad{});
                 CHECK(session.GetEvents().sounds.empty());
@@ -550,7 +550,7 @@ void CheckLua()
         session.OnTick(Joypad{});
     }
     session.CloseMenu(true);
-    for (int i = 0; i < 40 && (session.IsBusy() || !state->flags.IsSet(0x100)); ++i)
+    for (int i = 0; i < session.GetReloadFrames() + 40 && (session.IsBusy() || !state->flags.IsSet(0x100)); ++i)
     {
         session.OnTick(Joypad{});
     }

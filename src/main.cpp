@@ -666,8 +666,7 @@ static void Init(const std::filesystem::path& path)
     uint16_t new_room = 0;
     if (assets->GetRoomCount() > 0)
     {
-        new_room_view = std::make_shared<RoomView>(graphics);
-        new_room_view->SetKazaltWarpPalette(assets->GetKazaltWarpPalette());
+        new_room_view = frame_parts::MakeRoomView(graphics, *assets);
         // FIX_TS_GLITCH off (the JP release and the beta): the game's stray blocks after an HBlank
         // inside a swap depend on its cycle timing, which the engine doesn't have (TileSwaps.h)
         if (!assets->GetTileSwapsClearPendingBlockCopies())
@@ -1020,6 +1019,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE int dds520_export_archive()
         const auto zip = game_assets->MakeArchive();
         js_download(zip.data(), zip.size(), ARCHIVE_FILE_NAME);
         SDL_Log("Exported the assets archive (%zu KiB)", (zip.size() + 1023) / 1024);
+        if (const std::string warning = game_assets->GetArchiveWarning(); !warning.empty())
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", warning.c_str());
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, PROJECT_NAME, warning.c_str(), graphics->GetWindow());
+        }
         return 1;
     }
     catch (const std::exception& e)
@@ -1127,9 +1131,12 @@ static void ExportArchiveIfChosen()
             }
         }
         std::filesystem::rename(partial, *path);
-        const std::string msg = "Saved the assets archive to " + name + ".\nEdit its files, then load it with Ctrl+O.";
+        const std::string warning = game_assets->GetArchiveWarning();
+        const std::string msg = "Saved the assets archive to " + name + ".\nEdit its files, then load it with Ctrl+O." +
+                                (warning.empty() ? "" : "\n\nWarning: " + warning);
         SDL_Log("%s", msg.c_str());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, PROJECT_NAME, msg.c_str(), graphics->GetWindow());
+        SDL_ShowSimpleMessageBox(warning.empty() ? SDL_MESSAGEBOX_INFORMATION : SDL_MESSAGEBOX_WARNING, PROJECT_NAME, msg.c_str(),
+                                 graphics->GetWindow());
     }
     catch (const std::exception& e)
     {
@@ -1177,7 +1184,8 @@ static SDL_AppResult UpdateRom()
         std::string msg = "A Landstalker ROM is needed to play.";
         if (!rom_provider->GetCachePath().empty())
         {
-            msg += "\nYou can also copy one to " + rom_provider->GetCachePath().string();
+            const auto u8 = rom_provider->GetCachePath().u8string();
+            msg += "\nYou can also copy one to " + std::string(u8.begin(), u8.end());
         }
         ShowError(msg);
         return SDL_APP_SUCCESS;
@@ -1891,7 +1899,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
             const bool mid_frame = session.IsBusy() || session.IsMidFrame() || action_text.Showing();
             const bool reading = !dialogue_box->IsIdle() && !mid_frame;
             // While the menu shows, the joypad is its; the session's frames only count. Once it has
-            // closed, the room fades in.
+            // closed, the room loads again in black, then fades in.
             if (session.InMenu())
             {
                 for (const int sound : inventory->Tick(pad))

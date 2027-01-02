@@ -25,9 +25,13 @@ target_include_directories(${CMAKE_PROJECT_NAME}
 add_library(dds520_core STATIC
     ActionSequence.cpp
     DebugMenu.cpp
+    dialogue/GlyphPlotter.cpp
     dialogue/ScriptRunner.cpp
     dialogue/SpellBookEffect.cpp
     dialogue/TextPrinter.cpp
+    boot/BootSequence.cpp
+    boot/Logo.cpp
+    boot/TitleScreen.cpp
     cutscenes/ScriptedCutsceneDialogue.cpp
     cutscenes/CutsceneRunner.cpp
     combat/Faint.cpp
@@ -44,6 +48,7 @@ add_library(dds520_core STATIC
     GameStart.cpp
     InventoryModel.cpp
     items/ItemUseRunner.cpp
+    LoadScreenModel.cpp
     PaletteAnimator.cpp
     PaletteOps.cpp
     Player.cpp
@@ -65,10 +70,18 @@ add_library(dds520_core STATIC
     RoomCutscenes.cpp
     RoomDialogue.cpp
     RoomSession.cpp
+    saves/SaveFile.cpp
+    saves/Saver.cpp
+    saves/SaveStore.cpp
     SessionSounds.cpp
     SoundQueue.cpp
     rooms/RoomActions.cpp
     rooms/SpawnWorld.cpp
+    screens/Fade.cpp
+    screens/IslandMap.cpp
+    screens/IslandMapLabel.cpp
+    screens/Lithograph.cpp
+    screens/Screen.cpp
     SpriteCollision.cpp
     SpriteGraphics.cpp
     SpriteOrder.cpp
@@ -99,11 +112,14 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Utils.cpp
     RoomLayers.cpp
     RoomView.cpp
+    ImageTexture.cpp
+    ScreenView.cpp
     SessionSprites.cpp
     FrameParts.cpp
     VirtualPad.cpp
     DefaultAssets.cpp
     DialogueBox.cpp
+    PreferencesFolder.cpp
     RomProvider.cpp
     ScriptResources.cpp
     Graphics.cpp

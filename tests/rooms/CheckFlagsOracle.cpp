@@ -1,41 +1,42 @@
 // check_flags_oracle_test: the room load's flag passes as the engine runs them (the room actions,
 // RoomAct::Run over a SpawnWorld, then RoomEntities::ApplyFlagTables: the visibility and one-time
 // tables' HideSprite, the cleared room's and the locked door's end of the list, the permanent
-// switches), from an archive's tables (which liblandstalker read from that release's code), against
-// that release's own CheckFlags (loadroomsprites.asm:655-663) run whole by the 68000 oracle
-// (RoomActionOracle.h, Chain::CHECK_FLAGS) on generated states. CheckSacredTreeFlags, which the
-// engine doesn't apply yet, is stubbed: a run calls it and it returns at once. The independent check
-// of the load passes (ModelDriver's tables_end is the engine's own copy).
+// switches, the sacred trees already cut), from an archive's tables (which liblandstalker read from
+// that release's code), against that release's own CheckFlags (loadroomsprites.asm:655-663) run whole
+// by the 68000 oracle (RoomActionOracle.h, Chain::CHECK_FLAGS) on generated states. The independent
+// check of the load passes (ModelDriver's tables_end is the engine's own copy).
 //
 // The states: every room of the archive with at most 15 entities (the game's table), its entities
 // as many as the room has, each slot's fields random (an X without bit 7: InitialiseSprites' end
 // marker comes after them, cleared slots past it), the flags and the rest random; then, for a room
-// with entries in its flag tables, those tables' flags all clear, all set, and each set alone. On
-// every state the ROM's writes are the engine's over all of work RAM (RoomActionRam.h's mapping),
-// but for what the engine keeps otherwise:
+// with entries in its flag tables, those tables' flags all clear, all set, and each set alone. A room
+// with sacred trees has as many sprites drawn with the tree's graphic as it has flags, or more, in
+// the room's own slots or any others (with fewer FindTree runs on past the sprite table: no release's
+// room has), and more random states. On every state the ROM's writes are the engine's over all of
+// work RAM (RoomActionRam.h's mapping), but for what the engine keeps otherwise:
 // - a flag pass's end of the list: the game writes $FFFF over the slot's X:Y (the engine's record
-//   says ends_list and keeps its cell, which nothing reads past the end);
-// - the slots after such an end: with FIX_SPRITE_HIDE the game writes $FFFF over each X:Y up to
-//   ALL_SPRITES_SIZE (the 16th, at EndOfSpriteTable, too), without it it keeps them. Each such run
-//   is counted as "cleared" or "kept"; a release is all one or all the other (its code's), never a
-//   mix, and "kept" means the ROM's bytes are the engine's records'; which one is
-//   entities/spawn_rules.yaml's flag_hides_clear_later_slots (FIX_SPRITE_HIDE, which liblandstalker
-//   read from the code): cleared if true, kept if false. The engine keeps the records after the end
-//   (RoomEntities::KeptAfterEnd: Place makes them bodies behind it) in exactly the runs the code
-//   keeps the slots, and only where a flag pass ended the list. The rooms whose flag pass ends the
-//   list before some of their entities are listed (those a spawn into the end slot brings back
-//   where the later slots are kept);
+//   says ends_list and keeps its cell, which nothing reads past the end), and with FIX_SPRITE_HIDE
+//   over each later one up to ALL_SPRITES_SIZE (the 16th, at EndOfSpriteTable, too): the records'
+//   are compared, and those of the slots past the room's entities as the release's
+//   entities/spawn_rules.yaml's flag_hides_clear_later_slots says. Each such run is counted as
+//   "cleared" or "kept"; a release is all one or all the other (its code's). The engine keeps the
+//   records after the end (RoomEntities::KeptAfterEnd: Place makes them bodies behind it) only where a
+//   flag pass ended the list: always where the code keeps the slots, and where it clears them if a
+//   cut tree's HideSprite wrote $7F7F behind the end. The rooms whose flag pass ends the list before
+//   some of their entities are listed (those a spawn into the end slot brings back where the later
+//   slots are kept);
 // - the pose: the ROM sets AnimationIndex or AnimationFrame exactly where the engine asks for a pose
 //   (SpawnRecord::pose_refresh: SetSpriteRotationAnimFlags) or for the pressed switch's
 //   AnimationIndex (SpawnRecord::animation_index), and the switch's word is the record's.
 // Every conditional branch of CheckFlags' passes from CheckRoomFlagsToHideSprites to
-// CheckPermanentSwitchFlags (and their helpers) must be seen taken and not taken. The stock tables
+// CheckSacredTreeFlags (and their helpers) must be seen taken and not taken. The stock tables
 // have no one-time event whose first condition holds when its flag is clear (every on_flag_set is
 // true), so one more run patches a copy of the ROM: the first OneTimeEventFlags room's entries have
 // their first flag byte's bit 7 flipped, and the engine's on_flag_set with them. Every sprite door of
 // the archive must have ended the list at its door on both sides (its record's ends_list, the ROM's
-// X with bit 7: under an earlier end too). The room actions' own branches are
-// room_action_oracle_test's.
+// X with bit 7: under an earlier end too). Every sacred tree flag of every room must have been seen
+// set (its tree hidden) and clear, and trees hidden over the slot that ended the list (which reopens
+// it) and behind the end. The room actions' own branches are room_action_oracle_test's.
 //
 //   check_flags_oracle_test [--quick] [--seed N] ARCHIVE --rom ROM [ARCHIVE --rom ROM...]
 //
@@ -48,6 +49,7 @@
 #include "conditions/m68k/Generators.h"
 #include "state/GameRules.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -93,7 +95,7 @@ namespace
         return ram::SPRITE1_X + static_cast<uint32_t>(entity) * ram::SPRITE_SIZE;
     }
 
-    // The flags a room's tables read (those CheckFlags' passes 2-5 test)
+    // The flags a room's tables read (those CheckFlags' passes 2-6 test)
     std::vector<uint16_t> TableFlags(const RoomEntityFlags& tables)
     {
         std::set<uint16_t> flags;
@@ -113,6 +115,7 @@ namespace
                 flags.insert(entry.flag);
             }
         }
+        flags.insert(tables.sacred_trees.begin(), tables.sacred_trees.end());
         return {flags.begin(), flags.end()};
     }
 
@@ -121,8 +124,11 @@ namespace
         uint64_t runs = 0;
         uint64_t differing = 0;
         std::string first;
-        uint64_t cleared = 0; // runs with slots after a flag pass's end, each written $FFFF
-        uint64_t kept = 0;    // runs with those slots kept
+        uint64_t cleared = 0; // runs a flag pass ended the list in, the slots past the room's entities written $FFFF
+        uint64_t kept = 0;    // and those with them kept
+        uint64_t reopened = 0;     // runs where a tree's HideSprite wrote over the slot that ended the list
+        uint64_t trees_behind = 0; // runs where one wrote behind the list's end
+        std::map<std::pair<uint16_t, uint16_t>, std::pair<bool, bool>> tree_flags; // (room, flag): seen set, seen clear
         uint64_t engine_kept = 0; // runs whose RoomEntities keeps the records after it (KeptAfterEnd)
         // By room: the earliest slot a flag pass ended the list at with room entities after it, and
         // whether the room-clear table's (else the locked door's)
@@ -142,7 +148,7 @@ namespace
               state_rules(assets_.GetGameStateRules()), rng(seed), random_states(random_states_), coverage(oracle_)
         {
             // The spawn rules alone: ApplyFlagTables reads their flag_hides_clear_later_slots
-            // (KeptAfterEnd)
+            // (KeptAfterEnd) and tree_graphic
             entity_data.rules = std::shared_ptr<const EntitySpawnRules>(std::shared_ptr<const EntitySpawnRules>{}, &rules);
         }
 
@@ -184,9 +190,10 @@ namespace
         void RunRoom(uint16_t r, const RoomGraphics& room, const ro::Oracle& code)
         {
             const int count = static_cast<int>(room.entities.size());
-            for (int i = 0; i < random_states; ++i)
+            const std::size_t trees = room.entity_flags.sacred_trees.size();
+            for (int i = 0; i < random_states * (trees ? TREE_ROOM_STATES : 1); ++i)
             {
-                RamState s = RandomState(r, count);
+                RamState s = RandomState(r, room);
                 Run(s, room, count, code);
             }
             const std::vector<uint16_t> flags = TableFlags(room.entity_flags);
@@ -196,7 +203,7 @@ namespace
             }
             for (int mode = 0; mode < 2; ++mode)
             {
-                RamState s = RandomState(r, count);
+                RamState s = RandomState(r, room);
                 for (const uint16_t f : flags)
                 {
                     SetFlag(s, f, mode == 1);
@@ -205,7 +212,7 @@ namespace
             }
             for (const uint16_t only : flags)
             {
-                RamState s = RandomState(r, count);
+                RamState s = RandomState(r, room);
                 for (const uint16_t f : flags)
                 {
                     SetFlag(s, f, f == only);
@@ -215,6 +222,7 @@ namespace
         }
 
     private:
+        static constexpr int TREE_ROOM_STATES = 16; // times random_states, in a room with sacred trees
         const ro::Oracle& oracle;
         const AssetSource& assets;
         const RoomAct::RoomActionList& list;
@@ -241,8 +249,9 @@ namespace
         // The room as InitialiseSprites leaves it before CheckFlags: count entities (their fields
         // random, an X without bit 7, now and then parked at $7F by the item rules), the end marker,
         // cleared slots past it; the rest of work RAM the chain reads random
-        RamState RandomState(uint16_t room, int count)
+        RamState RandomState(uint16_t room, const RoomGraphics& graphics)
         {
+            const int count = static_cast<int>(graphics.entities.size());
             RamState s;
             s.ram.SetU16(ro::address::CURRENT_ROOM, room);
             s.ram.SetU16(ro::address::ORIGINAL_ROOM, rng.Below(2) ? room : static_cast<uint16_t>(rng.Below(1000)));
@@ -295,12 +304,49 @@ namespace
                     b.SetU8(ro::offset::SPRITE_GRAPHIC, it->first);
                 }
             }
+            PlaceTrees(s, graphics);
             if (count < SLOTS)
             {
                 s.SetEntityCount(count);
             }
             rr::Representable(s, count);
             return s;
+        }
+
+        // As many sprites with the tree's graphic as the room has sacred tree flags, at least: in the
+        // slots of the room's own trees (by their types' sprite), or half the time in any
+        void PlaceTrees(RamState& s, const RoomGraphics& room)
+        {
+            const std::size_t wanted = room.entity_flags.sacred_trees.size();
+            if (wanted == 0)
+            {
+                return;
+            }
+            std::vector<int> slots;
+            for (int k = 0; k < static_cast<int>(room.entities.size()); ++k)
+            {
+                const auto type = assets.GetEntityTypes().find(room.entities[static_cast<std::size_t>(k)].type);
+                if (type != assets.GetEntityTypes().end() && type->second.sprite == rules.tree_graphic)
+                {
+                    slots.push_back(k);
+                }
+            }
+            Expect(slots.size() == wanted, "room " + std::to_string(room.info.index) + " has " + std::to_string(slots.size()) +
+                                               " sacred trees and " + std::to_string(wanted) + " flags");
+            if (rng.Below(2) || slots.size() < wanted)
+            {
+                std::vector<int> any;
+                for (int k = 0; k < static_cast<int>(room.entities.size()); ++k)
+                {
+                    any.insert(any.begin() + static_cast<std::ptrdiff_t>(rng.Below(static_cast<uint32_t>(k + 1))), k);
+                }
+                any.resize(wanted);
+                slots = any;
+            }
+            for (const int k : slots)
+            {
+                s.Entity(k).SetU8(ro::offset::SPRITE_GRAPHIC, rules.tree_graphic);
+            }
         }
 
         void Run(RamState& s, const RoomGraphics& room, int count, const ro::Oracle& code)
@@ -349,19 +395,25 @@ namespace
             }
             entities.ApplyFlagTables(room, &state->flags);
             records = entities.GetRecords();
-            // A flag pass's end: $FFFF over its X:Y. The first such slot, after which the ROM's X:Y
-            // are FIX_SPRITE_HIDE's to write or keep.
-            std::optional<int> pass_end;
+            // A flag pass's end: $FFFF over its X:Y, as each record's the engine says it wrote
             for (std::size_t k = 0; k < records.size(); ++k)
             {
                 if (records[k].ends_list && !ended_before[k])
                 {
                     records[k].x = END_BYTE;
                     records[k].y = END_BYTE;
-                    if (!pass_end)
-                    {
-                        pass_end = static_cast<int>(k);
-                    }
+                }
+            }
+            // The first slot a flag pass's entry, its flag set, names among the records
+            std::optional<int> pass_end;
+            bool room_clear = false;
+            for (const auto* table : {&room.entity_flags.multiple_entity_hides, &room.entity_flags.locked_doors})
+            {
+                if (!table->empty() && state->flags.IsSet(table->front().flag) && table->front().entity >= 0 &&
+                    table->front().entity < count && (!pass_end || table->front().entity < *pass_end))
+                {
+                    pass_end = table->front().entity;
+                    room_clear = table == &room.entity_flags.multiple_entity_hides;
                 }
             }
             RamState code = before;
@@ -376,29 +428,17 @@ namespace
                     rr::ParkBytes(engine.Entity(static_cast<int>(k)));
                 }
             }
-            const auto in_later_xy = [&](uint32_t a)
+            // The slots past the room's entities, which the engine has no records of: _hideLoop's, with
+            // FIX_SPRITE_HIDE
+            for (int k = count; pass_end && rules.flag_hides_clear_later_slots && k < HIDE_LOOP_SLOTS; ++k)
             {
-                if (!pass_end)
-                {
-                    return false;
-                }
-                for (int k = *pass_end + 1; k < HIDE_LOOP_SLOTS; ++k)
-                {
-                    if (a == XAddress(k) || a == XAddress(k) + 1)
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            };
+                engine.ram.SetU8(XAddress(k), END_BYTE);
+                engine.ram.SetU8(XAddress(k) + 1, END_BYTE);
+            }
             std::ostringstream why;
             int shown = 0;
             for (uint32_t a = ram::BASE; a < ram::BASE + ram::SIZE && shown < 4; ++a)
             {
-                if (in_later_xy(a))
-                {
-                    continue;
-                }
                 uint8_t mask = 0xFF;
                 if (a >= ram::SPRITE1_X && a < ram::END_OF_SPRITE_TABLE)
                 {
@@ -411,61 +451,66 @@ namespace
                     ++shown;
                 }
             }
-            // FIX_SPRITE_HIDE: the X:Y after a flag pass's end, each $FFFF or each kept (the engine's
-            // records', those past the room's entities as InitialiseSprites left them)
+            // FIX_SPRITE_HIDE: whether the code went on over the slots past the room's end marker (the
+            // slot after it, which every state has cleared; the 16th holds $FFFF from the start)
             if (pass_end && *pass_end + 1 < count &&
                 (!out.ends_before_entities.count(inputs.room) || *pass_end < out.ends_before_entities[inputs.room].first))
             {
-                const auto& clears = room.entity_flags.multiple_entity_hides;
-                out.ends_before_entities[inputs.room] = {*pass_end, !clears.empty() && clears.front().entity == *pass_end};
+                out.ends_before_entities[inputs.room] = {*pass_end, room_clear};
             }
-            if (pass_end)
+            if (pass_end && count + 1 < SLOTS)
             {
-                bool all_end = true;
-                bool all_kept = true;
-                bool any_later = false;
-                for (int k = *pass_end + 1; k < HIDE_LOOP_SLOTS; ++k)
-                {
-                    any_later = true;
-                    for (const uint32_t a : {XAddress(k), XAddress(k) + 1})
-                    {
-                        all_end = all_end && code.ram.U8(a) == END_BYTE;
-                        all_kept = all_kept && code.ram.U8(a) == engine.ram.U8(a);
-                    }
-                }
-                if (any_later && all_end && !all_kept)
-                {
-                    ++out.cleared;
-                }
-                else if (any_later && all_kept && !all_end)
-                {
-                    ++out.kept;
-                }
-                else if (any_later && !all_kept)
-                {
-                    why << " the X:Y after the end at entity " << *pass_end << " are neither all $FFFF nor all kept;";
-                }
-                // The engine keeps the records after the end (Place: bodies behind it) exactly where
-                // the code keeps the slots
-                if (any_later && all_kept != all_end && entities.KeptAfterEnd() != all_kept)
-                {
-                    why << " the code " << (all_kept ? "keeps" : "clears") << " the slots after the end at entity " << *pass_end
-                        << ", the engine " << (entities.KeptAfterEnd() ? "keeps" : "drops") << " them (KeptAfterEnd);";
-                }
-                out.engine_kept += any_later && entities.KeptAfterEnd();
+                ++(code.ram.U8(XAddress(count + 1)) == END_BYTE ? out.cleared : out.kept);
             }
-            // And only where a flag pass's first entry, its flag set, names one of the records (an
-            // end made there, or over an end already there)
-            bool passes_end = false;
-            for (const auto* table : {&room.entity_flags.multiple_entity_hides, &room.entity_flags.locked_doors})
+            // The trees hidden: each flag's state seen, and where the ROM's HideSprite fell
+            std::vector<int> trees;
+            for (int k = 0; k < count; ++k)
             {
-                passes_end = passes_end || (!table->empty() && state->flags.IsSet(table->front().flag) && table->front().entity >= 0 &&
-                                            table->front().entity < count);
+                if (code.Entity(k).U8(ro::offset::SPRITE_GRAPHIC) == rules.tree_graphic)
+                {
+                    trees.push_back(k);
+                }
             }
-            if (entities.KeptAfterEnd() != (passes_end && !rules.flag_hides_clear_later_slots))
+            bool over_end = false;
+            bool behind = false;
+            for (std::size_t n = 0; n < room.entity_flags.sacred_trees.size(); ++n)
+            {
+                const uint16_t flag = room.entity_flags.sacred_trees[n];
+                auto& seen = out.tree_flags[{inputs.room, flag}];
+                const bool set = state->flags.IsSet(flag);
+                (set ? seen.first : seen.second) = true;
+                if (!set)
+                {
+                    continue;
+                }
+                if (n >= trees.size() || code.ram.U8(XAddress(trees[n])) != rr::PARKED || code.ram.U8(XAddress(trees[n]) + 1) != rr::PARKED)
+                {
+                    why << " the code doesn't hide tree " << n << ", its flag set;";
+                    continue;
+                }
+                over_end = over_end || (pass_end && trees[n] == *pass_end);
+                behind = behind || (pass_end && trees[n] > *pass_end);
+            }
+            out.reopened += over_end;
+            out.trees_behind += behind;
+            // The engine keeps the records after the end (Place: bodies behind it) only where a flag
+            // pass's first entry, its flag set, names one of the records (an end made there, or over
+            // an end already there): always where the code keeps the later slots, else where one of
+            // them isn't an end
+            bool later_open = false;
+            bool past_end = false;
+            for (int k = 0; k < count; ++k)
+            {
+                const bool end = code.ram.U8(XAddress(k)) & 0x80;
+                later_open = later_open || (past_end && !end);
+                past_end = past_end || end;
+            }
+            const bool keeps = pass_end && (!rules.flag_hides_clear_later_slots || later_open);
+            out.engine_kept += entities.KeptAfterEnd();
+            if (entities.KeptAfterEnd() != keeps)
             {
                 why << " the engine " << (entities.KeptAfterEnd() ? "keeps" : "drops") << " the records after the end (KeptAfterEnd), "
-                    << (passes_end ? "a flag pass ended the list" : "no flag pass ended the list") << ";";
+                    << (pass_end ? "a flag pass ended the list" : "no flag pass ended the list") << ";";
             }
             // The pose: set by the ROM exactly where the engine asks for one, or for the pressed
             // switch's AnimationIndex (the ROM's word then the record's)
@@ -623,9 +668,9 @@ int main(int argc, char** argv)
                           << m68k::Hex(table, 6) << ")\n";
             }
             const Release& out = comparer.out;
-            // The flag passes' branches (CheckRoomFlagsToHideSprites to CheckPermanentSwitchFlags)
+            // The flag passes' branches (CheckRoomFlagsToHideSprites to CheckSacredTreeFlags)
             std::set<uint32_t> sites;
-            for (std::size_t pass = 1; pass < ro::Oracle::SACRED_TREES; ++pass)
+            for (std::size_t pass = 1; pass < ro::Oracle::PASS_COUNT; ++pass)
             {
                 for (const uint32_t site : oracle.BranchSitesFrom(oracle.Passes()[pass]))
                 {
@@ -642,9 +687,16 @@ int main(int argc, char** argv)
             }
             std::cout << name << ": CheckFlags at " << m68k::Hex(oracle.CheckFlags(), 6) << ", " << oracle.InstructionCount()
                       << " instructions, " << sites.size() << " branches in its flag passes; " << out.rooms << " rooms (" << out.rooms_skipped
-                      << " skipped, " << out.tree_rooms << " with sacred trees, stubbed), " << out.runs << " states, " << out.differing
+                      << " skipped, " << out.tree_rooms << " with sacred trees), " << out.runs << " states, " << out.differing
                       << " differing; after a flag pass's end the later X:Y " << out.cleared << " runs cleared ($FFFF), " << out.kept
                       << " kept (the engine keeps them in " << out.engine_kept << "); " << out.door_rooms_ended.size() << " of " << out.door_rooms.size() << " sprite doors ended the list\n";
+            std::size_t both_ways = 0;
+            for (const auto& [which, seen] : out.tree_flags)
+            {
+                both_ways += seen.first && seen.second;
+            }
+            std::cout << "  " << both_ways << " of " << out.tree_flags.size() << " sacred tree flags seen set and clear; a cut tree over the end in "
+                      << out.reopened << " runs, behind it in " << out.trees_behind << "\n";
             if (!missing.empty())
             {
                 std::cout << "  never seen:" << missing << "\n";
@@ -668,6 +720,8 @@ int main(int argc, char** argv)
                                                               (out.cleared && out.kept ? "cleared in some runs, kept in others"
                                                                                        : "never seen"));
             Expect(!out.door_rooms.empty() && out.door_rooms_ended == out.door_rooms, name + ": not every sprite door ended the list");
+            Expect(!out.tree_flags.empty() && both_ways == out.tree_flags.size(), name + ": not every sacred tree flag was seen set and clear");
+            Expect(out.reopened > 0 && out.trees_behind > 0, name + ": no cut tree was over the list's end, or none behind it");
             // FIX_SPRITE_HIDE as the archive gives it (spawn_rules.yaml, read from the code): the code's
             Expect(clears_later ? out.cleared > 0 && out.kept == 0 : out.kept > 0 && out.cleared == 0,
                    name + ": the code " + (out.kept ? "keeps" : "clears") + " the slots after a flag pass's end, the archive's "

@@ -141,6 +141,7 @@ public:
     bool TryHitPlayer(int body, uint16_t reach, uint16_t behind, uint16_t side) override;
     void LoadBehaviour(int body, uint16_t index) override;
     void OnTick(int body) override;
+    bool OnTickHeld(int body) override;
     // (API 13, CB9) ValidateSpritePosition inside the run (EntityBehaviours::AiPositionValid),
     // MoveSpriteOffscreen on the body, and RemoveHealth on the state's health (none taken while the
     // player's damage is off, RoomSession::SetPlayerDamageOff)
@@ -208,6 +209,7 @@ private:
     bool WritePlayer(world::Field field, int64_t value);
 
     Parts parts;
+    bool AiTick(int body, bool may_hold); // OnTick, OnTickHeld
     const char* observing = nullptr; // ObserveOnly's hook
     std::vector<TickJournal::Mark> marks;
 };

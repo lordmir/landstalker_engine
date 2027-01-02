@@ -1,0 +1,64 @@
+# Room 242's knight with his cutscenes (218, 219); BO-M10 compares the fight. The player has
+# maximum health $FF00, so a swing takes some 60 points, and is kept beside the enemy
+# (player_places) while the sword swings every 12 frames: it dies by the sword's own hits ($66)
+# and soon. The engine's alone: the real scripts with their cutscenes (their text and length the
+# release's own; what they do is tests/cutscenes' comparison with the ROM).
+id: BO-E12-knight-242
+name: Room 242's knight from his entrance to the open door
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 242
+seed: 1
+model: false
+player: {x: 408, y: 504, z: 48, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 800
+input:
+  - {frames: 620, buttons: [a], every: 2}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 10, buttons: [a], every: 2}
+  - {frames: 70, buttons: []}
+  - {frames: 40, buttons: [left, down]}
+player_places:
+  - {frame: 620, to: 680, at: 7, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 690, x: 408, y: 504, z: 48, facing: SW}
+watch: {cutscene: true, sound: true, flags: [311]}
+expect:
+  - {field: frames, equals: 788}
+  - {release: US, field: cutscene.ended, from: 56, equals: 218}
+  - {release: EUR, field: cutscene.ended, from: 56, equals: 218}
+  - {release: DE, field: cutscene.ended, from: 56, equals: 218}
+  - {release: FR, field: cutscene.ended, from: 60, equals: 218}
+  - {release: JP, field: cutscene.ended, from: 46, equals: 218}
+  - {release: BETA, field: cutscene.ended, from: 56, equals: 218}
+  - {release: US, field: cutscene.ended, from: 404, equals: 219}
+  - {release: EUR, field: cutscene.ended, from: 404, equals: 219}
+  - {release: DE, field: cutscene.ended, from: 420, equals: 219}
+  - {release: FR, field: cutscene.ended, from: 411, equals: 219}
+  - {release: JP, field: cutscene.ended, from: 392, equals: 219}
+  - {release: BETA, field: cutscene.ended, from: 404, equals: 219}
+  - {release: US, field: playback.word, from: 403, values: [254, 0]}
+  - {release: EUR, field: playback.word, from: 403, values: [254, 0]}
+  - {release: DE, field: playback.word, from: 419, values: [254, 0]}
+  - {release: FR, field: playback.word, from: 410, values: [254, 0]}
+  - {release: JP, field: playback.word, from: 391, values: [254, 0]}
+  - {release: BETA, field: playback.word, from: 403, values: [254, 0]}
+  - {release: US, field: sounds, from: 430, equals: "$66"}
+  - {release: EUR, field: sounds, from: 430, equals: "$66"}
+  - {release: DE, field: sounds, from: 446, equals: "$66"}
+  - {release: FR, field: sounds, from: 436, equals: "$66"}
+  - {release: JP, field: sounds, from: 418, equals: "$66"}
+  - {release: BETA, field: sounds, from: 430, equals: "$66"}
+  - {release: US, field: flag.311, from: 429, values: [0, 1]}
+  - {release: EUR, field: flag.311, from: 429, values: [0, 1]}
+  - {release: DE, field: flag.311, from: 445, values: [0, 1]}
+  - {release: FR, field: flag.311, from: 435, values: [0, 1]}
+  - {release: JP, field: flag.311, from: 417, values: [0, 1]}
+  - {release: BETA, field: flag.311, from: 429, values: [0, 1]}
+  - {release: US, field: slot6.x, from: 429, values: [26, 127]}
+  - {release: EUR, field: slot6.x, from: 429, values: [26, 127]}
+  - {release: DE, field: slot6.x, from: 445, values: [26, 127]}
+  - {release: FR, field: slot6.x, from: 435, values: [26, 127]}
+  - {release: JP, field: slot6.x, from: 417, values: [26, 127]}
+  - {release: BETA, field: slot6.x, from: 429, values: [26, 127]}
+  - {field: floor_event.room, from: 787, equals: 241}

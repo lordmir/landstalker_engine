@@ -1,0 +1,98 @@
+# Zak (Room492, flags 341 and 343 set, and 24, the axe magic) from his talk (250, 253, the boss
+# music $2F) to the way on. He comes to the player, who stands where the talk ended and swings
+# (nothing places him in the fight: two blows). LockPlayerInput as Zak falls below 100, 252 two
+# frames later, the script handed to Zak, 254, ResetPlayback, flag 312 and he leaves; then the axe
+# magic cuts the two Sacred Trees (flags 376 and 377) and the door behind them leads to Room509.
+# The engine's alone: the real scripts with their cutscenes (their text and length the release's
+# own; what they do is tests/cutscenes' comparison with the ROM).
+id: BO-E3-zak-beaten
+name: Zak beaten by blows alone, cutscenes 252 and 254, flag 312, the trees cut, the way to Room509
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 492
+seed: 1
+flags: [24, 341, 343]
+model: false
+player: {x: 600, y: 456, z: 160, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+frames: 1360
+input:
+  - {frames: 1160, buttons: [a], every: 2}
+  - {frames: 90, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 40, buttons: []}
+  - {frames: 69, buttons: [left, up]}
+player_places:
+  - {frame: 1200, x: 416, y: 456, z: 144, facing: NW}
+watch: {cutscene: true, sound: true, flags: [312, 376, 377]}
+expect:
+  - {field: frames, equals: 1321}
+  - {release: US, field: cutscene.ended, from: 104, equals: 253}
+  - {release: EUR, field: cutscene.ended, from: 104, equals: 253}
+  - {release: DE, field: cutscene.ended, from: 120, equals: 253}
+  - {release: FR, field: cutscene.ended, from: 102, equals: 253}
+  - {release: JP, field: cutscene.ended, from: 62, equals: 253}
+  - {release: BETA, field: cutscene.ended, from: 104, equals: 253}
+  - {release: US, field: sound.sent, from: 184, equals: "$2F"}
+  - {release: EUR, field: sound.sent, from: 184, equals: "$2F"}
+  - {release: DE, field: sound.sent, from: 200, equals: "$2F"}
+  - {release: FR, field: sound.sent, from: 182, equals: "$2F"}
+  - {release: JP, field: sound.sent, from: 142, equals: "$2F"}
+  - {release: BETA, field: sound.sent, from: 184, equals: "$2F"}
+  - {release: US, field: sounds, from: 356, equals: "$67"}
+  - {release: EUR, field: sounds, from: 356, equals: "$67"}
+  - {release: DE, field: sounds, from: 348, equals: "$67"}
+  - {release: FR, field: sounds, from: 384, equals: "$67"}
+  - {release: JP, field: sounds, from: 300, equals: "$67"}
+  - {release: BETA, field: sounds, from: 356, equals: "$67"}
+  - {release: US, field: sounds, from: 376, equals: "$67"}
+  - {release: EUR, field: sounds, from: 376, equals: "$67"}
+  - {release: DE, field: sounds, from: 444, equals: "$67"}
+  - {release: FR, field: sounds, from: 568, equals: "$67"}
+  - {release: JP, field: sounds, from: 324, equals: "$67"}
+  - {release: BETA, field: sounds, from: 376, equals: "$67"}
+  - {release: US, field: playback.word, from: 375, values: [0, 254]}
+  - {release: EUR, field: playback.word, from: 375, values: [0, 254]}
+  - {release: DE, field: playback.word, from: 443, values: [0, 254]}
+  - {release: FR, field: playback.word, from: 567, values: [0, 254]}
+  - {release: JP, field: playback.word, from: 323, values: [0, 254]}
+  - {release: BETA, field: playback.word, from: 375, values: [0, 254]}
+  - {release: US, field: cutscene.started, from: 378, equals: 252}
+  - {release: EUR, field: cutscene.started, from: 378, equals: 252}
+  - {release: DE, field: cutscene.started, from: 446, equals: 252}
+  - {release: FR, field: cutscene.started, from: 570, equals: 252}
+  - {release: JP, field: cutscene.started, from: 326, equals: 252}
+  - {release: BETA, field: cutscene.started, from: 378, equals: 252}
+  - {release: US, field: sound.sent, from: 378, equals: "$13"}
+  - {release: EUR, field: sound.sent, from: 378, equals: "$13"}
+  - {release: DE, field: sound.sent, from: 446, equals: "$13"}
+  - {release: FR, field: sound.sent, from: 570, equals: "$13"}
+  - {release: JP, field: sound.sent, from: 326, equals: "$13"}
+  - {release: BETA, field: sound.sent, from: 378, equals: "$13"}
+  - {release: US, field: cutscene.started, from: 812, equals: 254}
+  - {release: EUR, field: cutscene.started, from: 812, equals: 254}
+  - {release: DE, field: cutscene.started, from: 952, equals: 254}
+  - {release: FR, field: cutscene.started, from: 1016, equals: 254}
+  - {release: JP, field: cutscene.started, from: 772, equals: 254}
+  - {release: BETA, field: cutscene.started, from: 812, equals: 254}
+  - {release: US, field: cutscene.ended, from: 876, equals: 254}
+  - {release: EUR, field: cutscene.ended, from: 876, equals: 254}
+  - {release: DE, field: cutscene.ended, from: 1016, equals: 254}
+  - {release: FR, field: cutscene.ended, from: 1080, equals: 254}
+  - {release: JP, field: cutscene.ended, from: 836, equals: 254}
+  - {release: BETA, field: cutscene.ended, from: 876, equals: 254}
+  - {release: US, field: flag.312, from: 875, values: [0, 1]}
+  - {release: EUR, field: flag.312, from: 875, values: [0, 1]}
+  - {release: DE, field: flag.312, from: 1015, values: [0, 1]}
+  - {release: FR, field: flag.312, from: 1079, values: [0, 1]}
+  - {release: JP, field: flag.312, from: 835, values: [0, 1]}
+  - {release: BETA, field: flag.312, from: 875, values: [0, 1]}
+  - {release: US, field: slot4.x, from: 875, values: [39, 127]}
+  - {release: EUR, field: slot4.x, from: 875, values: [39, 127]}
+  - {release: DE, field: slot4.x, from: 1015, values: [39, 127]}
+  - {release: FR, field: slot4.x, from: 1079, values: [39, 127]}
+  - {release: JP, field: slot4.x, from: 835, values: [42, 127]}
+  - {release: BETA, field: slot4.x, from: 875, values: [39, 127]}
+  - {field: flag.376, from: 1253, values: [0, 1]}
+  - {field: flag.377, from: 1253, values: [0, 1]}
+  - {field: floor_event.room, from: 1320, equals: 509}

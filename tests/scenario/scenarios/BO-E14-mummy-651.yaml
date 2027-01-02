@@ -1,0 +1,43 @@
+# The Mummy (Room651) with its cutscene (232; music $0A); BO-M13 compares the fight. The player
+# has maximum health $FF00, so a swing takes some 60 points, and is kept beside the enemy
+# (player_places) while the sword swings every 12 frames: it dies by the sword's own hits ($66)
+# and soon. The engine's alone: the real scripts with their cutscenes (their text and length the
+# release's own; what they do is tests/cutscenes' comparison with the ROM).
+id: BO-E14-mummy-651
+name: The Mummy from its rise to its chest
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 651
+seed: 1
+model: false
+player: {x: 344, y: 424, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 600
+input:
+  - {frames: 420, buttons: [a], every: 2}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 120, buttons: [a], every: 2}
+player_places:
+  - {frame: 420, to: 480, at: 1, x: 0, y: 26, z: 0, facing: NE}
+watch: {cutscene: true, sound: true}
+expect:
+  - {field: frames, equals: 600}
+  - {release: US, field: cutscene.ended, from: 180, equals: 232}
+  - {release: EUR, field: cutscene.ended, from: 180, equals: 232}
+  - {release: DE, field: cutscene.ended, from: 184, equals: 232}
+  - {release: FR, field: cutscene.ended, from: 164, equals: 232}
+  - {release: JP, field: cutscene.ended, from: 138, equals: 232}
+  - {release: BETA, field: cutscene.ended, from: 180, equals: 232}
+  - {release: US, field: playback.word, from: 179, values: [254, 0]}
+  - {release: EUR, field: playback.word, from: 179, values: [254, 0]}
+  - {release: DE, field: playback.word, from: 183, values: [254, 0]}
+  - {release: FR, field: playback.word, from: 163, values: [254, 0]}
+  - {release: JP, field: playback.word, from: 137, values: [254, 0]}
+  - {release: BETA, field: playback.word, from: 179, values: [254, 0]}
+  - {release: US, field: sounds, from: 310, equals: "$66"}
+  - {release: EUR, field: sounds, from: 310, equals: "$66"}
+  - {release: DE, field: sounds, from: 314, equals: "$66"}
+  - {release: FR, field: sounds, from: 294, equals: "$66"}
+  - {release: JP, field: sounds, from: 521, equals: "$66"}
+  - {release: BETA, field: sounds, from: 310, equals: "$66"}
+  - {field: slot2.z, from: 599, equals: 32}

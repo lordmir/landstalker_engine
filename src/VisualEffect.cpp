@@ -43,11 +43,6 @@ namespace
     constexpr int WAVE_SHIFT = 10;
 }
 
-int VisualEffect::Sine(int angle)
-{
-    return static_cast<int>(std::trunc(256 * std::sin((angle & 255) * 6.283185307179586 / 256)));
-}
-
 int VisualEffect::BandEnd(int tick, int band)
 {
     const int phase = std::max(tick - 24 + 6 * band, 0);
@@ -55,7 +50,12 @@ int VisualEffect::BandEnd(int tick, int band)
     return row >= 183 ? 223 : row;
 }
 
-int VisualEffect::LineOffset(int y) const
+int VisualEffect::Sine(int angle)
+{
+    return static_cast<int>(std::trunc(256 * std::sin((angle & 255) * 6.283185307179586 / 256)));
+}
+
+int VisualEffect::LineOffset(int y, const SineTable& sine) const
 {
     const int loop_frame = frame - 1 - TREE_LEAD;
     if (loop_frame < 0)
@@ -64,7 +64,7 @@ int VisualEffect::LineOffset(int y) const
     }
     const int counter = (id == Id::TREE_OUT ? 255 : 127) - loop_frame;
     const int amplitude = std::min(WAVE_MOST_AMPLITUDE, std::min(counter, 256 - counter));
-    return (Sine(counter * 6 + y * 8) * amplitude) >> WAVE_SHIFT;
+    return (sine.Sine(counter * 6 + y * 8) * amplitude) >> WAVE_SHIFT;
 }
 
 uint16_t VisualEffect::Colour(uint16_t colour, Line line) const
@@ -136,7 +136,6 @@ void VisualEffect::AnimateStars(GameRandom& random)
     }
     count = std::min(star_count >> 4, NOLE_MOST_STARS - 1) + 1;
     star_count = IsNoleIn(id) ? std::max(star_count - 1, 0) : star_count + 1;
-    const bool alternative = id >= Id::ALT_OUT;
     for (int i = 0; i < count; ++i)
     {
         Star& star = stars[i];
@@ -150,15 +149,19 @@ void VisualEffect::AnimateStars(GameRandom& random)
         }
         star.radius = std::max(star.radius - STAR_RADIUS_STEP, STAR_LEAST_RADIUS);
         star.age += star.rate + 1;
-        // On a half-height ellipse about the centre, lifted by its age. The game works this out in
-        // unsigned bytes and words, which sends some stars off the screen; here it's signed (an
-        // engine choice: every star shows)
-        const int a = (Sine(star.angle) * star.radius) >> 8;
-        const int b = (Sine(star.angle + 64) * star.radius) >> 8;
-        star.x = a - b + (alternative ? ALT_CENTRE_X : 0);
-        star.y = ((a + b) >> 1) - star.age + (alternative ? ALT_CENTRE_Y : 0);
     }
     star_count += 1;
+}
+
+VisualEffect::Offset VisualEffect::Place(const Star& star, const SineTable& sine) const
+{
+    // On a half-height ellipse about the centre, lifted by its age. The game works this out in
+    // unsigned bytes and words, which sends some stars off the screen; here it's signed (an
+    // engine choice: every star shows)
+    const bool alternative = id >= Id::ALT_OUT;
+    const int a = (sine.Sine(star.angle) * star.radius) >> 8;
+    const int b = (sine.Sine(star.angle + 64) * star.radius) >> 8;
+    return {a - b + (alternative ? ALT_CENTRE_X : 0), ((a + b) >> 1) - star.age + (alternative ? ALT_CENTRE_Y : 0)};
 }
 
 int VisualEffect::RunNoleLoop(GameRandom& random)

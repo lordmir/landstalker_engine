@@ -18,6 +18,7 @@ add_library(dds520_assets STATIC
     ../BehaviourProgram.cpp
     ../combat/CombatRules.cpp
     ../friday/FridayRules.cpp
+    ../screens/ScreenRules.cpp
     ../ActionRules.cpp
     ../DebugMenuData.cpp
     ../GameText.cpp
@@ -31,6 +32,7 @@ add_library(dds520_assets STATIC
     EnemyAiFiles.cpp
     ItemUseFiles.cpp
     RoomActionFiles.cpp
+    ScreenFiles.cpp
     ScriptFiles.cpp
     ViewMaskFiles.cpp
 )

@@ -4,8 +4,8 @@
 # frame) and A swings at no cost while it runs (ProcessActionButton's tst.w g_GoldenStatueTimer).
 # A sword worn, the meter empty, the statue's timer 0. Start on frame 2 opens the menu (its frames as
 # I-EKEKE's); the use runs in the menu, the statue consumed. From the first game frame after the
-# menu's close (47: the fade in to 44, then LoadMagicSwordGfx's two frames with a sword) the timer
-# counts 599, 598, 597 and the meter $A00 a frame ($20 before, the plain rate); A on frame 50 swings
+# menu's close (66: the fade in to 63, then LoadMagicSwordGfx's two frames with a sword) the timer
+# counts 599, 598, 597 and the meter $A00 a frame ($20 before, the plain rate); A on frame 69 swings
 # with no cost ($1E40 kept, nothing primed), the timer and meter waiting while the swing runs. The
 # engine's alone: the model has no menu.
 id: I-GOLDEN-STATUE
@@ -20,24 +20,24 @@ watch:
   action: true
 player: {x: 392, y: 392, z: 32, facing: NE}
 item_use: {frame: 2, item: 20}
-frames: 60
+frames: 79
 input:
-  - {frames: 50, buttons: []}
+  - {frames: 69, buttons: []}
   - {frames: 1, buttons: [a]}
   - {frames: 9, buttons: []}
 expect:
   - {field: sounds, from: 2, equals: "$68"}
   - {field: item.20, from: 0, to: 22, equals: 1}
-  - {field: item.20, from: 23, to: 59, equals: 0}
-  - {field: item_being_used, from: 23, to: 59, equals: 20}
+  - {field: item.20, from: 23, to: 78, equals: 0}
+  - {field: item_being_used, from: 23, to: 78, equals: 20}
   - {field: golden_statue_timer, from: 0, to: 22, equals: 0}
-  - {field: golden_statue_timer, from: 23, to: 46, equals: 600}
-  - {field: golden_statue_timer, from: 47, values: [599, 598, 597]}
-  - {field: golden_statue_timer, from: 50, to: 59, equals: 597}
+  - {field: golden_statue_timer, from: 23, to: 65, equals: 600}
+  - {field: golden_statue_timer, from: 66, values: [599, 598, 597]}
+  - {field: golden_statue_timer, from: 69, to: 78, equals: 597}
   - {field: sword_charge, from: 0, values: [0x20, 0x40]}
-  - {field: sword_charge, from: 2, to: 46, equals: 0x40}
-  - {field: sword_charge, from: 47, values: [0xA40, 0x1440, 0x1E40]}
-  - {field: sword_charge, from: 50, to: 59, equals: 0x1E40}
-  - {field: swing_frame, from: 50, values: [1, 2, 3]}
-  - {field: sounds, from: 50, equals: "$51"}
-  - {field: charged_sword, from: 47, to: 59, equals: 0}
+  - {field: sword_charge, from: 2, to: 65, equals: 0x40}
+  - {field: sword_charge, from: 66, values: [0xA40, 0x1440, 0x1E40]}
+  - {field: sword_charge, from: 69, to: 78, equals: 0x1E40}
+  - {field: swing_frame, from: 69, values: [1, 2, 3]}
+  - {field: sounds, from: 69, equals: "$51"}
+  - {field: charged_sword, from: 66, to: 78, equals: 0}

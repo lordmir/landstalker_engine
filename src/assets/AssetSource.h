@@ -1,6 +1,7 @@
 #ifndef _ASSET_SOURCE_H_
 #define _ASSET_SOURCE_H_
 
+#include "ArchiveRules.h"
 #include "BehaviourProgram.h"
 #include "EntityTypes.h"
 #include "ActionRules.h"
@@ -15,10 +16,12 @@
 #include "InputPlaybackRules.h"
 #include "RoomGraphics.h"
 #include "RoomTransitions.h"
+#include "SineTable.h"
 #include "SpriteGraphics.h"
 #include "TextEncoding.h"
 #include "TileImages.h"
 #include "rooms/RoomActionData.h"
+#include "screens/ScreenRules.h"
 
 #include <landstalker/items/ItemUse.h>
 #include <landstalker/cutscenes/Cutscenes.h>
@@ -83,6 +86,10 @@ public:
     // The assets as an assets archive (a ZIP file), to save and edit: the archive itself, or the
     // one extract_assets would make from the ROM. Throws std::runtime_error if it can't be made.
     std::vector<uint8_t> MakeArchive() const;
+    // What to tell whoever makes it, a line for each static screen that won't be shown, and why: those
+    // it is without (the manifest's left_out), and those whose values the engine can't use; "" for
+    // an archive with every screen
+    std::string GetArchiveWarning() const;
     const std::string& GetLanguage() const { return language; }
     SoundBank GetSoundBank() const;
 
@@ -165,12 +172,14 @@ public:
     // (each room's chests, and its no_chests_flag), read with the rooms (at open): offsets, a byte a
     // room (RoomChestOffsets: where its list starts in contents, as a byte; 0 for a room with
     // no_chests_flag), and contents (ChestContents: the lists, in room order). GetRoom's chests
-    // take their index and contents from it (RoomEntity::chest_index, chest_found). Empty without
-    // the rooms.
+    // take their index and contents from it (RoomEntity::chest_index, chest_found). counts isn't in
+    // the ROM: how many chests each room's list has, which the offsets alone don't always tell.
+    // Empty without the rooms.
     struct ChestTable
     {
         std::vector<uint8_t> offsets;
         std::vector<uint8_t> contents;
+        std::vector<std::size_t> counts;
     };
     const ChestTable& GetChestTable() const { return chest_table; }
     // The room actions (rooms/room_actions.yaml: RoomActionFiles), read at open after the rooms and
@@ -224,6 +233,29 @@ public:
     // std::runtime_error saying it.
     const FridayRules& GetFridayRules() const;
     const std::string& GetFridayError() const { return friday_error; }
+    // The game's sine table (graphics/effects/SineTable.yaml: the tree and Nole warps, and the island
+    // map's flight), with its own error likewise
+    const SineTable& GetSineTable() const;
+    const std::string& GetSineError() const { return sine_error; }
+    // The static screens (the island map, the lithograph, and the logos and title), read when the source
+    // is opened (ScreenFiles): each on its own. One with anything it needs missing or wrong (its rules in
+    // screens/, the layout, the fades, a palette, a picture) is off: its rules' getter throws
+    // std::runtime_error saying what its error says, and the rest of the source still works. Shared, as
+    // the screens' programs keep the pictures.
+    std::shared_ptr<const screens::ScreenData> GetScreenData() const { return screen_data; }
+    const screens::IslandMapRules& GetIslandMapRules() const;
+    const std::string& GetIslandMapError() const { return screen_data->islandmap_error; }
+    const screens::LithographRules& GetLithographRules() const;
+    const std::string& GetLithographError() const { return screen_data->lithograph_error; }
+    const screens::StartupRules& GetStartupRules() const;
+    const std::string& GetStartupError() const { return screen_data->startup_error; }
+    const screens::FadeRules& GetScreenFades() const;
+    const std::string& GetScreenFadesError() const { return screen_data->fades_error; }
+    const screens::Layout& GetScreenLayout() const;
+    const std::string& GetScreenLayoutError() const { return screen_data->layout_error; }
+    // graphics/pictures/<name>, read now. Throws std::runtime_error, naming the file, if it is missing or
+    // isn't as its YAML says.
+    screens::Picture GetPicture(const std::string& name) const;
     // How the game's collision and gravity code works (entities/physics.yaml), read when the source
     // is opened. A source whose rules can't be read (a damaged ROM, one whose sprites can't be read,
     // or with that file missing or malformed) has none: the rest of it still works, the entities
@@ -490,6 +522,10 @@ private:
     // From entities/friday.yaml: nullopt if it can't be read (friday_error says why)
     std::optional<FridayRules> friday_rules;
     std::string friday_error;
+    std::optional<SineTable> sine_table; // nullopt if it can't be read
+    std::string sine_error;              // Why not
+    std::vector<ArchiveRules::LeftOutScreen> left_out;
+    std::shared_ptr<const screens::ScreenData> screen_data;
     // From entities/physics.yaml: nullopt if it can't be read (physics_error says why)
     std::optional<PhysicsRules> physics_rules;
     std::string physics_error;

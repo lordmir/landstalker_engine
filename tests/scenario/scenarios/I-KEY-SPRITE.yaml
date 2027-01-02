@@ -2,11 +2,11 @@
 # Door entity 11). Pressed SW against the door, the player stays at CentreY 632 (SubY 8): the door's box
 # keeps him out of the walk-out zone (HandleFloorDoorSW: SubY > 9), so Start on frame 10 opens the menu
 # (in the zone it couldn't: I-KEY-SPRITE-ZONE). ItemUseKey's CheckUnlockDoor finds the room's first
-# entry with its flag clear: consumed, the post-use armed. On frame 54 PostUseKey plays SND_DoorLock and
+# entry with its flag clear: consumed, the post-use armed. On frame 73 PostUseKey plays SND_DoorLock and
 # UnlockDoor sets flag $033 and writes $FFFF over slot 11's X:Y: the list ends at the door (slot12.end,
 # its X and Y $FF), the door out of the room (not drawn, nothing collides with it); no ground refresh on
 # this path (_pukScripted). Still holding SW, he walks on through where the door stood, into the zone
-# (the walk-out playback from frame 56) and out to Room 23 on frame 74. Back NE through the same door
+# (the walk-out playback from frame 75) and out to Room 23 on frame 93. Back NE through the same door
 # (through_doors), Room 21 loads with the door's flag set: CheckLockedDoorSpriteFlags ends the list at
 # the door at once, which isn't drawn (11 slots; the Japanese release and the beta, without
 # FIX_SPRITE_HIDE, keep slot 12 behind the end: 12, its end set).
@@ -23,38 +23,38 @@ watch:
   draw: [12]
 player: {x: 488, y: 628, z: 32, facing: SW}
 item_use: {frame: 10, item: 50}
-frames: 260
+frames: 279
 input:
-  - {frames: 120, buttons: [down, left]}
+  - {frames: 139, buttons: [down, left]}
   - {frames: 60, buttons: []}
   - {frames: 80, buttons: [up, right]}
 expect:
-  - {field: player.cy, from: 1, to: 54, equals: 632}
-  - {field: playback.word, from: 0, to: 55, equals: 0}
+  - {field: player.cy, from: 1, to: 73, equals: 632}
+  - {field: playback.word, from: 0, to: 74, equals: 0}
   - {field: sounds, from: 10, equals: "$68"}
   - {field: item.50, from: 0, to: 30, equals: 1}
-  - {field: item.50, from: 31, to: 259, equals: 0}
-  - {field: item_being_used, from: 31, to: 259, equals: 0xB2}
-  - {field: flag.0x033, from: 0, to: 53, equals: 0}
-  - {field: flag.0x033, from: 54, to: 259, equals: 1}
-  - {field: sounds, from: 54, equals: "$58"}
-  - {field: flags, from: 54, equals: "+51"}
-  - {field: tile_swaps, from: 54, equals: ""}
-  - {field: player.ground, from: 0, to: 57, equals: 0x0227}
-  - {field: slots, from: 0, to: 74, equals: 12}
-  - {field: slot12.end, from: 0, to: 53, equals: 0}
-  - {field: slot12.end, from: 54, to: 74, equals: 1}
-  - {field: slot12.x, from: 54, to: 74, equals: 255}
-  - {field: slot12.y, from: 54, to: 74, equals: 255}
-  - {field: slot11.end, from: 0, to: 74, equals: 0}
-  - {field: draw.12, from: 0, to: 53, equals: 0}
-  - {field: draw.12, from: 54, to: 74, equals: -1}
-  - {field: player.cy, from: 55, values: [634, 636, 638, 640]}
-  - {field: playback.word, from: 56, equals: 1553}
-  - {field: floor_event, from: 74, equals: DOOR}
-  - {field: floor_event.room, from: 74, equals: 23}
-  - {field: floor_event, from: 182, equals: DOOR}
-  - {field: floor_event.room, from: 182, equals: 21}
-  - {field: draw.12, from: 203, to: 259, equals: -1}
-  - {field: slot11.end, from: 203, to: 259, equals: 0}
-  - {field: player.cy, from: 259, equals: 632}
+  - {field: item.50, from: 31, to: 278, equals: 0}
+  - {field: item_being_used, from: 31, to: 278, equals: 0xB2}
+  - {field: flag.0x033, from: 0, to: 72, equals: 0}
+  - {field: flag.0x033, from: 73, to: 278, equals: 1}
+  - {field: sounds, from: 73, equals: "$58"}
+  - {field: flags, from: 73, equals: "+51"}
+  - {field: tile_swaps, from: 73, equals: ""}
+  - {field: player.ground, from: 0, to: 76, equals: 0x0227}
+  - {field: slots, from: 0, to: 93, equals: 12}
+  - {field: slot12.end, from: 0, to: 72, equals: 0}
+  - {field: slot12.end, from: 73, to: 93, equals: 1}
+  - {field: slot12.x, from: 73, to: 93, equals: 255}
+  - {field: slot12.y, from: 73, to: 93, equals: 255}
+  - {field: slot11.end, from: 0, to: 93, equals: 0}
+  - {field: draw.12, from: 0, to: 72, equals: 0}
+  - {field: draw.12, from: 73, to: 93, equals: -1}
+  - {field: player.cy, from: 74, values: [634, 636, 638, 640]}
+  - {field: playback.word, from: 75, equals: 1553}
+  - {field: floor_event, from: 93, equals: DOOR}
+  - {field: floor_event.room, from: 93, equals: 23}
+  - {field: floor_event, from: 201, equals: DOOR}
+  - {field: floor_event.room, from: 201, equals: 21}
+  - {field: draw.12, from: 222, to: 278, equals: -1}
+  - {field: slot11.end, from: 222, to: 278, equals: 0}
+  - {field: player.cy, from: 278, equals: 632}

@@ -30,13 +30,27 @@
 // the HUD and the textbox as the colours' frames give it them; that a view a scene holds stays
 // (HeldView); and that the Spell Book's ripple reaches the picture (SpellBookRipple).
 //
+// In a golden file of their own (_effects), the frames of what the game does to the colours in a
+// session (EffectFrames), each through the session's events as main.cpp shows it: the poison's flash,
+// the shop's no money, the church's cure, the Spell Book's pulse and ripple, a lit room of the
+// Labyrinth, Friday's spell and a cutscene's sword tiles and colours.
+//
+// Then the frames of the archive redrawn in own colours that its palette files give (OwnColourArchive.h)
+// against the same golden files, an eighth of the rooms: what the files give reaches the picture through
+// the running session, and goes with everything the game does to the colours. Not the frames in which the
+// game writes other colours to named slots, which own colours don't follow: the Nole warp's flashing pair
+// and the sword tiles'.
+//
 //   vanilla_frames_test --golden DIR [--write] [--out DIR] [--stride N] RELEASE=ARCHIVE...
 //
-// DIR holds vanilla_frames_<release>.txt and vanilla_frames_<release>_wide.txt (release in lower
-// case); --write writes them instead of comparing; --out: each frame that differs is saved there as
+// DIR holds vanilla_frames_<release>.txt and vanilla_frames_<release>_wide.txt and _effects.txt (release in
+// lower case); --write writes them instead of comparing; --out: each frame that differs is saved there as
 // a PNG. The archives are the user's (not run by ctest). Run from build/ (the engine's fonts,
 // ENGINE_ASSETS_DIR, are the source tree's).
 #include "Check.h"
+
+#include "ArchiveOverlay.h"
+#include "limits/OwnColourArchive.h"
 
 #include "AssetSource.h"
 #include "DefaultAssets.h"
@@ -71,6 +85,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -85,6 +100,7 @@ namespace
     std::string golden_dir;
     std::string out_dir;
     bool write_golden = false;
+    bool own_colours = false; // The frames drawn now are of the archive redrawn in own colours
     int stride = 1;
 
     // FNV-1a, 64 bits
@@ -270,9 +286,8 @@ namespace
             pass->hud_state = MakeNewGame(*assets);
             pass->ui = frame_parts::MakeUi(pass->graphics, assets, defaults, pass->hud_state);
             pass->ui->dialogue->SetAdvanceKeys({});
-            pass->view = std::make_shared<RoomView>(pass->graphics);
+            pass->view = frame_parts::MakeRoomView(pass->graphics, *assets);
             pass->view->UseIndexedTextures(indexed);
-            pass->view->SetKazaltWarpPalette(assets->GetKazaltWarpPalette());
             const auto player = frame_parts::LoadPlayer(*assets, pass->hud_state.get());
             if (!player)
             {
@@ -376,10 +391,11 @@ namespace
 
         // Enter a room as main.cpp's ShowRoom does (the player at start, or at its player start)
         void EnterRoom(Pass& pass, RoomSession& session, GameState& state, uint16_t room, std::optional<EntityPosition> start,
-                       RoomSession::EnterMode mode)
+                       RoomSession::EnterMode mode, const std::vector<RoomEntity>& more = {})
         {
             pass.view->SetColourState({}, 0);
             RoomGraphics graphics = assets->GetRoom(room);
+            graphics.entities.insert(graphics.entities.end(), more.begin(), more.end());
             state.original_room = OriginalRoom(assets->GetRoomTransitions(), room);
             if (mode == RoomSession::EnterMode::DEBUG)
             {
@@ -650,6 +666,10 @@ namespace
                         // (And the Nole warp's Kazalt pairs, more often while they show)
                         if (frame % every == 0 || (effect.KazaltIndex() && frame % 29 == 0))
                         {
+                            if (own_colours && effect.KazaltIndex())
+                            {
+                                continue; // (Written to named slots)
+                            }
                             Colour(pass, effect, 0, false);
                             Shot(pass, name + " effect" + std::to_string(static_cast<int>(id)) + " f" + std::to_string(frame), session.get(),
                                  state.get());
@@ -877,7 +897,7 @@ namespace
                 const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
                 std::printf("    %s: %lld ms\n", what, static_cast<long long>(ms));
             };
-            timed("rooms", [&] { Rooms(pass, stride); });
+            timed("rooms", [&] { Rooms(pass, own_colours ? std::max(stride, 8) : stride); });
             const std::vector<uint16_t> rooms = ColourRooms(pass);
             timed("colours", [&] { ColourFrames(pass, rooms); });
             if (!rooms.empty())
@@ -1045,6 +1065,150 @@ namespace
             CHECK_MSG(shown() == still, release + ": the Spell Book over, the room still");
         }
 
+        // Mummies' scripts that start cutscene 0 (EffectFrames') and 227 (CSA_00E3: LoadMagicSwordEffect)
+        static constexpr uint16_t STARTS_0 = 14, STARTS_227 = 15;
+        static ArchiveOverlay::Changes EffectScripts(ArchiveOverlay::Changes changes)
+        {
+            for (const auto& [script, cutscene] : {std::pair{STARTS_0, 0}, {STARTS_227, 227}})
+            {
+                const std::string name = "Behaviour0" + std::to_string(script);
+                changes["entities/behaviours/" + name + ".yaml"] = "Index: " + std::to_string(script) + "\nName: \"" + name +
+                    "\"\nScript:\n- Pause: {Ticks: 2}\n- StartLoCutscene: {Cutscene: " + std::to_string(cutscene) + "}\n- Pause: {Ticks: 60}\n";
+            }
+            return changes;
+        }
+
+        // What the game does to the colours in a session, each scene's shots on the frames that show it
+        // (Run's archive has EffectScripts')
+        void EffectFrames(Pass& pass)
+        {
+            namespace D = Landstalker::Dialogue;
+            struct Scene
+            {
+                std::string name;
+                uint16_t room;
+                EntityPosition at;
+                std::set<int> shots;
+                std::optional<D::Statement> piece;     // Cutscene 0's dialogue
+                std::optional<D::Statement> then = {}; // And after it
+                std::optional<uint16_t> script = {};   // Of a mummy put in the room
+                std::function<void(GameState&)> before = {}, loaded = {}; // The room's load
+                std::function<Joypad(GameState&, int)> frame = {};
+                // The session in the effect, on each of the shots but the first and the last, which are before and after it
+                std::function<bool(const RoomSession&)> shows = {};
+            };
+            const auto set_piece = [](D::Statement::Kind kind, bool flag = false)
+            {
+                D::Statement piece;
+                piece.kind = kind;
+                piece.flag = flag;
+                return piece;
+            };
+            const auto place = [](int cx, int cy, int z, Facing facing) { return EntityPosition{cx >> 4, cy >> 4, cx & 15, cy & 15, z, facing}; };
+            const EntityPosition room1 = place(392, 392, 32, Facing::NORTH_EAST);
+            const auto toned = [](const RoomSession& session) { return !session.GetShownPalette().tone.Identity(); };
+            const auto both_toned = [&](const RoomSession& session) { return toned(session) && session.GetPlayerPaletteFx(pass.player.palette); };
+            std::vector<Scene> scenes;
+            // S-CB5-1's: a step's hit
+            scenes.push_back({"poison", 1, place(392, 392, 32, Facing::SOUTH_WEST), {0, 1, 2}, {}});
+            scenes.back().before = [](GameState& state) { state.status = 1; };
+            scenes.back().loaded = [](GameState& state)
+            {
+                state.transient.combat.poison_steps = 0x7F;
+                state.transient.combat.poison_hits_left = 8;
+            };
+            scenes.back().frame = [](GameState&, int) { return Joypad{.down = true, .left = true}; };
+            scenes.back().shows = toned;
+            scenes.push_back({"no money", 1, room1, {0, 6, 12, 18, 24, 39}, set_piece(D::Statement::Kind::NO_MONEY, true), set_piece(D::Statement::Kind::NO_MONEY, false)});
+            scenes.back().shows = toned;
+            scenes.push_back({"cure", 1, room1, {0, 10, 20, 34, 40, 79}, set_piece(D::Statement::Kind::CURE_PALETTE)});
+            scenes.back().shows = both_toned;
+            scenes.push_back({"spell book", 1, room1, {0, 10, 15, 120, 500, 900, 1099}, set_piece(D::Statement::Kind::SPELLBOOK)});
+            scenes.back().shows = [&](const RoomSession& session) { return toned(session) && !session.GetPlayerPaletteFx(pass.player.palette); };
+            // L-LANTERN-LIT's
+            scenes.push_back({"lit", 368, place(328, 488, 0, Facing::SOUTH_WEST), {0, 10}, {}});
+            scenes.back().before = [](GameState& state) { state.flags.Set(0x1F0); };
+            // F-REVIVE's
+            scenes.push_back({"friday", 1, room1, {100, 114, 115, 116, 117, 150}, {}});
+            scenes.back().frame = [](GameState& state, int frame)
+            {
+                friday::State& friday = state.transient.friday;
+                if (frame == 0)
+                {
+                    friday::Start(friday, 0x01, 0x11);
+                }
+                if (frame == 60 || frame == 145)
+                {
+                    friday::Start(friday, friday.current, frame == 60 ? 0x41 : 0x31);
+                }
+                return Joypad{};
+            };
+            // S-CB11-8's
+            if (!own_colours)
+            {
+                scenes.push_back({"sword tiles", 1, room1, {1, 2, 3, 11}, {}});
+                scenes.back().script = STARTS_227;
+            }
+            for (const Scene& scene : scenes)
+            {
+                auto state = MakeNewGame(*assets);
+                if (scene.before)
+                {
+                    scene.before(*state);
+                }
+                auto session = NewSession(pass, state);
+                std::vector<RoomEntity> mummy;
+                if (scene.piece)
+                {
+                    auto scripts = std::make_shared<D::DialogueData>(assets->GetDialogue());
+                    std::vector<D::Statement> pieces{*scene.piece};
+                    if (scene.then)
+                    {
+                        pieces.push_back(*scene.then);
+                    }
+                    pieces.push_back(set_piece(D::Statement::Kind::RETURN));
+                    scripts->cutscene_functions.push_back(D::Function{"Piece", pieces, "", std::nullopt});
+                    scripts->cutscenes.at(0) = D::Action::Jump("Piece");
+                    session->SetDialogue(scripts, {}, {});
+                    session->SetScriptText(&pass.ui->dialogue->GetPrinter());
+                    auto cutscenes = std::make_shared<Landstalker::Cutscenes::CutsceneSet>(assets->GetCutscenes());
+                    cutscenes->cutscenes.at(0) =
+                        Landstalker::Cutscenes::FromYaml("Index: 0\nDo:\n  - dialogue: 0\n", Landstalker::Cutscenes::FileName(0));
+                    session->SetCutscenes(cutscenes);
+                }
+                if (scene.piece || scene.script)
+                {
+                    RoomEntity& entity = mummy.emplace_back();
+                    entity.type = 35;
+                    entity.position = place(392, 344, 32, Facing::SOUTH_WEST);
+                    entity.palette = 1;
+                    entity.behaviour = scene.script.value_or(STARTS_0);
+                }
+                EnterRoom(pass, *session, *state, scene.room, scene.at, RoomSession::EnterMode::GAME, mummy);
+                if (scene.loaded)
+                {
+                    scene.loaded(*state);
+                }
+                for (int frame = 0; frame <= *scene.shots.rbegin(); ++frame)
+                {
+                    Tick(pass, *session, *state, scene.frame ? scene.frame(*state, frame) : Joypad{});
+                    if (!scene.shots.count(frame))
+                    {
+                        continue;
+                    }
+                    const std::string name = scene.name + " f" + std::to_string(frame);
+                    Shot(pass, name, session.get(), state.get());
+                    if (scene.shows)
+                    {
+                        const bool within = frame != *scene.shots.begin() && frame != *scene.shots.rbegin();
+                        CHECK_MSG(scene.shows(*session) == within, pass.prefix + " " + name + (within ? ": in the effect" : ": not in the effect"));
+                    }
+                }
+                Colour(pass, {}, 0, false);
+                pass.view->SetPlayerPalette(pass.player.palette);
+            }
+        }
+
         std::map<std::string, SDL_Surface*> shots;
 
     private:
@@ -1080,7 +1244,8 @@ namespace
         return golden;
     }
 
-    // Compare (or write) a release's frames against its golden file; the keys that differ
+    // Compare (or write) a release's frames against its golden file (own_colours: those drawn); the keys
+    // that differ
     std::set<std::string> Compare(const Frames& frames, const std::string& path, const std::string& what)
     {
         std::set<std::string> differing;
@@ -1112,7 +1277,7 @@ namespace
                 ++same;
             }
         }
-        CHECK_MSG(golden.size() == frames.hashes.size(),
+        CHECK_MSG(golden.size() == frames.hashes.size() || own_colours,
                   what + ": " + std::to_string(frames.hashes.size()) + " frames drawn, " + std::to_string(golden.size()) + " in the golden file");
         std::printf("  %s: %zu of %zu frames as the golden file's\n", what.c_str(), same, frames.hashes.size());
         return differing;
@@ -1120,9 +1285,19 @@ namespace
 
     void RunRelease(const std::string& release, const std::string& archive, const DefaultAssets& defaults)
     {
-        std::printf("%s: %s\n", release.c_str(), archive.c_str());
-        const std::shared_ptr<const AssetSource> assets = OpenAssetSource(archive);
+        std::printf("%s%s: %s\n", release.c_str(), own_colours ? " in own colours" : "", archive.c_str());
+        const ArchiveOverlay::Changes changes = own_colours ? image_changes::OwnColourArchive(ZipFiles(archive)) : ArchiveOverlay::Changes{};
+        const std::shared_ptr<const AssetSource> assets = own_colours ? ArchiveOverlay::Open(archive, changes) : OpenAssetSource(archive);
+        if (own_colours)
+        {
+            constexpr int OWN_5 = OwnColours::FIRST + 5; // (One of the lines' and the sheets')
+            const RoomGraphics lava = assets->GetRoom(524);
+            CHECK_MSG(lava.own.Has(OWN_5) && lava.palette.own.Has(OWN_5) && assets->GetSprite(frame_parts::PLAYER_GRAPHIC).own.Has(OWN_5) &&
+                          assets->GetPlayerPalette(0, 0).own.Has(OWN_5) && !assets->GetTileImages("StatusBarGfx", AllowedColours::RGB).own.Empty(),
+                      release + ": redrawn in own colours");
+        }
         const std::shared_ptr<const ClockBank> clock_bank = ReadClockBank(assets->GetSoundBank());
+        const std::string what = own_colours ? release + " own" : release;
         const std::string base = (std::filesystem::path(golden_dir) / ("vanilla_frames_" + Lower(release))).string();
         {
             Frames frames;
@@ -1133,7 +1308,7 @@ namespace
                 run.sprites = frame_parts::FrameSprites{};
                 const auto pass = run.MakePass(320, 224, indexed, indexed ? "8" : "32");
                 run.All(*pass);
-                if (!indexed)
+                if (!indexed && !own_colours)
                 {
                     run.SessionFade(*pass);
                     run.HeldView(*pass, 564);
@@ -1148,7 +1323,23 @@ namespace
             CHECK_MSG(frames.seen.menu_use > 0 && frames.seen.menu_equip > 0, release + ": the menu's Use and Equip screens");
             std::printf("  seen: Friday %d, debris %d, overlays %d, textbox %d; %d 8-bit frames with a mirrored sprite skipped\n",
                         frames.seen.friday, frames.seen.debris, frames.seen.overlay, frames.seen.textbox, frames.seen.skipped_mirrored);
-            run.SaveShots(Compare(frames, base + ".txt", release), Lower(release));
+            run.SaveShots(Compare(frames, base + ".txt", what), Lower(what));
+        }
+        {
+            Frames frames;
+            Run run(ArchiveOverlay::Open(archive, Run::EffectScripts(changes)), clock_bank, defaults, frames);
+            for (const bool indexed : {false, true})
+            {
+                run.sprites = frame_parts::FrameSprites{};
+                const auto pass = run.MakePass(320, 224, indexed, indexed ? "8" : "32");
+                run.EffectFrames(*pass);
+                run.sprites = frame_parts::FrameSprites{};
+            }
+            run.SaveShots(Compare(frames, base + "_effects.txt", what + " effects"), Lower(what) + "_effects");
+        }
+        if (own_colours)
+        {
+            return;
         }
         {
             // Wide: the rooms with the textbox up, in a view wider than the game's
@@ -1221,13 +1412,21 @@ int main(int argc, char* argv[])
     const DefaultAssets defaults = LoadDefaultAssets(ENGINE_ASSETS_DIR);
     for (const auto& [release, archive] : archives)
     {
-        try
+        for (const bool own : {false, true})
         {
-            RunRelease(release, archive, defaults);
-        }
-        catch (const std::exception& e)
-        {
-            CHECK_MSG(false, release + ": " + e.what());
+            if (own && write_golden)
+            {
+                continue;
+            }
+            own_colours = own;
+            try
+            {
+                RunRelease(release, archive, defaults);
+            }
+            catch (const std::exception& e)
+            {
+                CHECK_MSG(false, release + ": " + e.what());
+            }
         }
     }
     std::printf("%d passed, %d failed\n", check::passed, check::failed);

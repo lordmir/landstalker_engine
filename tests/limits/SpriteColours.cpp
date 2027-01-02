@@ -116,6 +116,7 @@ namespace
             Sheets();
             Effects();
             Tilesets();
+            TwoAnimations();
             Fonts();
         }
 
@@ -246,6 +247,9 @@ namespace
             CHECK_MSG(own.own.set.count() == 1 && own.own.Has(OWN) && own.own.rgba[OWN] == OWN_COLOUR && own.NeedsRgba() && KeepsTheRule(own),
                       Name("its colour, its PNG's"));
             CHECK_MSG(SameForTheGame(own, was), Name("and the rest as it was"));
+            IndexedPng thin = Redrawn(image, FROM, OWN);
+            CHECK_MSG(Changed({{png, EncodePng(thin.width, thin.height, thin.pixels.data(), std::vector<uint32_t>(256, Rgba(1, 2, 3, 0x40)))}})->GetSprite(id)
+                              .own.rgba[OWN] == Rgba(1, 2, 3, 0x40), Name("its alpha, its PNG's tRNS's"));
 
             std::vector<uint16_t> words(16);
             for (std::size_t i = 0; i < words.size(); ++i)
@@ -413,9 +417,48 @@ namespace
             // (Alone it is the room's)
             CHECK_MSG(load(*Changed({{frames + ".png", disagrees}})).own.rgba[OWN] == Rgba(1, 2, 3), Name("an own colour of animated tiles alone"));
             Refused({{tiles + ".png", Indexed(Redrawn(image, from, 63))}}, tiles + ".png", "a tileset's value 63", load);
+            // 8 bits a pixel and none of them an own colour: the same room
+            const auto deep = [this](const std::string& yaml)
+            {
+                std::string text = files.ReadText(yaml);
+                const std::size_t at = text.find("bpp: 4");
+                CHECK_MSG(at != std::string::npos, Name(yaml + "'s bpp"));
+                return at == std::string::npos ? text : text.replace(at, 6, "bpp: 8");
+            };
+            const RoomGraphics plain = load(*Changed({{tiles + ".yaml", deep(tiles + ".yaml")}, {frames + ".yaml", deep(frames + ".yaml")}}));
+            CHECK_MSG(plain.tileset.bpp == 8 && plain.tileset.tiles == was.tileset.tiles && plain.own.Empty() && plain.animations.front().frames.bpp == 8,
+                      Name("a tileset of 8 bits a pixel without own colours"));
             // True colour tiles: not yet (RoomLayers draws by number)
             Refused({{tiles + ".png", InRgb(image, std::vector<uint16_t>(16, 0x0EEE), from)}, {tiles + ".yaml", With(files.ReadText(tiles + ".yaml"), "colours: rgb")}},
                     tiles + ".yaml", "a room's tileset in rgb", load);
+        }
+
+        // Two animations of one tileset that give an own colour twice, the tileset none
+        void TwoAnimations()
+        {
+            for (std::size_t r = 0; r < vanilla->GetRoomCount(); ++r)
+            {
+                const auto room = static_cast<uint16_t>(r);
+                const RoomGraphics was = vanilla->GetRoom(room);
+                if (was.animations.size() < 2)
+                {
+                    continue;
+                }
+                const auto redrawn = [&](std::size_t i, uint32_t colour)
+                {
+                    const std::string path = "graphics/tilesets/" + was.animations[i].name + ".png";
+                    const IndexedPng image = Png(path);
+                    IndexedPng own = Redrawn(image, *std::max_element(image.pixels.begin(), image.pixels.end()), OWN);
+                    return std::pair{path, EncodePng(own.width, own.height, own.pixels.data(), std::vector<uint32_t>(256, colour))};
+                };
+                const auto first = redrawn(0, Rgba(1, 2, 3)), agrees = redrawn(1, Rgba(1, 2, 3)), other = redrawn(1, Rgba(4, 5, 6));
+                const auto load = [room](const AssetSource& assets) { return assets.GetRoom(room); };
+                CHECK_MSG(load(*Changed({{first.first, first.second}, {agrees.first, agrees.second}})).own.rgba[OWN] == Rgba(1, 2, 3),
+                          Name("two animations that agree on an own colour"));
+                Refused({{first.first, first.second}, {other.first, other.second}}, other.first, "two animations that don't", load);
+                return;
+            }
+            CHECK_MSG(false, Name("a tileset with two animations"));
         }
 
         void Fonts()

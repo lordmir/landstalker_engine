@@ -242,6 +242,15 @@ namespace
                   "and the palette they were made from");
         hud.ShowEffect({}, 0);
         CHECK_MSG(draw_hud() == hud_before, "so the HUD's next frame is as it was");
+        // The line's own colour over the tiles' stays through the pulse
+        images.tiles.assign(80, std::vector<uint8_t>(64, 254));
+        images.own.Set(254, Rgba(1, 2, 3));
+        FpsBox own(std::make_shared<Texture>(graphics, images), palette, font);
+        const auto draw_own = [&] { return Drawn(*graphics, [&](SDL_Renderer* r) { own.UIBox::Draw(r); }); };
+        const auto own_before = draw_own();
+        CHECK_MSG(!own_before.empty() && own_before[0] == Rgba(250, 0, 40), "the FPS box in the line's own colour");
+        own.OnUpdate(0.7);
+        CHECK_MSG(draw_own() == own_before, "the FPS box's own colour as it pulses");
     }
 }
 

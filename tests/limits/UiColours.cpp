@@ -242,9 +242,11 @@ namespace
             HudColours();
             Arrow();
             Icons();
+            RefusedIcons();
             Cursor();
             Pointer();
             Refusals();
+            YesNo();
         }
 
     private:
@@ -392,6 +394,52 @@ namespace
                          Name("InvItemPal's, dimmed"));
             const auto both = Made({{png, redrawn}, {items, line}, {greyed_out, With(files.ReadText(greyed_out), "own_slots: [70]\nown_colours: [\"#123456\"]")}});
             CheckChanges(Compare(used, both->Menu(*graphics, Screen::USE, true)), {{was_grey, Rgba(0x12, 0x34, 0x56)}}, Name("InvPalette2_GreyedOut's own colour"));
+        }
+
+        // Its pictures refused, the menu is there without them: as with icons of no pixel
+        void RefusedIcons()
+        {
+            const std::string png = item_sheet + "sheet.png";
+            IndexedPng image = Png(png);
+            std::fill(image.pixels.begin(), image.pixels.end(), uint8_t{0});
+            const auto refused = Made({{png, "not a PNG"}}), blank = Made({{png, Indexed(image)}});
+            for (const Screen screen : {Screen::PROMPT, Screen::USE, Screen::EQUIP})
+            {
+                const Pixels shown = refused->Menu(*graphics, screen);
+                CHECK_MSG(shown == blank->Menu(*graphics, screen), Name("the menu without the items' pictures"));
+                CHECK_MSG(shown != vanilla.Menu(*graphics, screen), Name("which were there"));
+            }
+        }
+
+        // The box's Yes/No prompt's arrow, the menu's pointer's tiles, in an own colour under a fade
+        void YesNo()
+        {
+            const std::string png = "graphics/tilesets/RightArrowGfx.png";
+            constexpr uint8_t WHITE = 11;
+            const uint16_t white = vanilla.assets->GetStatusBarPalette()[WHITE];
+            const auto was = Made({}), own = Made({{png, Indexed(Redrawn(Png(png), WHITE, OWN))}});
+            const auto draw = [this](Scene& scene, int level)
+            {
+                DialogueBox& box = *scene.ui.dialogue;
+                dialogue::TextPrinter& printer = box.GetPrinter();
+                if (!printer.InYesNo())
+                {
+                    printer.LoadTextboxGraphics();
+                    printer.YesNo();
+                }
+                for (int n = 0; n < 300 && !printer.GetYesNoCursor(); ++n)
+                {
+                    printer.Step({});
+                }
+                CHECK_MSG(printer.GetYesNoCursor().has_value(), Name("the Yes/No prompt's arrow is up"));
+                box.ShowEffect({}, level);
+                return Drawn(*graphics, [&box](SDL_Renderer* renderer) { box.Draw(renderer); });
+            };
+            for (const int level : {0, 2})
+            {
+                CheckChanges(Compare(draw(*was, level), draw(*own, level)), {{GenesisToRgb(Palette::Shade(white, level)), ShadeRgb(OWN_COLOUR, level)}},
+                             Name("the Yes/No prompt's arrow in an own colour at level " + std::to_string(level)));
+            }
         }
 
         void Cursor()

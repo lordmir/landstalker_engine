@@ -165,6 +165,9 @@ public:
     void SetColourState(const VisualEffect& effect, int darkness, bool whole = false);
     // The Nole warp's colours (AssetSource::GetKazaltWarpPalette): a pair for each of its steps
     void SetKazaltWarpPalette(std::vector<std::array<uint16_t, 2>> pairs);
+    // The game's sine table (AssetSource::GetSineTable), which shapes the tree warp's waves and the
+    // Nole warp's fountain (flat without it)
+    void SetSineTable(const SineTable& table) { sine_table = table; }
     // The room's palette line as it is now (RoomSession::GetPalette: its palette animations'),
     // shown at the room's brightness, and by the sprites in the room's palette. Cheap when nothing
     // changed, and with 8-bit textures; otherwise the parts of the layers in the animations' colours
@@ -189,6 +192,7 @@ private:
     // The effect showing (see SetColourState), and the Nole warp's colours
     VisualEffect effect;
     std::vector<std::array<uint16_t, 2>> kazalt_pairs;
+    SineTable sine_table;
     void RefreshColours();
     void DrawEffect(SDL_Renderer* renderer) const;
     // Colours as SDL draws them: a palette, padded to 256 entries
@@ -236,7 +240,8 @@ private:
     struct MaskedTexture
     {
         SpritePaletteRef palette;
-        // Its sheet, frame and flip, then each covering sprite's and where it is from it
+        // Its sheet, frame and flip, then each covering sprite's, where it is from it and which of its
+        // pixels cover nothing
         std::vector<int> key;
         FrameTexture made;
         bool used = false; // In the last high-priority sprites drawn

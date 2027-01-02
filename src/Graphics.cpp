@@ -118,6 +118,30 @@ int Graphics::ChoosePixelSize(int output_width, int output_height, float display
     return std::max(std::min(preferred, fits), 1);
 }
 
+int Graphics::ScreenPixelSize(int output_width, int output_height, int rooms_pixel_size, int width, int height)
+{
+    const int fits = std::min(output_width / std::max(width, 1), output_height / std::max(height, 1));
+    return std::max(std::min(rooms_pixel_size, fits), 1);
+}
+
+SDL_Rect Graphics::ScreenFrameOutputPixels(int output_width, int output_height, int pixel_size, int width, int height)
+{
+    const auto before = [pixel_size](int output, int size)
+    {
+        const int spare = output / pixel_size - size;
+        return pixel_size * (spare >= 0 ? spare / 2 : -((1 - spare) / 2)); // Rounded down
+    };
+    return {before(output_width, width), before(output_height, height), width * pixel_size, height * pixel_size};
+}
+
+SDL_FRect Graphics::GetScreenFrame(int width, int height) const
+{
+    const int rooms = std::max(pixel_size, 1);
+    const SDL_Rect pixels = ScreenFrameOutputPixels(output_width, output_height, ScreenPixelSize(output_width, output_height, rooms, width, height), width, height);
+    const auto units = [rooms](int count) { return static_cast<float>(count) * UNITS_PER_GAME_PIXEL / static_cast<float>(rooms); };
+    return {units(pixels.x), units(pixels.y), units(pixels.w), units(pixels.h)};
+}
+
 bool Graphics::UpdateView()
 {
 #ifdef __EMSCRIPTEN__
@@ -142,6 +166,10 @@ bool Graphics::UpdateView()
     // 0 if the display's scale isn't known
     float display_scale = SDL_GetWindowDisplayScale(window);
 #endif
+    if (given_scale > 0.0f)
+    {
+        display_scale = given_scale;
+    }
     if (display_scale <= 0.0f)
     {
         display_scale = 1.0f;

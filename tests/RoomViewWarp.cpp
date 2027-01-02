@@ -8,6 +8,7 @@
 #include "Check.h"
 #include "GameRandom.h"
 #include "Graphics.h"
+#include "RetailSine.h"
 #include "RoomView.h"
 #include "VisualEffect.h"
 
@@ -199,6 +200,7 @@ namespace
               view(std::make_unique<RoomView>(graphics, static_cast<float>(scale) / Units(*graphics))), scale(scale)
         {
             view->UseIndexedTextures(indexed);
+            view->SetSineTable(RetailSine());
             view->SetRoom(MakeRoom());
             view->CentreOn(CENTRE_X, CENTRE_Y);
         }
@@ -323,6 +325,7 @@ namespace
 
         // The tree warp's waves (VisualEffect::LineOffset), by the same path: a row each, to the right
         VisualEffect tree;
+        const SineTable sine = RetailSine();
         GameRandom random(1);
         tree.Start(VisualEffect::Id::TREE_OUT);
         int waved = 0;
@@ -338,7 +341,7 @@ namespace
                 {
                     for (int y = 0; y < HEIGHT * scale; ++y)
                     {
-                        moved[static_cast<std::size_t>(y)] = tree.LineOffset(y / scale) * scale;
+                        moved[static_cast<std::size_t>(y)] = tree.LineOffset(y / scale, sine) * scale;
                     }
                     CHECK_MSG(Differ(still, pictures.back(), moved) == 0, mode + ": the tree warp's rows, to the right, at " + std::to_string(frame));
                     shifted += std::count_if(moved.begin(), moved.end(), [](int by) { return by != 0; });

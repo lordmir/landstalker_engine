@@ -246,6 +246,15 @@ namespace
         CHECK(burn.own.Empty() && burn.words == line(ref(0)).words);
         entities.SetProjectilePalette(std::nullopt);
         CHECK(line(ref(0)).words[13] == 0x0C0 && line(ref(0)).own == (*types)[RED_TYPE].own);
+
+        // LoadPal3Low's: colours 2-5 of line 3 alone
+        const PaletteLine before = line(ref(3)), other = line(ref(0));
+        entities.SetLine3Low(std::array<uint16_t, 4>{0x222, 0x444, 0x666, 0x888});
+        PaletteLine low = before;
+        std::copy_n(std::array<uint16_t, 4>{0x222, 0x444, 0x666, 0x888}.begin(), 4, low.words.begin() + 2);
+        CHECK(line(ref(3)) == low && line(ref(0)) == other);
+        entities.SetLine3Low(std::nullopt);
+        CHECK(line(ref(3)) == before);
     }
 }
 

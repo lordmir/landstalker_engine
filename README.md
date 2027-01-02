@@ -106,7 +106,7 @@ The [Landstalker Editor](https://github.com/lordmir/landstalker_editor) and the 
 | Assets archive export                     | :heavy_check_mark: | From any release's ROM or the disassembly                                   |
 | Lua scripting                             | :heavy_check_mark: | API level 16: [docs/lua_api.md](docs/lua_api.md)                            |
 
-Known differences from the original: the Japanese and beta releases' stray blocks after a tile swap aren't reproduced, and frames spent waiting on text don't feed the random number generator. In views wider than 320 pixels, sprites beside the textbox stay visible.
+Known differences from the original: the Japanese and beta releases' stray blocks after a tile swap aren't reproduced, frames spent waiting on text don't feed the random number generator, and a room's load (through a door, or as the inventory menu closes) stays black for fewer frames than the game takes to unpack its graphics. The inventory menu's close takes the same time in every room (19 frames of black before the fade in), where the game's goes by the room. In views wider than 320 pixels, sprites beside the textbox stay visible.
 
 ## Controls
 
@@ -204,6 +204,7 @@ extract_assets ../landstalker_disasm/landstalker_us.asm assets.zip
 - **Ctrl+E** (or **Export assets** on the web page) exports the archive of the ROM being played.
 - Expanded ROMs can't be read: use their `.asm` file instead.
 - ROM hacks that change the game's code for spawning, collision, combat, enemy AI, Friday or the controller playback can't be converted; the tool names what differs.
+- A ROM hack that changes the code of the island map, the lithograph or the start-up screens (logos and title) is converted without that screen. `extract_assets` and Ctrl+E warn of it, and the archive's `manifest.yaml` lists it under `left_out`. They also warn of a screen whose values the engine can't use.
 - The format changes as the engine grows: extract again after updating. Add `--force` to overwrite an archive.
 - An archive holds the game's own data: like the ROM, don't commit or publish it.
 

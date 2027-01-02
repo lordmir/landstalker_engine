@@ -1,0 +1,46 @@
+# Mir's Tower's Room782 from the four skeletons to Miro's leaving, the scripts the game's:
+# LockPlayerInput and cutscene 150 as he falls below 100, whose handover gives him the
+# controller's script: flag 189, the walk (MoveToTargetPosition passes the player:
+# ApplyContactDamage, spritebehaviours.asm:231-238), ResetPlayback, the jumps and DespawnEntity;
+# the platforms answer to 189. The player has maximum health $FF00, so a swing takes some 60
+# points, and is kept beside the boss (player_places) while the sword swings every 12 frames: the
+# fight is won by the sword's own hits ($67) and is short. The engine's alone: the real scripts
+# with their cutscenes (their text and length the release's own; what they do is tests/cutscenes'
+# comparison with the ROM).
+id: BO-E8-miro-mirs-tower
+name: Miro beaten in Mir's Tower, cutscene 150, flag 189, he passes the player, walks off and leaves
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 782
+seed: 1
+model: false
+player: {x: 440, y: 420, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 800
+input:
+  - {frames: 202, buttons: [a], every: 12}
+  - {frames: 118, buttons: []}
+  - {frames: 48, buttons: [a], every: 12}
+  - {frames: 432, buttons: [a], every: 2}
+player_places:
+  - {frame: 2, to: 48, at: 1, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 52, to: 98, at: 2, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 102, to: 148, at: 3, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 152, to: 198, at: 4, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 210, x: 368, y: 376, z: 16, facing: NE}
+  - {frame: 320, to: 360, at: 9, x: 0, y: 26, z: 0, facing: NE}
+watch: {cutscene: true, sound: true, flags: [189]}
+expect:
+  - {field: frames, equals: 800}
+  - {field: cutscene.started, from: 0, equals: 149}
+  - {field: sounds, from: 152, equals: "$66"}
+  - {field: sounds, from: 324, equals: "$67"}
+  - {field: playback.word, from: 323, values: [0, 254]}
+  - {field: cutscene.started, from: 324, equals: 150}
+  - {field: cutscene.ended, from: 324, equals: 150}
+  - {field: flag.189, from: 323, values: [0, 1]}
+  - {field: slot9.interact, from: 323, values: [128, 0]}
+  - {field: playback.word, from: 329, values: [254, 0]}
+  - {field: slot9.x, from: 404, values: [20, 127]}
+  - {field: slot5.z, from: 799, equals: 16}
+  - {field: slot6.z, from: 799, equals: 48}

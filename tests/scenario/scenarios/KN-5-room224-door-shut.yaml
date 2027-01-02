@@ -1,0 +1,27 @@
+# Room226's door to Room224 is shut until flag 81, which the Silver Knight's death sets (Behaviour159):
+# with him alive (here out of the way, his script and the two that set 81 and 89 stopped) the player
+# can't walk through it, so that KN-2's walk back in with him alive is out of the game's reach.
+id: KN-5-room224-door-shut
+name: "Room226's door to Room224, shut while the Silver Knight lives"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 226
+seed: 1
+player: {x: 400, y: 376, z: 64, facing: NW}
+scripts:
+  161: [{Pause: {Ticks: 0}}]
+  159: [{Pause: {Ticks: 0}}]
+  197: [{Pause: {Ticks: 0}}]
+entities:
+  - {slot: 1, x: 456, y: 248}
+max_health: 0xFF00
+health: 0xFF00
+model: false
+through_doors: true
+frames: 200
+input: [{frames: 200, buttons: [left]}]
+watch: {flags: [81], cutscene: true}
+expect:
+  - {field: frames, equals: 200}
+  - {field: room, from: 0, to: 199, equals: 226}
+  - {field: flag.81, from: 0, to: 199, equals: 0}
+  - {field: player.cx, from: 199, equals: 280}

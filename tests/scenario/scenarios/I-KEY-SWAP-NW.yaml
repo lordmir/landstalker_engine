@@ -1,5 +1,5 @@
 # The Key on Room 19's tile-swap door, which faces NW (floor $1A at (19,25); flag $035, swap 0): consumed,
-# the post-use pass on frame 54 (Start on frame 10): SND_DoorLock, flag $035, tiles 0 swapped, and the
+# the post-use pass on frame 73 (Start on frame 10): SND_DoorLock, flag $035, tiles 0 swapped, and the
 # ground read again from the swapped heightmap ($021A to $0204: FLOOR_DOOR_NW). The player stands in the
 # cell's near half (SubX 4 < 7), so HandleFloorDoorNW starts the door walk into Room 12 on the next frame.
 # (The $58 on frame 0 is the room's own gate's, as it loads.)
@@ -14,23 +14,23 @@ watch:
   items: [50]
 player: {x: 308, y: 408, z: 32, facing: NW}
 item_use: {frame: 10, item: 50}
-frames: 60
+frames: 79
 input:
-  - {frames: 60, buttons: []}
+  - {frames: 79, buttons: []}
 expect:
   - {field: item.50, from: 0, to: 30, equals: 1}
-  - {field: item.50, from: 31, to: 55, equals: 0}
-  - {field: item_being_used, from: 31, to: 55, equals: 0xB2}
-  - {field: flag.0x035, from: 0, to: 53, equals: 0}
-  - {field: flag.0x035, from: 54, to: 55, equals: 1}
-  - {field: sounds, from: 54, equals: "$58"}
-  - {field: tile_swaps, from: 1, to: 53, equals: ""}
-  - {field: tile_swaps, from: 54, equals: "0"}
-  - {field: flags, from: 54, equals: "+53"}
-  - {field: player.ground, from: 0, to: 53, equals: 0x021A}
-  - {field: player.ground, from: 54, to: 55, equals: 0x0204}
-  - {field: heightmap_hash, from: 0, to: 53, equals: 3778945389}
-  - {field: heightmap_hash, from: 54, to: 55, equals: 1226385645}
-  - {field: floor_event, from: 55, equals: DOOR}
-  - {field: floor_event.room, from: 55, equals: 12}
-  - {field: frames, from: 0, equals: 56}
+  - {field: item.50, from: 31, to: 74, equals: 0}
+  - {field: item_being_used, from: 31, to: 74, equals: 0xB2}
+  - {field: flag.0x035, from: 0, to: 72, equals: 0}
+  - {field: flag.0x035, from: 73, to: 74, equals: 1}
+  - {field: sounds, from: 73, equals: "$58"}
+  - {field: tile_swaps, from: 1, to: 72, equals: ""}
+  - {field: tile_swaps, from: 73, equals: "0"}
+  - {field: flags, from: 73, equals: "+53"}
+  - {field: player.ground, from: 0, to: 72, equals: 0x021A}
+  - {field: player.ground, from: 73, to: 74, equals: 0x0204}
+  - {field: heightmap_hash, from: 0, to: 72, equals: 3778945389}
+  - {field: heightmap_hash, from: 73, to: 74, equals: 1226385645}
+  - {field: floor_event, from: 74, equals: DOOR}
+  - {field: floor_event.room, from: 74, equals: 12}
+  - {field: frames, from: 0, equals: 75}

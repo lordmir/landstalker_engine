@@ -1,0 +1,126 @@
+# The Silver Knight (Room226) as the game's story meets him, from the east: made non-hostile at once, he
+# waits for the player west of cell $1C, so that his scene starts in a plain tick. The same lock, fight
+# and flags as KN-1's. The engine ran this the same before it ran scenes inside an AI's tick.
+id: KN-3-east-entry
+name: "Silver Knight from the east: the scene in a plain tick, the fight, the kill"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 226
+seed: 1
+player: {x: 472, y: 376, z: 32, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+model: false
+frames: 460
+input:
+  - {frames: 30, buttons: []}
+  - {frames: 60, buttons: [left]}
+  - {frames: 350, buttons: [a], every: 12}
+  - {frames: 20, buttons: [down]}
+watch: {flags: [81, 89], cutscene: true}
+expect:
+  - {field: frames, equals: 460}
+  - {field: cutscene.started, from: 0, to: 81, equals: -1}
+  - {field: cutscene.started, from: 82, to: 82, equals: 32}
+  - {field: cutscene.started, from: 83, to: 459, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 163, equals: -1}
+  - {release: US, field: cutscene.ended, from: 164, to: 164, equals: 32}
+  - {release: US, field: cutscene.ended, from: 165, to: 459, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 163, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 164, to: 164, equals: 32}
+  - {release: EUR, field: cutscene.ended, from: 165, to: 459, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 163, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 164, to: 164, equals: 32}
+  - {release: DE, field: cutscene.ended, from: 165, to: 459, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 151, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 152, to: 152, equals: 32}
+  - {release: FR, field: cutscene.ended, from: 153, to: 459, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 163, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 164, to: 164, equals: 32}
+  - {release: JP, field: cutscene.ended, from: 165, to: 459, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 163, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 164, to: 164, equals: 32}
+  - {release: BETA, field: cutscene.ended, from: 165, to: 459, equals: -1}
+  - {release: US, field: playback.word, from: 0, to: 163, equals: 0x0000}
+  - {release: US, field: playback.word, from: 164, to: 211, equals: 0x00FE}
+  - {release: US, field: playback.word, from: 212, to: 459, equals: 0x0000}
+  - {release: EUR, field: playback.word, from: 0, to: 163, equals: 0x0000}
+  - {release: EUR, field: playback.word, from: 164, to: 211, equals: 0x00FE}
+  - {release: EUR, field: playback.word, from: 212, to: 459, equals: 0x0000}
+  - {release: DE, field: playback.word, from: 0, to: 163, equals: 0x0000}
+  - {release: DE, field: playback.word, from: 164, to: 211, equals: 0x00FE}
+  - {release: DE, field: playback.word, from: 212, to: 459, equals: 0x0000}
+  - {release: FR, field: playback.word, from: 0, to: 151, equals: 0x0000}
+  - {release: FR, field: playback.word, from: 152, to: 199, equals: 0x00FE}
+  - {release: FR, field: playback.word, from: 200, to: 459, equals: 0x0000}
+  - {release: JP, field: playback.word, from: 0, to: 163, equals: 0x0000}
+  - {release: JP, field: playback.word, from: 164, to: 211, equals: 0x00FE}
+  - {release: JP, field: playback.word, from: 212, to: 459, equals: 0x0000}
+  - {release: BETA, field: playback.word, from: 0, to: 163, equals: 0x0000}
+  - {release: BETA, field: playback.word, from: 164, to: 211, equals: 0x00FE}
+  - {release: BETA, field: playback.word, from: 212, to: 459, equals: 0x0000}
+  - {release: US, field: slot1.interact, mask: 0x80, from: 0, to: 211, equals: 0x0}
+  - {release: US, field: slot1.interact, mask: 0x80, from: 212, to: 273, equals: 0x80}
+  - {release: US, field: slot1.interact, mask: 0x80, from: 274, to: 459, equals: 0x0}
+  - {release: EUR, field: slot1.interact, mask: 0x80, from: 0, to: 211, equals: 0x0}
+  - {release: EUR, field: slot1.interact, mask: 0x80, from: 212, to: 273, equals: 0x80}
+  - {release: EUR, field: slot1.interact, mask: 0x80, from: 274, to: 459, equals: 0x0}
+  - {release: DE, field: slot1.interact, mask: 0x80, from: 0, to: 211, equals: 0x0}
+  - {release: DE, field: slot1.interact, mask: 0x80, from: 212, to: 273, equals: 0x80}
+  - {release: DE, field: slot1.interact, mask: 0x80, from: 274, to: 459, equals: 0x0}
+  - {release: FR, field: slot1.interact, mask: 0x80, from: 0, to: 199, equals: 0x0}
+  - {release: FR, field: slot1.interact, mask: 0x80, from: 200, to: 261, equals: 0x80}
+  - {release: FR, field: slot1.interact, mask: 0x80, from: 262, to: 459, equals: 0x0}
+  - {release: JP, field: slot1.interact, mask: 0x80, from: 0, to: 211, equals: 0x0}
+  - {release: JP, field: slot1.interact, mask: 0x80, from: 212, to: 273, equals: 0x80}
+  - {release: JP, field: slot1.interact, mask: 0x80, from: 274, to: 459, equals: 0x0}
+  - {release: BETA, field: slot1.interact, mask: 0x80, from: 0, to: 211, equals: 0x0}
+  - {release: BETA, field: slot1.interact, mask: 0x80, from: 212, to: 273, equals: 0x80}
+  - {release: BETA, field: slot1.interact, mask: 0x80, from: 274, to: 459, equals: 0x0}
+  - {release: US, field: slot1.script, from: 0, to: 216, equals: 161}
+  - {release: US, field: slot1.script, from: 217, to: 273, equals: 6}
+  - {release: US, field: slot1.script, from: 274, to: 459, equals: -1}
+  - {release: EUR, field: slot1.script, from: 0, to: 216, equals: 161}
+  - {release: EUR, field: slot1.script, from: 217, to: 273, equals: 6}
+  - {release: EUR, field: slot1.script, from: 274, to: 459, equals: -1}
+  - {release: DE, field: slot1.script, from: 0, to: 216, equals: 161}
+  - {release: DE, field: slot1.script, from: 217, to: 273, equals: 6}
+  - {release: DE, field: slot1.script, from: 274, to: 459, equals: -1}
+  - {release: FR, field: slot1.script, from: 0, to: 204, equals: 161}
+  - {release: FR, field: slot1.script, from: 205, to: 261, equals: 6}
+  - {release: FR, field: slot1.script, from: 262, to: 459, equals: -1}
+  - {release: JP, field: slot1.script, from: 0, to: 216, equals: 161}
+  - {release: JP, field: slot1.script, from: 217, to: 273, equals: 6}
+  - {release: JP, field: slot1.script, from: 274, to: 459, equals: -1}
+  - {release: BETA, field: slot1.script, from: 0, to: 216, equals: 161}
+  - {release: BETA, field: slot1.script, from: 217, to: 273, equals: 6}
+  - {release: BETA, field: slot1.script, from: 274, to: 459, equals: -1}
+  - {release: US, field: flag.81, from: 0, to: 273, equals: 0}
+  - {release: US, field: flag.81, from: 274, to: 459, equals: 1}
+  - {release: EUR, field: flag.81, from: 0, to: 273, equals: 0}
+  - {release: EUR, field: flag.81, from: 274, to: 459, equals: 1}
+  - {release: DE, field: flag.81, from: 0, to: 273, equals: 0}
+  - {release: DE, field: flag.81, from: 274, to: 459, equals: 1}
+  - {release: FR, field: flag.81, from: 0, to: 261, equals: 0}
+  - {release: FR, field: flag.81, from: 262, to: 459, equals: 1}
+  - {release: JP, field: flag.81, from: 0, to: 273, equals: 0}
+  - {release: JP, field: flag.81, from: 274, to: 459, equals: 1}
+  - {release: BETA, field: flag.81, from: 0, to: 273, equals: 0}
+  - {release: BETA, field: flag.81, from: 274, to: 459, equals: 1}
+  - {release: US, field: flag.89, from: 0, to: 273, equals: 0}
+  - {release: US, field: flag.89, from: 274, to: 459, equals: 1}
+  - {release: EUR, field: flag.89, from: 0, to: 273, equals: 0}
+  - {release: EUR, field: flag.89, from: 274, to: 459, equals: 1}
+  - {release: DE, field: flag.89, from: 0, to: 273, equals: 0}
+  - {release: DE, field: flag.89, from: 274, to: 459, equals: 1}
+  - {release: FR, field: flag.89, from: 0, to: 261, equals: 0}
+  - {release: FR, field: flag.89, from: 262, to: 459, equals: 1}
+  - {release: JP, field: flag.89, from: 0, to: 273, equals: 0}
+  - {release: JP, field: flag.89, from: 274, to: 459, equals: 1}
+  - {release: BETA, field: flag.89, from: 0, to: 273, equals: 0}
+  - {release: BETA, field: flag.89, from: 274, to: 459, equals: 1}
+  - {release: US, field: player.cx, from: 459, equals: 450}
+  - {release: EUR, field: player.cx, from: 459, equals: 450}
+  - {release: DE, field: player.cx, from: 459, equals: 450}
+  - {release: FR, field: player.cx, from: 459, equals: 474}
+  - {release: JP, field: player.cx, from: 459, equals: 450}
+  - {release: BETA, field: player.cx, from: 459, equals: 450}

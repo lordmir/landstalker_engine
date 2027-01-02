@@ -7,24 +7,25 @@ name: The Statue of Gaia's quake doesn't strike a hidden hostile in the window
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 1
 model: false
+seed: 0xFFED # -19: the random numbers the strike had before the close took its 19 frames
 items: {19: 1}
 entities:
   - {slot: 2, flags: {invisible: true}}
 player: {x: 392, y: 392, z: 32, facing: NE}
 item_use: {frame: 2, item: 19}
 behaviours: frozen
-frames: 196
+frames: 215
 input:
-  - {frames: 196, buttons: []}
+  - {frames: 215, buttons: []}
 watch: {quake: true, items: [19]}
 expect:
-  - {field: frames, equals: 196}
-  - {field: quake, from: 46, to: 192, equals: 1}
-  - {field: slot2.health, from: 0, to: 195, equals: 0x400}
-  - {field: slot2.interact, from: 46, to: 192, equals: 0x80}
-  - {field: slot2.script, from: 46, to: 195, equals: 0}
-  - {field: slot3.health, from: 45, values: [0x400, 0x2B0]}
-  - {field: slot4.health, from: 45, values: [0x300, 0x15E]}
-  - {field: slot5.health, from: 45, values: [0x300, 0x160]}
-  - {field: slot3.interact, from: 46, to: 192, equals: 0x82}
-  - {field: slot3.script, from: 46, to: 195, equals: 0xE3}
+  - {field: frames, equals: 215}
+  - {field: quake, from: 65, to: 211, equals: 1}
+  - {field: slot2.health, from: 0, to: 214, equals: 0x400}
+  - {field: slot2.interact, from: 65, to: 211, equals: 0x80}
+  - {field: slot2.script, from: 65, to: 214, equals: 0}
+  - {field: slot3.health, from: 64, values: [0x400, 0x2B0]}
+  - {field: slot4.health, from: 64, values: [0x300, 0x15E]}
+  - {field: slot5.health, from: 64, values: [0x300, 0x160]}
+  - {field: slot3.interact, from: 65, to: 211, equals: 0x82}
+  - {field: slot3.script, from: 65, to: 214, equals: 0xE3}

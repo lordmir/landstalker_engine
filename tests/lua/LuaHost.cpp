@@ -969,8 +969,9 @@ namespace
     }
 
     // T-STORE on disk (FileStorage): names refused (a device's on Windows, the area's own .tmp/),
-    // leftovers in .tmp/ gone as it opens, no symbolic link followed, and no native path in what a
-    // script is told
+    // leftovers in .tmp/ gone as it opens if over a day old (a newer one may be another running
+    // engine's) and never counted, no symbolic link followed, and no native path in what a script is
+    // told
     void FileStorage()
     {
         namespace fs = std::filesystem;
@@ -983,11 +984,13 @@ namespace
                               ("dds520_lua_storage_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(root / ".tmp");
         std::ofstream(root / ".tmp" / "7") << "left over";
+        fs::last_write_time(root / ".tmp" / "7", fs::file_time_type::clock::now() - std::chrono::hours(48));
+        std::ofstream(root / ".tmp" / "8") << "being written";
         std::ofstream(root / "kept.txt") << "1234";
         fs::create_directory_symlink(fs::temp_directory_path(), root / "link");
         {
             auto storage = std::make_shared<script::FileStorage>(root, Limit(100), Limit(3));
-            CHECK(!fs::exists(root / ".tmp" / "7"));
+            CHECK(!fs::exists(root / ".tmp" / "7") && fs::exists(root / ".tmp" / "8"));
             CHECK_EQ(storage->Used(), uint64_t{4});
             CHECK_EQ(storage->Files(), uint64_t{1});
             fake::FakeWorld world;

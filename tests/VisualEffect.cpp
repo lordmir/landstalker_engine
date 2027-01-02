@@ -4,6 +4,7 @@
 // GenerateRandomNumber. Needs no ROM or archive.
 #include "Check.h"
 #include "GameRandom.h"
+#include "RetailSine.h"
 #include "SoundIds.h"
 #include "VisualEffect.h"
 #include "nole_model.h"
@@ -18,20 +19,7 @@ using Line = VisualEffect::Line;
 
 namespace
 {
-    // SineTable's first quarter (code/misc/data: trunc(256 sin), 256 steps to a turn), as the
-    // game has it; the rest follows from it
-    constexpr int SINE_QUARTER[65] = {0, 6, 12, 18, 25, 31, 37, 43, 49, 56, 62, 68, 74, 80, 86, 92, 97, 103, 109, 115,
-        120, 126, 131, 136, 142, 147, 152, 157, 162, 167, 171, 176, 181, 185, 189, 193, 197, 201, 205, 209, 212, 216, 219,
-        222, 225, 228, 231, 234, 236, 238, 241, 243, 244, 246, 248, 249, 251, 252, 253, 254, 254, 255, 255, 255, 256};
-
-    int TableSine(int angle)
-    {
-        angle &= 255;
-        if (angle <= 64) return SINE_QUARTER[angle];
-        if (angle <= 128) return SINE_QUARTER[128 - angle];
-        if (angle <= 192) return -SINE_QUARTER[angle - 128];
-        return -SINE_QUARTER[256 - angle];
-    }
+    const SineTable SINE = RetailSine();
 
     // The frames of a whole effect: each tick's sound, and the effect as it shows after it
     struct Run
@@ -97,7 +85,7 @@ namespace
                     CHECK_EQ(sound, f == 0 ? SoundIds::SND_WARP_PAD : 0);
                 }
                 if (id == Id::TREE_OUT && f >= 124) CHECK_EQ(fx.Colour(0xEEE, Line::OTHER), 0);
-                if (id == Id::TREE_IN && f == 128) CHECK_EQ(fx.LineOffset(11), 0);
+                if (id == Id::TREE_IN && f == 128) CHECK_EQ(fx.LineOffset(11, SINE), 0);
                 random.OnVBlank();
             }
             fx.Tick(random);
@@ -123,7 +111,7 @@ namespace
             {
                 fx.Tick(random);
                 bool waved = false;
-                for (int y = 0; y < 224; ++y) waved = waved || fx.LineOffset(y) != 0;
+                for (int y = 0; y < 224; ++y) waved = waved || fx.LineOffset(y, SINE) != 0;
                 if (f == 0)
                 {
                     CHECK(!waved);
@@ -295,14 +283,27 @@ namespace
         }
     }
 
-    void TestSine()
+    // A star's place by the table it is given, not one of the effect's own
+    void TestPlace()
     {
+        const Run run = RunEffect(Id::NOLE_IN);
+        const VisualEffect& fx = run.frames[2];
+        CHECK(fx.Count() > 0);
+        for (int i = 0; i < fx.Count(); ++i)
+        {
+            const VisualEffect::Star& star = fx.Stars()[i];
+            CHECK_EQ(fx.Place(star, SineTable{}).x, 0);
+            CHECK_EQ(fx.Place(star, SineTable{}).y, -star.age);
+            SineTable unit;
+            unit.values.fill(256);
+            CHECK_EQ(fx.Place(star, unit).x, 0);
+            CHECK_EQ(fx.Place(star, unit).y, star.radius - star.age);
+        }
+        // The table steps round: any angle, either way
         for (int angle = -256; angle < 512; ++angle)
         {
-            CHECK_EQ(VisualEffect::Sine(angle), TableSine(angle));
+            CHECK_EQ(SINE.Sine(angle), SINE.values[static_cast<std::size_t>((angle + 256) % 256)]);
         }
-        CHECK_EQ(VisualEffect::Sine(2), 12);
-        CHECK_EQ(VisualEffect::Sine(3), 18);
     }
 
     void TestRandom()
@@ -363,7 +364,8 @@ namespace
             same &= static_cast<std::size_t>(fx.Count()) == expected.stars.size();
             for (std::size_t s = 0; same && s < expected.stars.size(); ++s)
             {
-                same &= fx.Stars()[s].x == expected.stars[s].x && fx.Stars()[s].y == expected.stars[s].y;
+                const VisualEffect::Offset at = fx.Place(fx.Stars()[s], SINE);
+                same &= at.x == expected.stars[s].x && at.y == expected.stars[s].y;
             }
             CHECK_MSG(same, "effect " + name + ", frame " + std::to_string(f) + ": not as the model has it");
             mismatched += !same;
@@ -380,7 +382,7 @@ int main()
     TestFlashes();
     TestNoleOut();
     TestNoleIn();
-    TestSine();
+    TestPlace();
     TestRandom();
     for (const Id id : {Id::NOLE_OUT, Id::NOLE_IN, Id::ALT_OUT, Id::ALT_IN})
     {

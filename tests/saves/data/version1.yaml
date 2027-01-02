@@ -1,0 +1,34 @@
+# A Landstalker save (docs/save_format.md)
+version: 1
+location: {room: Room597, x: 0x1B, y: 0x0C, facing: SW}  # Massan/597 Church
+original_room: Room596
+health: 0x02C0  # 3 of 7 hearts
+max_health: 0x06FF
+gold: 1057
+status: 0x01
+play_frames: 4082915  # 18:54:08
+attack_strength: 0x0180
+equipped:
+  sword: 1  # Magic Sword
+  armour: 9  # Steel Breast
+  ring: 13  # Mars Stone
+inventory:
+  0: 3  # EkeEke
+  1: 1  # Magic Sword
+  9: 1  # Steel Breast
+  13: 1  # Mars Stone
+  29: 0  # Statue of Jypta
+flags:
+  0x006, 0x00B, 0x010-0x012, 0x01D, 0x023, 0x027, 0x02A, 0x02B, 0x031, 0x039-0x03C, 0x04E, 0x04F,
+  0x100, 0x1D8, 0x1D9, 0x1FF
+chests:
+  Room001: 0
+  Room594: 0
+  Room754: 0-2
+chests_other: 300, 511
+rooms_visited: 0, 118-127, 488-495, 799
+values:
+  lua.ratio: 0.1
+  lua.speed: 3.0
+  lua.visits: 12
+...

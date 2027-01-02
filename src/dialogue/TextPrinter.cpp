@@ -1,5 +1,7 @@
 #include "dialogue/TextPrinter.h"
 
+#include "dialogue/GlyphPlotter.h"
+
 #include <algorithm>
 #include <stdexcept>
 #include <string>
@@ -47,12 +49,6 @@ namespace
     constexpr int SCROLL_STEPS = 8;    // 2px per frame
     constexpr int SCROLL_STEP_ROWS = 2;
     constexpr uint16_t TEXT_TILE_BASE = 0x528; // VRAM tile the glyph buffer is copied to
-
-    // MainFont: 16x15 glyphs, of which the leftmost 12 pixels are drawn
-    constexpr int GLYPH_WIDTH = 16;
-    constexpr int GLYPH_HEIGHT = 15;
-    constexpr int GLYPH_COLUMNS = 12;
-    constexpr int OVERLAY_ROWS = 4;    // An accent's rows (_dgOverlay)
 
     // The continue prompt's 16x16 sprite at VDP ($1A0, $148) = screen (288, 200)
     // (_updateContinueArrow), in either box: the text area's last 16x16, as the in-game box's top is
@@ -129,10 +125,7 @@ TextPrinter::TextPrinter(std::shared_ptr<const AssetSource> assets, std::shared_
     , font(std::move(font))
     , layout(layout)
 {
-    if (this->font->GetGlyphWidth() != GLYPH_WIDTH || this->font->GetGlyphHeight() != GLYPH_HEIGHT)
-    {
-        throw std::runtime_error("The dialogue needs a 16x15 font");
-    }
+    CheckGlyphSize(*this->font);
     area = FindTextArea(this->assets->GetTextboxTilemap(TextboxTilemapName(layout)), TextboxTilemapName(layout));
     rules = RulesOf(*this->assets);
     buffer_height = area.lines * LINE_HEIGHT;
@@ -481,36 +474,21 @@ void TextPrinter::ProcessChar(const Char& c)
         HandleControl(c.value);
         return;
     }
-    // A character no font has prints as the replacement (U+007F's box)
-    const TextFont::Glyph* glyph = font->FindOrReplacement(c.value);
-    if (!glyph)
+    ForEachGlyph(*font, c.value, [this](const TextFont::Glyph& glyph)
     {
-        return; // Not even that
-    }
-    if (!glyph->printed_as.empty())
-    {
-        // e.g. the German ss, printed as two capital S
-        for (const char32_t replacement : glyph->printed_as)
+        if (glyph.begins_talk)
         {
-            if (replacement != c.value)
-            {
-                ProcessChar({false, replacement});
-            }
+            // Lines now start at $11, and the speaker's voice blips start
+            talk_mode = true;
+            talk_blip_counter = 1;
         }
-        return;
-    }
-    if (glyph->begins_talk)
-    {
-        // Lines now start at $11, and the speaker's voice blips start
-        talk_mode = true;
-        talk_blip_counter = 1;
-    }
-    TalkTick(*glyph);
-    DrawGlyph(*glyph);
-    if (!instant)
-    {
-        PushWait(1); // The glyph buffer is copied to VRAM after every character, waiting for vblank
-    }
+        TalkTick(glyph);
+        DrawGlyph(glyph);
+        if (!instant)
+        {
+            PushWait(1); // The glyph buffer is copied to VRAM after every character, waiting for vblank
+        }
+    });
 }
 
 void TextPrinter::HandleControl(uint16_t code)
@@ -618,22 +596,16 @@ void TextPrinter::TalkTick(const TextFont::Glyph& glyph)
     }
 }
 
-// _drawGlyph: draw at the cursor and advance it - by the glyph's measured width, or a fixed amount
-// (the space, which draws nothing). An accent's top rows are drawn where the next character goes,
-// leaving the cursor where it was (_dgOverlay takes back exactly what PrintChar added).
+// _drawGlyph: draw at the cursor and advance it
 void TextPrinter::DrawGlyph(const TextFont::Glyph& glyph)
 {
     FrameOp op{FrameOp::Type::DRAW_GLYPH};
     op.glyph = &glyph;
-    op.count = glyph.overlay ? OVERLAY_ROWS : GLYPH_HEIGHT;
     op.x = cursor_x;
     op.y = cursor_y;
     op.colour = text_colour;
     frame_ops.push_back(op);
-    if (!glyph.overlay)
-    {
-        cursor_x += glyph.advance.value_or(MeasureAdvance(glyph));
-    }
+    cursor_x += GetGlyphAdvance(glyph);
 }
 
 // Back to the line home on the next line, scrolling the box up a line if it was the last (in
@@ -893,19 +865,13 @@ void TextPrinter::RenderGlyph(const FrameOp& op)
     {
         return;
     }
-    const uint8_t* pixels = op.glyph->pixels.data();
-    for (int row = 0; row < op.count && row < GLYPH_HEIGHT; ++row)
+    PlotGlyph(*op.glyph, op.x, op.y, [&](int x, int y)
     {
-        const int py = op.y + row;
-        for (int col = 0; col < GLYPH_COLUMNS; ++col)
+        if (x >= 0 && x < BUFFER_WIDTH && y >= 0 && y < buffer_height)
         {
-            const int px = op.x + col;
-            if (pixels[row * GLYPH_WIDTH + col] && px >= 0 && px < BUFFER_WIDTH && py >= 0 && py < buffer_height)
-            {
-                buffer[py * BUFFER_WIDTH + px] = op.colour;
-            }
+            buffer[static_cast<std::size_t>(y * BUFFER_WIDTH + x)] = op.colour;
         }
-    }
+    });
     buffer_dirty = true;
 }
 
@@ -929,26 +895,5 @@ void TextPrinter::UpdateContinueArrow()
 {
     arrow_blink += 8;
     arrow_visible = (arrow_blink & 0x80) == 0;
-}
-
-// Advance of a glyph (PrintChar/_measureRowWidth): for each row, the rightmost set pixel's column + 2
-// (1 for an empty row); the widest row + 1
-int TextPrinter::MeasureAdvance(const TextFont::Glyph& glyph)
-{
-    int widest = 0;
-    for (int row = 0; row < GLYPH_HEIGHT; ++row)
-    {
-        int row_width = 1;
-        for (int col = GLYPH_COLUMNS - 1; col >= 0; --col)
-        {
-            if (glyph.pixels[row * GLYPH_WIDTH + col])
-            {
-                row_width = col + 2;
-                break;
-            }
-        }
-        widest = std::max(widest, row_width);
-    }
-    return widest + 1;
 }
 } // namespace dialogue

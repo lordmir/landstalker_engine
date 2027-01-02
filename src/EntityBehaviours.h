@@ -135,6 +135,7 @@ struct GameState;
 struct SpawnRecord;
 namespace script
 {
+    class ScriptHost;
     class ScriptSession;
 }
 namespace cond
@@ -311,6 +312,13 @@ public:
     //   PrintText ($59, EB_PrintText) holds the frame likewise, for ReloadTextbox's frames and the
     // string's instant print (Kind::PRINT_TEXT, string its main string): Resume then goes on past
     // its 3-byte record (LoadNextCmd(3), ProcessNextCmd).
+    //   Both hold an enemy AI's tick too, where the script's tick runs inside it (e:on_tick: its Lua
+    // waits, ScriptHost::CallAi's HELD): Resume goes on with the script's tick, then with the AI's
+    // from its on_tick, then with the entities after it. place is the entity whose turn in
+    // UpdateEntities it is (what Run and Resume return): index, but for an AI that ticks another
+    // entity's script. ABANDON (and a room's load) ends the AI's tick there. Not held, but refused as
+    // a command the engine doesn't run: one in $2B's tick (RunSpecialAi), outside UpdateEntities
+    // (RunEnemyAiB), or where the AI's Lua can't wait (on_tick in a coroutine of its own).
     struct Suspended
     {
         enum class Kind : uint8_t
@@ -322,6 +330,7 @@ public:
         uint16_t cutscene = 0;
         Kind kind = Kind::CUTSCENE;
         uint16_t string = 0;
+        std::size_t place = 0;
     };
     const std::optional<Suspended>& GetSuspended() const { return suspended; }
     enum class ResumeMode : uint8_t
@@ -393,9 +402,11 @@ public:
     // entity or another's): LoadSpriteBehaviour (loadspritebehaviour.asm:38-57) for entity index,
     // and OnTick inside the entities' run (its behaviour script's tick now: a tick inside the AI's,
     // its writes kept in the run's journal, so that the AI call's undo takes them back too). Throws
-    // world::Refused for OnTick outside a run, or nested past MAX_AI_DEPTH.
+    // world::Refused for OnTick outside a run, or nested past MAX_AI_DEPTH. may_hold: the caller can
+    // wait for a cutscene or a text the script starts (the AI's own tick: see Suspended); true if one
+    // holds the tick, else the command is refused.
     void AiLoadBehaviour(std::size_t index, uint16_t behaviour);
-    void AiOnTick(std::size_t index);
+    bool AiOnTick(std::size_t index, bool may_hold = false);
     // (API 13, CB9) ValidateSpritePosition (gravity.asm:241-265) for entity index as its body stands,
     // inside the entities' run (its heightmap): an ambusher's rise, a mimic's leap. Throws
     // world::Refused outside a run.
@@ -675,6 +686,11 @@ private:
     // (enemyaidispatch.asm:7-29): its routine's tick in the session's Lua (ScriptHost::CallAi), or
     // nothing, logged once, where the archive has no body for it (it stands)
     void RunAi(std::size_t index, std::size_t position, SpriteList& bodies, GameRandom& random);
+    // routine's tick for entity index in host (RunAi), or (resumed) the rest of the one held there, the
+    // script's tick its on_tick ran over (Resume): held (held_ai), failed (the entity stands), or done
+    // (the enemy_tick hook)
+    void CallAi(script::ScriptHost& host, std::size_t index, const std::string& routine, SpriteList& bodies, GameRandom& random,
+                bool resumed);
     // (CB9) RunEnemyAI_B inside a run (run_parts): the type's B routine (the AI's reset), then OnTick
     // (enemyaidispatch.asm:34-36), what: the caller, for the log. Whether the B routine ran.
     bool RunB(std::size_t index, SpriteList& bodies, GameRandom& random, const std::string& what);
@@ -772,6 +788,16 @@ private:
     };
     std::optional<RunParts> run_parts;
     int ai_depth = 0;
+    // Whether the script's tick being run may be held inside the AI's (AiOnTick's may_hold), and the
+    // AI's tick that is (its entity, and its routine as it was when it started: the cutscene may
+    // change the entity's type, the code it returns to stays)
+    bool ai_may_hold = false;
+    struct HeldAi
+    {
+        std::size_t index = 0;
+        std::string routine;
+    };
+    std::optional<HeldAi> held_ai;
 };
 
 #endif // _ENTITY_BEHAVIOURS_H_

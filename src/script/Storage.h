@@ -11,11 +11,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 // A mod's own files (docs/lua_api.md, Storage): the storage.* API's area, kept across sessions and
 // games (not per save, not journaled, never rolled back), named by lua.yaml's id. Natively a folder
-// of the engine's preferences folder (SDL_GetPrefPath's, mods/<id>/); on the web the same path in
+// of the engine's preferences folder (PreferencesFolder's mods/<id>/); on the web the same path in
 // IndexedDB (/persist/mods/<id>/, synced after each change). Bounded by limits.storage (bytes and
 // files). Names are '/'-separated segments of [A-Za-z0-9_.-] (CheckStorageName): no way out of the
 // area, to the user's other files or to a device.
@@ -84,16 +85,21 @@ namespace script
         uint64_t used = 0;
     };
 
-    // A folder on disk (made as needed). Writes go to .tmp/ in it, then are renamed over the file:
-    // a crash leaves the old file or the new one. Every path is checked as a name, then no segment
-    // of it may be a symbolic link, and it must stay under the folder. What it holds is counted as
-    // it opens (leftovers in .tmp/ removed), then kept up to date. on_change, if set, is called
-    // after each write or removal (the web's sync to IndexedDB).
+    // A folder on disk (made as needed). Writes go to .tmp/ in it, then are renamed over the file: a
+    // crash or a full disk leaves the old file. An append goes to the file itself; if it fails it is
+    // cut off again, but a crash may leave a part. durable: a write is on the disk before it replaces
+    // the file, so a power cut can't leave an empty one either (some ms a write, so not for mods,
+    // which may write every frame). Every path is checked as a name, then no segment of it may be a
+    // symbolic link, and it must stay under the folder. What it holds is counted as it opens (.tmp/
+    // isn't: it may hold another running engine's writes, so only leftovers over a day old are
+    // removed), then kept up to date. on_change, if set, is called after each write or removal (the
+    // web's sync to IndexedDB).
     class FileStorage : public Storage
     {
     public:
         // Throws StorageError if root can't be made or read
-        FileStorage(std::filesystem::path root, Limit bytes, Limit files, std::function<void()> on_change = {});
+        FileStorage(std::filesystem::path root, Limit bytes, Limit files, std::function<void()> on_change = {},
+                    bool durable = false);
         std::optional<std::size_t> Size(std::string_view name) override;
         std::optional<std::string> Read(std::string_view name) override;
         void Write(std::string_view name, std::string_view data, bool append) override;
@@ -105,10 +111,15 @@ namespace script
     private:
         // name's path, checked (throws StorageError)
         std::filesystem::path PathOf(std::string_view name, bool folder) const;
+        // Adds what folder holds to used and files. What goes meanwhile (another running engine's) and
+        // a folder in it that can't be read aren't counted; error: folder itself can't be read.
+        void Count(const std::filesystem::path& folder, std::error_code& error);
         void Changed();
 
         std::filesystem::path root;
         std::function<void()> on_change;
+        bool durable;
+        std::string token; // starts this storage's temporary files' names: no other storage's do
         uint64_t used = 0;
         uint64_t files = 0;
         uint64_t serial = 0;

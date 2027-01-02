@@ -11,7 +11,7 @@ releases: [US, EUR, DE, FR, JP, BETA]
 room: 28
 player: {x: 488, y: 568, z: 32, facing: NE}
 model: false
-frames: 200
+frames: 219
 scripts:
   130: [{WaitForCondition: {Condition: 13}}, {StartLoCutscene: {Cutscene: 9}}, {SetFlag: {Flag: 10}}, {MoveNoClip: {Steps: 56}}, {SetFlag: {Flag: 11}}, DespawnEntity]
 menu: {frame: 135}
@@ -27,39 +27,40 @@ input:
   - {frames: 1, buttons: []}
 watch: {cutscene: true, ai: true, drawn: [2, 3, 4], flags: [0x00A]}
 expect:
-  - {field: frames, equals: 200}
-  - {field: blanked, from: 155, values: [1, 1, 0]}
+  - {field: frames, equals: 219}
+  - {field: blanked, from: 155, to: 175, equals: 1}
+  - {field: blanked, from: 176, equals: 0}
   - {field: ai.1.tile_owner, from: 135, to: 155, equals: 7}
-  - {field: ai.1.tile_owner, from: 156, to: 199, equals: 1}
+  - {field: ai.1.tile_owner, from: 156, to: 218, equals: 1}
   - {field: ai.2.tile_owner, from: 135, to: 155, equals: 8}
-  - {field: ai.2.tile_owner, from: 156, to: 199, equals: 2}
+  - {field: ai.2.tile_owner, from: 156, to: 218, equals: 2}
   - {field: ai.3.tile_owner, from: 135, to: 155, equals: 8}
-  - {field: ai.3.tile_owner, from: 156, to: 199, equals: 2}
+  - {field: ai.3.tile_owner, from: 156, to: 218, equals: 2}
   - {field: ai.4.tile_owner, from: 135, to: 155, equals: 8}
-  - {field: ai.4.tile_owner, from: 156, to: 199, equals: 2}
+  - {field: ai.4.tile_owner, from: 156, to: 218, equals: 2}
   - {field: ai.7.tile_owner, from: 135, to: 155, equals: 1}
-  - {field: ai.7.tile_owner, from: 156, to: 199, equals: 7}
+  - {field: ai.7.tile_owner, from: 156, to: 218, equals: 7}
   - {field: ai.8.tile_owner, from: 135, to: 155, equals: 2}
-  - {field: ai.8.tile_owner, from: 156, to: 199, equals: 8}
+  - {field: ai.8.tile_owner, from: 156, to: 218, equals: 8}
   - {field: ai.9.tile_owner, from: 135, to: 155, equals: 2}
-  - {field: ai.9.tile_owner, from: 156, to: 199, equals: 8}
+  - {field: ai.9.tile_owner, from: 156, to: 218, equals: 8}
   - {field: ai.10.tile_owner, from: 135, to: 155, equals: 2}
-  - {field: ai.10.tile_owner, from: 156, to: 199, equals: 8}
-  - {field: ai.1.sprite, from: 135, to: 199, equals: 82}
-  - {field: ai.2.sprite, from: 135, to: 199, equals: 82}
-  - {field: ai.3.sprite, from: 135, to: 199, equals: 82}
-  - {field: ai.4.sprite, from: 135, to: 199, equals: 82}
-  - {field: ai.7.sprite, from: 135, to: 199, equals: 83}
-  - {field: ai.8.sprite, from: 135, to: 199, equals: 83}
-  - {field: ai.9.sprite, from: 135, to: 199, equals: 83}
-  - {field: ai.10.sprite, from: 135, to: 199, equals: 83}
+  - {field: ai.10.tile_owner, from: 156, to: 218, equals: 8}
+  - {field: ai.1.sprite, from: 135, to: 218, equals: 82}
+  - {field: ai.2.sprite, from: 135, to: 218, equals: 82}
+  - {field: ai.3.sprite, from: 135, to: 218, equals: 82}
+  - {field: ai.4.sprite, from: 135, to: 218, equals: 82}
+  - {field: ai.7.sprite, from: 135, to: 218, equals: 83}
+  - {field: ai.8.sprite, from: 135, to: 218, equals: 83}
+  - {field: ai.9.sprite, from: 135, to: 218, equals: 83}
+  - {field: ai.10.sprite, from: 135, to: 218, equals: 83}
   - {release: US, field: flag.0x00A, from: 114, values: [0, 1]}
   - {release: EUR, field: flag.0x00A, from: 114, values: [0, 1]}
   - {release: DE, field: flag.0x00A, from: 126, values: [0, 1]}
   - {release: FR, field: flag.0x00A, from: 116, values: [0, 1]}
   - {release: JP, field: flag.0x00A, from: 94, values: [0, 1]}
   - {release: BETA, field: flag.0x00A, from: 110, values: [0, 1]}
-  - {field: drawn.3.frame, from: 157, to: 180, same_as: drawn.2.frame}
-  - {field: drawn.3.posed, from: 157, to: 180, same_as: drawn.2.posed}
-  - {field: drawn.4.frame, from: 157, to: 180, same_as: drawn.2.frame}
-  - {field: drawn.4.posed, from: 157, to: 180, same_as: drawn.2.posed}
+  - {field: drawn.3.frame, from: 176, to: 199, same_as: drawn.2.frame}
+  - {field: drawn.3.posed, from: 176, to: 199, same_as: drawn.2.posed}
+  - {field: drawn.4.frame, from: 176, to: 199, same_as: drawn.2.frame}
+  - {field: drawn.4.posed, from: 176, to: 199, same_as: drawn.2.posed}

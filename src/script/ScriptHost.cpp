@@ -323,10 +323,63 @@ namespace script
             bool condition = true;
             std::span<const int64_t> args;
             bool with_self = false; // (not a condition) self's handle first: an enemy AI routine's call
+            // An enemy AI's tick, on its own thread: ref started there, or (resumed) gone on with
+            ScriptHost::Impl::AiTick* ai_tick = nullptr;
+            bool resumed = false;
+            // The limit a budget stop names, if the call runs on what is left of it
+            std::optional<uint64_t> shown_limit;
         };
 
         std::string GlobalHint(lua_State* L, const std::string& message);
         std::string Traceback(lua_State* L, int level);
+
+        // What an error in co's run gives CallFunction's caller: nil and its message (where it raised),
+        // its traceback the host's
+        int CoroutineFault(lua_State* L, lua_State* co)
+        {
+            std::size_t length = 0;
+            const char* text = lua_type(co, -1) == LUA_TSTRING ? lua_tolstring(co, -1, &length) : ToString(co, -1);
+            if (lua_type(co, -1) != LUA_TSTRING)
+            {
+                length = std::strlen(text);
+            }
+            std::string message(text, std::min(length, MAX_MESSAGE));
+            message = ReadablePosition(Capped(message + GlobalHint(L, message), MAX_MESSAGE));
+            HostOf(L).fault_traceback = Capped(Traceback(co, 0), MAX_MESSAGE);
+            lua_pushnil(L);
+            lua_pushlstring(L, message.data(), message.size());
+            return 2;
+        }
+
+        // An enemy AI's tick's part in Lua (protected, armed): its function called on the tick's own
+        // thread, or that thread resumed, up to its end or the yield of an e:on_tick() that is held
+        // (AiApi.cpp, the only one there: coroutine.yield raises on it)
+        int AiTickFunction(lua_State* L, const CallArgs& args)
+        {
+            ScriptHost::Impl::AiTick& tick = *args.ai_tick;
+            lua_State* co = tick.thread;
+            int narg = 0;
+            if (!args.resumed)
+            {
+                lua_rawgeti(L, LUA_REGISTRYINDEX, args.ref);
+                PushBody(L, args.self);
+                lua_xmove(L, co, 2);
+                narg = 1;
+            }
+            tick.held = false;
+            int status = LUA_OK;
+            int nres = 0;
+            ResumeThread(L, co, narg, &status, &nres);
+            if (status == LUA_YIELD || status == LUA_OK)
+            {
+                lua_pop(co, nres);
+                lua_pushboolean(L, 1);
+                return 1;
+            }
+            const int results = CoroutineFault(L, co);
+            CloseThread(L, co);
+            return results;
+        }
 
         // (API 12) A body's segment's part in Lua (protected, armed): its coroutine resumed (the
         // budget carried into it, an abort raised again here) up to its next yield or its end: true;
@@ -365,18 +418,7 @@ namespace script
                 lua_pushboolean(L, 1);
                 return 1;
             }
-            std::size_t length = 0;
-            const char* text = lua_type(co, -1) == LUA_TSTRING ? lua_tolstring(co, -1, &length) : ToString(co, -1);
-            if (lua_type(co, -1) != LUA_TSTRING)
-            {
-                length = std::strlen(text);
-            }
-            std::string message(text, std::min(length, MAX_MESSAGE));
-            message = ReadablePosition(Capped(message + GlobalHint(L, message), MAX_MESSAGE));
-            host.fault_traceback = Capped(Traceback(co, 0), MAX_MESSAGE);
-            lua_pushnil(L);
-            lua_pushlstring(L, message.data(), message.size());
-            return 2;
+            return CoroutineFault(L, co);
         }
 
         // A call's part in Lua (protected, armed): fn(self) (a condition) or fn(args...) (a hook);
@@ -393,6 +435,10 @@ namespace script
             if (args->body)
             {
                 return ResumeBodyFunction(L, *args);
+            }
+            if (args->ai_tick)
+            {
+                return AiTickFunction(L, *args);
             }
             lua_rawgeti(L, LUA_REGISTRYINDEX, args->ref);
             if (args->index > 0)
@@ -1184,7 +1230,7 @@ namespace script
             const std::size_t started = host.started_cutscenes.size();
             int status = LUA_OK;
             {
-                Armed armed(host, L, limit, limit_name);
+                Armed armed(host, L, limit, limit_name, args.shown_limit);
                 lua_pushcfunction(L, MessageHandler);
                 lua_pushcfunction(L, CallFunction);
                 lua_pushlightuserdata(L, &args);
@@ -1232,9 +1278,9 @@ namespace script
             {
                 target->RollBack(mark);
                 host.started_cutscenes.resize(std::min(host.started_cutscenes.size(), started));
-                if (outcome.traceback.empty() && args.body)
+                if (outcome.traceback.empty() && (args.body || args.ai_tick))
                 {
-                    outcome.traceback = host.fault_traceback; // (a body's: its coroutine's)
+                    outcome.traceback = host.fault_traceback; // (a body's, an AI's tick's: its coroutine's)
                 }
             }
             if (!nested)
@@ -1338,6 +1384,73 @@ namespace script
         return outcome;
     }
 
+    namespace
+    {
+        // An enemy AI's call on its budget: a stock body's the engine's, a mod's limits.ai (unset:
+        // limits.instructions) within what is left of the frame's total. A tick's (args.ai_tick) is one
+        // for all its parts: what those before its holds ran is taken off. HELD if its on_tick left it so;
+        // its thread, unless held or ended well, isn't used again.
+        ScriptHost::Outcome CallAiOnBudget(ScriptHost::Impl& host, CallArgs& args, std::string_view routine, bool stock,
+                                           world::World& world)
+        {
+            ScriptHost::Impl::AiTick* const tick = args.ai_tick;
+            const ScriptLibrary::Limits& limits = host.library->limits;
+            Limit own = stock ? Limit{STOCK_AI_INSTRUCTIONS} : limits.ai.value_or(limits.instructions);
+            const std::string name = stock ? "the stock enemy AI's budget" : limits.ai ? "limits.ai" : "limits.instructions";
+            if (own && tick && tick->used > 0)
+            {
+                args.shown_limit = own;
+                own = *own - std::min(tick->used, *own);
+            }
+            ScriptHost::Outcome outcome;
+            if (tick)
+            {
+                tick->running = true;
+            }
+            if (stock)
+            {
+                outcome = Call(host, args, world, own, name);
+            }
+            else
+            {
+                FrameShare share;
+                if (ShareOfFrame(host, own, name, share))
+                {
+                    if (share.by_total)
+                    {
+                        args.shown_limit.reset();
+                    }
+                    Abort aborted = Abort::NONE;
+                    outcome = Call(host, args, world, share.limit, share.name, &aborted);
+                    if (StoppedByFrame(host, share, outcome, aborted))
+                    {
+                        outcome = ScriptHost::Outcome{};
+                        outcome.message = std::string(routine) + " ran out of the frame's total (limits.dispatch)";
+                    }
+                }
+                else
+                {
+                    outcome.message = std::string(routine) + ": the frame's total (limits.dispatch) is spent";
+                }
+            }
+            if (!tick)
+            {
+                return outcome;
+            }
+            tick->running = false;
+            tick->used += outcome.instructions;
+            if (outcome.kind != ScriptHost::Outcome::Kind::MET)
+            {
+                host.DropAiThread();
+            }
+            else if (tick->held)
+            {
+                outcome.kind = ScriptHost::Outcome::Kind::HELD;
+            }
+            return outcome;
+        }
+    }
+
     bool ScriptHost::HasAi(std::string_view routine) const
     {
         return impl->ai_routines.find(routine) != impl->ai_routines.end();
@@ -1378,33 +1491,81 @@ namespace script
                               " deep (its OnTick reaching $2B, RunSpecialAI, again): the game's stack would overflow";
             return outcome;
         }
+        // (A tick inside a tick, which nothing of the engine's makes, runs as a plain call)
+        Impl::AiTick& tick = impl->ai_tick;
+        const bool on_thread = entry == AiEntry::TICK && !tick.running;
+        if (on_thread)
+        {
+            if (tick.held)
+            {
+                impl->DropAiThread(); // its room was left: never resumed
+            }
+            if (!impl->MakeAiThread())
+            {
+                outcome.kind = Outcome::Kind::FAULT;
+                outcome.message = std::string(routine) + ": " + MemoryMessage(*impl);
+                return outcome;
+            }
+            tick.routine = routine;
+            tick.stock = defined.stock;
+            tick.used = 0;
+            args.ai_tick = &tick;
+        }
         ++impl->ai_depth;
-        if (defined.stock)
-        {
-            outcome = Call(*impl, args, world, Limit{STOCK_AI_INSTRUCTIONS}, "the stock enemy AI's budget");
-        }
-        else
-        {
-            // A mod's: limits.ai (unset: limits.instructions), within what is left of the frame's total
-            const ScriptLibrary::Limits& limits = impl->library->limits;
-            FrameShare share;
-            if (ShareOfFrame(*impl, limits.ai.value_or(limits.instructions), limits.ai ? "limits.ai" : "limits.instructions", share))
-            {
-                Abort aborted = Abort::NONE;
-                outcome = Call(*impl, args, world, share.limit, share.name, &aborted);
-                if (StoppedByFrame(*impl, share, outcome, aborted))
-                {
-                    outcome = Outcome{};
-                    outcome.message = std::string(routine) + " ran out of the frame's total (limits.dispatch)";
-                }
-            }
-            else
-            {
-                outcome.message = std::string(routine) + ": the frame's total (limits.dispatch) is spent";
-            }
-        }
+        outcome = CallAiOnBudget(*impl, args, routine, defined.stock, world);
         --impl->ai_depth;
         return outcome;
+    }
+
+    ScriptHost::Outcome ScriptHost::ResumeAi(world::World& world)
+    {
+        Impl::AiTick& tick = impl->ai_tick;
+        if (!tick.held || tick.running)
+        {
+            Outcome none;
+            none.message = "no enemy AI's tick is held";
+            return none;
+        }
+        CallArgs args;
+        args.ai_tick = &tick;
+        args.resumed = true;
+        args.condition = false;
+        const std::string routine = tick.routine;
+        // The frames between were the cutscene's: a dispatch of its own, counted to the frame's total
+        // after (as a body's segment)
+        BeginOneShot();
+        ++impl->ai_depth;
+        Outcome outcome = CallAiOnBudget(*impl, args, routine, tick.stock, world);
+        --impl->ai_depth;
+        EndOneShot();
+        return outcome;
+    }
+
+    bool ScriptHost::Impl::MakeAiThread()
+    {
+        if (ai_tick.thread)
+        {
+            return true;
+        }
+        struct Make
+        {
+            AiTick& tick;
+            void operator()(lua_State* T)
+            {
+                lua_State* co = lua_newthread(T);
+                // Armed as it is resumed (Transfer), not with its creator's count
+                lua_sethook(co, nullptr, 0, 0);
+                tick.ref = luaL_ref(T, LUA_REGISTRYINDEX);
+                tick.thread = co;
+            }
+        } make{ai_tick};
+        return Protected(L, make);
+    }
+
+    void ScriptHost::Impl::DropAiThread()
+    {
+        luaL_unref(L, LUA_REGISTRYINDEX, ai_tick.ref);
+        ai_tick = AiTick{};
     }
 
     void PushHooks(lua_State* L, std::string_view name)

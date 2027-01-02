@@ -1204,13 +1204,23 @@ void EngineWorld::LoadProjectilePalette(uint8_t entry)
 
 void EngineWorld::OnTick(int body)
 {
+    AiTick(body, false);
+}
+
+bool EngineWorld::OnTickHeld(int body)
+{
+    return AiTick(body, true);
+}
+
+bool EngineWorld::AiTick(int body, bool may_hold)
+{
     // bsr j_j_OnTick: the slot's script ticks now (inside the AI's tick)
     RefuseWhileObserving("on_tick");
     if (body == world::PLAYER || body < 0 || body >= EntityCount())
     {
         throw std::invalid_argument("on_tick is an entity's");
     }
-    parts.owner.AiOnTick(static_cast<std::size_t>(body));
+    return parts.owner.AiOnTick(static_cast<std::size_t>(body), may_hold);
 }
 
 void EngineWorld::ObserveOnly(const char* hook_in)

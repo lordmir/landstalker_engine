@@ -23,7 +23,8 @@ enum class TilePriority
 };
 
 // One map layer drawn flat: a colour index per pixel (1-15: the room palette's; 64-254: own colours,
-// RoomGraphics::own's), 0 where nothing is drawn. Every layer of a room is the same size, so they line up when drawn over each other.
+// RoomGraphics::own's), 0 where nothing is drawn. Every layer of a room is the same size, so they
+// line up when drawn over each other.
 struct RoomLayerImage
 {
     int width = 0;

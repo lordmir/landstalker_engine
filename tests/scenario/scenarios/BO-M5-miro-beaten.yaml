@@ -1,0 +1,54 @@
+# Miro's fight ends (Room417): Behaviour831 waits for MiroHealthBelow100 (127: TriggerAction_7F,
+# triggeractions.asm:1715-1718, Sprite2 below $6400), LockPlayerInput, Pause 18, TriggerTileSwap 0
+# and 1, flag 450, ResetPlayback; Behaviour833's two blocks despawn on 450 and the stairs are
+# reached. The player has maximum health $FF00, so a swing takes some 60 points, and is kept
+# beside the boss (player_places) while the sword swings every 12 frames: the fight is won by the
+# sword's own hits ($67) and is short. (Model) The release's own code runs beside it: AI, hits,
+# the condition's handler, the script and the room's exit must agree on every frame. Cutscenes are
+# left out on both sides (their lines dropped from the scripts: the model runs none; the intro
+# too); BO-E5 has them.
+id: BO-M5-miro-beaten
+name: Miro beaten, lock, tile swaps 0 and 1, flag 450, his blocks leave, the stairs lead to Room422
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 417
+seed: 1
+cutscenes: false
+scripts:
+  832:
+    - MakeHostile
+    - RunSpecialAI
+    - {Pause: {Ticks: 0}}
+  831:
+    - {WaitForFlagClear: {Flag: 450}}
+    - {WaitForCondition: {Condition: 127}}
+    - LockPlayerInput
+    - {Pause: {Ticks: 18}}
+    - {TriggerTileSwap: {Trigger: 0}}
+    - {TriggerTileSwap: {Trigger: 1}}
+    - {SetFlag: {Flag: 450}}
+    - ResetPlayback
+    - ShowWhenCollisionClear
+    - {Pause: {Ticks: 0}}
+player: {x: 368, y: 640, z: 16, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 162
+input:
+  - {frames: 2, buttons: []}
+  - {frames: 60, buttons: [a], every: 12}
+  - {frames: 40, buttons: []}
+  - {frames: 60, buttons: [left, down]}
+player_places:
+  - {frame: 2, to: 62, at: 2, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 104, x: 368, y: 584, z: 16, facing: SW}
+watch: {flags: [450]}
+expect:
+  - {field: frames, equals: 140}
+  - {field: sounds, from: 6, equals: "$67"}
+  - {field: playback.word, from: 53, values: [0, 254]}
+  - {field: playback.word, from: 71, values: [254, 0]}
+  - {field: tile_swaps, from: 72, equals: "0 1"}
+  - {field: flag.450, from: 71, values: [0, 1]}
+  - {field: slot3.x, from: 71, values: [22, 127]}
+  - {field: slot4.x, from: 71, values: [23, 127]}
+  - {field: floor_event.room, from: 139, equals: 422}

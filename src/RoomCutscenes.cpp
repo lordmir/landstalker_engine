@@ -2601,12 +2601,14 @@ void RoomSession::EndCutscene()
     {
         // A fault: the caller stops on its record (as for a command the engine doesn't run), the
         // entities after it run
+        // (one inside an enemy AI's tick ends that too)
         const std::size_t index = behaviours.GetSuspended() ? behaviours.GetSuspended()->index : ended.entity;
+        const std::size_t place = behaviours.GetSuspended() ? behaviours.GetSuspended()->place : ended.entity;
         behaviours.Resume(EntityBehaviours::ResumeMode::ABANDON, bodies, cells, random, hit, player.GetRules());
         // (API 12: a Lua body's fault is the caller's FAULT, as a Lua record's)
         behaviours.GetEntity(index).state.stopped =
             cutscene_runner->LuaFault() ? BehaviourState::Stop::FAULT : BehaviourState::Stop::UNSUPPORTED;
-        RunEntitiesFrom(index + 1);
+        RunEntitiesFrom(place + 1);
         return;
     }
     if (abandoned)

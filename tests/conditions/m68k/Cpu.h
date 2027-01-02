@@ -6,9 +6,10 @@
 //
 // Written from the M68000 Programmer's Reference Manual (Motorola M68000PM/AD), user-level
 // integer instructions only. It decodes an instruction completely before running it, and any
-// encoding it does not implement (BCD, ADDX/SUBX/NEGX, the ROX rotates, MOVEP, CHK, LINK/UNLK,
+// encoding it does not implement (BCD, ADDX/SUBX/NEGX, the ROX rotates, MOVEP, CHK, MOVE USP,
 // TAS, STOP/RESET/RTR/TRAPV, line A/F, 68010+ forms) throws m68k::Unsupported naming the
-// address and the opcode word: the oracle never guesses. ConditionOracle.h's Analyse decodes
+// address and the opcode word: the oracle never guesses. LINK and UNLK, the stack frames of
+// DisplayIslandMap and the title's loc_399CC (the static screens' oracle), are implemented. ConditionOracle.h's Analyse decodes
 // every instruction reachable from ProcessTriggerAction's table in a ROM, so an instruction this
 // core lacks fails there, before anything runs.
 //
@@ -23,6 +24,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <functional>
 #include <stdexcept>
@@ -138,7 +140,8 @@ namespace m68k
         ADDQ, SUBQ, SCC, DBCC, BCC, BRA, BSR,
         OR, AND, EOR, SUB, SUBA, ADD, ADDA, CMP, CMPA, EXG, MULU, MULS,
         ASL, ASR, LSL, LSR, ROL, ROR,
-        DIVU, DIVS, MOVE_FROM_SR, MOVE_TO_CCR, MOVE_TO_SR, ORI_SR, ANDI_SR, EORI_SR
+        DIVU, DIVS, MOVE_FROM_SR, MOVE_TO_CCR, MOVE_TO_SR, ORI_SR, ANDI_SR, EORI_SR,
+        LINK, UNLK
     };
 
     inline const char* Mnemonic(Op op)
@@ -154,7 +157,8 @@ namespace m68k
             "addq", "subq", "s", "db", "b", "bra", "bsr",
             "or", "and", "eor", "sub", "suba", "add", "adda", "cmp", "cmpa", "exg", "mulu", "muls",
             "asl", "asr", "lsl", "lsr", "rol", "ror",
-            "divu", "divs", "move", "move", "move", "ori", "andi", "eori"};
+            "divu", "divs", "move", "move", "move", "ori", "andi", "eori",
+            "link", "unlk"};
         return names[static_cast<int>(op)];
     }
     inline const char* ConditionName(int cond)
@@ -646,6 +650,20 @@ namespace m68k
                 in.data = op & 15;
                 return;
             }
+            if ((op & 0xFFF0) == 0x4E50)
+            {
+                // LINK An,#d16 ($4E50-$4E57) and UNLK An ($4E58-$4E5F); flags unaffected
+                in.dst = AReg(op & 7);
+                if (op & 8)
+                {
+                    in.op = Op::UNLK;
+                    return;
+                }
+                in.op = Op::LINK;
+                in.size = 2;
+                in.src = Imm(SignExtend(Next(), 2));
+                return;
+            }
             if ((op & 0xFFC0) == 0x4E80 || (op & 0xFFC0) == 0x4EC0)
             {
                 in.op = (op & 0x0040) ? Op::JMP : Op::JSR;
@@ -995,6 +1013,11 @@ namespace m68k
         case Op::RTE:
         case Op::NOP:
             return text;
+        case Op::LINK:
+            return text + "\t" + FormatEa(in.dst, 4) + ",#" + (static_cast<int32_t>(in.src.value) < 0 ? "-" : "") +
+                   Hex(static_cast<uint32_t>(std::abs(static_cast<int32_t>(in.src.value))));
+        case Op::UNLK:
+            return text + "\t" + FormatEa(in.dst, 4);
         case Op::TRAP:
             return text + "\t#" + Hex(static_cast<uint32_t>(in.data));
         case Op::BCC:
@@ -1651,6 +1674,25 @@ namespace m68k
             }
             case Op::NOP:
                 return;
+            case Op::LINK:
+            {
+                // SP - 4 -> SP; An -> (SP); SP -> An; SP + d16 -> SP (PRM 4-111). For a7 the long
+                // stored is the decremented SP
+                a[7] -= 4;
+                bus.Write(a[7], 4, a[in.dst.reg]);
+                a[in.dst.reg] = a[7];
+                a[7] += in.src.value;
+                return;
+            }
+            case Op::UNLK:
+            {
+                // An -> SP; (SP) -> An; SP + 4 -> SP (PRM 4-194). For a7: the long at a7, plus 4
+                a[7] = a[in.dst.reg];
+                const uint32_t saved = bus.Read(a[7], 4);
+                a[in.dst.reg] = saved;
+                a[7] += 4;
+                return;
+            }
             case Op::TRAP:
             {
                 Push(pc, 4);

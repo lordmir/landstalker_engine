@@ -1,0 +1,37 @@
+# vanilla_frames_test's golden: each frame's FNV-1a-64 (tests/limits/VanillaFrames.cpp)
+32 poison f0 0df74ecc7e800f74
+32 poison f1 9c90cafd5bb6a19a
+32 poison f2 a604e9b01aeb7dcc
+32 no money f0 899c751118dc1e5a
+32 no money f6 e9656f59901cf076
+32 no money f12 4b963d4074fc2ecc
+32 no money f18 2ab6c5c9cf3b4868
+32 no money f24 e945b9042bdf201c
+32 no money f39 d546c3c0d15914e4
+32 cure f0 899c751118dc1e5a
+32 cure f10 2633cd0d709af560
+32 cure f20 9423d17f2ee68aee
+32 cure f34 977fcf9a7fcad878
+32 cure f40 6f1aa80a13416f42
+32 cure f79 ac25d267d668ccb8
+32 spell book f0 899c751118dc1e5a
+32 spell book f10 3ad444c50a0ff988
+32 spell book f15 ad2f9f662145033a
+32 spell book f120 3240dfe0dd93d96e
+32 spell book f500 687d8b93f9f6b89e
+32 spell book f900 9541079f4f513c60
+32 spell book f1099 022c502a7b8d2d8a
+32 lit f0 4821fe791ce362f6
+32 lit f10 92cdf9ab05015146
+32 friday f100 b38f4b39c1e66534
+32 friday f114 faec3ef2049be678
+32 friday f115 4f52b0e9401550b6
+32 friday f116 faec3ef2049be678
+32 friday f117 4f52b0e9401550b6
+32 friday f150 59ec7b17769f4fda
+32 sword tiles f1 f1c896e5bd712bb0
+32 sword tiles f2 a62e005bb6add5f8
+32 sword tiles f3 240cbfb1bef33716
+32 sword tiles f11 0df1edb1716dbcac
+8 lit f0 4821fe791ce362f6
+8 lit f10 92cdf9ab05015146

@@ -214,13 +214,10 @@ Module.romPicker = (function () {
       state = STATE.IDLE;
       showChangeButton();
     },
-    // It didn't: drop it (from the cache too if that's where it came from) and ask again
+    // It didn't: drop it if it was picked, and ask again. The cached one stays until another has loaded.
     reject: function (error) {
       if (state === STATE.PICKED) {
         remove(pickedPath);
-      } else if (state === STATE.CACHED) {
-        remove(cachePath);
-        sync(false);
       }
       show(error);
     }

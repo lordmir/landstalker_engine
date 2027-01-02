@@ -10,7 +10,7 @@ class AssetSource;
 // What the archive's Lua reaches besides the game (docs/lua_api.md, The archive, Storage), for the
 // engine: the files of assets, read-only (a folder archive's only through no symbolic link and no
 // Windows device name: AssetFiles::IsContained), and the mod's storage area, natively in the
-// engine's preferences folder (SDL_GetPrefPath's mods/<id>/), on the web in this browser's storage
+// engine's preferences folder (PreferencesFolder's mods/<id>/), on the web in this browser's storage
 // (/persist/mods/<id>/, the IndexedDB folder the ROM picker mounts, synced after each change, one
 // sync at a time). Without a place to keep it (the web build with a bundled ROM mounts none), a
 // mod has no storage: its storage calls raise.

@@ -1,7 +1,7 @@
 // tests/conditions/m68k/cpu_test.cpp: the oracle's 68000 interpreter (Cpu.h) on hand-assembled
 // instructions, its results and condition codes worked out from the M68000 Programmer's Reference
-// Manual (among them (xxx).w's sign extension, and every condition on every N Z V C); and the
-// encodings it must refuse. Needs no ROM: run by ctest.
+// Manual (among them (xxx).w's sign extension, every condition on every N Z V C, and LINK/UNLK's
+// frames); and the encodings it must refuse. Needs no ROM: run by ctest.
 #include "Cpu.h"
 
 #include <iostream>
@@ -66,6 +66,7 @@ namespace
         }
         uint32_t Read(uint32_t address, int size) override
         {
+            Aligned(address, size);
             uint32_t value = 0;
             for (int i = 0; i < size; ++i)
             {
@@ -75,10 +76,19 @@ namespace
         }
         void Write(uint32_t address, int size, uint32_t value) override
         {
+            Aligned(address, size);
             address &= 0xFFFFFF;
             for (int i = 0; i < size; ++i)
             {
                 ram.at(address + static_cast<uint32_t>(i) - RAM) = static_cast<uint8_t>(value >> (8 * (size - 1 - i)));
+            }
+        }
+        // The 68000's address error: a word or long at an odd address
+        void Aligned(uint32_t address, int size) const
+        {
+            if (size > 1 && (address & 1))
+            {
+                throw Error(cpu->pc, "address error at " + Hex(address & 0xFFFFFF, 6));
             }
         }
         uint8_t Byte(uint32_t address)
@@ -419,12 +429,120 @@ namespace
         }
     }
 
+    // LINK An,#d16 and UNLK An (PRM 4-111, 4-194), DisplayIslandMap's and the title's loc_399CC's
+    // frames: the old An pushed, An the frame, SP moved by the signed displacement; then back. The
+    // flags are untouched, and an odd SP or frame is the address error.
+    void Frames()
+    {
+        constexpr uint32_t SP = RAM + 0x8000;
+        const auto long_at = [](Machine& m, uint32_t address) { return m.Read(address, 4); };
+        {
+            current = "link a6,#-$1E";
+            Machine m({0x4E56, 0xFFE2});
+            m.cpu->a[6] = 0x12345678;
+            m.cpu->sr = static_cast<uint16_t>(0x2700 | CCR_X | CCR_Z | CCR_C);
+            m.Steps(1);
+            Expect(m.cpu->a[6] == SP - 4, "a6 " + HexOf(m.cpu->a[6]));
+            Expect(m.cpu->a[7] == SP - 4 - 0x1E, "sp " + HexOf(m.cpu->a[7]));
+            Expect(long_at(m, SP - 4) == 0x12345678, "old a6 at " + HexOf(SP - 4) + ": " + HexOf(long_at(m, SP - 4)));
+            Expect(m.Ccr() == "X-Z-C", "ccr " + m.Ccr());
+            Expect(m.cpu->pc == CODE + 4, "pc " + HexOf(m.cpu->pc));
+            Expect(m.program->At(CODE).length == 4, "4 bytes");
+        }
+        {
+            current = "link a5,#$10 (a positive displacement)";
+            Machine m({0x4E55, 0x0010});
+            m.cpu->a[5] = 0xFF1234;
+            m.cpu->sr = static_cast<uint16_t>(0x2700 | CCR_N | CCR_V);
+            m.Steps(1);
+            Expect(m.cpu->a[5] == SP - 4, "a5 " + HexOf(m.cpu->a[5]));
+            Expect(m.cpu->a[7] == SP - 4 + 0x10, "sp " + HexOf(m.cpu->a[7]));
+            Expect(long_at(m, SP - 4) == 0xFF1234, "old a5 " + HexOf(long_at(m, SP - 4)));
+            Expect(m.Ccr() == "-N-V-", "ccr " + m.Ccr());
+        }
+        {
+            current = "link sp,#-8";
+            Machine m({0x4E57, 0xFFF8});
+            m.Steps(1);
+            Expect(long_at(m, SP - 4) == SP - 4, "stores the decremented sp: " + HexOf(long_at(m, SP - 4)));
+            Expect(m.cpu->a[7] == SP - 4 - 8, "sp " + HexOf(m.cpu->a[7]));
+        }
+        {
+            current = "unlk a6";
+            Machine m({0x4E5E});
+            m.cpu->a[6] = RAM + 0x7000;
+            m.Write(RAM + 0x7000, 4, 0xCAFEBABE);
+            m.cpu->sr = static_cast<uint16_t>(0x2700 | CCR_Z);
+            m.Steps(1);
+            Expect(m.cpu->a[6] == 0xCAFEBABE, "a6 " + HexOf(m.cpu->a[6]));
+            Expect(m.cpu->a[7] == RAM + 0x7004, "sp " + HexOf(m.cpu->a[7]));
+            Expect(m.Ccr() == "--Z--", "ccr " + m.Ccr());
+            Expect(m.cpu->pc == CODE + 2 && m.program->At(CODE).length == 2, "pc " + HexOf(m.cpu->pc));
+        }
+        {
+            current = "unlk sp";
+            Machine m({0x4E5F});
+            m.cpu->a[7] = RAM + 0x7000;
+            m.Write(RAM + 0x7000, 4, RAM + 0x6000);
+            m.Steps(1);
+            Expect(m.cpu->a[7] == RAM + 0x6004, "sp: the long at sp, plus 4: " + HexOf(m.cpu->a[7]));
+        }
+        {
+            // link a6,#-4; link a5,#-8; move.w #$1234,-2(a6); move.w #$5678,-8(a5); unlk a5; unlk a6
+            current = "nested frames";
+            Machine m({0x4E56, 0xFFFC, 0x4E55, 0xFFF8, 0x3D7C, 0x1234, 0xFFFE, 0x3B7C, 0x5678, 0xFFF8, 0x4E5D, 0x4E5E});
+            m.cpu->a[5] = 0x55555555;
+            m.cpu->a[6] = 0x66666666;
+            m.Steps(4);
+            Expect(m.cpu->a[6] == SP - 4 && m.cpu->a[5] == SP - 4 - 4 - 4, "frames " + HexOf(m.cpu->a[6]) + ", " + HexOf(m.cpu->a[5]));
+            Expect(m.cpu->a[7] == SP - 4 - 4 - 4 - 8, "sp " + HexOf(m.cpu->a[7]));
+            Expect(m.Read(SP - 6, 2) == 0x1234 && m.Read(SP - 20, 2) == 0x5678, "locals in their frames");
+            Expect(long_at(m, SP - 4) == 0x66666666 && long_at(m, SP - 12) == 0x55555555, "each frame holds its register's old value");
+            m.Steps(1);
+            Expect(m.cpu->a[5] == 0x55555555 && m.cpu->a[7] == SP - 8, "unlk a5: a5 " + HexOf(m.cpu->a[5]) + ", sp " + HexOf(m.cpu->a[7]));
+            m.Steps(1);
+            Expect(m.cpu->a[6] == 0x66666666 && m.cpu->a[7] == SP, "unlk a6: a6 " + HexOf(m.cpu->a[6]) + ", sp " + HexOf(m.cpu->a[7]));
+        }
+        const auto faults = [](Machine& m) {
+            try
+            {
+                m.Steps(1);
+            }
+            catch (const Unsupported&)
+            {
+                return false;
+            }
+            catch (const Error&)
+            {
+                return true;
+            }
+            return false;
+        };
+        {
+            current = "link a6 with an odd sp";
+            Machine m({0x4E56, 0xFFF0});
+            m.cpu->a[7] = SP + 1;
+            Expect(faults(m), "an address error");
+        }
+        {
+            current = "unlk a6 with an odd frame";
+            Machine m({0x4E5E});
+            m.cpu->a[6] = RAM + 0x7001;
+            Expect(faults(m), "an address error");
+        }
+        current = "link/unlk text";
+        Machine m({0x4E56, 0xFFE2, 0x4E5E, 0x4E57, 0x0008});
+        Expect(Disassemble(m.program->At(CODE)) == "link\ta6,#-$1E", Disassemble(m.program->At(CODE)));
+        Expect(Disassemble(m.program->At(CODE + 4)) == "unlk\ta6", Disassemble(m.program->At(CODE + 4)));
+        Expect(Disassemble(m.program->At(CODE + 6)) == "link\tsp,#$8", Disassemble(m.program->At(CODE + 6)));
+    }
+
     void Refusals()
     {
         const std::map<uint16_t, std::string> refused = {
             {0x80C9, "divu an"}, {0x81C9, "divs an"}, {0xC101, "abcd"},        {0x8101, "sbcd"},  {0xD141, "addx"},
             {0x9141, "subx"},  {0x4000, "negx"},    {0xE350, "roxl"},        {0xE250, "roxr"},  {0x0108, "movep"},
-            {0x4E56, "link"},  {0x4E5E, "unlk"},    {0x40C8, "move from sr to an"}, {0x46C8, "move an to sr"},
+            {0x4E60, "move a0,usp"}, {0x4E68, "move usp,a0"}, {0x40C8, "move from sr to an"}, {0x46C8, "move an to sr"},
             {0x40FC, "move from sr to #"}, {0x4AC0, "tas"}, {0x4180, "chk"},       {0xA000, "line A"}, {0xF000, "line F"},
             {0x4800, "nbcd"},  {0x4E72, "stop"},        {0x4E70, "reset"},  {0x4E76, "trapv"},
             {0x4E77, "rtr"},   {0x4AFC, "illegal"}, {0x0C7C, "cmpi to sr"},  {0x60FF, "bra.l (68020)"}};
@@ -550,6 +668,7 @@ int main()
     Arithmetic();
     Memory();
     ControlFlow();
+    Frames();
     Refusals();
     AbsoluteShort();
     Conditions();

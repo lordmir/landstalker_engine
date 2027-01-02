@@ -49,12 +49,13 @@
 // black (21), loading (LOAD_FRAMES), then the fade in (21). Pads replace the first fade
 // with a sweep, or both fades with tree or Nole effects. The rest of the frame that started it
 // then runs in the new room. The inventory menu stops the game likewise (CheckForMenuOpen): the
-// fade to black, the menu for as long as it's open (see InMenu), then the fade in, and the rest of
-// the frame. So does an effect shown on its own (PlayEffect), and a Goddess Statue's heal (its
-// flash, then the room's colours, then the rest of the frame). The entities, tiles and colours don't
-// animate while the game is stopped (the frame counter and the random numbers go on), and a fade or
-// an effect puts the room's own colours back. Nothing here draws or plays: each tick says what to
-// show and play (GetEvents, GetSprites, GetDarkness...), so it can be tested without a window.
+// fade to black, the menu for as long as it's open (see InMenu), the room's reload in black
+// (GetReloadFrames), then the fade in, and the rest of the frame. So does an effect shown on its own
+// (PlayEffect), and a Goddess Statue's heal (its flash, then the room's colours, then the rest of
+// the frame). The entities, tiles and colours don't animate while the game is stopped (the frame
+// counter and the random numbers go on), and a fade or an effect puts the room's own colours back.
+// Nothing here draws or plays: each tick says what to show and play (GetEvents, GetSprites,
+// GetDarkness...), so it can be tested without a window.
 //
 // The room's entities stand, fall, walk, carry what stands on them and get in the player's way as
 // the game's sprites do (see SpriteCollision), running their behaviour scripts (see
@@ -370,6 +371,9 @@ public:
     // a spawn into its slot reopens the list. None there: nothing (the list already ended before
     // it). Logged.
     void EndSpriteList(std::size_t entity);
+    // Between two ticks, the player placed from outside the game (scenario_test's player_places): their
+    // box, head and ground cell as CalcSpriteHitbox makes them (loadroomsprites.asm), the rest as it was
+    void PlacePlayer(const EntityPosition& place);
     // The room's entities' behaviour scripts, in the same order as GetEntities()
     const EntityBehaviours& GetBehaviours() const { return behaviours; }
     // The room actions (RoomEntities::Data::room_actions) as the room last loaded ran them, at
@@ -488,11 +492,26 @@ public:
 
     // Frames the screen stays black while the next room loads. The game spends 17 frames at least
     // (waiting for the display to take the new room's graphics), plus however long its CPU takes to
-    // unpack them: about 20-28 frames in all. A load here takes about a frame.
+    // unpack them: measured (BlastEm, ten rooms), 44 to 56 frames in all, by the room and the release's
+    // clock. A load here takes about a frame: this has three for the unpacking.
     static constexpr int LOAD_FRAMES = 20;
-    // Hold the black for this many frames instead (at least 1), from the next room change: e.g. 17,
-    // the game's least, to keep in step with a model of it
+    // The frames the game's code waits for in them, at least: LoadRoom_0's three FlushDMACopyQueue
+    // (mapload.asm:176-182), then InitRoomDisplay's: the textbox's (RefreshAndClearTextbox:
+    // DMACopyTextboxTiles), and InitBlocks' flush and twelve WaitUntilVBlank
+    static constexpr int LOAD_WAITS = 17;
+    // Hold the black for this many frames instead (at least 1), from the next room change or the next
+    // close of the menu (GetReloadFrames): e.g. LOAD_WAITS, the game's least, to keep in step with a
+    // model of it
     void SetLoadFrames(int frames);
+    // The same for LoadRoom, which reloads the room the player is in as the menu closes: GetTileset's
+    // FlushDMACopyQueue (always: g_CurrentTileset is $FF, mapload.asm:284,647) and its own (:290), then
+    // InitRoomDisplay's fourteen
+    static constexpr int RELOAD_WAITS = 16;
+    // Frames the screen stays black as the menu closes, before it fades in: RELOAD_WAITS, and what a
+    // room change's frames (LOAD_FRAMES, SetLoadFrames) have past LOAD_WAITS. The same in every room
+    // (19 as it is): the game's own count also goes by the room's sprites, up to 3 frames more, which
+    // the engine leaves out
+    int GetReloadFrames() const;
     // In the game's debug mode only (the state's rules' debug_mode_enable not negative: tst.w
     // (DebugModeEnable).w; bmi.s _setBehaviour, loadroomsprites.asm:147-148, which every release's
     // header, $FFFF, takes), a room that places a Life Stock but has no sold flag, loaded with the
@@ -525,15 +544,18 @@ public:
     // Whether the menu shows: the game stopped for it, the screen faded out, until CloseMenu. The
     // joypad is the menu's meanwhile (InventoryModel::Tick), and this session's ticks only count.
     bool InMenu() const;
-    // The menu has closed (its own fade out ended): from the next tick the room fades in (21
-    // frames), then the rest of the frame that opened it runs with no buttons (CheckForMenuOpen's
+    // The menu has closed (its own fade out ended): from the next tick the screen stays black while
+    // the room loads again (GetReloadFrames), then the room fades in (21 frames), then the rest of the
+    // frame that opened it runs with no buttons (CheckForMenuOpen's
     // clr.b g_Controller1State). Any of A, B, C and Start still held are then ignored until let go
     // (an engine choice: a B held through the menu's close doesn't jump, nor a Start reopen it).
     // The game reloads the room as the menu closes (_cmReload, inventorymenu.asm:148-157: LoadRoom):
     // its map is loaded again, with the swaps its flags apply (ReloadRoomMap), so a swap a
     // behaviour script made is lost unless a flag now applies it; its entities stay as they were.
     //
-    // The close goes on as _cmReload does after LoadRoom: InitRoomDisplayAndFadeIn (FADE_IN), then
+    // The close goes on as _cmReload does: LoadRoom and InitRoomDisplay (RELOAD: nothing moves, the
+    // screen blanked, so Friday neither; the frame counter, the random numbers, the clock and the
+    // music go on, and the joypad isn't read), FadeInFromDarkness (FADE_IN), then
     // LoadMagicSwordGfx (a frame, two with a sword worn as it closes: FlushDMACopyQueue, and with a
     // sword its graphics' decompression and a second flush), then RunItemPostUse: with post_use
     // (the menu's MenuResult::post_use) the item's Post pass (items/ItemUseRunner.h) on the frozen
@@ -732,6 +754,7 @@ private:
             FADE_IN,
             EFFECT,      // An effect: on its own (PlayEffect), or the Goddess Statue's
             MENU,        // The menu shows, until CloseMenu
+            RELOAD,      // The menu's close: LoadRoom's and InitRoomDisplay's frames, in black
             RESTORE,     // The room's own colours back after an effect, the game still stopped
             ALARM,       // The Life Stock's alarm as a room is entered (Enter), the screen black
             SWORD_GFX,   // The menu's close: LoadMagicSwordGfx's frames

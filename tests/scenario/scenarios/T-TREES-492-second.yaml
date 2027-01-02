@@ -1,0 +1,20 @@
+# CheckSacredTreeFlags: Room492 with its second tree cut (flag $179, the first's $178 clear): FindTree
+# counts the standing one, so slot 2 alone is hidden as the room loads. Both sides (the model hides
+# what the engine's load hid, the scripts frozen: entity 2's starts a cutscene; check_flags_oracle_test checks the load against each ROM's own).
+id: T-TREES-492-second
+name: "Room 492 loaded with its second tree cut: the first stands"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 492
+flags: [0x179]
+player: {x: 360, y: 440, z: 16, facing: NE}
+behaviours: frozen
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+watch: {flags: [0x178, 0x179]}
+expect:
+  - {field: frames, equals: 20}
+  - {field: slot1.x, from: 0, to: 19, equals: 24}
+  - {field: slot1.state_flags, from: 0, to: 19, equals: 0}
+  - {field: slot2.x, from: 0, to: 19, equals: 127}
+  - {field: slot2.state_flags, from: 0, to: 19, equals: 1}

@@ -69,6 +69,12 @@ namespace frame_parts
     // one), or nothing (logged) if they can't be read: rooms still show
     std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets, const GameState* state);
 
+    // The room view, with what its effects are drawn by: the Nole warp's colours
+    // (AssetSource::GetKazaltWarpPalette, which throws without them) and the game's sine table
+    // (GetSineTable: the tree warp's waves and the Nole warp's fountain). Without the table both
+    // show flat, which is logged.
+    std::shared_ptr<RoomView> MakeRoomView(const std::shared_ptr<Graphics>& graphics, const AssetSource& assets);
+
     // The sprites shown each frame: the session's listed ones, and those main.cpp draws besides
     // them, with the sheets it makes for them as they're first needed (the quake's debris, the
     // burn overlays), kept

@@ -22,6 +22,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <random>
 #include <string>
 #include <utility>
@@ -490,6 +491,20 @@ namespace ai_corpus
             stubs.LoadBehaviour(ram, At(body));
         }
         void OnTick(int body) override { stubs.OnTick(ram, At(body)); }
+        // (knight) hold: the routine's own on_tick waits for the script's tick, as a cutscene in it
+        // would have it (held: the slot; its caller runs the tick, then ScriptHost::ResumeAi)
+        bool hold = false;
+        std::optional<int> held;
+        bool OnTickHeld(int body) override
+        {
+            if (!hold)
+            {
+                OnTick(body);
+                return false;
+            }
+            held = body;
+            return true;
+        }
         // (CB9)
         bool PositionValid(int body) const override { return stubs.ValidatePosition(ram, At(body)); }
         void MoveOffscreen(int body) override

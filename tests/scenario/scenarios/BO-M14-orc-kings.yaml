@@ -1,0 +1,64 @@
+# The Orc Kings of Room 28: the player at the hall's entrance (condition 13) locks; flags 10 and
+# 11, the kings walk in (Behaviours 132, 133: 128 steps), hostile, ResetPlayback and flag 12; both
+# are killed ($66) and despawn. The cutscene before the fight is dropped (the model runs none);
+# the rest is the game's. The player has maximum health $FF00, so a swing takes some 60 points,
+# and is kept beside the enemy (player_places) while the sword swings every 12 frames: it dies by
+# the sword's own hits ($66) and soon. BO-E9 has what follows: Fara (Behaviour134), flag 21.
+id: BO-M14-orc-kings
+name: Both Orc Kings killed, the chest falls and Fara's script waits for the player
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 28
+seed: 1
+cutscenes: false
+scripts:
+  130:
+    - {WaitForCondition: {Condition: 13}}
+    - LockPlayerInput
+    - {SetFlag: {Flag: 10}}
+    - {MoveNoClip: {Steps: 56}}
+    - {SetFlag: {Flag: 11}}
+    - DespawnEntity
+  131:
+    - {WaitForFlagSet: {Flag: 10}}
+    - {MoveNoClip: {Steps: 56}}
+    - DespawnEntity
+  132:
+    - MakeNonHostile
+    - {WaitForFlagSet: {Flag: 11}}
+    - {MoveNoClip: {Steps: 128}}
+    - MakeHostile
+    - ResetPlayback
+    - {SetFlag: {Flag: 12}}
+    - {FollowPlayerWithJump: {Ticks: 100}}
+    - {GoToInstruction: {Command: 7}}
+  133:
+    - MakeNonHostile
+    - {WaitForFlagSet: {Flag: 11}}
+    - {MoveNoClip: {Steps: 128}}
+    - MakeHostile
+    - {FollowPlayerWithJump: {Ticks: 100}}
+    - {GoToInstruction: {Command: 5}}
+player: {x: 472, y: 640, z: 32, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+frames: 990
+input:
+  - {frames: 60, buttons: [up, right]}
+  - {frames: 240, buttons: []}
+  - {frames: 40, buttons: [a], every: 12}
+  - {frames: 110, buttons: []}
+  - {frames: 40, buttons: [a], every: 12}
+  - {frames: 500, buttons: []}
+player_places:
+  - {frame: 300, to: 340, at: 12, x: 0, y: 26, z: 0, facing: NE}
+  - {frame: 450, to: 490, at: 11, x: 0, y: 26, z: 0, facing: NE}
+watch: {flags: [12, 21]}
+expect:
+  - {field: frames, equals: 990}
+  - {field: playback.word, from: 39, values: [0, 254]}
+  - {field: flag.12, from: 223, values: [0, 1]}
+  - {field: playback.word, from: 223, values: [254, 0]}
+  - {field: sounds, from: 328, equals: "$66"}
+  - {field: sounds, from: 466, equals: "$66 $54"}
+  - {field: slot12.x, from: 355, values: [30, 127]}
+  - {field: slot11.x, from: 885, values: [31, 127]}

@@ -271,7 +271,7 @@ private:
         enum class Type { WAIT, PAUSE_OR_INPUT, WAIT_FOR_INPUT, CONTINUE_PROMPT, YES_NO,
                           DRAW_GLYPH, SCROLL_STEP, CLEAR, SHOW, HIDE, SOUND };
         Type type;
-        int count = 0;   // WAIT/PAUSE_OR_INPUT: frames left; prompts: wait phase; DRAW_GLYPH: rows; SOUND: the id
+        int count = 0;   // WAIT/PAUSE_OR_INPUT: frames left; prompts: wait phase; SOUND: the id
         const TextFont::Glyph* glyph = nullptr;
         int x = 0;
         int y = 0;
@@ -310,8 +310,6 @@ private:
     void ScrollStep();
     void ClearBuffer();
     void UpdateContinueArrow();
-
-    static int MeasureAdvance(const TextFont::Glyph& glyph);
 
     std::shared_ptr<const AssetSource> assets;
     std::shared_ptr<const TextFont> font;

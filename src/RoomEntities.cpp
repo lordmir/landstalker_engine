@@ -4,6 +4,7 @@
 #include "SpriteFrame.h"
 #include "state/GameRules.h"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -775,16 +776,25 @@ void RoomEntities::ApplyFlagTables(const RoomGraphics& room, const FlagSet* flag
     }
     // CheckFlagsToHideMultipleSprites (:177-195): the room's first entry alone (FindNextRoomFlagMatch),
     // and with its flag set, $FFFF over the X:Y of the record it names, which ends the list there:
-    // the cleared room's entities from it on are out of the room. (With FIX_SPRITE_HIDE the game
-    // writes $FFFF over every later slot too, which ends the list at the same record. The two builds
-    // differ only once a later write brings the list back past it: a spawn into the end slot, or a
-    // HideSprite of the record named, which CheckSacredTreeFlags could make: see below.)
+    // the cleared room's entities from it on are out of the room. With FIX_SPRITE_HIDE
+    // (EntitySpawnRules::flag_hides_clear_later_slots) _hideLoop goes on over every later slot, to
+    // the 16th, which ends the list at the same record. The two builds differ only once a later
+    // write brings the list back past it: a cut tree's HideSprite over the record named (below), or
+    // a spawn into the end slot.
+    const bool clears_later = !data.rules || data.rules->flag_hides_clear_later_slots;
+    const auto check_and_hide = [&](int entity) {
+        const auto first = static_cast<std::size_t>(entity);
+        for (std::size_t k = first; k < (clears_later ? records.size() : first + 1); ++k)
+        {
+            records[k].ends_list = true;
+        }
+    };
     bool pass_ended = false;
     const auto& multiple = room.entity_flags.multiple_entity_hides;
     if (!multiple.empty() && flags && flags->IsSet(multiple.front().flag) &&
         static_cast<std::size_t>(multiple.front().entity) < records.size())
     {
-        records[static_cast<std::size_t>(multiple.front().entity)].ends_list = true;
+        check_and_hide(multiple.front().entity);
         pass_ended = true;
     }
     // CheckLockedDoorSpriteFlags (:170-173, then _checkAndHide): the same for the room's first
@@ -795,16 +805,9 @@ void RoomEntities::ApplyFlagTables(const RoomGraphics& room, const FlagSet* flag
     if (const RoomEntityFlags::FlagEntity* door = GameRules::FirstLockedDoor(room.entity_flags);
         door && flags && flags->IsSet(door->flag) && door->entity >= 0 && static_cast<std::size_t>(door->entity) < records.size())
     {
-        records[static_cast<std::size_t>(door->entity)].ends_list = true;
+        check_and_hide(door->entity);
         pass_ended = true;
     }
-    // Both passes' _checkAndHide (:180-195): with FIX_SPRITE_HIDE (EntitySpawnRules::
-    // flag_hides_clear_later_slots) every later slot's X:Y is $FFFF too (_hideLoop, to the 16th), so
-    // the entities after the end are gone for good: Place drops them. Without it (the Japanese
-    // release, the beta) the game keeps every later slot as it was, behind the end, and a spawn into
-    // the end slot brings them back (FindFreeSpriteSlot takes it; InitSpawnedSprite leaves the next
-    // slot's X:Y that isn't zero): Place keeps them (KeptAfterEnd)
-    kept_after_end = pass_ended && data.rules && !data.rules->flag_hides_clear_later_slots;
     // CheckPermanentSwitchFlags (roomspriteflags.asm:201-226): every entry of the room's whose flag
     // is set shows its switch pressed: facing SW, AnimationIndex 4 (its frame and flip as they
     // were), SF_HIDDEN cleared (a parked one stays parked), its script's word cleared (EB_NULL: it
@@ -823,6 +826,39 @@ void RoomEntities::ApplyFlagTables(const RoomGraphics& room, const FlagSet* flag
         record.script.param = 0;
         record.layout_dirty = true;
     }
+    // CheckSacredTreeFlags (:297-323): the room's nth entry, its flag set, HideSprites the nth sprite
+    // drawn with the tree's graphic. FindTree (:327-342) counts from the first slot by SpriteGraphic
+    // alone: a tree already hidden counts (its graphic stays), and so does one behind the list's end,
+    // where it doesn't stop. The $7F7F over a slot that ended the list reopens it, to the next slot
+    // that ends it: the later ones if _hideLoop cleared them, or else the room's own end. (With fewer
+    // trees than set flags the game scans on past the sprite table, whatever the RAM there holds: no
+    // room of any release has fewer, and here nothing is hidden.)
+    if (flags && data.rules)
+    {
+        std::vector<std::size_t> trees;
+        for (std::size_t index = 0; index < records.size(); ++index)
+        {
+            if (records[index].graphic == data.rules->tree_graphic)
+            {
+                trees.push_back(index);
+            }
+        }
+        for (std::size_t tree = 0; tree < room.entity_flags.sacred_trees.size() && tree < trees.size(); ++tree)
+        {
+            if (flags->IsSet(room.entity_flags.sacred_trees[tree]))
+            {
+                HideRecord(records[trees[tree]]);
+            }
+        }
+    }
+    // Where _checkAndHide cleared every later slot, the entities after the end are gone for good:
+    // Place drops them, unless a tree's HideSprite wrote over one of them behind the end. Without
+    // FIX_SPRITE_HIDE (the Japanese release, the beta) the game keeps every later slot as it was,
+    // behind the end, and a spawn into the end slot brings them back (FindFreeSpriteSlot takes it;
+    // InitSpawnedSprite leaves the next slot's X:Y that isn't zero): Place keeps them (KeptAfterEnd)
+    kept_after_end = pass_ended && (!clears_later ||
+                                    std::any_of(records.begin() + static_cast<std::ptrdiff_t>(EndOfList(records)), records.end(),
+                                                [](const SpawnRecord& record) { return !record.ends_list; }));
 }
 
 void RoomEntities::Place(const RoomGraphics& room)

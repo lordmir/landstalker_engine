@@ -1,0 +1,19 @@
+# Room415 loaded with its tree cut (flag $174) but before its Logs were shown (flag $14D clear: the
+# player left while they waited, Behaviour752's ShowWhenCollisionClear): CheckSacredTreeFlags hides the
+# tree, so NoLiveEnemies holds and the two Logs (slots 2 and 3) appear at once and set $14D. Both sides.
+id: T-TREES-415-revisit
+name: "Room 415's Logs appear on a revisit with the tree cut"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 415
+flags: [0x174]
+player: {x: 820, y: 290, z: 32, facing: NE}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+watch: {flags: [0x14D, 0x174]}
+expect:
+  - {field: frames, equals: 20}
+  - {field: slot1.x, from: 0, to: 19, equals: 127}
+  - {field: slot2.state_flags, from: 0, to: 19, equals: 0}
+  - {field: slot3.state_flags, from: 0, to: 19, equals: 0}
+  - {field: flag.0x14D, from: 0, to: 19, equals: 1}

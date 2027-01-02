@@ -731,6 +731,11 @@ std::string EntityBehaviours::Name(std::size_t index) const
 
 void EntityBehaviours::Clear()
 {
+    if (const auto ai = std::exchange(held_ai, std::nullopt))
+    {
+        Log("Enemy AI " + ai->routine + "'s tick (" + Name(ai->index) + ") is held by a cutscene or a text as the room is left: it ends there",
+            "ai left");
+    }
     entities.clear();
     watch.reset();
 }
@@ -875,6 +880,7 @@ std::optional<std::size_t> EntityBehaviours::Run(SpriteList& bodies, const Heigh
     swap_journal.writes.clear();
     modal = false;
     suspended.reset();
+    held_ai.reset();
     if (frozen || !HasData())
     {
         return std::nullopt;
@@ -984,26 +990,60 @@ std::optional<std::size_t> EntityBehaviours::Resume(ResumeMode mode, SpriteList&
     }
     const Suspended was = *std::exchange(suspended, std::nullopt);
     const std::size_t k = was.index;
+    const std::size_t place = was.place;
     resume_record = was.kind == Suspended::Kind::PRINT_TEXT ? 3 : 2;
     // The part before has had its sounds taken (as for a stop after a sequence)
     sounds.clear();
     swap_journal.writes.clear();
     if (mode == ResumeMode::ABANDON || k >= entities.size() || k + 1 >= bodies.size())
     {
+        if (const auto ai = std::exchange(held_ai, std::nullopt); ai && k < entities.size() && ai->index < entities.size())
+        {
+            Log("A cutscene that " + Name(k) + "'s script started inside enemy AI " + ai->routine + "'s tick (" + Name(ai->index) +
+                    ") failed, or abandoned it (where the game's stack has the AI's calls on it: it crashes): the AI's tick ends there",
+                "ai abandon");
+        }
         return std::nullopt;
     }
-    run_parts = RunParts{&bodies, &heightmap, &random, &hit, &rules};
-    resume_same_frame = same_frame;
-    Tick(k, bodies, heightmap, random, hit, rules, true);
-    resume_same_frame = false;
-    bodies[k + 1].behaviour_param = entities[k].state.Word();
-    if (suspended || (std::exchange(modal, false) && entities[k].state.stopped != Stop::LOOP))
     {
-        return k;
+        run_parts = RunParts{&bodies, &heightmap, &random, &hit, &rules};
+        struct EndRun
+        {
+            std::optional<RunParts>& parts;
+            ~EndRun() { parts.reset(); }
+        } end_run{run_parts};
+        resume_same_frame = same_frame;
+        Tick(k, bodies, heightmap, random, hit, rules, true);
+        bodies[k + 1].behaviour_param = entities[k].state.Word();
+        if (held_ai && !suspended)
+        {
+            const HeldAi ai = *std::exchange(held_ai, std::nullopt);
+            script::ScriptHost* host = session.scripts ? session.scripts->Get() : nullptr;
+            if (host && ai.index < entities.size() && ai.index + 1 < bodies.size())
+            {
+                CallAi(*host, ai.index, ai.routine, bodies, random, true);
+            }
+        }
+        resume_same_frame = false;
+    }
+    if (suspended)
+    {
+        suspended->place = place;
+        return place;
+    }
+    // (As after an entity's turn in Run)
+    if (shake_frames > 0)
+    {
+        modal = false;
+        return place;
+    }
+    if (std::exchange(modal, false) && entities[place].state.stopped != Stop::LOOP)
+    {
+        return place;
     }
     // The rest of the tick's sounds come before those of the entities after it
     const std::vector<uint8_t> resumed = sounds;
-    const std::optional<std::size_t> stopped = Run(bodies, heightmap, random, hit, rules, vblank, k + 1);
+    const std::optional<std::size_t> stopped = Run(bodies, heightmap, random, hit, rules, vblank, place + 1);
     sounds.insert(sounds.begin(), resumed.begin(), resumed.end());
     return stopped;
 }
@@ -1951,8 +1991,9 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
     const PendingHit hit_before = hit;
     const std::size_t sounds_before = sounds.size();
     // (Resumed in the frame it stopped in, after a cutscene that took no frame: the same tick's
-    // counts go on, so a loop back to the cutscene is caught as a loop)
-    if (!(resumed && resume_same_frame))
+    // counts go on, so a loop back to the cutscene is caught as a loop; so do they in the ticks an
+    // enemy AI held there then runs)
+    if (!resume_same_frame)
     {
         visits.clear();
     }
@@ -1974,7 +2015,8 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
             return;
         }
         uint8_t& count = visits[(static_cast<uint64_t>(state.ptr) << 8) | state.repeat_count];
-        if (++count > LOOP_VISITS)
+        // (Kept past it, not counted round to 0: an enemy AI held in this tick may tick the script on and on)
+        if (count > LOOP_VISITS || ++count > LOOP_VISITS)
         {
             // The game would never leave this loop: the entity stands, its tick undone
             state = state_before;
@@ -2018,6 +2060,7 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
         {
             // The cutscene runs now, the record not done: the tick so far stays (see Resume)
             suspended = Suspended{index, suspend_request.value_or(0)};
+            suspended->place = index; // (an AI's: RunAi's, Resume's)
             if (suspend_text)
             {
                 suspended->kind = Suspended::Kind::PRINT_TEXT;
@@ -2081,7 +2124,15 @@ void EntityBehaviours::RunAi(std::size_t index, std::size_t position, SpriteList
         }
         return;
     }
-    // The tick's writes are the AI call's (its undo, a fault's), its OnTicks' inside it
+    CallAi(*host, index, routine, bodies, random, false);
+}
+
+void EntityBehaviours::CallAi(script::ScriptHost& host, std::size_t index, const std::string& routine, SpriteList& bodies,
+                              GameRandom& random, bool resumed)
+{
+    Entity& entity = entities[index];
+    // The tick's writes are the AI call's (its undo, a fault's), its OnTicks' inside it; resumed, those
+    // from there on only: what came before, the player has seen
     journal.Clear();
     const BehaviourProgram& program = data.behaviours->program;
     Context context{program, entity.state, entity.spawn, bodies, static_cast<int>(index) + 1, *run_parts->heightmap,
@@ -2089,14 +2140,21 @@ void EntityBehaviours::RunAi(std::size_t index, std::size_t position, SpriteList
     EngineWorld world(context);
     ++ai_depth;
     const script::ScriptHost::Outcome outcome =
-        host->CallAi(routine, script::ScriptHost::AiEntry::TICK, world, static_cast<int>(index));
+        resumed ? host.ResumeAi(world) : host.CallAi(routine, script::ScriptHost::AiEntry::TICK, world, static_cast<int>(index));
     --ai_depth;
     using Kind = script::ScriptHost::Outcome::Kind;
+    if (outcome.kind == Kind::HELD)
+    {
+        // A cutscene or a text its on_tick's script started: it goes on once that is over (Resume)
+        suspended->place = index;
+        held_ai = HeldAi{index, routine};
+        return;
+    }
     if (outcome.kind == Kind::FAULT || outcome.kind == Kind::UNSUPPORTED)
     {
         // Its writes undone (the call's RollBack): it stands from now on in this room
         entity.ai_stopped = true;
-        Log("Enemy AI " + routine + (host->IsStockAi(routine) ? " (stock: an engine bug)" : "") + " failed: " + outcome.message +
+        Log("Enemy AI " + routine + (host.IsStockAi(routine) ? " (stock: an engine bug)" : "") + " failed: " + outcome.message +
                 ": the entity stands (first: " + Name(index) + ")",
             "ai fault " + routine);
         return;
@@ -2106,12 +2164,12 @@ void EntityBehaviours::RunAi(std::size_t index, std::size_t position, SpriteList
         return; // a mod's routine out of the frame's total: it stands this frame
     }
     // enemy_tick (observe-only: its writes are undone, its random numbers drawn back)
-    if (host->HasHook("enemy_tick"))
+    if (host.HasHook("enemy_tick"))
     {
         const std::size_t mark = world.Mark();
         const int64_t args[] = {static_cast<int64_t>(index)};
         world.ObserveOnly("enemy_tick");
-        host->CallHook("enemy_tick", world, args);
+        host.CallHook("enemy_tick", world, args);
         world.RollBack(mark);
     }
 }
@@ -2146,7 +2204,7 @@ void EntityBehaviours::AiLoadBehaviour(std::size_t index, uint16_t behaviour)
     }
 }
 
-void EntityBehaviours::AiOnTick(std::size_t index)
+bool EntityBehaviours::AiOnTick(std::size_t index, bool may_hold)
 {
     if (!run_parts)
     {
@@ -2176,17 +2234,15 @@ void EntityBehaviours::AiOnTick(std::size_t index)
     });
     PendingHit& hit = *parts.hit;
     journal.Undo(&hit, [&hit, was = hit] { hit = was; });
-    // ((CB13) A suspension from before it, the cutscene whose RunEnemyAI_B runs it, CSA_0031's, isn't its own)
-    const bool was_suspended = suspended.has_value();
     ++ai_depth;
+    const bool outer_may_hold = std::exchange(ai_may_hold, may_hold);
     Tick(index, bodies, *parts.heightmap, *parts.random, hit, *parts.rules);
+    ai_may_hold = outer_may_hold;
     --ai_depth;
     bodies[index + 1].behaviour_param = entity.state.Word();
-    if (suspended && !was_suspended)
-    {
-        Log("A cutscene starts inside enemy AI's OnTick (" + Name(index) + "): the rest of the AI's tick runs on before it",
-            "ai suspend");
-    }
+    // ((CB13) One that can't hold it may have a suspension from before it: the cutscene whose
+    // RunEnemyAI_B runs it, CSA_0031's)
+    return may_hold && suspended.has_value();
 }
 
 EntityBehaviours::Flow EntityBehaviours::RunSpecialAi(Context& c)
@@ -2325,6 +2381,13 @@ BehaviourProgram::WalkResult EntityBehaviours::WalkLock(uint32_t from, WalkMode 
     });
 }
 
+namespace
+{
+    // Why a cutscene or a text inside an enemy AI's call can't run (see Suspended): no stock script's
+    constexpr const char* NO_HOLD_IN_AI = "it is inside an enemy AI's call that can't be held: $2B's (RunSpecialAI), or an "
+                                          "e:on_tick() its Lua can't wait in";
+}
+
 EntityBehaviours::Flow EntityBehaviours::StartCutscene(Context& c, uint16_t cutscene)
 {
     const std::size_t index = static_cast<std::size_t>(c.self - 1);
@@ -2333,10 +2396,9 @@ EntityBehaviours::Flow EntityBehaviours::StartCutscene(Context& c, uint16_t cuts
     {
         why = "the engine runs no cutscenes here";
     }
-    else if (ai_depth > 0)
+    else if (ai_depth > 0 && !ai_may_hold)
     {
-        // Inside an enemy AI's call (its OnTick): the frame can't be held there
-        why = "it starts inside an enemy AI's tick, where the engine can't hold the frame";
+        why = NO_HOLD_IN_AI;
     }
     else
     {
@@ -2364,9 +2426,9 @@ EntityBehaviours::Flow EntityBehaviours::PrintText(Context& c)
     const std::size_t index = static_cast<std::size_t>(c.self - 1);
     const auto id = static_cast<uint16_t>((c.state.param << 8) | c.program.GetByte(c.state.ptr + 2));
     std::string why = print_text_check ? print_text_check() : "the engine has no script textbox here";
-    if (why.empty() && ai_depth > 0)
+    if (why.empty() && ai_depth > 0 && !ai_may_hold)
     {
-        why = "it runs inside an enemy AI's tick, where the engine can't hold the frame";
+        why = NO_HOLD_IN_AI;
     }
     if (why.empty())
     {

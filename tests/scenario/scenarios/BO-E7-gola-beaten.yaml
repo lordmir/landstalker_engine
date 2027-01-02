@@ -1,0 +1,59 @@
+# Gola (Room112) from his intro (339) to the ending: 341 in the frame he falls below 100 (he is
+# hidden), the player not hurt (138), Pause 60, LockPlayerInput, Pause 30 and StartHiCutscene 340,
+# the ending, which the engine refuses yet: Behaviour889 stops there, the lock kept. When 340 is
+# supported, this is the scenario to carry on. The player has maximum health $FF00, so a swing
+# takes some 60 points, and is kept beside the boss (player_places) while the sword swings every
+# 12 frames: the fight is won by the sword's own hits ($67) and is short. The engine's alone: the
+# real scripts with their cutscenes (their text and length the release's own; what they do is
+# tests/cutscenes' comparison with the ROM).
+id: BO-E7-gola-beaten
+name: Gola beaten, cutscene 341, lock, up to the ending (cutscene 340), which the engine refuses yet
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 112
+seed: 1
+model: false
+player: {x: 464, y: 456, z: 64, facing: NW}
+max_health: 0xFF00
+health: 0xFF00
+frames: 700
+input:
+  - {frames: 400, buttons: [a], every: 2}
+  - {frames: 100, buttons: [a], every: 12}
+  - {frames: 200, buttons: [a], every: 2}
+player_places:
+  - {frame: 400, to: 500, at: 2, x: 0, y: 26, z: 0, facing: NE}
+watch: {cutscene: true, sound: true}
+expect:
+  - {field: frames, equals: 700}
+  - {release: US, field: cutscene.ended, from: 300, equals: 339}
+  - {release: EUR, field: cutscene.ended, from: 300, equals: 339}
+  - {release: DE, field: cutscene.ended, from: 294, equals: 339}
+  - {release: FR, field: cutscene.ended, from: 300, equals: 339}
+  - {release: JP, field: cutscene.ended, from: 288, equals: 339}
+  - {release: BETA, field: cutscene.ended, from: 300, equals: 339}
+  - {field: sounds, from: 400, equals: "$67"}
+  - {release: US, field: cutscene.started, from: 452, equals: 341}
+  - {release: EUR, field: cutscene.started, from: 452, equals: 341}
+  - {release: DE, field: cutscene.started, from: 400, equals: 341}
+  - {release: FR, field: cutscene.started, from: 452, equals: 341}
+  - {release: JP, field: cutscene.started, from: 400, equals: 341}
+  - {release: BETA, field: cutscene.started, from: 452, equals: 341}
+  - {release: US, field: slot2.x, from: 451, values: [25, 127]}
+  - {release: EUR, field: slot2.x, from: 451, values: [25, 127]}
+  - {release: DE, field: slot2.x, from: 399, values: [25, 127]}
+  - {release: FR, field: slot2.x, from: 451, values: [25, 127]}
+  - {release: JP, field: slot2.x, from: 399, values: [25, 127]}
+  - {release: BETA, field: slot2.x, from: 451, values: [25, 127]}
+  - {release: US, field: playback.word, from: 550, values: [0, 254]}
+  - {release: EUR, field: playback.word, from: 550, values: [0, 254]}
+  - {release: DE, field: playback.word, from: 459, values: [0, 254]}
+  - {release: FR, field: playback.word, from: 550, values: [0, 254]}
+  - {release: JP, field: playback.word, from: 459, values: [0, 254]}
+  - {release: BETA, field: playback.word, from: 550, values: [0, 254]}
+  - {release: US, field: slot1.stop, from: 580, values: [none, "unsupported"]}
+  - {release: EUR, field: slot1.stop, from: 580, values: [none, "unsupported"]}
+  - {release: DE, field: slot1.stop, from: 489, values: [none, "unsupported"]}
+  - {release: FR, field: slot1.stop, from: 580, values: [none, "unsupported"]}
+  - {release: JP, field: slot1.stop, from: 489, values: [none, "unsupported"]}
+  - {release: BETA, field: slot1.stop, from: 580, values: [none, "unsupported"]}
+  - {field: slot1.script, from: 699, equals: 889}

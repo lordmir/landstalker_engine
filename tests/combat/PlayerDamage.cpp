@@ -553,14 +553,18 @@ namespace
         CHECK(s.session.InMenu());
         s.session.CloseMenu();
         bool taken = false;
-        for (int t = 0; t < 60 && !taken; ++t)
+        int amount = 0;
+        for (int t = 0; t < 80 && !taken; ++t)
         {
             s.session.OnTick({});
             const auto& damage = s.session.GetEvents().player_damage;
             taken = damage && damage->kind == Kind::HIT;
+            amount = taken ? damage->damage : 0;
         }
         CHECK(taken);
-        CHECK_EQ(s.state->health, 0x1000 - 0x100);
+        // $100 and a random part below the spread ($60), which goes by the frames the menu took
+        CHECK(amount >= 0x100 && amount < 0x160);
+        CHECK_EQ(s.state->health, 0x1000 - amount);
     }
 
     void TestNoPlayerDamageSwitch()

@@ -14,25 +14,26 @@ friday_events:
 item_use: {frame: 2, item: 18}
 watch:
   friday: true
-frames: 60
+frames: 79
 input:
-  - {frames: 60, buttons: []}
+  - {frames: 79, buttons: []}
 expect:
   # Start at frame 2: the fade out's 21 frames step her (2-22), blanked after the last; the menu's
   # frame doesn't (blanked, its window shown: here it closes at once), nor does it as its close
-  # reloads the room; the fade in's first frame does, unblanked (24)
+  # reloads the room (24-42: the close's 16 frames and the load frames' 3, the same in every room);
+  # the fade in's first frame does, unblanked (43)
   - {field: friday.stepped, from: 0, to: 22, equals: 1}
   - {field: friday.framecount, from: 22, equals: 92}
   - {field: blanked, from: 0, to: 21, equals: 0}
-  - {field: blanked, from: 22, to: 23, equals: 1}
-  - {field: friday.stepped, from: 23, equals: 0}
-  - {field: friday.framecount, from: 23, equals: 92}
+  - {field: blanked, from: 22, to: 42, equals: 1}
+  - {field: friday.stepped, from: 23, to: 42, equals: 0}
+  - {field: friday.framecount, from: 23, to: 42, equals: 92}
   - {field: item_being_used, from: 23, equals: 18}
-  - {field: blanked, from: 24, to: 59, equals: 0}
-  - {field: friday.stepped, from: 24, to: 59, equals: 1}
-  - {field: friday.framecount, from: 24, equals: 96}
+  - {field: blanked, from: 43, to: 78, equals: 0}
+  - {field: friday.stepped, from: 43, to: 78, equals: 1}
+  - {field: friday.framecount, from: 43, equals: 96}
   # The hover's 33rd call (count $80 then its end) and again: HOVER is next
-  - {field: friday.current, from: 32, equals: 0x12}
-  - {field: friday.tiles, from: 33, equals: 0}
-  - {field: friday.current, from: 33, equals: 0x11}
-  - {field: friday.framecount, from: 34, equals: 4}
+  - {field: friday.current, from: 51, equals: 0x12}
+  - {field: friday.tiles, from: 52, equals: 0}
+  - {field: friday.current, from: 52, equals: 0x11}
+  - {field: friday.framecount, from: 53, equals: 4}

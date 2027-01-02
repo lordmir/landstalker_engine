@@ -9,14 +9,14 @@ items: {26: 1}
 watch: {action: true, flags: [0x1F0], items: [26]}
 player: {x: 632, y: 308, z: 32, facing: NE}
 item_use: {frame: 2, item: 26}
-frames: 50
+frames: 69
 input:
-  - {frames: 50, buttons: []}
+  - {frames: 69, buttons: []}
 expect:
-  - {field: item.26, from: 0, to: 49, equals: 1}
+  - {field: item.26, from: 0, to: 68, equals: 1}
   - {field: item_being_used, from: 0, to: 22, equals: 0}
-  - {field: item_being_used, from: 23, to: 49, equals: 26}
-  - {field: palette.1, from: 0, to: 49, equals: 0xCCC}
-  - {field: item_text, from: 23, to: 49, equals: 0x16}
-  - {field: flags, from: 0, to: 49, equals: ""}
-  - {field: palette.2, from: 0, to: 49, equals: 0x022}
+  - {field: item_being_used, from: 23, to: 68, equals: 26}
+  - {field: palette.1, from: 0, to: 68, equals: 0xCCC}
+  - {field: item_text, from: 23, to: 68, equals: 0x16}
+  - {field: flags, from: 0, to: 68, equals: ""}
+  - {field: palette.2, from: 0, to: 68, equals: 0x022}

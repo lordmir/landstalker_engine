@@ -68,6 +68,21 @@ namespace frame_parts
         return sheet;
     }
 
+    std::shared_ptr<RoomView> MakeRoomView(const std::shared_ptr<Graphics>& graphics, const AssetSource& assets)
+    {
+        auto view = std::make_shared<RoomView>(graphics);
+        view->SetKazaltWarpPalette(assets.GetKazaltWarpPalette());
+        if (assets.GetSineError().empty())
+        {
+            view->SetSineTable(assets.GetSineTable());
+        }
+        else
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The tree and Nole warps show flat: %s", assets.GetSineError().c_str());
+        }
+        return view;
+    }
+
     std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets, const GameState* state)
     {
         try

@@ -1,6 +1,6 @@
 # Room390's SW chute from its foot, up-right held throughout. Without the Snow Spikes the ice throws
 # the player back each time they step on it (frames 4, 20 and 36); in the menu (frame 50) they put them
-# on (item 8), and walk up the whole of it (97-152), nothing played.
+# on (item 8), and walk up the whole of it (116-171), nothing played.
 id: S-ICE-390-climb
 name: With the Snow Spikes put on, the player walks up the chute that threw them back
 releases: [US, EUR, DE, FR, JP, BETA]
@@ -9,9 +9,9 @@ model: false
 behaviours: frozen
 player: {x: 408, y: 696, z: 32, facing: NE}
 menu: {frame: 50, boots: 8}
-frames: 160
+frames: 179
 input:
-  - {frames: 160, buttons: [up, right]}
+  - {frames: 179, buttons: [up, right]}
 expect:
   - {field: player.ground, from: 3, values: [0x0200, 0x022C, 0x0200]}
   - {field: playback.word, from: 4, values: [0, 0x0608]}
@@ -20,8 +20,8 @@ expect:
   - {field: playback.word, from: 36, values: [0, 0x0608]}
   - {field: player.cy, from: 44, equals: 702}
   - {field: sounds, from: 50, equals: $68}
-  - {field: playback.word, from: 50, to: 159, equals: 0}
-  - {field: player.cy, from: 94, values: [692, 690, 688, 686]}
-  - {field: player.ground, from: 97, to: 152, equals: 0x022C}
-  - {field: player.ground, from: 153, equals: 0x0200}
-  - {field: player.cy, from: 152, equals: 576}
+  - {field: playback.word, from: 50, to: 178, equals: 0}
+  - {field: player.cy, from: 113, values: [692, 690, 688, 686]}
+  - {field: player.ground, from: 116, to: 171, equals: 0x022C}
+  - {field: player.ground, from: 172, equals: 0x0200}
+  - {field: player.cy, from: 171, equals: 576}

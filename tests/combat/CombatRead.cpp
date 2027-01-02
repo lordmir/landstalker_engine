@@ -88,7 +88,7 @@ namespace
         {"sweep", "hit_sound", {0x67}},
         {"charged", "boost", {0x1C0, 0x180, 0x200, 0x140}},      // Magic, Ice, Thunder, Gaia
         {"enemy_death", "sound", {0x66}},
-        {"enemy_death", "tree_graphic", {0x26}},   // SpriteB_SacredTree (SetSacredTreeCutFlag)
+        {"enemy_death", "tree_graphic", {0x26}},   // SpriteB_SacredTree (SetSacredTreeCutFlag, FindTree)
         {"enemy_death", "revive_stages", {8, 0x10, 0x20, 0x28, 0x30, 0x38}},
         {"faint", "stages", {2, 0x0F, 0x14, 0x19}},
         {"spawn", "slots", {0x0F}},                              // FindFreeSpriteSlot: move.w #14,d7 (a dbf count)
@@ -216,6 +216,26 @@ namespace
             const auto* gate = data.GetCombatRules() ? data.GetCombatRules()->Find("status", "skip_anim_ctrl") : nullptr;
             CHECK_MSG(gate && *gate == std::vector<int64_t>{0x81}, Name(release, "a patched status gate is read"));
         }
+        {
+            // The sacred trees' graphic, which the cut's count and the room load's scan (FindTree) hold
+            // each: patched in both it is read, in one alone refused, naming both
+            const auto cut = FindAll(rom, C::TREE_CUT_CODE, {0x0C, 0x28, 0x00, 0x26, 0x00, 0x0B});
+            const auto find = FindAll(rom, C::FIND_TREE_CODE, {0x0C, 0x2D, 0x00, 0x26, 0x00, 0x0B});
+            CHECK_MSG(cut.size() == 1 && find.size() == 1, Name(release, "the trees' graphic is found in both routines"));
+            if (cut.size() == 1 && find.size() == 1)
+            {
+                Rom patched(rom);
+                patched.write<uint8_t>(0x30, find[0] + 3);
+                const SpriteData mixed(patched);
+                CHECK_MSG(!mixed.GetCombatRules() && mixed.GetCombatRulesError().find("FindTree") != std::string::npos &&
+                              mixed.GetCombatRulesError().find("tree_graphic") != std::string::npos,
+                          Name(release, "the trees' graphic patched in FindTree alone gives no rules (" + mixed.GetCombatRulesError() + ")"));
+                patched.write<uint8_t>(0x30, cut[0] + 3);
+                const SpriteData data(patched);
+                const auto* tree = data.GetCombatRules() ? data.GetCombatRules()->Find("enemy_death", "tree_graphic") : nullptr;
+                CHECK_MSG(tree && *tree == std::vector<int64_t>{0x30}, Name(release, "the trees' graphic patched in both is read"));
+            }
+        }
         const auto refused = [&](const std::string& what, uint32_t address, uint16_t word,
                                  const std::function<bool(const SpriteData&)>& none)
         {
@@ -282,6 +302,7 @@ namespace
         CHECK_MSG(lea.size() == 1, Name(release, "GetEnemyStats' lea is found"));
         const uint32_t table = lea.empty() ? 0 : lea.front() + 2;
         for (const auto& section : {C::ENEMY_STATS_CODE, C::SWEEP_CODE, C::PLAYER_ATTACK_CODE, C::ENEMY_DEATH_CODE, C::REVIVE_CODE,
+                                    C::TREE_CUT_CODE, C::FIND_TREE_CODE,
                                     C::LOOT_TIME_CODE, C::FLOOR_DISPATCH_CODE,
                                     C::STATUS_ICON_CODE, C::STATUS_GFX_CODE, C::DIRECTIONAL_CONTROL_CODE, C::SWAMP_DAMAGE_CODE, C::LAVA_DAMAGE_CODE, C::ENEMY_AI_CODE,
                                     C::CONTROLLER_UPDATE_CODE, C::CONTROLLER_READ_CODE, C::CONTROLLER_REG_CODE, C::PROJECT_SPRITES_CODE})
@@ -378,6 +399,7 @@ namespace
         changed = Replace(changed, "  pose_towards: 0x48", "  pose_towards: 0x4c");
         changed = Replace(changed, "  icon_up: 0x40", "  icon_up: 0x48");
         changed = Replace(changed, "  skip_anim_ctrl: 0x1", "  skip_anim_ctrl: 0x2");
+        changed = Replace(changed, "  tree_graphic: 0x26", "  tree_graphic: 0x27");
         return changed;
     }
 
@@ -461,6 +483,10 @@ namespace
         CHECK_MSG(FindAll(copy, C::STATUS_ICON_CODE, {0x04, 0x41, 0x00, 0x48}).size() == 1 &&
                       FindAll(copy, C::STATUS_ICON_CODE, {0x04, 0x41, 0x00, 0x10}).size() == 1,
                   who + "the status icon's rise is rewritten, its left kept");
+        // The trees' graphic: the cut's cmpi.b and FindTree's
+        CHECK_MSG(FindAll(copy, C::TREE_CUT_CODE, {0x0C, 0x28, 0x00, 0x27, 0x00, 0x0B}).size() == 1 &&
+                      FindAll(copy, C::FIND_TREE_CODE, {0x0C, 0x2D, 0x00, 0x27, 0x00, 0x0B}).size() == 1,
+                  who + "the trees' graphic is rewritten in both routines");
         CHECK_MSG(reread.GetPhysicsRules() == SpriteData(rom).GetPhysicsRules() &&
                       reread.GetEnemyAiRoutines() == SpriteData(rom).GetEnemyAiRoutines(),
                   who + "the floors and the routines are kept");
@@ -565,7 +591,8 @@ namespace
                 files[std::filesystem::relative(entry.path(), root).generic_string()] = ReadText(entry.path());
             }
         }
-        for (const char* file : {"code/include/constants/damage.inc", "code/maps/loadroomsprites.asm", "code/sprites/playerspecialanim.asm",
+        for (const char* file : {"code/include/constants/damage.inc", "code/maps/loadroomsprites.asm", "code/maps/roomspriteflags.asm",
+                                 "code/sprites/playerspecialanim.asm",
                                  "code/sprites/spritebehaviours.asm", "code/system/startup.asm"})
         {
             files[file] = ReadText(root / file);
@@ -622,7 +649,8 @@ namespace
         // defence shift, FindFreeSpriteSlot's count, two of the boost's four constants, the lava's
         // strength, the routine's two bra.w and the damage pose's two towards lines (PlayerTakeDamage,
         // playeranim.asm), the status icon's rise (spriterender.asm) and the status gate
-        // (UpdatePlayerStatusEffects' cmpi.b, combat.asm): 26, and nothing else
+        // (UpdatePlayerStatusEffects' cmpi.b, combat.asm), the trees' graphic in both its routines
+        // (roomspriteflags.asm): 28, and nothing else
         const auto after = Snapshot(copy.root);
         std::size_t lines_changed = 0;
         std::string where;
@@ -645,7 +673,7 @@ namespace
             }
         }
         CHECK_MSG(before.size() == after.size(), Name(release, "asm: no file is added"));
-        CHECK_MSG(lines_changed == 26, Name(release, "asm: only the changed operands' lines differ (" + std::to_string(lines_changed) +
+        CHECK_MSG(lines_changed == 28, Name(release, "asm: only the changed operands' lines differ (" + std::to_string(lines_changed) +
                                                          ")" + where));
     }
 
@@ -707,6 +735,8 @@ namespace
                           source->GetCombatRules().Get("status", "skip_anim_ctrl") == 1,
                       "the archive's combat values");
             const auto& stats = source->GetEntitySpawnRules().enemy_stats;
+            CHECK_MSG(source->GetEntitySpawnRules().tree_graphic == 0x26 && source->GetCombatRules().Get("enemy_death", "tree_graphic") == 0x26,
+                      "the room load counts the sacred trees by combat.yaml's graphic");
             CHECK_MSG(stats.invincible_health == 0xFF && stats.defence_shift == 7 && stats.attack_mask == 0x7F && stats.attack_shift == 8,
                       "the enemy stats decode by combat.yaml");
             const auto& physics = source->GetPhysicsRules();
@@ -717,6 +747,8 @@ namespace
         const auto changed = open(Replace(yaml, "defence_shift: 0x7", "defence_shift: 0x6"));
         CHECK_MSG(changed->GetEntitiesError().empty() && changed->GetEntitySpawnRules().enemy_stats.defence_shift == 6,
                   "a changed defence shift decodes the stats");
+        CHECK_MSG(open(Replace(yaml, "tree_graphic: 0x26", "tree_graphic: 0x27"))->GetEntitySpawnRules().tree_graphic == 0x27,
+                  "a changed tree graphic is what the room load counts by");
         // names: what the refusal names (the file, and the key or section)
         const auto refused = [&](const std::string& combat, const std::string& what, const std::string& names)
         {

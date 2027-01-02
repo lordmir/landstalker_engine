@@ -50,6 +50,10 @@ SessionDraw::SessionDraw(const AssetSource& assets, const GameState* state, int 
     : graphics(MakeHeadlessGraphics(width, height)), view(std::make_unique<RoomView>(graphics)),
       assets(assets), state(state), shown(std::make_unique<Shown>())
 {
+    if (assets.GetSineError().empty())
+    {
+        view->SetSineTable(assets.GetSineTable());
+    }
     SetPlayerColours();
 }
 

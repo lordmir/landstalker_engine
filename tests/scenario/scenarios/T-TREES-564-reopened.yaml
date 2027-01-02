@@ -1,0 +1,26 @@
+# Room564 loaded with its room-clear flag ($130: entities 2 to 8 cleared, multiple_entity_hides) and its
+# first tree's ($17A, which no script or cut of the game sets: the trees there aren't hostile, and
+# Cutter's despawn): CheckSacredTreeFlags' HideSprite writes $7F7F over entity 2, which ended the list.
+# With FIX_SPRITE_HIDE (the US, European, German and French releases) the next slot's $FFFF ends it, so
+# the room has slots 1 to 3; the Japanese release and the beta kept the later slots, which come back.
+# Both sides, the scripts frozen (Cutter's starts Cutscene201 at once).
+id: T-TREES-564-reopened
+name: "Room 564: a cut tree over the cleared room's end reopens the list"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 564
+flags: [0x130, 0x17A]
+player: {x: 776, y: 504, z: 16, facing: NE}
+behaviours: frozen
+frames: 10
+input:
+  - {frames: 10, buttons: []}
+expect:
+  - {field: frames, equals: 10}
+  - {field: slot3.x, from: 0, to: 9, equals: 127}
+  - {field: slot3.state_flags, from: 0, to: 9, equals: 1}
+  - {release: US, field: slots, from: 0, to: 9, equals: 3}
+  - {release: EUR, field: slots, from: 0, to: 9, equals: 3}
+  - {release: DE, field: slots, from: 0, to: 9, equals: 3}
+  - {release: FR, field: slots, from: 0, to: 9, equals: 3}
+  - {release: JP, field: slots, from: 0, to: 9, equals: 9}
+  - {release: BETA, field: slots, from: 0, to: 9, equals: 9}

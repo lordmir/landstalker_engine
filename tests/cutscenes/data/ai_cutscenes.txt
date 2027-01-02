@@ -1,0 +1,17 @@
+# The entities hostile as their room loads, of a type with enemy AI, whose script holds a cutscene or a
+# text ("after": the last MakeHostile or MakeNonHostile before it), in every release: each could start
+# one inside its AI's tick (ai_cutscene_oracle_test --list prints an archive's).
+# - Room226 does: its first tick is the AI's, MakeNonHostile, a condition met as the room loads, the cutscene.
+# - Room028's ticks are plain ones by then: it waits after its MakeNonHostile.
+# - The others are made non-hostile by the cutscene that an entity before them in the room starts in the
+#   first frame; with the boss beaten, when that one starts none, the room's flags hide them. Plain
+#   ticks too.
+Room028 e11 B132 StartLoCutscene 11 after MakeNonHostile
+Room111 e2 B884 StartHiCutscene 78 after -
+Room112 e1 B888 StartHiCutscene 83 after -
+Room226 e0 B161 StartLoCutscene 32 after MakeNonHostile
+Room348 e4 B618 StartLoCutscene 242 after -
+Room410 e2 B798 StartHiCutscene 67 after -
+Room417 e1 B832 StartHiCutscene 71 after -
+Room492 e3 B629 StartLoCutscene 253 after -
+Room784 e3 B381 StartLoCutscene 146 after -
