@@ -26,7 +26,7 @@ namespace
             {
                 const int dx = px + x;
                 const int sx = hflip ? TILE_SIZE - 1 - x : x;
-                const uint8_t colour = tile[sy * TILE_SIZE + sx] & 0x0F;
+                const uint8_t colour = tile[sy * TILE_SIZE + sx];
                 if ((colour != 0 || clear) && dx >= 0 && dx < image.width)
                 {
                     image.pixels[static_cast<std::size_t>(dy) * image.width + dx] = colour;

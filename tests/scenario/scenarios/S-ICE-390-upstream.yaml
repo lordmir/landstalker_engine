@@ -1,0 +1,27 @@
+# HandleIceSW (floortypes.asm:480-489) in Room390, the Labyrinth's key chest room: from the floor above
+# it onto the SW chute (25,36)-(25,42), then up-right held against it. Of each 9 frames 8 play the slide
+# (16 sixteenths down) and one reads the pad (2 back up), so the player goes down it 14 at a time and
+# off its end (frame 73). At its foot the ice throws them back each time they walk onto it (76, 92).
+id: S-ICE-390-upstream
+name: Walking against Room 390's ice chute, the player goes down it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 390
+behaviours: frozen
+player: {x: 408, y: 568, z: 32, facing: SW}
+frames: 100
+input:
+  - {frames: 4, buttons: [down, left]}
+  - {frames: 96, buttons: [up, right]}
+expect:
+  - {field: player.ground, from: 2, values: [0x0200, 0x022C]}
+  - {field: playback.word, from: 3, values: [0, 0x0608, 0x0607, 0x0606, 0x0605, 0x0604, 0x0603, 0x0602, 0x0601, 0, 0x0608]}
+  - {field: controls, from: 11, values: [0x06, 0x09, 0x06]}
+  - {field: player.cy, from: 10, values: [590, 592, 590, 592]}
+  - {field: player.cy, from: 21, equals: 604}
+  - {field: player.cy, from: 30, equals: 618}
+  - {field: player.cy, from: 66, equals: 674}
+  - {field: player.ground, from: 72, values: [0x022C, 0x0200]}
+  - {field: playback.word, from: 75, values: [0, 0, 0x0608]}
+  - {field: player.ground, from: 75, values: [0x0200, 0x022C, 0x0200]}
+  - {field: player.cy, from: 84, equals: 702}
+  - {field: playback.word, from: 92, values: [0, 0x0608]}

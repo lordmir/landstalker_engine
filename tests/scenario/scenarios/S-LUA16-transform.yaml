@@ -1,0 +1,63 @@
+# API 16: a mod's frame hook turns the player into the dog and back, with no cutscene. Room 799, facing NE.
+# The 3rd call (frame 2) writes what a transformation scene writes: player.graphic 77, sprite_type 77,
+# anim_flags 1 (one idle frame) and anim_ctrl $81 (a form's own poses, and AC_FRAME_DIRTY: LoadSprites loads
+# the new tiles that frame and clears the mark). Walking NE from frame 10 the dog's 4 frames change every 5
+# frames. The 60th call (frame 59) writes Nigel's back, and his walk from frame 70 is his own (animation 2,
+# a frame every 8). Engine alone (the model runs no Lua).
+id: S-LUA16-transform
+name: A mod's Lua turns the player into the dog, and back
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 799
+behaviours: frozen
+lua:
+  lua.yaml: |
+    api: 16
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [dog]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+  dog.lua: |
+    local function become(graphic, flags)
+      player.graphic = graphic
+      player.sprite_type = graphic
+      player.anim_flags = flags
+    end
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 3 then
+        become(0x4D, 1)
+        player.anim_ctrl = 0x81
+      elseif vars.calls == 60 then
+        become(0, 0)
+        player.anim_ctrl = 0x80
+      end
+    end)
+    return {}
+player: {x: 328, y: 344, z: 16, facing: NE}
+frames: 90
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 40, buttons: [up]}
+  - {frames: 20, buttons: []}
+  - {frames: 20, buttons: [up]}
+watch: {look: true, pose: true, drawn: [0]}
+expect:
+  - {field: frames, equals: 90}
+  - {field: player.graphic, from: 0, to: 1, equals: 0}
+  - {field: player.graphic, from: 2, to: 58, equals: 77}
+  - {field: player.graphic, from: 59, to: 89, equals: 0}
+  - {field: player.sprite_type, from: 1, values: [0, 77]}
+  - {field: player.sprite_type, from: 58, values: [77, 0]}
+  - {field: player.anim_flags, from: 1, values: [0, 1]}
+  - {field: player.anim_flags, from: 58, values: [1, 0]}
+  - {field: player.anim_ctrl, from: 1, values: [0, 1]}
+  - {field: player.anim_ctrl, from: 58, values: [1, 0]}
+  - {field: player.tiles_graphic, from: 0, to: 1, equals: 0}
+  - {field: player.tiles_graphic, from: 2, to: 58, equals: 77}
+  - {field: player.tiles_graphic, from: 59, to: 89, equals: 0}
+  - {field: player.animation, from: 2, to: 69, equals: 0}
+  - {field: player.frame, from: 2, to: 9, equals: 0}
+  - {field: player.frame, from: 10, values: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 1]}
+  - {field: player.animation, from: 70, to: 89, equals: 2}
+  - {field: player.frame, from: 69, values: [0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3]}

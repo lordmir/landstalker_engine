@@ -11,7 +11,16 @@ namespace session_sprites
 {
     void SetRoomSprites(RoomView& view, const RoomSession& session)
     {
-        std::set<int> sheets{PLAYER_SPRITE, STATUS_ICON_SPRITE, FRIDAY_SPRITE, BURN_SPRITE};
+        std::set<int> sheets{STATUS_ICON_SPRITE, FRIDAY_SPRITE, BURN_SPRITE};
+        const auto player = [&view, &session, &sheets](uint8_t graphic) {
+            if (const auto sheet = session.GetSpriteSheet(graphic))
+            {
+                view.SetSpriteSheet(graphic, sheet);
+                sheets.insert(graphic);
+            }
+        };
+        player(session.GetPlayer().GetLook().graphic);
+        player(session.GetPlayerTilesGraphic()); // (Hidden now or not: they may show again with no change)
         for (const RoomEntities::Entity& entity : session.GetEntities().GetEntities())
         {
             if (entity.drawable)
@@ -106,30 +115,32 @@ namespace session_sprites
             {
                 const std::string name = std::string("status/") + LISTS[list] + std::to_string(k + 1);
                 const TileImages tiles = assets.GetEffectTiles(name);
-                if (tiles.tiles.size() != 1 || tiles.bpp != 4 ||
-                    (sheet->frame_width && (tiles.width != sheet->frame_width || tiles.height != sheet->frame_height)))
+                if (tiles.tiles.size() != 1)
                 {
-                    throw std::runtime_error("graphics/effects/" + name + " isn't one 4bpp image the size of the others");
+                    throw std::runtime_error("graphics/effects/" + name + " isn't one image");
                 }
-                sheet->frame_width = tiles.width;
-                sheet->frame_height = tiles.height;
-                sheet->frames.push_back(tiles.tiles.front());
+                AddFrames(*sheet, tiles, "graphics/effects/" + name);
             }
         }
         return sheet;
     }
 
-    void AppendListedSprites(std::vector<RoomView::SpriteDraw>& shown, const RoomSession& session, const SpriteSheet& player_sheet,
+    void AppendListedSprites(std::vector<RoomView::SpriteDraw>& shown, const RoomSession& session,
                              const OverlayDraw& overlay, const Substituted& substituted)
     {
         const auto& entities = session.GetEntities().GetEntities();
         for (const RoomSession::ShownSprite& sprite : session.GetSprites())
         {
-            const int key = sprite.entity ? entities[*sprite.entity].sprite : PLAYER_SPRITE;
-            const SpriteSheet& sheet = sprite.entity ? *entities[*sprite.entity].sheet : player_sheet;
-            // LoadPlayer checked the player always has a frame to show; an entity's sheet may lack
-            // any frame it goes on to, its spawn pose's included
-            const auto frame = ChooseSheetFrame(sheet, sprite.pose);
+            const int key = sprite.entity ? entities[*sprite.entity].sprite : sprite.player_graphic;
+            const std::shared_ptr<const SpriteSheet> sheet =
+                sprite.entity ? entities[*sprite.entity].sheet : session.GetSpriteSheet(sprite.player_graphic);
+            if (!sheet)
+            {
+                continue; // (A form's that can't be read: the lookup has said so)
+            }
+            // LoadPlayer checked Nigel always has a frame to show; an entity's sheet, or a form's, may
+            // lack any frame it goes on to, its spawn pose's included
+            const auto frame = ChooseSheetFrame(*sheet, sprite.pose);
             if (!frame)
             {
                 continue;

@@ -1,7 +1,7 @@
 # E0: the model keeps what the engine keeps of PrevAction and the chests opened (the conditions'
 # previous_action and chest_opened: world::PREV_ACTION, world::CHEST_INDEX), so a condition reading
 # them runs on both sides (it stopped the model's script, unsupported, before). Room601 after the
-# rites (flag $012), the player still on cell ($18, $28) at z $60: Condition 12 (PlayerStillAt1828Z60:
+# rites (flag $012), the player still on cell ($18, $28) at z $60: Condition 12 (PlayerLandedAtGumiRite:
 # that cell, that z, previous_action 0) on the reference evaluator and the ROM's handler, and a Lua
 # condition reading the player's previous_action and entity 0's chest_opened (its ChestIndex byte's
 # chest, not opened in the new game), both met on frame 0: their sounds in room order.

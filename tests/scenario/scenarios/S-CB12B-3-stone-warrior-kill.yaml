@@ -5,7 +5,7 @@
 # and pounces (state $23), the slam's thud on frame 79 ($58) and ScreenShake on 80 (128 frozen
 # frames, shake.offset 9 first); the next swing kills it on frame 216 ($66, health 0). Behaviour873
 # (the Small Yellow Platform, slot 2: WaitForCondition 2, NoLiveEnemies) ends the fight that frame:
-# flag 419 (ROOM_288) set, EnableGravity: the platform falls to the floor (Z 48, frame 248) with
+# flag 419 (DESTEL_WELL_STONE_WARRIOR_DEAD) set, EnableGravity: the platform falls to the floor (Z 48, frame 248) with
 # the Healing Boots on it (Z 64, frame 252). The same in every release.
 id: S-CB12B-3-stone-warrior-kill
 name: The Stone Warrior killed, NoLiveEnemies drops the platform with the Healing Boots

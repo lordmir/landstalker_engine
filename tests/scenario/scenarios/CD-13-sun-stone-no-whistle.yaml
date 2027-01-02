@@ -1,0 +1,76 @@
+# Real cutscene dialogue (story, the Sun Stone scene without the whistle). As CD-12-sun-stone but
+# without the Einstein Whistle: $0B3 prints "Maybe we should start over from the very beginning..."
+# (string 1830 in US on frame 138) and `Answer: no`, so Cutscene200 takes no branch and ends (frame
+# 204; 202 German, 218 French, 158 Japanese) without $126. Engine alone.
+id: CD-13-sun-stone-no-whistle
+name: "The Sun Stone scene without the whistle: $0B3's computed No"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 564
+player: {x: 760, y: 504, z: 16, facing: NE}
+model: false
+through_doors: true
+frames: 230
+input:
+  - {frames: 230, buttons: [a], every: 2}
+watch: {cutscene: true, action: true, flags: [0x126], items: [0x20]}
+expect:
+  - {field: frames, equals: 230}
+  - {field: cutscene.started, from: 0, to: 2, equals: -1}
+  - {field: cutscene.started, from: 3, values: [200]}
+  - {field: cutscene.started, from: 4, to: 229, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 203, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 203, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 203, equals: -1}
+  - {release: US, field: cutscene.ended, from: 204, values: [200]}
+  - {release: EUR, field: cutscene.ended, from: 204, values: [200]}
+  - {release: BETA, field: cutscene.ended, from: 204, values: [200]}
+  - {release: US, field: cutscene.ended, from: 205, to: 229, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 205, to: 229, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 205, to: 229, equals: -1}
+  - {field: text.string, from: 0, to: 5, equals: -1}
+  - {release: US, field: text.string, from: 6, values: [1823]}
+  - {release: EUR, field: text.string, from: 6, values: [1823]}
+  - {release: US, field: text.string, from: 7, to: 85, equals: -1}
+  - {release: EUR, field: text.string, from: 7, to: 85, equals: -1}
+  - {release: BETA, field: text.string, from: 7, to: 85, equals: -1}
+  - {release: US, field: text.string, from: 86, values: [1824]}
+  - {release: EUR, field: text.string, from: 86, values: [1824]}
+  - {release: US, field: text.string, from: 87, to: 137, equals: -1}
+  - {release: EUR, field: text.string, from: 87, to: 137, equals: -1}
+  - {release: BETA, field: text.string, from: 87, to: 137, equals: -1}
+  - {release: US, field: text.string, from: 138, values: [1830]}
+  - {release: EUR, field: text.string, from: 138, values: [1830]}
+  - {release: US, field: text.string, from: 139, to: 229, equals: -1}
+  - {release: EUR, field: text.string, from: 139, to: 229, equals: -1}
+  - {release: BETA, field: text.string, from: 139, to: 229, equals: -1}
+  - {field: flag.0x126, from: 0, to: 229, equals: 0}
+  - {release: DE, field: cutscene.ended, from: 0, to: 201, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 202, values: [200]}
+  - {release: DE, field: cutscene.ended, from: 203, to: 229, equals: -1}
+  - {release: DE, field: text.string, from: 6, values: [1269]}
+  - {release: DE, field: text.string, from: 7, to: 77, equals: -1}
+  - {release: DE, field: text.string, from: 78, values: [1270]}
+  - {release: DE, field: text.string, from: 79, to: 131, equals: -1}
+  - {release: DE, field: text.string, from: 132, values: [1276]}
+  - {release: DE, field: text.string, from: 133, to: 229, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 217, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 218, values: [200]}
+  - {release: FR, field: cutscene.ended, from: 219, to: 229, equals: -1}
+  - {release: FR, field: text.string, from: 6, values: [1266]}
+  - {release: FR, field: text.string, from: 7, to: 93, equals: -1}
+  - {release: FR, field: text.string, from: 94, values: [1267]}
+  - {release: FR, field: text.string, from: 95, to: 147, equals: -1}
+  - {release: FR, field: text.string, from: 148, values: [1273]}
+  - {release: FR, field: text.string, from: 149, to: 229, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 157, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 158, values: [200]}
+  - {release: JP, field: cutscene.ended, from: 159, to: 229, equals: -1}
+  - {release: JP, field: text.string, from: 6, values: [1696]}
+  - {release: JP, field: text.string, from: 7, to: 69, equals: -1}
+  - {release: JP, field: text.string, from: 70, values: [1697]}
+  - {release: JP, field: text.string, from: 71, to: 101, equals: -1}
+  - {release: JP, field: text.string, from: 102, values: [1703]}
+  - {release: JP, field: text.string, from: 103, to: 229, equals: -1}
+  - {release: BETA, field: text.string, from: 6, values: [1805]}
+  - {release: BETA, field: text.string, from: 86, values: [1806]}
+  - {release: BETA, field: text.string, from: 138, values: [1812]}

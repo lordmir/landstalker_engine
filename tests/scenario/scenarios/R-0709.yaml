@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #9 (customroomactions1.asm:125-135): with JAR_LADY_MOVED (0x01B) set,
+# release's own code. #9 (customroomactions1.asm:125-135): with MERCATOR_JARS_ARRANGED (0x01B) set,
 # MoveSprite slot 8 and SetSpriteZ 0x10.
 id: R-0709
 name: "Room 709 with the jar lady moved: slot 8 at 0x1F,0x23, Z 0x10"

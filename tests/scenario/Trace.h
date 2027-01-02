@@ -97,7 +97,8 @@
 //   from engine hook 6 (EngineHooks.h).
 // - watched: what the scenario watches (its watch:), by name, after the frame: "flag.<id>" (0 or 1,
 //   the id as the scenario writes it) and "var.<name>" (a Lua variable's value, its initial while
-//   unset); written only when there are any.
+//   unset); written only when there are any. watched_text: likewise, as text, the engine's alone
+//   (not compared with the model).
 // A field the engine has no hook for is compared only where the scenario runs behaviours (see
 // FirstDivergence): there, a missing hook is a difference.
 
@@ -178,6 +179,7 @@ namespace trace
         std::vector<int> tile_swaps;
         uint32_t heightmap_hash = 0, map_hash = 0;
         std::map<std::string, int64_t> watched;
+        std::map<std::string, std::string> watched_text; // the engine's alone (watch: sound's sound.sent)
         int hurt_timer = 0, special_animation = 0, status = 0;
         int player_flags = 0;
         int hit_effect = 0; // (CB10)
@@ -347,6 +349,17 @@ namespace trace
             for (const auto& [name, value] : f.watched)
             {
                 s += (first ? "\"" : ", \"") + name + "\": " + std::to_string(value);
+                first = false;
+            }
+            s += "}";
+        }
+        if (!f.watched_text.empty())
+        {
+            s += ", \"watched_text\": {";
+            bool first = true;
+            for (const auto& [name, value] : f.watched_text)
+            {
+                s += (first ? "\"" : ", \"") + name + "\": \"" + value + "\"";
                 first = false;
             }
             s += "}";

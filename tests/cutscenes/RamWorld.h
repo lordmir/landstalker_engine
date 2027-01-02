@@ -36,6 +36,9 @@ public:
     std::vector<uint8_t> ram = std::vector<uint8_t>(0x10000, 0);
     uint32_t self = 0;                 // a5: the caller's struct
     std::set<std::string> unsupported; // Events Supports refuses
+    // Fields SupportsField refuses (entity.inc names), and those SupportsPlayerField refuses beside them
+    std::set<std::string> unkept_fields, unkept_player_fields;
+    std::set<std::string> unread_player_fields; // Those SupportsPlayerRead refuses
     struct Recorded
     {
         std::string name;
@@ -88,6 +91,12 @@ public:
     uint8_t ReadFlagByte(int byte) override { return static_cast<uint8_t>(Read(Symbol("g_Flags") + static_cast<uint32_t>(byte), 1)); }
     void WriteFlagByte(int byte, uint8_t value) override { Write(Symbol("g_Flags") + static_cast<uint32_t>(byte), 1, value); }
     bool Supports(std::string_view event) const override { return !unsupported.count(std::string(event)); }
+    bool SupportsField(std::string_view field) const override { return !unkept_fields.count(std::string(field)); }
+    bool SupportsPlayerField(std::string_view field) const override
+    {
+        return SupportsField(field) && !unkept_player_fields.count(std::string(field));
+    }
+    bool SupportsPlayerRead(std::string_view field) const override { return !unread_player_fields.count(std::string(field)); }
     cutscene::EventResult Event(std::string_view event, const cutscene::Value& operand) override
     {
         events.push_back({std::string(event), Landstalker::Cutscenes::FlowText(operand)});

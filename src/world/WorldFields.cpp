@@ -45,7 +45,7 @@ namespace world
             {"speed", Field::SPEED, Kind::INT, P, E, false, LUA_STATE, true, true},
             {"size", Field::SIZE, Kind::INT, P, E, false, LUA_STATE, true},
             {"height", Field::HEIGHT, Kind::INT, P, E, false, LUA_STATE, true},
-            {"graphic", Field::GRAPHIC, Kind::INT, P, E, false, LUA_STATE, true},
+            {"graphic", Field::GRAPHIC, Kind::INT, P, E, false, LUA_STATE, true, false, 0xFF, true},
             {"hidden", Field::HIDDEN, Kind::BOOL, N, E, false, LUA_STATE, true},
             {"carried", Field::CARRIED, Kind::BOOL, N, E, false, LUA_STATE, true},
             {"liftable", Field::LIFTABLE, Kind::BOOL, N, E, false, LUA_STATE, true, true},
@@ -67,13 +67,16 @@ namespace world
             // (API 14, CB12A)
             {"animation", Field::ANIMATION, Kind::INT, N, E, false, ENEMY_AI, true, true, 0xFFFF},
             {"animation_frame", Field::ANIMATION_FRAME, Kind::INT, N, E, false, ENEMY_AI, true, true, 0xFFFF},
-            {"anim_ctrl", Field::ANIM_CTRL, Kind::INT, N, E, false, ENEMY_AI, true, true},
+            {"anim_ctrl", Field::ANIM_CTRL, Kind::INT, P, E, false, ENEMY_AI, true, true, 0xFF, true},
             {"fall_rate", Field::FALL_RATE, Kind::INT, N, E, false, ENEMY_AI, true, true},
             {"repeat_word", Field::REPEAT_WORD, Kind::INT, N, E, false, ENEMY_AI, true, true, 0xFFFF},
             {"layout_dirty", Field::LAYOUT_DIRTY, Kind::BOOL, N, E, false, ENEMY_AI, true, true},
             // (API 14, CB12B)
             {"tile_source", Field::TILE_SOURCE, Kind::INT, N, E, false, ENEMY_AI, true, true, 0xFFFF},
             {"hflip", Field::HFLIP, Kind::BOOL, N, E, false, ENEMY_AI, true, true},
+            // (API 16)
+            {"sprite_type", Field::SPRITE_TYPE, Kind::INT, P, N, false, LUA_STATE, true, true, 0xFF, true},
+            {"anim_flags", Field::ANIM_FLAGS, Kind::INT, P, E, false, LUA_STATE, true, true, 0xFF, true},
         }};
 
         constexpr std::array<std::string_view, 11> FEATURES = {

@@ -18,6 +18,8 @@
 //   error faulting the cutscene, a Lua body's answer resumed in the Step the dialogue ends;
 // - the cutscene dialogue's capability check (the seam's Missing) folded into the runner's: an
 //   integer id's, a computed one's ({local}: every entry's), through helpers;
+// - a `respawn`'s value: 1 placed, 0 not, 2 not and the for_each_entity over after that entity's steps;
+// - the player's fields read (a `from:`, a test's) that the world hasn't refuse the cutscene;
 // - the capability check: a cutscene (or a helper it calls) needing an event the world doesn't run
 //   is UNSUPPORTED and runs nothing.
 // Exits 1 if a check fails.
@@ -442,6 +444,80 @@ void Capabilities()
     CHECK_EQ(rig.Run(0), 0);
     CHECK(rig.Flag(0x60));
 }
+
+// (G2) The capability check asks for every byte a field write covers, not only the field's first:
+// a world keeping AnimCtrl but not SpriteGraphic refuses anim_ctrl: 0x8141 (the word over both)
+// rather than dropping its second byte; a byte, a {local} (the field's size), an add (the field's
+// size) and a bit pass. The size is the write's own (WriteSize): an immediate's digits, a from:'s
+// value's, a word field's own for a decimal (health: 100 covers CurrentSubHealth). And the player's
+// fields are asked of the player (SupportsPlayerField): AnimFlags kept of the entities and not of
+// the player refuses the player's write alone.
+void ByteCoverage()
+{
+    const std::string helpers = "Helpers:\n  transform:\n    File: DA\n    After: Cutscene000\n    Do:\n      - set: {player: {anim_ctrl: 0x8141}}\n";
+    Rig rig(MakeSet({
+        "  - set_flag: 0x070\n  - set: {player: {anim_ctrl: 0x8141}}\n",
+        "  - set_flag: 0x071\n  - set: {player: {anim_ctrl: 0x81}}\n",
+        "  - set_flag: 0x072\n  - set: {self: {anim_ctrl: {or: 0x8000}}}\n",
+        "  - set_flag: 0x073\n  - let: {d0: 0x8141}\n  - set: {player: {anim_ctrl: {local: d0}}}\n",
+        "  - set_flag: 0x074\n  - add: {player: {anim_ctrl: 0x0101}}\n  - set: {player: {frame_dirty: true}}\n",
+        "  - set_flag: 0x075\n  - call: {helper: transform}\n",
+        "  - set_flag: 0x076\n  - set: {self: {health: 100}}\n",
+        "  - set_flag: 0x077\n  - set: {player: {anim_flags: 0x01}}\n",
+        "  - set_flag: 0x078\n  - set: {entity: {slot: 4, anim_flags: 0x01}}\n",
+        "  - set_flag: 0x079\n  - set: {self: {anim_ctrl: {from: {player: health}}}}\n",
+    }, helpers));
+    rig.world.unkept_fields = {"SpriteGraphic"};
+    rig.world.unkept_player_fields = {"AnimFlags"};
+    CHECK_MSG(rig.runner.Missing(0) == "the player's anim_ctrl (SpriteGraphic)", rig.runner.Missing(0));
+    CHECK_EQ(rig.Run(0), -2);
+    CHECK(!rig.Flag(0x70) && rig.Player("AnimCtrl", 2) == 0u);
+    CHECK_EQ(rig.Run(1), 0);
+    CHECK(rig.Flag(0x71) && rig.Player("AnimCtrl", 2) == 0x8100u);
+    CHECK_MSG(rig.runner.Missing(2) == "the self's anim_ctrl (SpriteGraphic)", rig.runner.Missing(2));
+    CHECK_EQ(rig.Run(3), 0);
+    CHECK(rig.Flag(0x73) && rig.Player("AnimCtrl", 2) == 0x4100u);
+    rig.world.Write(Symbol("Player_X") + Symbol("AnimCtrl"), 2, 0x01FF);
+    CHECK_EQ(rig.Run(4), 0);
+    CHECK_EQ(rig.Player("AnimCtrl", 2), 0x82FFu);
+    CHECK_MSG(rig.runner.Missing(5) == "the player's anim_ctrl (SpriteGraphic)", rig.runner.Missing(5));
+    CHECK(rig.runner.Missing(6).empty());
+    CHECK_EQ(rig.Run(6), 0);
+    CHECK_EQ(rig.world.Read(rig.world.self + Symbol("CurrentHealth"), 2), 100u);
+    rig.world.unkept_fields.insert("CurrentSubHealth");
+    CHECK_MSG(rig.runner.Missing(6) == "the self's health (CurrentSubHealth)", rig.runner.Missing(6));
+    rig.world.unkept_fields.erase("CurrentSubHealth");
+    CHECK_MSG(rig.runner.Missing(7) == "the player's anim_flags (AnimFlags)", rig.runner.Missing(7));
+    CHECK(rig.runner.Missing(8).empty());
+    CHECK_EQ(rig.Run(8), 0);
+    CHECK_EQ(rig.Slot(4, "AnimFlags", 1), 1u);
+    CHECK_MSG(rig.runner.Missing(9) == "the self's anim_ctrl (SpriteGraphic)", rig.runner.Missing(9));
+    // A world keeping both writes both
+    rig.world.unkept_fields.clear();
+    CHECK_EQ(rig.Run(0), 0);
+    CHECK_EQ(rig.Player("AnimCtrl", 2), 0x8141u);
+    rig.world.Write(Symbol("Player_X") + Symbol("CurrentHealth"), 2, 0x1234);
+    CHECK_EQ(rig.Run(9), 0);
+    CHECK_EQ(rig.world.Read(rig.world.self + Symbol("AnimCtrl"), 2), 0x1234u);
+
+    // The sizes themselves (the step's operand as the file has it)
+    const auto size = [&](int cutscene, std::size_t step, const char* key)
+    {
+        const Cs::Value& s = rig.set.cutscenes[static_cast<std::size_t>(cutscene)].body.items.at(step);
+        const Cs::Value& fields = s.fields[0].second.fields[0].second;
+        const Cs::Value* v = fields.Find(key);
+        const cutscene::FieldSpec* spec = cutscene::FindField(key);
+        return v && spec ? cutscene::WriteSize(*spec, *v, s.Op() == "add") : -1;
+    };
+    CHECK_EQ(size(0, 1, "anim_ctrl"), 2);
+    CHECK_EQ(size(1, 1, "anim_ctrl"), 1);
+    CHECK_EQ(size(2, 1, "anim_ctrl"), 2);
+    CHECK_EQ(size(3, 2, "anim_ctrl"), 1);
+    CHECK_EQ(size(4, 1, "anim_ctrl"), 1);
+    CHECK_EQ(size(4, 2, "frame_dirty"), 1);
+    CHECK_EQ(size(6, 1, "health"), 2);
+    CHECK_EQ(size(9, 1, "anim_ctrl"), 2);
+}
 } // namespace
 
 // (API 12) A Lua: body's segments, scripted (the host's part is lua_host_test's): what each Resume
@@ -485,6 +561,103 @@ cutscene::LuaBodies::Segment Seg(cutscene::LuaBodies::Segment::Kind kind, int64_
     s.value = value;
     s.flag = flag;
     return s;
+}
+
+// (Cutscene343) A respawn's value: 1 placed, 0 not, 2 not and no entity after this one (CSA_0157's d7):
+// the rest of its steps (the else's) still run, the steps after the for_each_entity too
+void RespawnScan()
+{
+    Rig rig(MakeSet({
+        "  - for_each_entity:\n      from: 2\n      count: 14\n      do:\n        - if: {each: {z: 0}}\n          then:\n"
+        "            - respawn: each\n            - if: placed\n              then:\n"
+        "                - add: {flag_number: {low: 0x188, bits: 8, value: 1}}\n              else:\n"
+        "                - set: {each: {z: 0}}\n                - set: {each: {speed: 0x07}}\n  - set_flag: 0x080\n",
+    }));
+    const auto run = [&rig](const std::vector<uint32_t>& answers) {
+        // Slots 2-6 at Z 0 (4 not), the list's end at slot 7
+        for (int k = 0; k < 7; ++k)
+        {
+            const uint32_t at = Symbol("Sprite1_X") + 0x80u * static_cast<uint32_t>(k);
+            rig.world.Write(at + Symbol("X"), 2, 0x1010);
+            rig.world.Write(at + Symbol("Z"), 2, k == 4 ? 0x20 : 0);
+            rig.world.Write(at + Symbol("Speed"), 1, 0);
+        }
+        rig.world.Write(Symbol("Sprite1_X") + 0x80u * 7, 2, 0xFFFF);
+        rig.world.WriteFlagByte(0x31, 0xFF);
+        rig.world.WriteFlagByte(0x10, 0);
+        rig.world.events.clear();
+        std::size_t next = 0;
+        rig.world.on_event = [&](std::string_view, const cutscene::Value& v) {
+            // Placed at Z $30, whatever the answer
+            const auto slot = static_cast<uint32_t>(v.Find("slot")->number);
+            rig.world.Write(Symbol("Sprite1_X") + 0x80u * slot + Symbol("Z"), 2, 0x30);
+            return cutscene::EventResult{0, next < answers.size() ? answers[next++] : 1u};
+        };
+        CHECK_EQ(rig.Run(0), 0);
+        CHECK(rig.Flag(0x80));
+        return rig.world.events.size();
+    };
+    CHECK_EQ(run({1, 1, 1, 1}), std::size_t(4));
+    CHECK_EQ(rig.world.ReadFlagByte(0x31), 3); // $FF + 4, a byte
+    CHECK_EQ(rig.Slot(6, "Z", 2), 0x30u);
+    // Not placed: nothing counted, the scan goes on
+    CHECK_EQ(run({0, 1, 0, 1}), std::size_t(4));
+    CHECK_EQ(rig.world.ReadFlagByte(0x31), 1);
+    CHECK_EQ(rig.Slot(2, "Z", 2), 0u);
+    CHECK_EQ(rig.Slot(5, "Z", 2), 0u);
+    // The player hit: slot 3's else runs to its end, slots 5 and 6 as they were
+    CHECK_EQ(run({1, 2, 1, 1}), std::size_t(2));
+    CHECK_EQ(rig.world.ReadFlagByte(0x31), 0);
+    CHECK_EQ(rig.Slot(3, "Z", 2), 0u);
+    CHECK_EQ(rig.Slot(3, "Speed", 1), 7u);
+    CHECK_EQ(rig.Slot(5, "Speed", 1), 0u);
+    CHECK_EQ(rig.Slot(6, "Z", 2), 0u);
+    // A scan inside another for_each_entity: it alone ends, the outer one goes on to its next entity
+    Rig nested(MakeSet({
+        "  - for_each_entity:\n      from: 2\n      count: 3\n      do:\n        - for_each_entity:\n            from: 2\n"
+        "            count: 14\n            do:\n              - respawn: each\n"
+        "        - add: {flag_number: {low: 0x188, bits: 8, value: 1}}\n  - set_flag: 0x080\n",
+    }));
+    for (uint32_t k = 0; k < 8; ++k)
+    {
+        nested.world.Write(Symbol("Sprite1_X") + 0x80u * k + Symbol("X"), 2, k < 7 ? 0x1010 : 0xFFFF);
+    }
+    nested.world.WriteFlagByte(0x31, 0);
+    nested.world.on_event = [](std::string_view, const cutscene::Value&) { return cutscene::EventResult{0, 2}; };
+    CHECK_EQ(nested.Run(0), 0);
+    CHECK(nested.Flag(0x80));
+    CHECK_EQ(nested.world.events.size(), std::size_t(3));
+    CHECK_EQ(nested.world.ReadFlagByte(0x31), 3);
+}
+
+// The player's fields a cutscene reads: one the world hasn't would read 0 (Cutscene241's carry test,
+// never the steal), so the check refuses it: a `from:` anywhere in a step, a test of `if:` and
+// `repeat: {until}`, through not/any; the entities' fields, a write's target, and the player's own RAM
+// (hurt_timer) aren't asked
+void PlayerReads()
+{
+    Rig rig(MakeSet({
+        "  - let: {d0: {from: {player: action1}}}\n",
+        "  - set: {self: {attack_strength: {from: {player: queued_action}}}}\n",
+        "  - if: {any: [{player: {z: 1}}, {not: {player: {action1: 0x40}}}]}\n    then:\n      - wait: 1\n",
+        "  - repeat:\n      until: {player: {action1: 0x00}}\n      do:\n        - wait: 1\n",
+        "  - if: {self: {action1: 0x00}}\n    then:\n      - set: {player: {action1: 0x00, hurt_timer: 0x00}}\n",
+        "  - if: {yes_no: true}\n    then:\n      - let: {d0: {from: {player: action1}}}\n",
+        "  - let: {d0: {from: {self: action1}}}\n  - let: {d1: {from: {player: z}}}\n",
+    }));
+    for (int k = 0; k < 7; ++k)
+    {
+        CHECK_MSG(rig.runner.Missing(k).empty(), std::to_string(k) + ": " + rig.runner.Missing(k));
+    }
+    rig.world.unread_player_fields = {"Action1", "QueuedAction"};
+    CHECK_MSG(rig.runner.Missing(0) == "the player's action1 (Action1)", rig.runner.Missing(0));
+    CHECK_EQ(rig.Run(0), -2);
+    CHECK_MSG(rig.runner.Missing(1) == "the player's queued_action (QueuedAction)", rig.runner.Missing(1));
+    CHECK_MSG(rig.runner.Missing(2) == "the player's action1 (Action1)", rig.runner.Missing(2));
+    CHECK_MSG(rig.runner.Missing(3) == "the player's action1 (Action1)", rig.runner.Missing(3));
+    CHECK_MSG(rig.runner.Missing(4).empty(), rig.runner.Missing(4));
+    CHECK_MSG(rig.runner.Missing(5) == "the player's action1 (Action1)", rig.runner.Missing(5));
+    CHECK_MSG(rig.runner.Missing(6).empty(), rig.runner.Missing(6));
 }
 
 void LuaBodies()
@@ -573,6 +746,9 @@ int main()
     Dialogue();
     DialogueMissing();
     Capabilities();
+    ByteCoverage();
+    RespawnScan();
+    PlayerReads();
     LuaBodies();
     std::printf("cutscene_runner_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;

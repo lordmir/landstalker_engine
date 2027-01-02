@@ -22,12 +22,12 @@ namespace GameRules
     // place). The rules' values, in the game's order: flags_set, then flag_bytes.
     GameState NewGame(std::shared_ptr<const GameStateRules> rules, const NewGameRules& new_game,
                       std::function<uint8_t(uint16_t item)> max_quantity);
-    // What a game's load does to the combat RAM (GameState::Transient::Combat) before the save's
-    // blocks are read in: all of it 0. The RAM is cleared from g_Pal0Base up at power on and at a
+    // What a game's load does to the combat RAM (GameState::Transient::Combat) and the player's
+    // appearance (Transient::look) before the save's blocks are read in: all of it 0. The RAM is cleared from g_Pal0Base up at power on and at a
     // game over (ResetVDPAndClearRAM, startup.asm), which is how the title screen and its save-select
     // screen are reached, and LoadGame's InitLoadGameState (mapload.asm:95-119) clears the player's
     // struct (Player_AttackStrength in it), g_PlayerPendingHit, g_PlayerHurtTimer and
-    // g_PlayerAnimation again. A new game (NewGame) starts with it 0 too. Only the combat RAM: the
+    // g_PlayerAnimation again. A new game (NewGame) starts with it 0 too. Only those: the
     // RAM clear also zeroes the rest of what isn't saved (g_SwordChargeMeter, say), which a save
     // system loading a game must zero as well.
     void InitLoadGameState(GameState& state);
@@ -85,6 +85,15 @@ namespace GameRules
     // (SetRoomVisited). Not on LoadRoom's reload of the same room (after the menu), which does none
     // of this.
     void OnRoomLoad(GameState& state, std::optional<uint16_t> visit_flag);
+
+    // What InitPlayerForRoom (mapload.asm:351-434), which LoadRoom_0 runs once the room's map is
+    // loaded, does to the player's appearance (Transient::look). First CheckPocketsTransform, by the
+    // rules' pockets: while its flag is set the player is Pockets in every room, put on again as each
+    // loads; but in one of its revert rooms they are Nigel again, the flag cleared and the actions
+    // unlocked. Then the reset's clear of SpriteType. AnimFlags is written only by the revert, so a
+    // loaded game's Pockets has Nigel's (0). room: the room loaded (g_CurrentRoom). True if it loaded
+    // the player's palette (LoadPlayerPalette). Not on LoadRoom's reload (after the menu).
+    bool InitPlayerForRoomLook(GameState& state, uint16_t room);
 
     // Write where the player is into the state (it isn't kept as they move): before it is dumped
     void CaptureLocation(GameState& state, uint16_t room, const EntityPosition& position);
@@ -147,6 +156,16 @@ namespace GameRules
     // CheckUnlockDoor (roomspriteflags.asm:230-241): the room has a sprite door (its first entry)
     // and its flag is clear, so the Key can open it (the carry)
     bool CheckUnlockDoor(const RoomEntityFlags& room, const FlagSet& flags);
+    // CheckIfRoomIsLit (itemuse1.asm), the Lantern's test and a room load's (SetRoomPal): the room isn't
+    // one of LightableRooms, or its flag there (RoomInfo::lantern_flag) is clear, or set: the room is
+    // shown in its lit palette
+    enum class Lantern
+    {
+        NONE,
+        UNLIT,
+        LIT
+    };
+    Lantern CheckIfRoomIsLit(std::optional<uint16_t> lantern_flag, const FlagSet& flags);
     // The id a tile-swap door's entry is found by (the table's byte 3 & $78): its swap's trigger
     // plus 1, times 8, in four bits (LoadTileSwap's subi.b #$08 undone: RoomTileSwapFlags::Entry)
     constexpr uint8_t TileSwapFlagId(uint8_t trigger)

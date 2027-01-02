@@ -1,0 +1,24 @@
+# M: Kayla's music from a behaviour condition. Room098's three entities (Behaviours 290-292) each wait
+# on Condition039 (PlayerAtKaylaRoomInnerDoor: the player's cell x $18-$19, y $0D), whose sound: $16 is TA_27's
+# trap #0 (triggeractions.asm:620-629). The player walks NW into x $19 on frame 8: all three pass and
+# queue $16 that frame (and set flag 156); its VBlank sends the first (the queue was empty: the same
+# frame), pushed, and the other two are repeats of the stack's top, each dropped at its own VBlank
+# (frames 9 and 10, nothing sent). g_BGM stays the room's $25. Before M the condition's music was
+# dropped. The same in every release.
+id: SND-kayla-condition
+name: A behaviour condition's music reaches the driver on the frame it passes, its repeats dropped
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 98
+model: false
+player: {x: 432, y: 216, z: 0, facing: NW}
+frames: 16
+input:
+  - {frames: 16, buttons: [up, left]}
+watch: {sound: true}
+expect:
+  - {field: frames, equals: 16}
+  - {field: sounds, from: 8, values: ["$16 $16 $16", ""]}
+  - {field: flags, from: 8, values: ["+156"]}
+  - {field: sound.sent, from: 0, values: ["$25", "", "", "", "", "", "", "", "$16", "", "", ""]}
+  - {field: sound.top, from: 7, values: [0x25, 0x16, 0x16, 0x16]}
+  - {field: music, from: 0, to: 15, equals: 0x25}

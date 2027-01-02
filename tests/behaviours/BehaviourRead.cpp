@@ -237,6 +237,14 @@ namespace
                          [&](Rom& r) { r.write<uint16_t>(NOP, hide + 14); }, NoSpawnRules);
             CheckRefused(rom, release, "a door hide that doesn't branch to _checkAndHide gives no spawn rules",
                          [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(r.read<uint16_t>(door + 4) + 2), door + 4); }, NoSpawnRules);
+            CheckRefused(rom, release, "a hide where no entry was found (bcs.s) gives no spawn rules",
+                         [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(0x6500 | (r.read<uint16_t>(hide + 6) & 0xFF)), hide + 6); },
+                         NoSpawnRules);
+            CheckRefused(rom, release, "a hide whose bcc.s lands past the rts gives no spawn rules",
+                         [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(r.read<uint16_t>(hide + 6) + 2), hide + 6); }, NoSpawnRules);
+            CheckRefused(rom, release, "a hide that tests another bit of its flag (btst d1) gives no spawn rules",
+                         [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(r.read<uint16_t>(hide + 8) + 0x0200), hide + 8); },
+                         NoSpawnRules);
             CheckRefused(rom, release, "a hide on the flag clear (bne.s) gives no spawn rules",
                          [&](Rom& r) { r.write<uint16_t>(static_cast<uint16_t>(0x6600 | (r.read<uint16_t>(hide + 12) & 0xFF)), hide + 12); },
                          NoSpawnRules);

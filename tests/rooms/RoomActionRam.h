@@ -223,7 +223,8 @@ namespace room_action_ram
         Apply(engine, records, state, playback);
         std::ostringstream why;
         int shown = 0;
-        for (uint32_t a = ram::BASE; a < ram::BASE + ram::SIZE && shown < 4; ++a)
+        for (uint32_t a = code.ram.NextDifference(engine.ram, ram::BASE); a < ram::BASE + ram::SIZE && shown < 4;
+             a = code.ram.NextDifference(engine.ram, a + 1))
         {
             uint8_t mask = 0xFF;
             if (a >= ram::SPRITE1_X && a < ram::END_OF_SPRITE_TABLE)

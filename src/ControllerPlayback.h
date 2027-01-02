@@ -61,6 +61,7 @@ public:
         uint32_t offset = 0;
         Owner owner;
         std::optional<std::size_t> started; // The sequence last started, while it runs
+        std::optional<std::size_t> ended;   // It, ended on its own but not logged yet
         bool operator==(const Saved&) const = default;
     };
 
@@ -121,7 +122,9 @@ public:
     void Restore(const Saved& saved);
 
     // Where Start, Lock, SetWord and Stop say what they did, and a sequence that ends says so: once
-    // per change (a door that starts the same sequence each frame says so once)
+    // per change (a door that starts the same sequence each frame says so once). A sequence's end is
+    // said at the next change or frame, and not at all if its owner starts it again first, nor is that
+    // start (an ice floor's slide, every 9 frames)
     void SetLog(Log to) { log = std::move(to); }
 
     // A line for the debug keys: "off", "locked (B138 e0)", or "seq 47 step 3/9 UL t=12 W=$050C
@@ -139,6 +142,8 @@ private:
     std::optional<std::size_t> SequenceAt(uint32_t at) const;
     std::string SequenceName(std::size_t k) const;
     void Say(const std::string& line) const;
+    // Log the end Read left unsaid, if any
+    void SayEnded();
 
     std::shared_ptr<const InputPlaybackRules> rules;
     std::vector<uint32_t> starts; // PackedStart(k), and the packed table's end
@@ -146,6 +151,7 @@ private:
     uint32_t offset = 0;
     Owner owner;
     std::optional<std::size_t> started;
+    std::optional<std::size_t> ended; // See Saved
     Log log;
 };
 

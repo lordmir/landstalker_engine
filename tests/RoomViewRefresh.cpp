@@ -9,6 +9,7 @@
 // one in. Needs no ROM or archive.
 #include "Check.h"
 #include "Graphics.h"
+#include "HeadlessWindow.h"
 #include "RoomView.h"
 
 #include <SDL3/SDL.h>
@@ -65,7 +66,7 @@ namespace
         room.blocks = {RoomBlock{}, low_block, high_block, animated_high, animated_low};
         for (int colour = 1; colour < 16; ++colour)
         {
-            room.palette[static_cast<std::size_t>(colour)] = static_cast<uint16_t>((colour * 0x111) & 0xEEE);
+            room.palette.words[static_cast<std::size_t>(colour)] = static_cast<uint16_t>((colour * 0x111) & 0xEEE);
         }
         RoomTileAnimation animation;
         animation.name = "test";
@@ -101,13 +102,13 @@ namespace
         std::unique_ptr<RoomView> view;
 
         explicit Scene(bool indexed)
-            : graphics(std::make_shared<Graphics>(WIDTH, HEIGHT, "RoomView refresh test")),
+            : graphics(HeadlessWindow(WIDTH, HEIGHT, "RoomView refresh test")),
               view(std::make_unique<RoomView>(graphics, 1.0f))
         {
             view->UseIndexedTextures(indexed);
             view->SetSpriteSheet(SPRITE_SHEET, MakeSheet());
-            std::array<uint16_t, 16> colours{};
-            colours[4] = 0x0E0;
+            PaletteLine colours;
+            colours.words[4] = 0x0E0;
             view->SetSpritePalette(0, colours);
         }
 
@@ -244,13 +245,6 @@ namespace
 
 int main()
 {
-    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
-    SDL_SetHint(SDL_HINT_RENDER_DRIVER, SDL_SOFTWARE_RENDERER);
-    if (!SDL_Init(SDL_INIT_VIDEO))
-    {
-        std::printf("Unable to start SDL's video: %s\n", SDL_GetError());
-        return 1;
-    }
     {
         // The process's first window's first frame read back has a stray pixel with SDL's software
         // renderer (whatever is drawn: an empty view shows it too), so one is drawn first and
@@ -260,7 +254,6 @@ int main()
     }
     Check(false);
     Check(true);
-    SDL_Quit();
     std::printf("room_view_refresh_test: %d checks passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

@@ -1,42 +1,55 @@
 #ifndef _PALETTE_H_
 #define _PALETTE_H_
 
-#include <SDL3/SDL_pixels.h>
-#include <filesystem>
-#include <vector>
-#include <array>
-#include <cstdint>
-#include <cstdlib>
+#include "PaletteOps.h"
 
+#include <SDL3/SDL_pixels.h>
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+// A palette line as something drawn in it shows it now (Texture::Show)
+struct ShownLine
+{
+    std::vector<SDL_Color> code; // The code's colours, by number (0 transparent)
+    OwnColours own;              // The line's own colours, as shown
+    // An image's own colour the line doesn't have, or an rgb image's pixel (0xRRGGBBAA), as shown
+    // (none: as it is)
+    std::function<uint32_t(uint32_t)> shade;
+};
+
+// A palette line the UI is drawn in: the code's words and its own colours. The colours shown are
+// worked out from them, never the other way round. Colour 0 is transparent.
 class Palette
 {
 public:
-    Palette(const std::filesystem::path& path, unsigned int begin = 0U, bool use_default_colours = false);
-    Palette(const std::vector<SDL_Color>&, unsigned int begin = 0U, bool use_default_colours = false);
-    Palette(const std::vector<uint16_t>&, unsigned int begin = 0U, bool use_default_colours = false);
-    Palette(unsigned int size = 16U);
+    // The words of the line's slots first to last (its palette file's), the others as every room and
+    // sprite line has them (colour 1 $CCC, the rest black), and the line's own colours
+    explicit Palette(const PaletteLine& line, int first = 0, int last = 15);
+    // Words from colour begin up, the others likewise (as many as they need, 16 at least)
+    explicit Palette(const std::vector<uint16_t>& words, unsigned int begin = 0U);
 
-    const std::vector<SDL_Color>& GetSdlColours() const;
-    std::vector<uint16_t> GetGenesisColours() const;
-    std::size_t GetColourCount() const;
+    // The code's colours, as shown at full brightness
+    const std::vector<SDL_Color>& GetSdlColours() const { return colours; }
+    const std::vector<uint16_t>& GetGenesisColours() const { return words; }
+    std::size_t GetColourCount() const { return words.size(); }
+    const OwnColours& GetOwn() const { return own; }
+    // The line at full brightness
+    ShownLine Shown() const { return ShownLine{colours, own, {}}; }
 
-    void Fade(const SDL_Color& target_colour, float factor);
-    void Reset();
-
+    // Colour idx (transparent black, and 0, past the last)
     SDL_Color GetSdlColour(unsigned int idx) const;
     uint16_t GetGenesisColour(unsigned int idx) const;
-    void SetSdlColour(unsigned int idx, SDL_Color colour);
     void SetGenesisColour(unsigned int idx, uint16_t colour);
 
+    // D(w): GenesisToRgb (PaletteOps.h) as an SDL colour
     static constexpr SDL_Color GenesisToSdlColour(uint16_t gen_colour)
     {
-        return SDL_Color
-        {
-            static_cast<uint8_t>((gen_colour & 0x000E) * 15),
-            static_cast<uint8_t>(((gen_colour & 0x00E0) >> 4) * 15),
-            static_cast<uint8_t>(((gen_colour & 0x0E00) >> 8) * 15),
-            0xFF
-        };
+        return RgbaToSdl(GenesisToRgb(gen_colour));
+    }
+    static constexpr SDL_Color RgbaToSdl(uint32_t rgba)
+    {
+        return SDL_Color{RedOf(rgba), GreenOf(rgba), BlueOf(rgba), AlphaOf(rgba)};
     }
 
     // A colour a fade's level darker or brighter (RoomView::SetColourState's level): each of its three
@@ -68,10 +81,9 @@ public:
         );
     }
 private:
-    std::vector<SDL_Color> init_colours;
-    std::vector<SDL_Color> colours;
-    static const std::array<SDL_Color, 16> TEST_PALETTE;
-    static const std::array<SDL_Color, 16> DEFAULT_COLOURS;
+    std::vector<uint16_t> words;
+    OwnColours own;
+    std::vector<SDL_Color> colours; // The words' (GenesisToSdlColour), colour 0 transparent
 };
 
 #endif // _PALETTE_H_

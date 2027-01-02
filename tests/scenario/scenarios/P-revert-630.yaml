@@ -1,0 +1,27 @@
+# Pockets enters Room 630 (Mercator), one of RoomsPocketsXformReversed (630, 638, 454): CheckPocketsTransform makes
+# them Nigel again as the room loads: AnimCtrl:SpriteGraphic 0, AnimFlags 0, the flag cleared, every action
+# unlocked (LPABF_ALL). (P-revert-638 walks in through a door.)
+id: P-revert-630
+name: Pockets is Nigel again in Room 630
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 630
+model: false
+behaviours: frozen
+room_actions: false
+flags: [0x1C]
+player_look: {graphic: 0x41, anim_ctrl: 1, sprite_type: 0x7A, anim_flags: 1}
+locks: [pickup, attack, menu]
+player: {x: 760, y: 936, z: 16, facing: SW}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+watch: {look: true, pose: true, drawn: [0], flags: [0x1C]}
+expect:
+  - {field: player.graphic, from: 0, to: 19, equals: 0}
+  - {field: player.anim_ctrl, from: 0, to: 19, equals: 0}
+  - {field: player.sprite_type, from: 0, to: 19, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 19, equals: 0}
+  - {field: locks, from: 0, to: 19, equals: 0}
+  - {field: flag.0x1C, from: 0, to: 19, equals: 0}
+  - {field: player.tiles_graphic, from: 0, to: 19, equals: 0}
+  - {field: drawn.0, from: 0, to: 19, equals: 1}

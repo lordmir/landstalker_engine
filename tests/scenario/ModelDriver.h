@@ -52,6 +52,7 @@
 //                                         order, to its end marker
 //   K byte bit                            CheckTreeWarpFlags' gate flag (its TestFlag's operands: the
 //                                         g_Flags byte and the bit)
+//   N graphic...                          the graphics whose frames' tiles are compressed
 //   J type graphic size height flags      (CB10) what InitSpawnedSprite gives a spawned projectile of
 //                                         that type (SpriteGfxIdxLookup, SpriteDimensionsLookup,
 //                                         SpriteAnimFlags: the release's tables)
@@ -101,6 +102,7 @@ namespace scenario
         uint32_t behaviour_address = 0;
         std::vector<uint8_t> behaviours; // SpriteBehaviourOffsets ++ SpriteBehaviourTable
         std::vector<uint16_t> enemy_types;
+        std::set<int> compressed; // The graphics whose frames' tiles are compressed (N)
         std::vector<uint8_t> enemy_stats; // EnemyStats' 6-byte records (T), for MakeHostile
         std::vector<uint8_t> input_playback;           // InputPlayback's bytes (I)
         std::vector<std::array<int, 3>> doors;         // DoorTable's entries (D): X, Y, size
@@ -186,6 +188,14 @@ namespace scenario
                 while (in >> type)
                 {
                     snapshot.enemy_types.push_back(static_cast<uint16_t>(type));
+                }
+            }
+            else if (kind == 'N')
+            {
+                int graphic = 0;
+                while (in >> graphic)
+                {
+                    snapshot.compressed.insert(graphic);
                 }
             }
             else if (kind == 'T' || kind == 'I')
@@ -892,6 +902,20 @@ namespace scenario
                 break;
             }
         }
+        // InitRoomSpriteGfx (LoadRoom, mapload.asm:293), to the end of the list: _roomLoadSprite's bset
+        // #IF_NO_ROTATE for a sprite whose tiles LoadSpriteTiles decompressed (spriterender.asm:285-288)
+        for (int slot = 1; slot < w.count && slot <= 15; ++slot)
+        {
+            const uint32_t a = static_cast<uint32_t>(slot) * SPRITE_SIZE;
+            if (r.b(a + off::X) & 0x80)
+            {
+                break;
+            }
+            if (w.room.compressed.count(r.b(a + off::SpriteGraphic)))
+            {
+                r.sb(a + off::InteractFlags, static_cast<uint8_t>(r.b(a + off::InteractFlags) | (1u << IF_NO_ROTATE)));
+            }
+        }
         // g_PrevGroundHeight as if they'd arrived on the cell they start on (the game's is the last
         // cell left, or the floor a warp latched: _doorEnter, HandleFloorWarpPad), so a warp pad or
         // an exit under them waits for them to leave it and come back (the engine's start too,
@@ -1361,8 +1385,8 @@ namespace scenario
         // The player's health as the story has it (the goddess statue's heal reads and writes it)
         r.sw(off::CurrentHealth, static_cast<uint16_t>(w.story.health));
         r.sw(off::MaxHealth, static_cast<uint16_t>(w.story.max_health));
-        // :24 (the damage floors' handlers, else the rest of the dispatch)
-        out.floor = lsdm::HandleDamageFloor(r, w.damage) ? FloorTransitionResult{} : ProcessFloorType(r);
+        // :24 (the damage and ice floors' handlers, else the rest of the dispatch)
+        out.floor = lsdm::HandleDamageFloor(r, w.damage) || lsdm::HandleIce(r, w.damage) ? FloorTransitionResult{} : ProcessFloorType(r);
         w.story.health = r.w(off::CurrentHealth);
         // The VBlanks it waited for (the goddess statue's), each moving g_RNG and the frame count on
         // before the rest of the frame

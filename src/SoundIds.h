@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-// The sound effects the engine starts (Audio::PlayEffect's ids), as the game queues them (trap #0),
+// The sound effects the engine starts, trap #0 commands (SoundQueue) as the game queues them,
 // each with its name in the disassembly (include/constants/sounds.inc). They're the sound driver's
 // ids, the same in every release.
 namespace SoundIds

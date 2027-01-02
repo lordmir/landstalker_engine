@@ -5,6 +5,8 @@
 #include "state/GameRules.h"
 #include "SpriteOrder.h"
 #include "TileSwaps.h"
+#include "dialogue/TextPrinter.h"
+#include "items/LifeStock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +18,7 @@
 
 namespace
 {
-    // The sound effects (Audio::PlayEffect's ids, as the game queues them)
+    // The sound effects (trap #0 commands, as the game queues them)
     using namespace SoundIds;
     // A step up a ladder sounds when the frame counter's low bits are all clear: every 4th frame
     constexpr uint16_t CLIMB_SOUND_MASK = 3;
@@ -56,6 +58,7 @@ RoomSession::RoomSession(RoomLoader loader, const PhysicsRules& physics, const I
     actions = PlayerActions(PlayerActions::Data{data.actions, data.room_characters, data.types, data.rules, data.room_shop});
     if (data.actions)
     {
+        player.SetSpriteRules(data.actions->sprite.own_graphic, data.actions->sprite.hurt_flicker_mask);
         const ActionRules::SwordPose& pose = data.actions->sword_pose;
         player.SetAttackPose({pose.away, pose.towards, {0, pose.frames[0], pose.frames[1], pose.frames[2]}});
     }
@@ -102,8 +105,7 @@ EntityBehaviours::Session RoomSession::LuaSession()
         {
             entities.Sync(i, bodies[i + 1], room->map, false);
         }
-        ListSprites();
-        StepStatusIcon(player_listed);
+        LoadSprites();
     };
     return session;
 }
@@ -182,7 +184,15 @@ void RoomSession::StartGame(RoomGraphics new_room, const GameStart& start)
 void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, const FloorEvent* arrival, EnterMode mode,
                           const GameStart* game_start)
 {
-    LoadRoomMap(new_room, mode);
+    const bool player_palette = LoadRoomMap(new_room, mode);
+    if (state && mode != EnterMode::GAME)
+    {
+        // A debug key leaves behind whatever had hidden the player (an item's post-use, the Massan
+        // rescue, a cutscene), and what would have shown them again: IF_NO_DRAW cleared
+        state->transient.combat.no_draw = false;
+    }
+    // (Their flags and appearance, which their arrival reads)
+    SyncPlayerCombat();
     player.Enter(new_room, start);
     actions.OnEnter();
     if (arrival)
@@ -190,6 +200,11 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
         // As Load has them arrive (LoadRoom_0: SetPlayerArrivalZ, then InitSprites)
         player.Arrive(new_room, *arrival);
     }
+    else
+    {
+        player.LoadPose(); // (LoadRoom_0's, as every load of a room)
+    }
+    StorePlayerSprite();
     if (game_start && game_start->playback_word)
     {
         // The intro's lock (CSA_0112's move.w #$FE,(g_ControllerPlayback).l), which CSA_0113's load
@@ -212,12 +227,14 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
     resume_entities.reset();
     sword_colours.reset();
     DropCutscene();
-    DropScripts();
+    DropItemPostUse();
+    const bool player_flashed = DropScripts();
     resume_text = false;
     step_frame = 0;
     pause = Pause::NONE;
     resume = Pause::NONE;
     menu_closed = false;
+    bell_due = false;
     SetDarkness(0);
     blanked = false;
     blank_after_frame = false;
@@ -225,13 +242,15 @@ void RoomSession::EnterAt(RoomGraphics new_room, const EntityPosition& start, co
     load_beeps = 0;
     load_music.reset();
     events = Events{};
+    events.player_palette_changed = player_palette || player_flashed;
     ClearStatusCounts();
     // The room's sprites, as the game loads the room (InitSprites, then LoadSprites)
     LoadRoomState(mode);
-    ListSprites();
     // The player's entry built by InitRoomSpriteGfx (always), then by LoadSprites (listed)
+    LoadPlayerTiles();
+    StopCompressedRotating();
     StepStatusIcon(true);
-    StepStatusIcon(player_listed);
+    LoadSprites();
     // A Life Stock's alarm, as LoadRoom_0 sounds it (but for a reload, which the game has no
     // such load for)
     if (mode != EnterMode::DEBUG_RELOAD && StartLifeStockAlarm())
@@ -274,7 +293,7 @@ void RoomSession::SoundLifeStockAlarm()
     }
     else if (load_music)
     {
-        events.music = load_music;
+        events.QueueMusic(load_music);
         load_music.reset();
     }
 }
@@ -306,12 +325,14 @@ void RoomSession::Leave()
     resume_entities.reset();
     sword_colours.reset();
     DropCutscene();
+    DropItemPostUse();
     DropScripts();
     resume_text = false;
     step_frame = 0;
     pause = Pause::NONE;
     resume = Pause::NONE;
     menu_closed = false;
+    bell_due = false;
     SetDarkness(0);
     blanked = false;
     blank_after_frame = false;
@@ -324,7 +345,7 @@ void RoomSession::Leave()
     room_load_pending = false;
 }
 
-void RoomSession::LoadRoomMap(RoomGraphics& new_room, EnterMode mode)
+bool RoomSession::LoadRoomMap(RoomGraphics& new_room, EnterMode mode)
 {
     // LoadRoom_0 (mapload.asm:157-184): the state's bookkeeping first (the scratch flags, the duel's
     // health, the room visited), then the room's map with the swaps its flags apply
@@ -339,8 +360,23 @@ void RoomSession::LoadRoomMap(RoomGraphics& new_room, EnterMode mode)
         // mapload.asm:161, which the game's own room-stepping cheat runs too (debugcheats.asm:78)
         GameRules::ClearRoomScratch(*state);
     }
+    // (SetRoomPal comes first, for every kind of load: LoadRoomParams)
+    loaded_palette = new_room.palette;
+    ApplyRoomLighting(new_room);
     loaded_map = new_room.map;
     ApplyRoomLoadTileSwaps(new_room, [this](uint16_t flag) { return state && state->flags.IsSet(flag); });
+    // InitPlayerForRoom, which the game's room-stepping cheat's LoadRoom_0 comes to too
+    return state && mode != EnterMode::DEBUG_RELOAD && GameRules::InitPlayerForRoomLook(*state, new_room.info.index);
+}
+
+void RoomSession::ApplyRoomLighting(RoomGraphics& r) const
+{
+    // SetRoomPal (mapload.asm:663): CheckIfRoomIsLit's carry loads LabrynthLitPal in place of the room's
+    // palette. The game skips the copy of a palette it has already (g_CurPalIdx), and a lit room keeps its
+    // own's index there: a door from a lit room to an unlit one of the same palette leaves it lit. Not done
+    // here (it's only the look): each room shows as its flag says.
+    const bool lit = state && GameRules::CheckIfRoomIsLit(r.info.lantern_flag, state->flags) == GameRules::Lantern::LIT;
+    r.palette = lit && r.lit_palette ? *r.lit_palette : loaded_palette;
 }
 
 void RoomSession::ReloadRoomMap()
@@ -348,6 +384,12 @@ void RoomSession::ReloadRoomMap()
     if (!room)
     {
         return;
+    }
+    const PaletteLine palette = room->palette;
+    ApplyRoomLighting(*room);
+    if (room->palette != palette)
+    {
+        events.palette_changed = palettes.SetBase(room->palette) || events.palette_changed;
     }
     const RoomMap before = room->map;
     room->map = loaded_map;
@@ -368,11 +410,11 @@ void RoomSession::LoadRoomState(EnterMode mode)
     // A lock carried in that no entity here can release or take over (the room 751 clear, a room
     // action, has run)
     behaviours.SetSession(LuaSession());
-    guard.OnRoomLoad(player.GetPlayback(), behaviours, room_serial, EngineWorld::SessionFeatures(LuaSession()), RoomName());
+    guard.OnRoomLoad(player.GetPlayback(), behaviours, ListLength(), room_serial, EngineWorld::SessionFeatures(LuaSession()), RoomName());
     room_load_pending = true;
     // The room's track (RoomInfo::music, its music index's) as the flags change it; while the
     // silent flag is set nothing starts and g_BGM stays as it was. With no state, the room's track.
-    events.music = state ? SelectRoomMusicTrack(music, room->info.music, state->flags) : std::optional<uint8_t>(room->info.music);
+    events.QueueMusic(state ? SelectRoomMusicTrack(music, room->info.music, state->flags) : std::optional<uint8_t>(room->info.music));
     if (events.music)
     {
         bgm = events.music;
@@ -692,6 +734,10 @@ void RoomSession::ListSprites()
     // The player's IF_NO_DRAW (the hurt flicker): ProjectSpriteToScreen skips them (_offScreen)
     // unless their RF_LAYOUT_DIRTY lists them this frame
     SyncPlayerCombat();
+    if (player.HasOwnAnimator())
+    {
+        LoadPlayerTiles();
+    }
     const bool player_hidden = (bodies[0].interact & SpriteBody::IF_NO_DRAW) != 0;
     player_listed = !player_hidden || bodies[0].layout_dirty;
     player_drawn = !player_hidden;
@@ -701,13 +747,17 @@ void RoomSession::ListSprites()
         {
             game_listed.push_back(listed.size());
         }
-        listed.push_back(ShownSprite{std::nullopt, player.GetPose(), SpritePaletteRef::Player(), centre, player.IsHighPriority(), std::nullopt, std::nullopt});
+        listed.push_back(ShownSprite{std::nullopt, player_tiles, SpritePaletteRef::Player(), centre, player.IsHighPriority(), std::nullopt, std::nullopt});
+        listed.back().player_graphic = player_tiles_graphic;
         boxes.push_back(GetSpriteHitbox(player.GetPosition(), player.GetRules().player_size));
         shown.push_back(!player_hidden || show_hidden);
         reloads.push_back(false);
         windowed.push_back(false);
     }
     const auto& all = entities.GetEntities();
+    // (xf stage 3) ScreenX as the last ProjectAllSprites left it, the sprites' PrevScreenX (not 0:
+    // on screen): one that wasn't has its priority worked out again (_keepPriority's tst.l)
+    const std::vector<bool> was_on_screen = on_screen;
     // (CB11) ProjectAllSprites' ScreenX:ScreenY for every sprite, drawn or not: not 0 for one in
     // the game's window, not hidden (SF_HIDDEN, IF_NO_DRAW, parked); _ScreenQuakeAttack reads it
     // at the next frame's HandleAttack. And the sprite table entries LoadSpriteFrames fills from
@@ -733,8 +783,8 @@ void RoomSession::ListSprites()
     {
         const GameState::Transient::Combat* combat = state ? &state->transient.combat : nullptr;
         const bool burn = combat && combat->hurt && (combat->hit_effect & SpriteBody::RF_HIT_EFFECT) != 0;
-        const auto sheet = entities.GetData().sheets ? entities.GetData().sheets(0) : nullptr;
-        vdp_entries += burn ? 2 : pieces_of(sheet.get(), player.GetPose());
+        const auto sheet = GetSpriteSheet(player_tiles_graphic);
+        vdp_entries += burn ? 2 : pieces_of(sheet.get(), player_tiles);
         vdp_entries += state && (state->status & combat::STATUS_ICON_AILMENTS) != 0 ? 1 : 0;
     }
     for (std::size_t i = 0; i < all.size() && i < in_list && i + 1 < bodies.size(); ++i)
@@ -780,7 +830,29 @@ void RoomSession::ListSprites()
         }
         // (LoadSpriteFrames skips SF_HIDDEN; _offScreen has cleared RF_LAYOUT_DIRTY for one culled)
         const bool sf_hidden = entity.hidden || entity.hidden_by_flags || entity.parked;
-        reloads.push_back(game_lists && !sf_hidden && ((in_window && dirty) || entities.TilesToReload(i)));
+        const bool reload = game_lists && !sf_hidden && ((in_window && dirty) || entities.TilesToReload(i));
+        // (xf stage 3) BuildVdpSpriteEntry's _rebuild (spriterender.asm:373-406): a listed sprite
+        // LoadSpriteFrames reloads has its priority worked out again, and _buildIfMoved's: one with
+        // ACT_REFRESH queued, carried (SF_CARRIED), on a sprite whose Speed's low nibble isn't 0,
+        // with AnimAction1 & $3F (PrevAction's low byte: it moved), or that wasn't on screen the
+        // frame before (PrevScreenX 0); one that moved has too (Sync). Any other keeps the one its
+        // piece buffer holds (_keepPriority: after a swap, the other sprite's). ACT_REFRESH goes as it
+        // is read there (bclr), so for one rebuild only; a reload doesn't come to it
+        SpriteBody& listed_body = bodies[i + 1];
+        constexpr uint16_t ACT_REFRESH = 0x4000;
+        const bool support_moving = listed_body.underneath >= 0 && static_cast<std::size_t>(listed_body.underneath) < bodies.size() &&
+                                    (bodies[static_cast<std::size_t>(listed_body.underneath)].speed & 0x0F) != 0;
+        const bool moved = (listed_body.action & ACT_REFRESH) || (listed_body.state_flags & SpriteBody::SF_CARRIED) ||
+                           support_moving || (listed_body.prev_action & 0x3F);
+        if (game_lists && !sf_hidden && (reload || moved || i + 1 >= was_on_screen.size() || !was_on_screen[i + 1]))
+        {
+            entities.RebuildPriority(i, room->map);
+        }
+        if (game_lists && !sf_hidden && !reload)
+        {
+            listed_body.action = static_cast<uint16_t>(listed_body.action & ~ACT_REFRESH);
+        }
+        reloads.push_back(reload);
         windowed.push_back(in_window);
         listed.push_back(ShownSprite{i, entity.pose, entity.palette, anchor, entity.high_priority, std::nullopt, std::nullopt});
         // (CB11) _chkHitOverlay for an entity: the tiles at $F180, this VBlank's half
@@ -873,6 +945,72 @@ void RoomSession::ListSprites()
     ShowStatusIcon();
 }
 
+void RoomSession::MarkPlayerFrame()
+{
+    if (state)
+    {
+        state->transient.look.anim_ctrl |= PlayerLook::FRAME_DIRTY;
+        SyncPlayerCombat();
+    }
+}
+
+void RoomSession::LoadPlayerTiles()
+{
+    const GlobalPose tiles = ResolveGlobalPose(entities.GetData().sheets, player.GetLook().graphic, player.GetPose());
+    if (player_tiles_graphic != tiles.graphic)
+    {
+        events.sprites_changed = true; // (The view may not have this graphic's sheet)
+    }
+    player_tiles_graphic = tiles.graphic;
+    player_tiles = tiles.pose;
+}
+
+void RoomSession::StopCompressedRotating()
+{
+    entities.StopCompressedRotating(player.GetSprites(), ListLength());
+    const auto& sheets = entities.GetData().sheets;
+    const auto sheet = sheets ? sheets(player_tiles_graphic) : nullptr;
+    if (state && sheet && sheet->IsCompressed(player_tiles))
+    {
+        state->transient.combat.no_rotate = true;
+        SyncPlayerCombat();
+    }
+}
+
+void RoomSession::LoadSprites()
+{
+    if (room && player.IsInRoom())
+    {
+        if (player.GetLook().anim_ctrl & PlayerLook::FRAME_DIRTY)
+        {
+            MarkPlayerFrame(); // (EB_RotatePlayer's, which the player keeps)
+        }
+        SyncPlayerCombat();
+        // ProjectSpriteToScreen, _offScreen and _frameLoadSprite for the player (spriterender.asm:120,
+        // :177-186, :337-351): drawn, either mark (RF_LAYOUT_DIRTY, AC_FRAME_DIRTY) loads their frame;
+        // hidden, AC_FRAME_DIRTY goes and nothing is loaded, but for RF_LAYOUT_DIRTY, which lists them
+        // all the same and is cleared as it does: the frame is then loaded for AC_FRAME_DIRTY alone.
+        // Only one SF_HIDDEN that it lists keeps its mark (LoadSpriteFrames leaves it out)
+        const SpriteBody& body = player.GetSprites()[0];
+        PlayerLook look = player.GetLook();
+        const bool marked = (look.anim_ctrl & PlayerLook::FRAME_DIRTY) != 0;
+        const bool sf_hidden = (body.state_flags & SpriteBody::SF_HIDDEN) != 0;
+        const bool no_draw = (body.interact & SpriteBody::IF_NO_DRAW) != 0;
+        if (!sf_hidden && (no_draw ? body.layout_dirty && marked : body.layout_dirty || marked))
+        {
+            LoadPlayerTiles();
+        }
+        if (!sf_hidden || !body.layout_dirty)
+        {
+            look.anim_ctrl = static_cast<uint8_t>(look.anim_ctrl & ~PlayerLook::FRAME_DIRTY);
+            player.SetLook(look);
+            StorePlayerSprite();
+        }
+    }
+    ListSprites();
+    StepStatusIcon(player_listed);
+}
+
 void RoomSession::StepStatusIcon(bool built)
 {
     // _chkStatusIcon: the player's entry, an ailment the icon shows (andi.b #$0F); LoadStatusGfx
@@ -936,6 +1074,24 @@ void RoomSession::QueueSoundsOfTick()
     }
 }
 
+void RoomSession::QueueActionSound(uint8_t sound)
+{
+    FlushActionSounds();
+    events.QueueAction(sound);
+}
+
+void RoomSession::FlushActionSounds()
+{
+    if (action_frame)
+    {
+        for (const uint8_t sound : action_frame->sounds)
+        {
+            events.QueueAction(sound);
+        }
+        action_frame->sounds.clear();
+    }
+}
+
 void RoomSession::RunGameFrame(const Joypad& pad)
 {
     // GameLoop from :25 (gameloop.asm), without the action button (:31), debugging (:28-:29), and
@@ -947,8 +1103,10 @@ void RoomSession::RunGameFrame(const Joypad& pad)
         // (ProjectAllSprites) left it, by the entities it projected (those before the list's end)
         random.Add(ControllerEntropy::Add(controller_entropy->High(projected.value_or(ListLength())), Player::PadBits(raw_pad), 0));
     }
-    // :27 CheckForMenuOpen: Start stops the game for the menu, the rest of the frame waiting for it
-    if (buttons.start && start_pressed && CanOpenMenu())
+    // :27 CheckForMenuOpen: Start stops the game for the menu, the rest of the frame waiting for it. Held
+    // is enough (tst.b g_Controller1State, bpl), since before a text or an effect too; only one held
+    // since the menu's close isn't (ReadButtons)
+    if (buttons.start && CanOpenMenu())
     {
         events.menu_requested = true;
         events.sounds.push_back(SND_MENU_OPEN);
@@ -1008,6 +1166,10 @@ void RoomSession::ContinueGameFrame()
         // (Nothing in it took a frame)
         steps.clear();
         pause = Pause::NONE;
+        if (!room)
+        {
+            return; // A room load inside it failed
+        }
     }
     ContinueFromMovement();
 }
@@ -1027,7 +1189,7 @@ PlayerActions::Room RoomSession::ActionRoom()
         // RestoreBGM: g_BGM to the driver again
         if (bgm)
         {
-            events.action_sounds.push_back(*bgm);
+            QueueActionSound(*bgm);
             if (music_clock)
             {
                 music_clock->Command(*bgm);
@@ -1039,8 +1201,7 @@ PlayerActions::Room RoomSession::ActionRoom()
     action_room.scripts = Scripts();
     action_room.load_sprites = [this]() {
         // LoadSprites: the sprites listed again, the status icon's step
-        ListSprites();
-        StepStatusIcon(player_listed);
+        LoadSprites();
     };
     action_room.update_anim_tiles = [this]() {
         // UpdateAnimTiles: the tile animations a step on
@@ -1182,7 +1343,7 @@ void RoomSession::ApplyDebugMenu(const std::vector<DebugMenu::Effect>& effects)
             break;
         case Kind::SOUND:
             // trap #0 (SND_LoadFromD0): the driver's command
-            events.action_sounds.push_back(effect.sound);
+            QueueActionSound(effect.sound);
             if (music_clock)
             {
                 music_clock->Command(effect.sound);
@@ -1313,8 +1474,11 @@ bool RoomSession::StartShopEnter()
 bool RoomSession::StepAction()
 {
     ActionSequence::Frame frame;
-    const bool taken = actions.Sequence().Step(text_host, music_clock, live_pad, frame);
-    events.action_sounds.insert(events.action_sounds.end(), frame.sounds.begin(), frame.sounds.end());
+    // (Its text reads the hardware pad, UpdateControllerInputs': not through the menu's mask)
+    action_frame = &frame;
+    const bool taken = actions.Sequence().Step(text_host, music_clock, raw_pad, frame);
+    FlushActionSounds();
+    action_frame = nullptr;
     events.texts.insert(events.texts.end(), frame.texts.begin(), frame.texts.end());
     return taken;
 }
@@ -1474,6 +1638,8 @@ void RoomSession::ContinueAfterAttack()
     behaviours.SetFlags(state ? &state->flags : nullptr);
     // And what their Lua reads and writes besides the room
     behaviours.SetSession(LuaSession());
+    // And what it asks of the room's sprites (room_load's calls too)
+    SetSpawnHooks();
     // The session's Lua: made at its first frame if it has modules; then its hooks
     if (scripts)
     {
@@ -1507,7 +1673,6 @@ void RoomSession::ContinueAfterAttack()
         }
         return swap != nullptr;
     });
-    SetSpawnHooks();
     RunEntitiesFrom(0);
 }
 
@@ -1717,6 +1882,17 @@ void RoomSession::SetSpawnHooks()
         EntityBehaviours::AiPose words{static_cast<uint16_t>(pose.animation * 4), static_cast<uint16_t>(pose.frame * 4), pose.hflip};
         return std::pair<EntityBehaviours::AiPose, bool>{words, ambush};
     };
+    // (API 16) Lua's anim_flags and cutscene.swap_appearance: as the cutscenes' steps
+    poses.anim_flags = [this](std::size_t index) {
+        return index < entities.GetEntities().size() ? entities.GetEntities()[index].animation_flags : uint8_t{0};
+    };
+    poses.set_anim_flags = [this](std::size_t index, uint8_t flags) {
+        if (index < entities.GetEntities().size())
+        {
+            entities.SetAnimationFlags(index, flags);
+        }
+    };
+    poses.swap = [this](std::size_t a, std::size_t b) { SwapAppearance(a, b); };
     behaviours.SetPoseHooks(std::move(poses));
 }
 
@@ -1816,7 +1992,7 @@ void RoomSession::AfterEntities()
     SpriteList& bodies = player.GetSprites();
     PendingHit& hit = player.GetPendingHit();
     const auto cells = [&map = room->map](int x, int y) { return map.GetHeightmapCell(x, y); };
-    guard.AfterEntities(player.GetPlayback(), behaviours, room_serial, EngineWorld::SessionFeatures(LuaSession()), RoomName());
+    guard.AfterEntities(player.GetPlayback(), behaviours, ListLength(), room_serial, EngineWorld::SessionFeatures(LuaSession()), RoomName());
     // The frame hook after the entities, its sounds after theirs (below)
     std::vector<uint8_t> hook_sounds;
     if (scripts && scripts->Peek() && scripts->Peek()->HasHook("frame"))
@@ -1851,7 +2027,9 @@ void RoomSession::AfterEntities()
         player.SetCarryPhase(actions.CarryPhase(), entity_data.actions->carry.hold);
     }
     const SpritePose before_animate = player.GetPose();
+    SyncPlayerCombat();
     player.Animate(); // :43
+    StorePlayerSprite();
     // The entities are drawn where their bodies are, posed for what they did (for :44), to the
     // list's end (UpdateFrames' bmi): those after it keep what they had
     const auto& all = entities.GetEntities();
@@ -1885,15 +2063,7 @@ void RoomSession::AfterEntities()
             entities.SetAiPose(i, SpritePose{static_cast<std::size_t>(ai->animation / 4), static_cast<std::size_t>(ai->frame / 4), ai->hflip});
         }
     }
-    FinishGameFrame(before_animate);
-    // The scripts' sounds (PlaySound) after the player's: the game queues those before
-    // UpdateEntities (:30, :32), which QueueSoundsOfTick has queued by now
-    const std::vector<uint8_t>& queued = behaviours.GetSounds();
-    events.script_sounds_at = events.sounds.size();
-    events.script_sound_count = queued.size() + hook_sounds.size();
-    events.sounds.insert(events.sounds.end(), queued.begin(), queued.end());
-    events.sounds.insert(events.sounds.end(), hook_sounds.begin(), hook_sounds.end());
-    events.sounds.insert(events.sounds.end(), damage_sounds.begin(), damage_sounds.end());
+    FinishGameFrame(before_animate, hook_sounds, damage_sounds);
     // The hit, for the session's Lua (observe only)
     if (events.player_damage && scripts && scripts->Peek() && scripts->Peek()->HasHook("player_hit"))
     {
@@ -1950,12 +2120,22 @@ void RoomSession::SyncPlayerCombat()
     }
     const GameState::Transient::Combat& combat = state->transient.combat;
     player.SetCombatGates(combat.hurt_timer != 0, state->equipped[GameState::BOOTS].value_or(0));
-    player.SetCombatFlags(combat.hurt, combat.no_rotate, combat.no_draw);
+    player.SetCombatFlags(combat.hurt, combat.no_rotate, combat.no_draw, combat.hit_effect);
+    player.SetLook(state->transient.look);
     player.SetInputLocked(combat.special_animation != 0);
     // The ailments' hold on the pad, while the status effects run (RunStatusEffects' gates)
     const bool status = status_rules && damage_rules;
     player.SetStatusInput(status && (state->status & (1u << combat::STATUS_PARALYSIS)) != 0,
                           status && (state->status & (1u << combat::STATUS_CONFUSION)) != 0 ? &status_rules->confusion : nullptr);
+}
+
+void RoomSession::StorePlayerSprite()
+{
+    if (state)
+    {
+        state->transient.look = player.GetLook();
+        state->transient.combat.no_draw = (player.GetSprites()[0].interact & SpriteBody::IF_NO_DRAW) != 0;
+    }
 }
 
 void RoomSession::ProcessPlayerDamage(std::vector<uint8_t>& sounds)
@@ -2064,16 +2244,17 @@ void RoomSession::ProcessPlayerDamage(std::vector<uint8_t>& sounds)
     StorePendingHit();
 }
 
-void RoomSession::FinishGameFrame(const SpritePose& pose)
+void RoomSession::FinishGameFrame(const SpritePose& pose, const std::vector<uint8_t>& hook_sounds, const std::vector<uint8_t>& damage_sounds)
 {
     // UpdateFrames, LoadSprites, UpdateAnimTiles, then CheckAndDoLavaPaletteFx (gameloop.asm), on
     // the count this frame sees. UpdateSpriteFrame's PrevAction = QueuedAction, for each entity
     // not parked by its X (spriteanimation.asm:3-35), which EB_Item and the carry's commands read
-    // next frame (AnimAction1)
+    // next frame (AnimAction1), to the list's end (_ufLoop's bmi _ufDone, :9): the ones after it
+    // keep theirs, as they keep their pose (RoomEntities::OnTick)
     SpriteList& sprite_list = player.GetSprites();
     // (PrevAction as it was, UpdateSpriteFrame's d2, which the pick-up pose reads: an enemy AI's write)
     std::vector<uint16_t> previous_actions(sprite_list.size());
-    for (std::size_t i = 1; i < sprite_list.size(); ++i)
+    for (std::size_t i = 1; i < sprite_list.size() && !PastListEnd(sprite_list, i); ++i)
     {
         previous_actions[i] = sprite_list[i].prev_action;
         if (sprite_list[i].parked == SpriteBody::Parked::NO)
@@ -2084,6 +2265,14 @@ void RoomSession::FinishGameFrame(const SpritePose& pose)
     entities.OnTick(player.GetSprites(), &previous_actions);
     // (The frame's sounds are the game's trap #0 calls before :45, which may stop the frame there)
     QueueSoundsOfTick();
+    // The scripts' sounds (PlaySound) after the player's, which the game queues before UpdateEntities
+    // (:30, :32); then the frame hook's and :42's, all before the collapse's (:45) and the poison's (:48)
+    const std::vector<uint8_t>& queued = behaviours.GetSounds();
+    events.script_sounds_at = events.sounds.size();
+    events.script_sound_count = queued.size() + hook_sounds.size();
+    events.sounds.insert(events.sounds.end(), queued.begin(), queued.end());
+    events.sounds.insert(events.sounds.end(), hook_sounds.begin(), hook_sounds.end());
+    events.sounds.insert(events.sounds.end(), damage_sounds.begin(), damage_sounds.end());
     if (RunCollapse(pose)) // :45
     {
         FinishFromSprites();
@@ -2092,8 +2281,7 @@ void RoomSession::FinishGameFrame(const SpritePose& pose)
 
 void RoomSession::FinishFromSprites()
 {
-    ListSprites();                                          // :46 LoadSprites
-    StepStatusIcon(player_listed);
+    LoadSprites();                                          // :46
     events.tiles_changed = tiles.OnTick() || events.tiles_changed; // :47 UpdateAnimTiles
     const bool flash = RunStatusEffects();                  // :48 UpdatePlayerStatusEffects
     events.palette_changed = palettes.OnTick(frame_counter); // :49 CheckAndDoLavaPaletteFx
@@ -2141,7 +2329,8 @@ bool RoomSession::RunStatusEffects()
     ram.speed = static_cast<uint16_t>(player.GetState().speed);
     ram.ring = state->equipped[GameState::RING].value_or(0);
     ram.boots = state->equipped[GameState::BOOTS].value_or(0);
-    // (Player_AnimCtrl 1, the transform, isn't kept: never)
+    // In a form, whose AnimCtrl is 1 once :46's LoadSprites has cleared its mark (gameloop.asm:46-48)
+    ram.transformed = state->transient.look.anim_ctrl == status_rules->skip_anim_ctrl;
     const combat::StatusOutcome outcome = combat::UpdatePlayerStatusEffects(ram, *status_rules, !player_damage_off);
     state->status = ram.status;
     combat.poison_steps = ram.poison_steps;
@@ -2270,6 +2459,8 @@ bool RoomSession::RunCollapse(const SpritePose& pose)
     const combat::CollapseOutcome outcome = combat::LoadPlayerSpecialAnimation(ram, rules);
     combat.special_animation = ram.special_animation;
     combat.no_rotate = ram.no_rotate;
+    // andi.b #($FF-(1<<AC_FRAME_DIRTY)),(Player_AnimCtrl)
+    state->transient.look.anim_ctrl = static_cast<uint8_t>(state->transient.look.anim_ctrl & ~PlayerLook::FRAME_DIRTY);
     SyncPlayerCombat();
     events.collapse = outcome.kind;
     using Kind = combat::CollapseOutcome::Kind;
@@ -2279,13 +2470,19 @@ bool RoomSession::RunCollapse(const SpritePose& pose)
         return true;
     case Kind::POSE:
         player.SetSpecialPose(outcome.animation, outcome.frame);
+        MarkPlayerFrame();
         return true;
     case Kind::COUNT:
     case Kind::STALL:
     {
         // AC_FRAME_DIRTY cleared and no pose written: what :43 did this frame (the stall's, whose
-        // :43 ran with IF_NO_ROTATE clear) isn't loaded; its flip shows (TileSource's TS_HFLIP)
+        // :43 ran with IF_NO_ROTATE clear) isn't loaded; its flip shows (TileSource's TS_HFLIP).
+        // (A form's tiles are kept apart: player_tiles)
         const SpritePose& now = player.GetPose();
+        if (!player.HasOwnAnimator())
+        {
+            return true;
+        }
         if (now.animation != pose.animation || now.frame != pose.frame)
         {
             player.SetSpecialPose(pose.animation, pose.frame);
@@ -2299,6 +2496,7 @@ bool RoomSession::RunCollapse(const SpritePose& pose)
         if (outcome.kind == Kind::DUEL_COLLAPSE)
         {
             player.SetSpecialPose(outcome.animation, outcome.frame);
+            MarkPlayerFrame();
         }
         return StartCollapseCutscene(outcome.action);
     case Kind::RESCUE:
@@ -2335,10 +2533,10 @@ void RoomSession::FinishRevive()
     const combat::FaintRules& rules = *faint_rules;
     // bset #AC_FRAME_DIRTY; bset #RF_LAYOUT_DIRTY; SetPlayerIdlePose; LoadSprites; UpdateEkeEkeHUD
     // (the HUD reads the state)
+    MarkPlayerFrame();
     player.GetSprites()[0].layout_dirty = true;
     player.SetIdlePose();
-    ListSprites();
-    StepStatusIcon(player_listed);
+    LoadSprites();
     // EkeEkeHealthRecover: the item use module's helper (Item000's too)
     const uint16_t before = state->health;
     const items::IU::ItemUseData* data = item_use ? item_use->data.get() : nullptr;
@@ -2352,7 +2550,7 @@ void RoomSession::FinishRevive()
         items::ItemPass heal(pass, items::IU::Context::POST, data->module, rules.revive_item);
         heal.SetLog(entities.GetData().log);
         // (The game's helper takes no frame: a wait in an archive's would be run through here)
-        for (int guard = 0; heal.Run(*state, GetItemWorld(), random) != items::ItemPass::Status::DONE && guard < 0x10000; ++guard)
+        for (int guard = 0; heal.Run(*state, GetItemWorld(), random, Joypad{}) != items::ItemPass::Status::DONE && guard < 0x10000; ++guard)
         {
         }
     }
@@ -2425,7 +2623,7 @@ void RoomSession::StartGameOver()
     // _death: GameLoop returns carry, and _mainLoop goes to GameOver: the sound command, FadeToBlack,
     // Sleep(wait)
     const combat::FaintRules& rules = *faint_rules;
-    events.action_sounds.push_back(rules.game_over_sound);
+    QueueActionSound(rules.game_over_sound);
     if (music_clock)
     {
         music_clock->Command(rules.game_over_sound);
@@ -2488,9 +2686,6 @@ Joypad RoomSession::ReadButtons(const Joypad& pad)
         mask(pad.b, masked.b, live.b);
         mask(pad.c, masked.c, live.c);
         mask(pad.start, masked.start, live.start);
-        start_held_before = start_held;
-        start_pressed = live.start && !start_held;
-        start_held = live.start;
     }
     return live;
 }
@@ -2579,6 +2774,12 @@ void RoomSession::Tick(const Joypad& pad)
     }
     LoadPendingHit();
     SyncPlayerCombat();
+    // The room change's fade in returned from its last wait: its CheckBell, before the shop's welcome
+    // (CheckShopEnter) and the rest of the frame
+    if (std::exchange(bell_due, false))
+    {
+        CheckBell();
+    }
     // However the tick ends (a floor's hit queued at :24, then a menu or a room change), the hit
     // queued so far is the state's
     struct StoreHit
@@ -2645,7 +2846,6 @@ void RoomSession::Tick(const Joypad& pad)
         return;
     }
     auto floor = player.BeginTick();
-    LogUnrunFloor();
     if (!floor)
     {
         if (!StartStatueHeal())
@@ -2722,24 +2922,6 @@ bool RoomSession::StartStatueHeal()
     return true;
 }
 
-void RoomSession::LogUnrunFloor()
-{
-    // What the game's ProcessFloorType does on this floor and the engine doesn't (a spike floor's
-    // hits, ice's slide...) would otherwise go unsaid: said once per floor type
-    const uint8_t type = player.GetFloorType();
-    const char* handler = Player::GetUnrunFloorHandler(type);
-    const auto& log = entities.GetData().log;
-    if (!handler || !log || (logged_floors >> type & 1) != 0)
-    {
-        return;
-    }
-    logged_floors |= uint64_t{1} << type;
-    char hex[8];
-    std::snprintf(hex, sizeof hex, "$%02X", type);
-    log((room ? room->info.name : "The room") + ": the player is on floor type " + hex +
-        ", for which the game runs " + handler + "; the engine doesn't run it yet");
-}
-
 void RoomSession::RunStep()
 {
     const Step step = steps.front();
@@ -2747,11 +2929,9 @@ void RoomSession::RunStep()
     if (step.kind == Step::Kind::PALETTE0)
     {
         // The last frame's RestorePalette0: g_Pal0Base's line back (QueueFullPaletteDMA), its DMA
-        // landing at this VBlank (FlushDMACopyQueue), no game code run. (The game reads the pad
-        // held, CheckForMenuOpen's tst.b: Start pressed now is still a press for the next frame.)
+        // landing at this VBlank (FlushDMACopyQueue), no game code run
         steps.pop_front();
         events.palette_changed = palettes.Restore();
-        start_held = start_held_before;
         return;
     }
     if (step.kind == Step::Kind::ACTION)
@@ -2761,6 +2941,10 @@ void RoomSession::RunStep()
         ++step_frame;
         if (!StepAction())
         {
+            if (steps.empty() || !room)
+            {
+                return; // A room load inside it failed: Load cleared the session
+            }
             steps.pop_front();
             step_frame = 0;
             pause = Pause::NONE;
@@ -3036,8 +3220,16 @@ void RoomSession::RunStep()
         }
         break;
     case Step::Kind::ITEM_POST_USE:
-        SetDarkness(0);
         RunItemPostUse();
+        if (!room)
+        {
+            // A room it loaded couldn't: Load cleared the session, the pass and the frame are over
+            post_pass.reset();
+            post_done = false;
+            ResetPostLoads();
+            return;
+        }
+        PostUseColours();
         break;
     case Step::Kind::RESTORE:
         if (first_frame)
@@ -3060,11 +3252,14 @@ void RoomSession::RunStep()
             window = false;
             blanked = true;
             // LoadRoom's InitRoomSpriteGfx: every sprite's frame loaded again in slot order, a
-            // shared slot's last one's (a pressed switch's copies' own, unpressed, until it reloads)
-            entities.LoadAllSpriteTiles(ListLength());
+            // shared slot's last one's (a pressed switch's copies' own, unpressed, until it reloads);
+            // the slots given out by index again (a swap's undone), each priority worked out again
+            entities.LoadAllSpriteTiles(ListLength(), room ? &room->map : nullptr);
             // LoadRoom's InitRoomSpriteGfx (the player's entry built always), then its LoadSprites
             // (as the player is listed: not IF_NO_DRAW, or RF_LAYOUT_DIRTY)
             const SpriteBody& body = player.GetSprites()[0];
+            LoadPlayerTiles();
+            StopCompressedRotating();
             StepStatusIcon(true);
             StepStatusIcon((body.interact & SpriteBody::IF_NO_DRAW) == 0 || body.layout_dirty);
         }
@@ -3083,6 +3278,14 @@ void RoomSession::RunStep()
             events.game_over = true;
             DispatchHook("game_over", {});
             return;
+        }
+        // CheckBell, the last of WarpToRoom (a door, the stairs), of a pit, an elevator and a ladder; not
+        // of a warp pad or Nole's (HandleFloorWarpPad), nor the debug menu's warps. It runs as the fade's
+        // last wait returns, in the next frame (Tick), as an item's pass has it
+        if (steps.empty() && step.kind == Step::Kind::FADE_IN && pause == Pause::ROOM_CHANGE && change.kind != FloorEvent::Kind::WARP_PAD &&
+            change.kind != FloorEvent::Kind::DEBUG_WARP)
+        {
+            bell_due = true;
         }
         // The door's CheckShopEnter, after DoorWarp's fade in (and CheckBell)
         if (steps.empty() && step.kind == Step::Kind::FADE_IN && pause == Pause::ROOM_CHANGE && StartShopEnter())
@@ -3105,10 +3308,19 @@ void RoomSession::RunStep()
             if (step.kind == Step::Kind::ITEM_POST_USE)
             {
                 // RunItemPostUse returns and the frame goes on (GL:28 on), in the frame the pass
-                // ended in, with no buttons
+                // ended in, with g_Controller1State as it was left: _closeMenu's clr.b (no buttons),
+                // or a dialogue's last read of the pad (UpdateControllerInputs: its input waits, its
+                // pauses' and prompts' polls), which ProcessJumpAndFall, ProcessActionButton and
+                // HandleDirectionalInput then read
                 post_pass.reset();
+                ResetPostLoads(); // (the game loop scrolls to the player again)
                 resume = Pause::NONE;
                 player.ClearControls();
+                const dialogue::ScriptText* text = ScriptTextbox();
+                if (const std::optional<dialogue::TextPad> read = text ? text->LastPad() : std::nullopt)
+                {
+                    player.FramePad() = Joypad{read->up, read->down, read->left, read->right, read->a, read->b, read->c, read->start};
+                }
                 ContinueGameFrame();
             }
         }
@@ -3130,9 +3342,11 @@ void RoomSession::RunItemPostUse()
         post_pass = std::make_unique<items::ItemPass>(*entry->post, Landstalker::ItemUse::Context::POST, item_use->data->module,
                                                       static_cast<uint8_t>(used & 0x7F), MakeItemLua());
         post_pass->SetLog(item_use->log);
+        post_hidden = false;
     }
     // Its waits are frames; nothing else moves meanwhile
-    if (post_pass->Run(*state, GetItemWorld(), random) == items::ItemPass::Status::DONE)
+    // Its dialogue (the Short Cake's) reads the hardware pad, not the post-menu mask's (ReadButtons)
+    if (post_pass->Run(*state, GetItemWorld(), random, raw_pad) == items::ItemPass::Status::DONE)
     {
         post_done = true;
         const auto item = static_cast<uint8_t>(state->transient.item_being_used & 0x7F);
@@ -3140,9 +3354,94 @@ void RoomSession::RunItemPostUse()
         if (post_pass->GetResult() == items::UseResult::FAULT)
         {
             item_use->disabled[item] = true;
+            if (post_hidden)
+            {
+                // The step that would have shown the player again isn't run
+                state->transient.combat.no_draw = false;
+                SyncPlayerCombat();
+            }
+            // Nor the load that would have lit the screen its fade blanked
+            blanked = false;
+            blank_after_frame = false;
+            post_screen = {};
         }
         DispatchHook("item_post_use", {item});
     }
+}
+
+void RoomSession::DropItemPostUse()
+{
+    // (The engine's only: a room entered or left from outside the game, the debug keys.) A dialogue
+    // under way leaves no box behind, as DropCutscene's
+    post_pass.reset();
+    post_done = false;
+    post_hidden = false;
+    ResetPostLoads();
+    if (!cutscene && DropCutsceneDialogue())
+    {
+        if (dialogue::ScriptText* text = ScriptTextbox())
+        {
+            text->Abort();
+        }
+    }
+}
+
+int RoomSession::ScreenShade::Shade(int frame) const
+{
+    const int t = frame - start;
+    return dir == 0 || t < 0 ? from : from + dir * std::min(t / step_frames + 1, steps);
+}
+
+void RoomSession::ResetPostLoads()
+{
+    post_room.reset();
+    post_screen = {};
+    camera_hold.reset();
+}
+
+void RoomSession::PostUseColours()
+{
+    SetDarkness(post_screen.Shade(step_frame));
+    if (post_screen.blank_at >= 0 && step_frame >= post_screen.blank_at)
+    {
+        blank_after_frame = true;
+        post_screen.blank_at = -1;
+    }
+    if (post_screen.unblank_at >= 0 && step_frame >= post_screen.unblank_at)
+    {
+        blanked = false;
+        blank_after_frame = false;
+        post_screen.unblank_at = -1;
+    }
+    SoundLifeStockAlarm();
+}
+
+std::optional<int> RoomSession::LoadRoomOrWarp(uint16_t& current_room)
+{
+    // (As CutsceneWorld::LoadRoom's) LookupWarpDestination (roomwarps.asm:218): with an entry at the
+    // player's cell, g_OriginalRoom its room, g_CurrentRoom the story's variant of it and the player on
+    // its cell at $0808; without one, nothing written. Then LoadRoom_0, mode 0: the player's height
+    // above the floor kept
+    FloorEvent load;
+    load.kind = FloorEvent::Kind::DEBUG_WARP;
+    load.room = current_room;
+    const EntityPosition& p = player.GetPosition();
+    if (const std::vector<WarpEntry> warps = BuildWarpTable(room->warps); const WarpEntry* entry = FindWarp(warps, p.x, p.y))
+    {
+        load.kind = FloorEvent::Kind::DOOR;
+        load.room = entry->room;
+        load.arrival = EntityPosition{entry->target_x, entry->target_y, 8, 8, p.z, p.facing};
+        ResolveStoryRoom(load);
+        current_room = load.room;
+    }
+    transition = {};
+    change = load;
+    Load();
+    if (!room)
+    {
+        return std::nullopt;
+    }
+    return load_frames + load_beeps;
 }
 
 void RoomSession::DispatchItemUse(uint8_t item, items::UseResult result)
@@ -3383,7 +3682,7 @@ std::string RoomSession::DescribeItemUse() const
 
 uint16_t RoomSession::RoomItemWorld::GetRoom() const
 {
-    return session->GetRoomIndex();
+    return session->post_room.value_or(session->GetRoomIndex());
 }
 
 int64_t RoomSession::RoomItemWorld::GetPlayer(Landstalker::ItemUse::PlayerField field) const
@@ -3403,44 +3702,10 @@ int64_t RoomSession::RoomItemWorld::GetPlayer(Landstalker::ItemUse::PlayerField 
 
 bool RoomSession::RoomItemWorld::LifeStockNearby(uint8_t item, int slots) const
 {
-    // CheckForLifestock (itemuse2.asm): the first slots sprites after the player's, to the list's
-    // end; one parked ($7F) passed over; an item sprite of item, or a chest of it (its contents as
-    // LookupChestContents gives them at load, opened or not)
     const auto& rules = session->entities.GetData().rules;
-    const auto& records = session->entities.GetRecords();
-    const SpriteList& bodies = session->player.GetSprites();
-    if (!rules || !session->room)
-    {
-        return false;
-    }
-    for (std::size_t k = 0; k < records.size() && k < static_cast<std::size_t>(slots) && k + 1 < bodies.size(); ++k)
-    {
-        // tst.w (a0); bmi (IU2:302-303): the list's end, at load (the bodies' count) or at run time
-        if (PastListEnd(bodies, k + 1))
-        {
-            break;
-        }
-        const SpriteBody& body = bodies[k + 1];
-        if (body.parked != SpriteBody::Parked::NO)
-        {
-            continue;
-        }
-        if (body.graphic == rules->item_sprite)
-        {
-            if (body.gold == item)
-            {
-                return true;
-            }
-            continue;
-        }
-        // A chest: what it holds as it was set up (GoldOrChestContents: its original room's, $FF once
-        // opened), not its room's own list
-        if (body.graphic == rules->chest_sprite && body.gold == item)
-        {
-            return true;
-        }
-    }
-    return false;
+    return rules && session->room &&
+           items::LifeStockAmong(session->player.GetSprites(), session->entities.GetRecords().size(), rules->item_sprite, rules->chest_sprite,
+                                 item, slots);
 }
 
 void RoomSession::RoomItemWorld::PlaySound(uint8_t sound)
@@ -3550,6 +3815,124 @@ void RoomSession::RoomItemWorld::RefreshPlayerGround()
     session->player.RefreshGround();
 }
 
+cutscene::CutsceneDialogue* RoomSession::RoomItemWorld::CutsceneDialogue()
+{
+    // The cutscene runner's seam (CutsceneBox): the archive's entry in the script textbox, its strings
+    // the tick's, the dialogue hook's kind 4 with the item; without the dialogue scripts or the
+    // textbox it is over at once with the error, and the pass faults
+    return &session->DialogueSeam();
+}
+
+uint32_t RoomSession::RoomItemWorld::PlayerPosition() const
+{
+    const EntityPosition& p = session->player.GetPosition();
+    return static_cast<uint32_t>(p.x & 0xFF) << 24 | static_cast<uint32_t>(p.y & 0xFF) << 16 | static_cast<uint32_t>(p.sub_x & 0xFF) << 8 |
+           static_cast<uint32_t>(p.sub_y & 0xFF);
+}
+
+void RoomSession::RoomItemWorld::SetRoom(uint16_t room)
+{
+    session->post_room = room;
+}
+
+void RoomSession::HoldView()
+{
+    if (!camera_hold && player.IsInRoom())
+    {
+        camera_hold = player.GetAnchor();
+    }
+}
+
+void RoomSession::RoomItemWorld::MovePlayer(const EntityPosition& place)
+{
+    session->HoldView();
+    session->player.SetPosition(place);
+}
+
+void RoomSession::RoomItemWorld::SetPlayerCell(uint8_t x, uint8_t y)
+{
+    EntityPosition p = session->player.GetPosition();
+    p.x = x;
+    p.y = y;
+    MovePlayer(p);
+}
+
+void RoomSession::RoomItemWorld::SetPlayerPosition(uint32_t position)
+{
+    EntityPosition p = session->player.GetPosition();
+    p.x = static_cast<int>(position >> 24);
+    p.y = static_cast<int>(position >> 16 & 0xFF);
+    p.sub_x = static_cast<int>(position >> 8 & 0xFF);
+    p.sub_y = static_cast<int>(position & 0xFF);
+    MovePlayer(p);
+}
+
+void RoomSession::RoomItemWorld::SetPlayerNoDraw(bool on)
+{
+    // (They stay drawn as the last LoadSprites listed them, until the room's load lists them again)
+    session->state->transient.combat.no_draw = on;
+    session->post_hidden = on;
+    session->SyncPlayerCombat();
+}
+
+int RoomSession::RoomItemWorld::FadeOut()
+{
+    // FadeOutToDarkness (screeninit.asm:107): from the room's own colours, 7 steps darker, Sleep(2)
+    // after each, then the screen blanked
+    RoomSession& s = *session;
+    s.events.palette_changed = s.palettes.Restore() || s.events.palette_changed;
+    s.post_screen = ScreenShade{.dir = 1, .steps = BLACK, .step_frames = FRAMES_PER_FADE_STEP, .start = s.step_frame};
+    s.post_screen.blank_at = s.step_frame + FADE_FRAMES - 1;
+    return FADE_FRAMES;
+}
+
+int RoomSession::RoomItemWorld::LoadRoom()
+{
+    RoomSession& s = *session;
+    uint16_t current_room = GetRoom();
+    const std::optional<int> frames = s.LoadRoomOrWarp(current_room);
+    if (!frames)
+    {
+        return -1;
+    }
+    // g_CurrentRoom is the room loaded, the view the player's (InitScrollRegs)
+    s.ResetPostLoads();
+    // Black for the load, then FadeInFromDarkness: the screen unblanked as it starts ($8AB8), before
+    // its first wait, then from 6 steps darker to the room's own
+    s.blanked = true;
+    s.post_screen = ScreenShade{.from = BLACK, .dir = -1, .steps = BLACK, .step_frames = FRAMES_PER_FADE_STEP, .start = s.step_frame + *frames};
+    s.post_screen.unblank_at = s.post_screen.start;
+    return *frames + FADE_FRAMES;
+}
+
+void RoomSession::RoomItemWorld::CheckBell()
+{
+    session->CheckBell();
+}
+
+void RoomSession::CheckBell()
+{
+    const ActionRules* rules = entities.GetData().actions.get();
+    if (rules && state && room && item_use && item_use->data)
+    {
+        items::CheckBell(item_use->data->module, state->inventory, rules->room_change.bell_item, GetItemWorld());
+    }
+}
+
+void RoomSession::RoomItemWorld::RestartBgm()
+{
+    // As the cutscenes' restart_bgm: g_BGM queued, whatever it is, the music clock told. With the
+    // pass's own sounds, so before those of the frame that goes on after it (a sword swing's)
+    if (session->bgm)
+    {
+        PlaySound(*session->bgm);
+        if (session->music_clock)
+        {
+            session->music_clock->Command(*session->bgm);
+        }
+    }
+}
+
 void RoomSession::ResolveStoryRoom(FloorEvent& event)
 {
     // As the story has it: a warp's room only when the doorway had a WarpTbl entry
@@ -3588,27 +3971,35 @@ void RoomSession::Load()
         DispatchHook("room_leave", {room_index});
         // (Already the story's variant: ResolveStoryRoom)
         RoomGraphics next = loader(change.room);
-        LoadRoomMap(next, EnterMode::GAME);
+        const bool player_palette = LoadRoomMap(next, EnterMode::GAME);
+        // (Their flags and appearance, which their arrival reads)
+        SyncPlayerCombat();
         player.Arrive(next, change);
-        actions.OnRoomLoad();
+        StorePlayerSprite();
+        // (A talk's or cutscene.start's cutscene runs in the ACTION sequence: its op goes on in the
+        // new room)
+        actions.OnRoomLoad(TalkCutsceneRunning());
         // The new room's animations start afresh (LoadAnimTiles, in LoadRoom_0)
         tiles.Reset(next);
         palettes.Reset(next);
         room_index = next.info.index;
         room = std::move(next);
         events.room_changed = true;
+        camera_hold.reset(); // (InitScrollRegs, in the room's display)
         if (sword_colours)
         {
             // (CB11) The room's load puts the player's colours back (UpdateEquipPal)
             sword_colours.reset();
             events.player_palette_changed = true;
         }
+        events.player_palette_changed = events.player_palette_changed || player_palette;
         ClearStatusCounts();
         LoadRoomState(EnterMode::GAME);
-        ListSprites();
         // The player's entry built by InitRoomSpriteGfx (always), then by LoadSprites (listed)
+        LoadPlayerTiles();
+        StopCompressedRotating();
         StepStatusIcon(true);
-        StepStatusIcon(player_listed);
+        LoadSprites();
         // Only in the game's debug mode (RoomEntities::LifeStockAlarms): each such Life Stock's beeps
         if (StartLifeStockAlarm())
         {
@@ -3633,6 +4024,8 @@ void RoomSession::Load()
         resume = Pause::NONE;
         menu_closed = false;
         SetDarkness(0);
+        blanked = false;
+        blank_after_frame = false;
         load_beeps = 0;
         load_music.reset();
     }
@@ -3673,17 +4066,17 @@ const std::vector<int>& RoomSession::GetTileFrames() const
     return tiles.GetFrames();
 }
 
-const std::array<uint16_t, 16>& RoomSession::GetPalette() const
+const PaletteLine& RoomSession::GetPalette() const
 {
     return palettes.GetPalette();
 }
 
-std::array<uint16_t, 16> RoomSession::GetShownPalette() const
+PaletteLine RoomSession::GetShownPalette() const
 {
-    std::array<uint16_t, 16> shown = palettes.GetPalette();
+    PaletteLine shown = palettes.GetPalette();
     for (const auto& [entry, colour] : friday_next_cram)
     {
-        shown[entry] = colour;
+        shown.words[entry] = colour;
     }
     return shown;
 }
@@ -3736,6 +4129,12 @@ void RoomSession::CloseMenu(bool post_use)
     }
     masked = Joypad{};
     masked.a = masked.b = masked.c = masked.start = true;
+    // _closeMenu's clr.b (g_Controller1State): a post-use dialogue's reads of the pad are its own
+    // from here (the pass's end takes the last of them: ITEM_POST_USE)
+    if (dialogue::ScriptText* text = ScriptTextbox())
+    {
+        text->ForgetPad();
+    }
 }
 
 bool RoomSession::IsChangingRoom() const
@@ -3785,6 +4184,18 @@ void RoomSession::EndSpriteList(std::size_t entity)
 const std::vector<RoomSession::ShownSprite>& RoomSession::GetSprites() const
 {
     return sprites;
+}
+
+const RoomSession::ShownSprite* RoomSession::GetPlayerSprite() const
+{
+    const auto found = std::find_if(sprites.begin(), sprites.end(), [](const ShownSprite& sprite) { return !sprite.entity; });
+    return found == sprites.end() ? nullptr : &*found;
+}
+
+std::shared_ptr<const SpriteSheet> RoomSession::GetSpriteSheet(uint8_t graphic) const
+{
+    const RoomEntities::SheetLookup& sheets = entities.GetData().sheets;
+    return sheets ? sheets(graphic) : nullptr;
 }
 
 void RoomSession::SetViewSize(int width, int height)

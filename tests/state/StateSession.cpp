@@ -320,7 +320,7 @@ namespace
         start.start = true;
         session.OnTick(start);
         CHECK(!session.GetEvents().menu_requested && !session.InMenu());
-        session.OnTick({});
+        // Let go of by the lock with Start still held: it opens (the game tests the button held)
         state->transient.menu_locked = false;
         session.OnTick(start);
         CHECK(session.GetEvents().menu_requested);

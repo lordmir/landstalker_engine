@@ -337,6 +337,27 @@ namespace script
             return 0;
         }
 
+        // cutscene.swap_appearance(a, b): SwapSpriteAppearance on two entities now (API 16), as the
+        // steps' swap_appearance; not the player (the steps refuse them too)
+        int CutsceneSwapAppearance(lua_State* L)
+        {
+            NeedBody(L, "cutscene.swap_appearance", CUTSCENE);
+            int bodies[2];
+            for (int arg = 1; arg <= 2; ++arg)
+            {
+                bodies[arg - 1] = static_cast<const int32_t*>(luaL_checkudata(L, arg, "dds520.body"))[0];
+                if (bodies[arg - 1] == world::PLAYER)
+                {
+                    return luaL_error(L, "cutscene.swap_appearance swaps two entities: not the player");
+                }
+                // The handle's room checked as its fields are (a handle from a room since left raises)
+                lua_getfield(L, arg, "slot");
+                lua_pop(L, 1);
+            }
+            NeedFeatures(L, "cutscene.swap_appearance", world::LUA_STATE).SwapAppearance(bodies[0], bodies[1]);
+            return 0;
+        }
+
         // cutscene.start(id): queued for the next frame's ACTION point (any call with a world)
         int CutsceneStart(lua_State* L)
         {
@@ -392,6 +413,7 @@ namespace script
                                      {"abandon", Guarded<CutsceneAbandon>},
                                      {"redraw", Guarded<CutsceneRedraw>},
                                      {"friday", Guarded<CutsceneFriday>},
+                                     {"swap_appearance", Guarded<CutsceneSwapAppearance>},
                                      {"start", Guarded<CutsceneStart>},
                                      {nullptr, nullptr}};
         luaL_newlib(L, cutscene);

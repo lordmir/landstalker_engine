@@ -1,162 +1,59 @@
 #include "Palette.h"
-#include "Utils.h"
+
 #include <algorithm>
 
-// Definitions for the static palettes (simple example values)
-const std::array<SDL_Color, 16> Palette::TEST_PALETTE =
+namespace
 {
-    SDL_Color{ 0x00, 0x00, 0x00, 0xFF },
-    SDL_Color{ 0xFF, 0x00, 0x00, 0x00 },
-    SDL_Color{ 0x00, 0xFF, 0x00, 0x00 },
-    SDL_Color{ 0x00, 0x00, 0xFF, 0x00 },
-    SDL_Color{ 0xFF, 0xFF, 0x00, 0x00 },
-    SDL_Color{ 0xFF, 0x00, 0xFF, 0x00 },
-    SDL_Color{ 0x00, 0xFF, 0xFF, 0x00 },
-    SDL_Color{ 0xC0, 0xC0, 0xC0, 0x00 },
-    SDL_Color{ 0x80, 0x80, 0x80, 0x00 },
-    SDL_Color{ 0x80, 0x00, 0x00, 0x00 },
-    SDL_Color{ 0x00, 0x80, 0x00, 0x00 },
-    SDL_Color{ 0x00, 0x00, 0x80, 0x00 },
-    SDL_Color{ 0x80, 0x80, 0x00, 0x00 },
-    SDL_Color{ 0x80, 0x00, 0x80, 0x00 },
-    SDL_Color{ 0x00, 0x80, 0x80, 0x00 },
-    SDL_Color{ 0xFF, 0xFF, 0xFF, 0x00 }
-};
+    constexpr std::size_t LINE_COLOURS = 16;
+    // Colour 1 of every room and sprite line: LoadRoomPalette's (mapload.asm) and InitPalettes' (screeninit.asm)
+    constexpr std::size_t FIXED_COLOUR = 1;
+    constexpr uint16_t FIXED_COLOUR_WORD = 0x0CCC;
 
-// Default values for rooms and sprites
-const std::array<SDL_Color, 16> Palette::DEFAULT_COLOURS =
-{
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0CCC),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000),
-    Palette::GenesisToSdlColour(0x0000)
-};
-
-
-Palette::Palette(const std::filesystem::path& path, unsigned int begin, bool use_default_colours)
-    : Palette(unpack_vec<uint16_t>(read_bytes(path)), begin, use_default_colours)
-{
-}
-
-Palette::Palette(const std::vector<SDL_Color>& src, unsigned int begin, bool use_default_colours)
-{
-    colours.resize(src.size() + begin);
-    if(use_default_colours)
+    std::vector<uint16_t> LineWords(const std::vector<uint16_t>& given, std::size_t begin)
     {
-        colours.assign(DEFAULT_COLOURS.begin(), DEFAULT_COLOURS.end());
-    }
-    std::copy(src.cbegin(), src.cend(), colours.begin() + begin);
-    if(!colours.empty() && use_default_colours)
-    {
-        colours[0].a = 0x00;
-    }
-    init_colours = colours;
-}
-
-Palette::Palette(const std::vector<uint16_t>& src, unsigned int begin, bool use_default_colours)
-{
-    colours.resize(src.size() + begin);
-    if(use_default_colours)
-    {
-        colours.assign(DEFAULT_COLOURS.begin(), DEFAULT_COLOURS.end());
-    }
-    std::transform(src.cbegin(), src.cend(), colours.begin() + begin, GenesisToSdlColour);
-    if(!colours.empty() && use_default_colours)
-    {
-        colours[0].a = 0x00;
-    }
-    init_colours = colours;
-}
-
-Palette::Palette(unsigned int size)
-{
-    colours.assign(TEST_PALETTE.begin(), TEST_PALETTE.end());
-    colours.resize(size);
-    if(!colours.empty())
-    {
-        colours[0].a = 0x00;
-    }
-    init_colours = colours;
-}
-
-const std::vector<SDL_Color>& Palette::GetSdlColours() const
-{
-    return colours;
-}
-
-std::vector<uint16_t> Palette::GetGenesisColours() const
-{
-    std::vector<uint16_t> out;
-    out.reserve(colours.size());
-    for (const auto& c : colours)
-    {
-        out.push_back(SdlColourToGenesis(c));
-    }
-    return out;
-}
-
-std::size_t Palette::GetColourCount() const
-{
-    return colours.size();
-}
-
-void Palette::Fade(const SDL_Color& target_colour, float factor)
-{
-    for(int i = 0; i < colours.size(); ++i)
-    {
-        colours[i].r = std::clamp<uint8_t>(init_colours[i].r + factor * target_colour.r, 0x00, 0xFF);
-        colours[i].g = std::clamp<uint8_t>(init_colours[i].g + factor * target_colour.g, 0x00, 0xFF);
-        colours[i].b = std::clamp<uint8_t>(init_colours[i].b + factor * target_colour.b, 0x00, 0xFF);
+        std::vector<uint16_t> words(std::max(LINE_COLOURS, begin + given.size()), 0);
+        words[FIXED_COLOUR] = FIXED_COLOUR_WORD;
+        std::copy(given.begin(), given.end(), words.begin() + static_cast<std::ptrdiff_t>(begin));
+        return words;
     }
 }
 
-void Palette::Reset()
+Palette::Palette(const PaletteLine& line, int first, int last)
+    : Palette(std::vector<uint16_t>(line.words.begin() + first, line.words.begin() + last + 1), static_cast<unsigned int>(first))
 {
-    colours = init_colours;
+    own = line.own;
+}
+
+Palette::Palette(const std::vector<uint16_t>& given, unsigned int begin)
+    : words(LineWords(given, begin))
+{
+    colours.reserve(words.size());
+    for (const uint16_t word : words)
+    {
+        colours.push_back(GenesisToSdlColour(word));
+    }
+    colours[0].a = 0x00;
 }
 
 SDL_Color Palette::GetSdlColour(unsigned int idx) const
 {
-    if (idx < colours.size())
-    {
-        return colours[idx];
-    }
-    return SDL_Color{0, 0, 0, 0};
+    return idx < colours.size() ? colours[idx] : SDL_Color{0, 0, 0, 0};
 }
 
 uint16_t Palette::GetGenesisColour(unsigned int idx) const
 {
-    if (idx < colours.size())
-    {
-        return SdlColourToGenesis(colours[idx]);
-    }
-    return 0;
-}
-
-void Palette::SetSdlColour(unsigned int idx, SDL_Color colour)
-{
-    if (idx < colours.size())
-    {
-        colours[idx] = colour;
-    }
+    return idx < words.size() ? words[idx] : uint16_t{0};
 }
 
 void Palette::SetGenesisColour(unsigned int idx, uint16_t colour)
 {
-    if (idx < colours.size())
+    if (idx < words.size())
     {
+        words[idx] = colour;
         colours[idx] = GenesisToSdlColour(colour);
+        if (idx == 0)
+        {
+            colours[0].a = 0x00;
+        }
     }
 }

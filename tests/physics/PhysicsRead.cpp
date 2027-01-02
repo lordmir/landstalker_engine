@@ -2,7 +2,7 @@
 // the assets archive's entities/physics.yaml is written from) on the user's ROMs and disassembly,
 // design_v3 §4.6 and §9.7:
 // - each release's ROM gives §4.6's values and its own collision build options (FIX_COLL_1/2), and
-//   the floors' (the Nole staircase's moves, the goddess statue's heal), and the arrival's
+//   the floors' (the Nole staircase's moves, the goddess statue's heal, the ice), and the arrival's
 //   (SetPlayerArrivalZ: down a pit, up a ladder, carried up);
 // - the disassembly's entry point for the release gives the same YAML;
 // - a ROM whose code the read doesn't know (a changed byte in each place it reads) gives no rules,
@@ -90,6 +90,10 @@ namespace
     constexpr uint16_t STATUE_EFFECT = 5;      // VFX_WHITE_FLASH
     constexpr uint16_t STATUE_HEALTH = 0xFFFF; // all of it (AddHealth caps it)
     constexpr uint16_t STATUE_SOUND = 0x5A;    // SND_HealthRecover2
+    // HandleIceNE, SE, SW and NW: the floor types $2A-$2D, the Snow Spikes (8), in every release
+    const std::array<Rules::IceFloor, 4> ICE = {{{0x2A, 8}, {0x2B, 8}, {0x2C, 8}, {0x2D, 8}}};
+    // Their slides (the input playback's uses.ice)
+    constexpr std::array<std::size_t, 4> ICE_SLIDES = {54, 55, 56, 57};
     // SetPlayerArrivalZ (mapload.asm): the same in every release. Down a pit half a level under the
     // room's top (subi.b #$08), falling at $10 (move.w #$10,d2); up a ladder 1 over the floor
     // (addq.b #1); carried up 7 more (addi.b #$07)
@@ -127,6 +131,19 @@ namespace
         CHECK_MSG(rules->statue_effect == STATUE_EFFECT && rules->statue_health == STATUE_HEALTH && rules->statue_sound == STATUE_SOUND,
                   Name(release, what + ": the statue's heal"));
         CHECK_MSG(rules->arrival == ARRIVAL, Name(release, what + ": the arrival"));
+        CHECK_MSG(rules->ice == ICE, Name(release, what + ": the ice floors"));
+    }
+
+    // The slides' sequences, read from what follows the boots' test in the same handlers
+    void CheckIceSlides(const SpriteData& data, const std::string& what)
+    {
+        const auto& uses = data.GetInputPlaybackUses();
+        CHECK_MSG(uses.has_value(), what + ": the input playback's uses are read (" + data.GetInputPlaybackUsesError() + ")");
+        if (uses)
+        {
+            CHECK_MSG((std::array<std::size_t, 4>{uses->ice.ne, uses->ice.se, uses->ice.sw, uses->ice.nw} == ICE_SLIDES),
+                      what + ": the ice's slides");
+        }
     }
 
     // Where bytes are in a section of rom (the first), or nullopt
@@ -216,6 +233,19 @@ namespace
         {
             CheckRefused(rom, release, "a statue latched on another floor", [&](Rom& r) { r.write<uint8_t>(0x2F, *latch + 3); });
         }
+        // The ice handlers' boots test (cmpi.b #ITM_SNOWSPIKES,(g_EquippedBoots).l; beq.s), each in
+        // turn: on the ring worn ($FF1151), and a bne.s
+        for (const std::string& section : {Landstalker::RomLabels::Combat::ICE_NE_BOOTS_CODE, Landstalker::RomLabels::Combat::ICE_SE_BOOTS_CODE,
+                                           Landstalker::RomLabels::Combat::ICE_SW_BOOTS_CODE, Landstalker::RomLabels::Combat::ICE_NW_BOOTS_CODE})
+        {
+            const auto test = Find(rom, section, {0x0C, 0x39, 0x00, 0x08, 0x00, 0xFF, 0x11, 0x50, 0x67});
+            CHECK_MSG(test.has_value(), Name(release, section + " is found"));
+            if (test)
+            {
+                CheckRefused(rom, release, section + " testing another byte", [&](Rom& r) { r.write<uint8_t>(0x51, *test + 7); });
+                CheckRefused(rom, release, section + " with a bne.s", [&](Rom& r) { r.write<uint8_t>(0x66, *test + 8); });
+            }
+        }
         // SetPlayerArrivalZ: its addq.b #1,d1 made an addq.w (the count's opcode, its size bits
         // changed), and its mode test changed (cmpi.b #$01,d0 made #$03)
         const auto addq = Find(rom, L::PHYS_ARRIVAL_CODE, {0x52, 0x01, 0x42, 0x42});
@@ -303,7 +333,12 @@ namespace
         CheckApply(data, Replace(base, statue, "goddess_statue: {effect: 5, health: 0x10000, sound: 0x5a}"), false,
                    "a statue's health over a word");
         CheckApply(data, Replace(base, statue, "goddess_statue: {effect: 5, health: 0xffff}"), false, "a statue without its sound");
-        CheckApply(data, Replace(base, statue, statue + "\n  ice: {}"), false, "an unknown floor");
+        CheckApply(data, Replace(base, statue, statue + "\n  mud: {}"), false, "an unknown floor");
+        const std::string ice_ne = "ne: {floor: 0x2a, blocked_by: 8}", ice_nw = "nw: {floor: 0x2d, blocked_by: 8}";
+        CheckApply(data, Replace(base, ice_ne, "ne: {floor: 0x2b, blocked_by: 8}"), false, "another ice floor (read-only)");
+        CheckApply(data, Replace(base, ice_ne, "ne: {floor: 0x2a}"), false, "an ice floor without its boots");
+        CheckApply(data, Replace(base, ice_ne, "ne: {floor: 0x2a, blocked_by: 256}"), false, "an ice floor's boots over a byte");
+        CheckApply(data, Replace(base, "\n    " + ice_nw, ""), false, "three ice floors");
         CheckApply(data, Replace(base, "floors:", "floorz:"), false, "no floors");
         // The arrival: an addq's count (1-8), bytes, its keys
         const std::string arrival = "arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 1, elevator_lift: 7}";
@@ -325,6 +360,8 @@ namespace
         changed = Replace(changed, down, "down: {sub_y: 4, x: 3, y: 1, z: 48, level: 1, floor: 16}");
         changed = Replace(changed, statue, "goddess_statue: {effect: 4, health: 0x100, sound: 0x5b}");
         changed = Replace(changed, arrival, "arrival: {pit_drop: 24, pit_fall_rate: 3, climb_lift: 8, elevator_lift: 2}");
+        changed = Replace(changed, ice_ne, "ne: {floor: 0x2a, blocked_by: 6}");
+        changed = Replace(changed, ice_nw, "nw: {floor: 0x2d, blocked_by: 0}");
         CheckApply(data, changed, true, "a changed size, height, fall, floors and arrival");
         const auto& applied = *data.GetPhysicsRules();
         CHECK_MSG(applied.staircase_up == (Rules::StaircaseMove{10, 20, 30, 160, 10, 160}) &&
@@ -332,12 +369,14 @@ namespace
                       applied.statue_health == 0x100 && applied.statue_sound == 0x5B,
                   "us: the changed floors are applied");
         CHECK_MSG(applied.arrival == (Rules::Arrival{24, 3, 8, 2}), "us: the changed arrival is applied");
+        CHECK_MSG(applied.ice == (std::array<Rules::IceFloor, 4>{{{0x2A, 6}, {0x2B, 8}, {0x2C, 8}, {0x2D, 0}}}), "us: the changed ice is applied");
         Rom copy(rom);
         data.RefreshPendingWrites(copy);
         CHECK_MSG(data.WillFitInRom(copy), "us: changed rules fit the ROM");
         data.InjectIntoRom(copy);
         const SpriteData reread(copy);
         CHECK_MSG(reread.GetPhysicsRules() == data.GetPhysicsRules(), "us: the changed rules read back the same");
+        CheckIceSlides(reread, "us, with other boots on the ice");
         CHECK_MSG(copy.read<uint16_t>(rom.get_address(L::PHYS_PLAYER_HEIGHT) + 8) == PLAYER_TILE_SOURCE &&
                       reread.GetPhysicsRules()->player_tile_source == PLAYER_TILE_SOURCE,
                   "us: the player's tile source is kept");
@@ -411,12 +450,18 @@ namespace
                        "goddess_statue: {effect: 4, health: 0x100, sound: 0x5b}");
         yaml = Replace(yaml, "arrival: {pit_drop: 8, pit_fall_rate: 0x10, climb_lift: 1, elevator_lift: 7}",
                        "arrival: {pit_drop: 24, pit_fall_rate: 0x10, climb_lift: 5, elevator_lift: 7}");
+        yaml = Replace(yaml, "se: {floor: 0x2b, blocked_by: 8}", "se: {floor: 0x2b, blocked_by: 6}");
         std::string error;
         CHECK_MSG(sprites.ApplyPhysicsRulesYaml(yaml, &error), "us asm: changed floors are accepted (" + error + ")");
         CHECK_MSG(sprites.Save(copy.root), "us asm: the sprite data is saved");
         const SpriteData again(asm_file);
         CHECK_MSG(again.GetPhysicsRules() == sprites.GetPhysicsRules(), "us asm: the changed floors read back the same");
+        CheckIceSlides(again, "us asm, with other boots on the ice");
         const std::string floortypes = ReadText(floor_file);
+        const auto ice_se = floortypes.find("HandleIceSE:");
+        CHECK_MSG(ice_se != std::string::npos && floortypes.find("cmpi.b\t#ITM_IRONBOOTS,(g_EquippedBoots).l", ice_se) <
+                                                     floortypes.find("HandleIceSW:"),
+                  "us asm: the ice's boots are written as their constant");
         CHECK_MSG(floortypes.find("move.w\t#VFX_BLACK_FLASH,d0") != std::string::npos,
                   "us asm: the statue's effect is written as its constant");
         CHECK_MSG(floortypes.find("dc.w SND_DogTransform") != std::string::npos, "us asm: the statue's sound is written as its constant");
@@ -500,6 +545,22 @@ namespace
         refuses("z: 112, level: 9", "z: 70000, level: 9", "a staircase z over a word");
         refuses("floors:", "floorz:", "no floors");
         refuses("goddess_statue:", "goddess_statues:", "no statue");
+        const std::string ice_ne = "ne: {floor: 0x2a, blocked_by: 8}";
+        refuses("  ice:", "  snow:", "a floor the engine doesn't know");
+        const auto ice_at = yaml.find("\n  ice:");
+        const auto ice_end = ice_at == std::string::npos ? ice_at : yaml.find('\n', yaml.find("nw: {", ice_at));
+        CHECK_MSG(ice_end != std::string::npos, "the archive's physics.yaml has the ice floors");
+        if (ice_end != std::string::npos)
+        {
+            const std::string error = open(std::string(yaml).erase(ice_at, ice_end - ice_at))->GetPhysicsError();
+            CHECK_MSG(error.find("lacks ice") != std::string::npos, "the archive with no ice is refused (" + error + ")");
+        }
+        refuses(ice_ne, "", "three ice floors");
+        refuses(ice_ne, "ne: {floor: 0x2a}", "an ice floor without its boots");
+        refuses(ice_ne, "ne: {floor: 0x2b, blocked_by: 8}", "two ways on one ice floor");
+        refuses(ice_ne, "ne: {floor: 0x10, blocked_by: 8}", "ice on the spikes' floor");
+        refuses(ice_ne, "ne: {floor: 0x40, blocked_by: 8}", "an ice floor type past 63");
+        refuses(ice_ne, "ne: {floor: 0x2a, blocked_by: 256}", "ice boots over a byte");
         const auto accepted = open(Replace(yaml, "effect: 5", "effect: 6"));
         CHECK_MSG(accepted->GetPhysicsError().empty() && accepted->GetPhysicsRules().statue_effect == 6,
                   "the archive with another statue effect is read");
@@ -551,6 +612,8 @@ int main(int argc, char** argv)
             CheckValues(from_rom.GetPhysicsRules(), release, "the ROM");
             const SpriteData from_asm(dir / (stem + ".asm"));
             CheckValues(from_asm.GetPhysicsRules(), release, "the disassembly");
+            CheckIceSlides(from_rom, Name(release, "the ROM"));
+            CheckIceSlides(from_asm, Name(release, "the disassembly"));
             CHECK_MSG(from_asm.GetPhysicsRulesError().empty(), Name(release, "the disassembly's physics: " + from_asm.GetPhysicsRulesError()));
             CHECK_MSG(from_rom.GetPhysicsRulesYaml() == from_asm.GetPhysicsRulesYaml(), Name(release, "ROM and disassembly YAML agree"));
             CheckRomPatches(rom, release);

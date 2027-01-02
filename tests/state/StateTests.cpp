@@ -968,7 +968,7 @@ namespace
         state.transient.temp_health = 0x200;
         GameRules::CaptureLocation(state, 148, {0x20, 0x26, 8, 8, 0x90, Facing::SOUTH_WEST});
         state.original_room = 147;
-        const FlagNames names = {{0x13B, "INTRO_IN_PROGRESS"}, {0x000, "INTRO_DONE"}};
+        const FlagNames names = {{0x13B, "INTRO_IN_PROGRESS"}, {0x000, "PROSPERO_CONSULTED"}};
         DumpNames dump_names;
         dump_names.item = [](uint16_t item) { return item == 0 ? std::string("EkeEke") : std::string(); };
         dump_names.room = [](uint16_t room) { return "Room" + std::to_string(room) + "\nsecond line"; };
@@ -1071,6 +1071,13 @@ namespace
         CHECK(!GameRules::FirstLockedDoor(SpriteDoorsOf(sprite_table, 22)));
         CHECK(!GameRules::CheckUnlockDoor(SpriteDoorsOf(sprite_table, 22), flags));
 
+        // CheckIfRoomIsLit: no entry, its flag clear, set
+        CHECK(GameRules::CheckIfRoomIsLit(std::nullopt, flags) == GameRules::Lantern::NONE);
+        CHECK(GameRules::CheckIfRoomIsLit(uint16_t{496}, flags) == GameRules::Lantern::UNLIT);
+        flags.Set(496);
+        CHECK(GameRules::CheckIfRoomIsLit(uint16_t{496}, flags) == GameRules::Lantern::LIT);
+        CHECK(GameRules::CheckIfRoomIsLit(uint16_t{497}, flags) == GameRules::Lantern::UNLIT);
+
         // PostUseKey's id: the three tile-swap door floors, and bytes outside them
         CHECK(GameRules::LockedDoorSwapId(0x1A, 0x1A) == 0x08);
         CHECK(GameRules::LockedDoorSwapId(0x1B, 0x1A) == 0x10);
@@ -1078,7 +1085,8 @@ namespace
         CHECK(GameRules::LockedDoorSwapId(0x19, 0x1A) == 0x00);
         CHECK(GameRules::LockedDoorSwapId(0x00, 0x1A) == 0x38); // (0 - $1A) = $E6, << 3 = $30 (a byte), + 8
         CHECK(GameRules::LockedDoorSwapId(0x2A, 0x1A) == 0x88); // bit 7: no entry has it
-        CHECK(GameRules::TileSwapFlagId(0) == 0x08 && GameRules::TileSwapFlagId(14) == 0x78 && GameRules::TileSwapFlagId(31) == 0x00);
+        CHECK(GameRules::TileSwapFlagId(0) == 0x08 && GameRules::TileSwapFlagId(14) == 0x78 && GameRules::TileSwapFlagId(15) == 0x00 &&
+              GameRules::TileSwapFlagId(31) == 0x00); // (a byte's bits 3-6: $80 isn't an id)
         // Room 1's door (trigger 0, flag $034) and Room 638's (trigger 1, $03E): the first matching entry
         const std::vector<FlagTableEntry> swap_table{{1, 0x06, (1 << 3) | 4}, {638, 0x07, (2 << 3) | 6}, {638, 0x07, (2 << 3) | 7},
                                                      {0xFFFF, 0, 0}};

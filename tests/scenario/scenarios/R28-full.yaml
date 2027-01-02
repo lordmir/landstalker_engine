@@ -1,0 +1,202 @@
+# xf stage 3: the whole of Room 28 (Swamp Shrine, the Orc King room) as the game plays it, with the
+# archive's scripts. The player walks up onto row $22, floor $20: Behaviour130 locks the input and starts
+# Cutscene009 (swap_appearance [0, 6]), then flag 10 and Cutscene010 in slots 1-3; the bears walk off,
+# flag 11, and despawn. The Orc Kings (slots 11 and 12, Behaviour133 and 132) walk down 128 steps, the
+# input still locked though Behaviour130, which locked it, has gone; Cutscene011, then ResetPlayback
+# frees it and flag 12 starts the fight. guard: the softlock guard is on, as in play: it mustn't free
+# the player before that. The player (maximum health $FF00: a swing kills) swings every 12 frames till
+# both have fallen, walks NE and jumps the two steps to Fara's stake: NoLiveEnemies and condition 14
+# start Cutscene012 (swap_appearance [12, 13]) as they land, flag 21 (SWAMP_SHRINE_FARA_RESCUED) is set,
+# and she walks off NW 96 steps, the input locked till she goes. Engine alone.
+id: R28-full
+name: "Room 28 from the entrance to SWAMP_SHRINE_FARA_RESCUED: Cutscene009-012, the Orc Kings' fight, the input lock"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 28
+seed: 1
+player: {x: 488, y: 568, z: 32, facing: NE}
+max_health: 0xFF00
+health: 0xFF00
+model: false
+guard: true
+frames: 1040
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 12, buttons: [up]}
+  - {release: US, frames: 342, buttons: [a], every: 2}
+  - {release: US, frames: 150, buttons: [a], every: 12}
+  - {release: US, frames: 30, buttons: []}
+  - {release: US, frames: 7, buttons: [up, left]}
+  - {release: US, frames: 110, buttons: [up, right]}
+  - {release: US, frames: 20, buttons: [up, right, b]}
+  - {release: US, frames: 8, buttons: [up, right]}
+  - {release: US, frames: 20, buttons: [up, right, b]}
+  - {release: US, frames: 2, buttons: []}
+  - {release: US, frames: 400, buttons: [a], every: 2}
+  - {release: EUR, frames: 342, buttons: [a], every: 2}
+  - {release: EUR, frames: 150, buttons: [a], every: 12}
+  - {release: EUR, frames: 30, buttons: []}
+  - {release: EUR, frames: 7, buttons: [up, left]}
+  - {release: EUR, frames: 110, buttons: [up, right]}
+  - {release: EUR, frames: 20, buttons: [up, right, b]}
+  - {release: EUR, frames: 8, buttons: [up, right]}
+  - {release: EUR, frames: 20, buttons: [up, right, b]}
+  - {release: EUR, frames: 2, buttons: []}
+  - {release: EUR, frames: 400, buttons: [a], every: 2}
+  - {release: DE, frames: 348, buttons: [a], every: 2}
+  - {release: DE, frames: 150, buttons: [a], every: 12}
+  - {release: DE, frames: 30, buttons: []}
+  - {release: DE, frames: 7, buttons: [up, left]}
+  - {release: DE, frames: 110, buttons: [up, right]}
+  - {release: DE, frames: 20, buttons: [up, right, b]}
+  - {release: DE, frames: 8, buttons: [up, right]}
+  - {release: DE, frames: 20, buttons: [up, right, b]}
+  - {release: DE, frames: 2, buttons: []}
+  - {release: DE, frames: 400, buttons: [a], every: 2}
+  - {release: FR, frames: 342, buttons: [a], every: 2}
+  - {release: FR, frames: 150, buttons: [a], every: 12}
+  - {release: FR, frames: 30, buttons: []}
+  - {release: FR, frames: 7, buttons: [up, left]}
+  - {release: FR, frames: 110, buttons: [up, right]}
+  - {release: FR, frames: 20, buttons: [up, right, b]}
+  - {release: FR, frames: 8, buttons: [up, right]}
+  - {release: FR, frames: 20, buttons: [up, right, b]}
+  - {release: FR, frames: 2, buttons: []}
+  - {release: FR, frames: 400, buttons: [a], every: 2}
+  - {release: JP, frames: 314, buttons: [a], every: 2}
+  - {release: JP, frames: 150, buttons: [a], every: 12}
+  - {release: JP, frames: 30, buttons: []}
+  - {release: JP, frames: 7, buttons: [up, left]}
+  - {release: JP, frames: 110, buttons: [up, right]}
+  - {release: JP, frames: 20, buttons: [up, right, b]}
+  - {release: JP, frames: 8, buttons: [up, right]}
+  - {release: JP, frames: 20, buttons: [up, right, b]}
+  - {release: JP, frames: 2, buttons: []}
+  - {release: JP, frames: 400, buttons: [a], every: 2}
+  - {release: BETA, frames: 338, buttons: [a], every: 2}
+  - {release: BETA, frames: 150, buttons: [a], every: 12}
+  - {release: BETA, frames: 30, buttons: []}
+  - {release: BETA, frames: 7, buttons: [up, left]}
+  - {release: BETA, frames: 110, buttons: [up, right]}
+  - {release: BETA, frames: 20, buttons: [up, right, b]}
+  - {release: BETA, frames: 8, buttons: [up, right]}
+  - {release: BETA, frames: 20, buttons: [up, right, b]}
+  - {release: BETA, frames: 2, buttons: []}
+  - {release: BETA, frames: 400, buttons: [a], every: 2}
+watch: {cutscene: true, ai: true, drawn: [2, 3, 4], flags: [0x00A, 0x00B, 0x00C, 0x015]}
+expect:
+  - {field: frames, equals: 1040}
+  - {field: cutscene.started, from: 0, values: [-1, -1, -1, -1, -1, 9]}
+  - {release: US, field: flag.0x00A, from: 114, values: [0, 1]}
+  - {release: US, field: flag.0x00B, from: 170, values: [0, 1]}
+  - {release: US, field: flag.0x00C, from: 354, values: [0, 1]}
+  - {release: US, field: flag.0x015, from: 859, values: [0, 1]}
+  - {release: US, field: cutscene.started, from: 115, values: [10, -1]}
+  - {release: US, field: cutscene.started, from: 299, values: [11, -1]}
+  - {release: US, field: cutscene.started, from: 699, values: [12, -1]}
+  - {release: US, field: cutscene.ended, from: 860, values: [12, -1]}
+  - {release: US, field: playback.word, from: 5, to: 354, equals: 0x00FE}
+  - {release: US, field: playback.word, from: 355, equals: 0}
+  - {release: US, field: playback.word, from: 860, to: 955, equals: 0x00FE}
+  - {release: US, field: playback.word, from: 956, to: 1039, equals: 0}
+  - {release: US, field: drawn.3.frame, from: 115, to: 157, same_as: drawn.2.frame}
+  - {release: US, field: drawn.4.frame, from: 115, to: 157, same_as: drawn.2.frame}
+  - {release: US, field: slot11.script, from: 455, to: 1039, equals: -1}
+  - {release: US, field: slot12.script, from: 371, to: 1039, equals: -1}
+  - {release: US, field: player.z, from: 699, to: 1039, equals: 64}
+  - {release: US, field: ai.13.sprite, from: 859, values: [84, 81]}
+  - {release: US, field: slot13.cx, from: 955, values: [280, 32536]}
+  - {release: EUR, field: flag.0x00A, from: 114, values: [0, 1]}
+  - {release: EUR, field: flag.0x00B, from: 170, values: [0, 1]}
+  - {release: EUR, field: flag.0x00C, from: 354, values: [0, 1]}
+  - {release: EUR, field: flag.0x015, from: 859, values: [0, 1]}
+  - {release: EUR, field: cutscene.started, from: 115, values: [10, -1]}
+  - {release: EUR, field: cutscene.started, from: 299, values: [11, -1]}
+  - {release: EUR, field: cutscene.started, from: 699, values: [12, -1]}
+  - {release: EUR, field: cutscene.ended, from: 860, values: [12, -1]}
+  - {release: EUR, field: playback.word, from: 5, to: 354, equals: 0x00FE}
+  - {release: EUR, field: playback.word, from: 355, equals: 0}
+  - {release: EUR, field: playback.word, from: 860, to: 955, equals: 0x00FE}
+  - {release: EUR, field: playback.word, from: 956, to: 1039, equals: 0}
+  - {release: EUR, field: drawn.3.frame, from: 115, to: 157, same_as: drawn.2.frame}
+  - {release: EUR, field: drawn.4.frame, from: 115, to: 157, same_as: drawn.2.frame}
+  - {release: EUR, field: slot11.script, from: 455, to: 1039, equals: -1}
+  - {release: EUR, field: slot12.script, from: 371, to: 1039, equals: -1}
+  - {release: EUR, field: player.z, from: 699, to: 1039, equals: 64}
+  - {release: EUR, field: ai.13.sprite, from: 859, values: [84, 81]}
+  - {release: EUR, field: slot13.cx, from: 955, values: [280, 32536]}
+  - {release: DE, field: flag.0x00A, from: 126, values: [0, 1]}
+  - {release: DE, field: flag.0x00B, from: 182, values: [0, 1]}
+  - {release: DE, field: flag.0x00C, from: 360, values: [0, 1]}
+  - {release: DE, field: flag.0x015, from: 917, values: [0, 1]}
+  - {release: DE, field: cutscene.started, from: 127, values: [10, -1]}
+  - {release: DE, field: cutscene.started, from: 311, values: [11, -1]}
+  - {release: DE, field: cutscene.started, from: 705, values: [12, -1]}
+  - {release: DE, field: cutscene.ended, from: 918, values: [12, -1]}
+  - {release: DE, field: playback.word, from: 5, to: 360, equals: 0x00FE}
+  - {release: DE, field: playback.word, from: 361, equals: 0}
+  - {release: DE, field: playback.word, from: 918, to: 1013, equals: 0x00FE}
+  - {release: DE, field: playback.word, from: 1014, to: 1039, equals: 0}
+  - {release: DE, field: drawn.3.frame, from: 127, to: 169, same_as: drawn.2.frame}
+  - {release: DE, field: drawn.4.frame, from: 127, to: 169, same_as: drawn.2.frame}
+  - {release: DE, field: slot11.script, from: 461, to: 1039, equals: -1}
+  - {release: DE, field: slot12.script, from: 377, to: 1039, equals: -1}
+  - {release: DE, field: player.z, from: 705, to: 1039, equals: 64}
+  - {release: DE, field: ai.13.sprite, from: 917, values: [84, 81]}
+  - {release: DE, field: slot13.cx, from: 1013, values: [280, 32536]}
+  - {release: FR, field: flag.0x00A, from: 116, values: [0, 1]}
+  - {release: FR, field: flag.0x00B, from: 172, values: [0, 1]}
+  - {release: FR, field: flag.0x00C, from: 354, values: [0, 1]}
+  - {release: FR, field: flag.0x015, from: 863, values: [0, 1]}
+  - {release: FR, field: cutscene.started, from: 117, values: [10, -1]}
+  - {release: FR, field: cutscene.started, from: 301, values: [11, -1]}
+  - {release: FR, field: cutscene.started, from: 699, values: [12, -1]}
+  - {release: FR, field: cutscene.ended, from: 864, values: [12, -1]}
+  - {release: FR, field: playback.word, from: 5, to: 354, equals: 0x00FE}
+  - {release: FR, field: playback.word, from: 355, equals: 0}
+  - {release: FR, field: playback.word, from: 864, to: 959, equals: 0x00FE}
+  - {release: FR, field: playback.word, from: 960, to: 1039, equals: 0}
+  - {release: FR, field: drawn.3.frame, from: 117, to: 159, same_as: drawn.2.frame}
+  - {release: FR, field: drawn.4.frame, from: 117, to: 159, same_as: drawn.2.frame}
+  - {release: FR, field: slot11.script, from: 455, to: 1039, equals: -1}
+  - {release: FR, field: slot12.script, from: 371, to: 1039, equals: -1}
+  - {release: FR, field: player.z, from: 699, to: 1039, equals: 64}
+  - {release: FR, field: ai.13.sprite, from: 863, values: [84, 81]}
+  - {release: FR, field: slot13.cx, from: 959, values: [280, 32536]}
+  - {release: JP, field: flag.0x00A, from: 94, values: [0, 1]}
+  - {release: JP, field: flag.0x00B, from: 150, values: [0, 1]}
+  - {release: JP, field: flag.0x00C, from: 326, values: [0, 1]}
+  - {release: JP, field: flag.0x015, from: 777, values: [0, 1]}
+  - {release: JP, field: cutscene.started, from: 95, values: [10, -1]}
+  - {release: JP, field: cutscene.started, from: 279, values: [11, -1]}
+  - {release: JP, field: cutscene.started, from: 671, values: [12, -1]}
+  - {release: JP, field: cutscene.ended, from: 778, values: [12, -1]}
+  - {release: JP, field: playback.word, from: 5, to: 326, equals: 0x00FE}
+  - {release: JP, field: playback.word, from: 327, equals: 0}
+  - {release: JP, field: playback.word, from: 778, to: 873, equals: 0x00FE}
+  - {release: JP, field: playback.word, from: 874, to: 1039, equals: 0}
+  - {release: JP, field: drawn.3.frame, from: 95, to: 137, same_as: drawn.2.frame}
+  - {release: JP, field: drawn.4.frame, from: 95, to: 137, same_as: drawn.2.frame}
+  - {release: JP, field: slot11.script, from: 427, to: 1039, equals: -1}
+  - {release: JP, field: slot12.script, from: 428, to: 1039, equals: -1}
+  - {release: JP, field: player.z, from: 671, to: 1039, equals: 64}
+  - {release: JP, field: ai.13.sprite, from: 777, values: [84, 81]}
+  - {release: JP, field: slot13.cx, from: 873, values: [280, 32536]}
+  - {release: BETA, field: flag.0x00A, from: 110, values: [0, 1]}
+  - {release: BETA, field: flag.0x00B, from: 166, values: [0, 1]}
+  - {release: BETA, field: flag.0x00C, from: 350, values: [0, 1]}
+  - {release: BETA, field: flag.0x015, from: 855, values: [0, 1]}
+  - {release: BETA, field: cutscene.started, from: 111, values: [10, -1]}
+  - {release: BETA, field: cutscene.started, from: 295, values: [11, -1]}
+  - {release: BETA, field: cutscene.started, from: 695, values: [12, -1]}
+  - {release: BETA, field: cutscene.ended, from: 856, values: [12, -1]}
+  - {release: BETA, field: playback.word, from: 5, to: 350, equals: 0x00FE}
+  - {release: BETA, field: playback.word, from: 351, equals: 0}
+  - {release: BETA, field: playback.word, from: 856, to: 951, equals: 0x00FE}
+  - {release: BETA, field: playback.word, from: 952, to: 1039, equals: 0}
+  - {release: BETA, field: drawn.3.frame, from: 111, to: 153, same_as: drawn.2.frame}
+  - {release: BETA, field: drawn.4.frame, from: 111, to: 153, same_as: drawn.2.frame}
+  - {release: BETA, field: slot11.script, from: 451, to: 1039, equals: -1}
+  - {release: BETA, field: slot12.script, from: 367, to: 1039, equals: -1}
+  - {release: BETA, field: player.z, from: 695, to: 1039, equals: 64}
+  - {release: BETA, field: ai.13.sprite, from: 855, values: [84, 81]}
+  - {release: BETA, field: slot13.cx, from: 951, values: [280, 32536]}

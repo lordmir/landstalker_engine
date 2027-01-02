@@ -1,0 +1,154 @@
+# xf stage 2 (design C11): the Duke surrenders in the air. As M-243-duke-surrender, but with his
+# health as it is and DukeHealthBelow100 (107) replaced by a Lua condition that passes once he is
+# 24 up (the stand-in for a blow that lands mid-leap, which the stock fight can give): his leap
+# starts on frame 229 (S-CB12A-1's), 107 passes on 238 and 243 starts on 242, its frames frozen with
+# him 27 up. A every other frame from frame 243 to two frames before the cutscene's end (405, 413
+# German, 401 French, 285 Japanese, 281 beta). In the frame it ends he takes the controller's record
+# and walks while he falls (QueuedAction $14): with AnimFlags $01 (no jump frames) LoadJumpAnimFrame
+# goes to LoadIdleAnimFrame, whose one idle frame is reset as the action changes: animation 0, frame
+# 0 (the sheet's frame 0) for the 12 frames of the fall. With his sheet's $25 (dedicated jump
+# frames) he would show his jump pose. He lands, walks on and sets flag 461 on frame 589 (597, 585,
+# 469, 465).
+id: M-243-duke-surrender-airborne
+name: The Duke surrenders in the air and falls in his idle pose (AnimFlags $01), not his jump pose
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+model: false
+scripts:
+  618: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+lua_conditions:
+  107:
+    name: DukeInTheAir
+    lua: |
+      return entity(4).z >= 24
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 610
+input:
+  - {frames: 243, buttons: []}
+  - {release: US, frames: 161, buttons: [a], every: 2}
+  - {release: EUR, frames: 161, buttons: [a], every: 2}
+  - {release: DE, frames: 169, buttons: [a], every: 2}
+  - {release: FR, frames: 157, buttons: [a], every: 2}
+  - {release: JP, frames: 41, buttons: [a], every: 2}
+  - {release: BETA, frames: 37, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {cutscene: true, ai: true, flags: [461], drawn: [5]}
+expect:
+  - {field: frames, equals: 610}
+  - {field: slot5.z, from: 229, values: [0, 4, 8, 11, 14, 17, 19, 21, 23, 25, 26, 27, 28, 27]}
+  - {field: cutscene.started, from: 241, values: [-1, 243, -1]}
+  - {field: ai.5.anim_flags, from: 0, to: 241, equals: 0x25}
+  - {field: ai.5.sprite, from: 0, to: 609, equals: 12}
+  - {field: drawn.5, from: 0, to: 609, equals: 1}
+  - {field: drawn.5.posed, from: 0, to: 609, equals: 1}
+  - {release: US, field: cutscene, from: 242, to: 404, equals: 243}
+  - {release: US, field: cutscene.ended, from: 404, values: [-1, 243, -1]}
+  - {release: US, field: ai.5.anim_flags, from: 242, to: 404, equals: 0x25}
+  - {release: US, field: ai.5.anim_flags, from: 405, to: 609, equals: 0x01}
+  - {release: US, field: slot5.interact, from: 404, values: [0x90, 0x10]}
+  - {release: US, field: slot5.interact, from: 405, to: 609, equals: 0x10}
+  - {release: US, field: slot5.combat, from: 404, values: [64, 0]}
+  - {release: US, field: slot5.script, from: 404, values: [18, 619]}
+  - {release: US, field: flag.461, from: 588, values: [0, 1]}
+  - {release: US, field: flags, from: 589, equals: "+461"}
+  - {release: US, field: slot5.cx, from: 589, to: 609, equals: 303}
+  - {release: US, field: slot5.cy, from: 589, to: 609, equals: 303}
+  - {release: EUR, field: cutscene, from: 242, to: 404, equals: 243}
+  - {release: EUR, field: cutscene.ended, from: 404, values: [-1, 243, -1]}
+  - {release: EUR, field: ai.5.anim_flags, from: 242, to: 404, equals: 0x25}
+  - {release: EUR, field: ai.5.anim_flags, from: 405, to: 609, equals: 0x01}
+  - {release: EUR, field: slot5.interact, from: 404, values: [0x90, 0x10]}
+  - {release: EUR, field: slot5.interact, from: 405, to: 609, equals: 0x10}
+  - {release: EUR, field: slot5.combat, from: 404, values: [64, 0]}
+  - {release: EUR, field: slot5.script, from: 404, values: [18, 619]}
+  - {release: EUR, field: flag.461, from: 588, values: [0, 1]}
+  - {release: EUR, field: flags, from: 589, equals: "+461"}
+  - {release: EUR, field: slot5.cx, from: 589, to: 609, equals: 303}
+  - {release: EUR, field: slot5.cy, from: 589, to: 609, equals: 303}
+  - {release: DE, field: cutscene, from: 242, to: 412, equals: 243}
+  - {release: DE, field: cutscene.ended, from: 412, values: [-1, 243, -1]}
+  - {release: DE, field: ai.5.anim_flags, from: 242, to: 412, equals: 0x25}
+  - {release: DE, field: ai.5.anim_flags, from: 413, to: 609, equals: 0x01}
+  - {release: DE, field: slot5.interact, from: 412, values: [0x90, 0x10]}
+  - {release: DE, field: slot5.interact, from: 413, to: 609, equals: 0x10}
+  - {release: DE, field: slot5.combat, from: 412, values: [64, 0]}
+  - {release: DE, field: slot5.script, from: 412, values: [18, 619]}
+  - {release: DE, field: flag.461, from: 596, values: [0, 1]}
+  - {release: DE, field: flags, from: 597, equals: "+461"}
+  - {release: DE, field: slot5.cx, from: 597, to: 609, equals: 303}
+  - {release: DE, field: slot5.cy, from: 597, to: 609, equals: 303}
+  - {release: FR, field: cutscene, from: 242, to: 400, equals: 243}
+  - {release: FR, field: cutscene.ended, from: 400, values: [-1, 243, -1]}
+  - {release: FR, field: ai.5.anim_flags, from: 242, to: 400, equals: 0x25}
+  - {release: FR, field: ai.5.anim_flags, from: 401, to: 609, equals: 0x01}
+  - {release: FR, field: slot5.interact, from: 400, values: [0x90, 0x10]}
+  - {release: FR, field: slot5.interact, from: 401, to: 609, equals: 0x10}
+  - {release: FR, field: slot5.combat, from: 400, values: [64, 0]}
+  - {release: FR, field: slot5.script, from: 400, values: [18, 619]}
+  - {release: FR, field: flag.461, from: 584, values: [0, 1]}
+  - {release: FR, field: flags, from: 585, equals: "+461"}
+  - {release: FR, field: slot5.cx, from: 585, to: 609, equals: 303}
+  - {release: FR, field: slot5.cy, from: 585, to: 609, equals: 303}
+  - {release: JP, field: cutscene, from: 242, to: 284, equals: 243}
+  - {release: JP, field: cutscene.ended, from: 284, values: [-1, 243, -1]}
+  - {release: JP, field: ai.5.anim_flags, from: 242, to: 284, equals: 0x25}
+  - {release: JP, field: ai.5.anim_flags, from: 285, to: 609, equals: 0x01}
+  - {release: JP, field: slot5.interact, from: 284, values: [0x90, 0x10]}
+  - {release: JP, field: slot5.interact, from: 285, to: 609, equals: 0x10}
+  - {release: JP, field: slot5.combat, from: 284, values: [64, 0]}
+  - {release: JP, field: slot5.script, from: 284, values: [18, 619]}
+  - {release: JP, field: flag.461, from: 468, values: [0, 1]}
+  - {release: JP, field: flags, from: 469, equals: "+461"}
+  - {release: JP, field: slot5.cx, from: 469, to: 609, equals: 303}
+  - {release: JP, field: slot5.cy, from: 469, to: 609, equals: 303}
+  - {release: BETA, field: cutscene, from: 242, to: 280, equals: 243}
+  - {release: BETA, field: cutscene.ended, from: 280, values: [-1, 243, -1]}
+  - {release: BETA, field: ai.5.anim_flags, from: 242, to: 280, equals: 0x25}
+  - {release: BETA, field: ai.5.anim_flags, from: 281, to: 609, equals: 0x01}
+  - {release: BETA, field: slot5.interact, from: 280, values: [0x90, 0x10]}
+  - {release: BETA, field: slot5.interact, from: 281, to: 609, equals: 0x10}
+  - {release: BETA, field: slot5.combat, from: 280, values: [64, 0]}
+  - {release: BETA, field: slot5.script, from: 280, values: [18, 619]}
+  - {release: BETA, field: flag.461, from: 464, values: [0, 1]}
+  - {release: BETA, field: flags, from: 465, equals: "+461"}
+  - {release: BETA, field: slot5.cx, from: 465, to: 609, equals: 303}
+  - {release: BETA, field: slot5.cy, from: 465, to: 609, equals: 303}
+  - {release: US, field: slot5.z, from: 242, to: 404, equals: 27}
+  - {release: US, field: slot5.z, from: 405, values: [27, 26, 25, 23, 21, 19, 17, 14, 11, 8, 4, 0]}
+  - {release: US, field: slot5.action, from: 405, to: 416, equals: 0x14}
+  - {release: US, field: slot5.animation, from: 405, to: 416, equals: 0}
+  - {release: US, field: slot5.frame, from: 405, to: 416, equals: 0}
+  - {release: US, field: drawn.5.frame, from: 405, to: 416, equals: 0}
+  - {release: EUR, field: slot5.z, from: 242, to: 404, equals: 27}
+  - {release: EUR, field: slot5.z, from: 405, values: [27, 26, 25, 23, 21, 19, 17, 14, 11, 8, 4, 0]}
+  - {release: EUR, field: slot5.action, from: 405, to: 416, equals: 0x14}
+  - {release: EUR, field: slot5.animation, from: 405, to: 416, equals: 0}
+  - {release: EUR, field: slot5.frame, from: 405, to: 416, equals: 0}
+  - {release: EUR, field: drawn.5.frame, from: 405, to: 416, equals: 0}
+  - {release: DE, field: slot5.z, from: 242, to: 412, equals: 27}
+  - {release: DE, field: slot5.z, from: 413, values: [27, 26, 25, 23, 21, 19, 17, 14, 11, 8, 4, 0]}
+  - {release: DE, field: slot5.action, from: 413, to: 424, equals: 0x14}
+  - {release: DE, field: slot5.animation, from: 413, to: 424, equals: 0}
+  - {release: DE, field: slot5.frame, from: 413, to: 424, equals: 0}
+  - {release: DE, field: drawn.5.frame, from: 413, to: 424, equals: 0}
+  - {release: FR, field: slot5.z, from: 242, to: 400, equals: 27}
+  - {release: FR, field: slot5.z, from: 401, values: [27, 26, 25, 23, 21, 19, 17, 14, 11, 8, 4, 0]}
+  - {release: FR, field: slot5.action, from: 401, to: 412, equals: 0x14}
+  - {release: FR, field: slot5.animation, from: 401, to: 412, equals: 0}
+  - {release: FR, field: slot5.frame, from: 401, to: 412, equals: 0}
+  - {release: FR, field: drawn.5.frame, from: 401, to: 412, equals: 0}
+  - {release: JP, field: slot5.z, from: 242, to: 284, equals: 27}
+  - {release: JP, field: slot5.z, from: 285, values: [27, 26, 25, 23, 21, 19, 17, 14, 11, 8, 4, 0]}
+  - {release: JP, field: slot5.action, from: 285, to: 296, equals: 0x14}
+  - {release: JP, field: slot5.animation, from: 285, to: 296, equals: 0}
+  - {release: JP, field: slot5.frame, from: 285, to: 296, equals: 0}
+  - {release: JP, field: drawn.5.frame, from: 285, to: 296, equals: 0}
+  - {release: BETA, field: slot5.z, from: 242, to: 280, equals: 27}
+  - {release: BETA, field: slot5.z, from: 281, values: [27, 26, 25, 23, 21, 19, 17, 14, 11, 8, 4, 0]}
+  - {release: BETA, field: slot5.action, from: 281, to: 292, equals: 0x14}
+  - {release: BETA, field: slot5.animation, from: 281, to: 292, equals: 0}
+  - {release: BETA, field: slot5.frame, from: 281, to: 292, equals: 0}
+  - {release: BETA, field: drawn.5.frame, from: 281, to: 292, equals: 0}

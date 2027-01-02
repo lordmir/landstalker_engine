@@ -1,8 +1,8 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #16 (customroomactions1.asm:225-237): CASTLE_DUNGEON_ESCAPE (0x105) clear or
-# PRISONER_RELEASED (0x139) set hides slot 1 (tail calls to HideSpriteAtD0); else
-# PRISON_CELL_NPC_MOVED (0x107) moves it.
+# release's own code. #16 (customroomactions1.asm:225-237): ZAK_FLED_WITH_LARA (0x105) clear or
+# KAZALT_WARP_OPEN (0x139) set hides slot 1 (tail calls to HideSpriteAtD0); else
+# CASTLE_CELL_HIDDEN_ROOM_OPEN (0x107) moves it.
 id: R-0044-stays
 name: "Room 44 after the escape alone: slot 1 stays"
 releases: [US, EUR, DE, FR, JP, BETA]

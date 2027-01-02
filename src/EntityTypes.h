@@ -1,6 +1,8 @@
 #ifndef _ENTITY_TYPES_H_
 #define _ENTITY_TYPES_H_
 
+#include "PaletteOps.h"
+
 #include <array>
 #include <cstdint>
 #include <map>
@@ -50,6 +52,9 @@ struct EntityType
         int item_drop_probability = 0;
     };
     std::optional<EnemyStats> enemy_stats;
+
+    // The own colours of its palettes' files (engine only), the high palette's over the low one's
+    OwnColours own{};
 };
 
 // By type (RoomEntity::type)

@@ -1,0 +1,31 @@
+# The recoil over the slide (HandleIceNE, floortypes.asm:458-467: tst.w (g_ControllerPlayback)). In
+# Room388 the player slides up the NE chute (30,27)-(30,24) into a lizard put at its top (hostile, its
+# script frozen). Its hit (frame 26) starts the recoil in the middle of a slide (PlaybackInput(7): 17
+# frames down-left, 2 up-right); the ice under them starts nothing while it runs. Its last frame reads
+# the pad (45), and the next the slide starts again, through the lizard now, which can't touch them
+# while the hurt timer runs.
+id: S-ICE-388-recoil
+name: A hit's recoil replaces the slide, which starts again after it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 388
+behaviours: frozen
+player: {x: 488, y: 456, z: 32, facing: NE}
+entities:
+  - {slot: 3, x: 488, y: 392, z: 32}
+health: 0x1000
+max_health: 0x1000
+frames: 90
+input:
+  - {frames: 5, buttons: [up, right]}
+  - {frames: 85, buttons: []}
+expect:
+  - {field: playback.word, from: 4, values: [0, 0x0908]}
+  - {field: playback.word, from: 23, values: [0x0908, 0x0907, 0x0906, 0x0611, 0x0610]}
+  - {field: hit_taken, from: 26, equals: 1792/3}
+  - {field: hurt_timer, from: 25, values: [0, 1]}
+  - {field: player.cy, from: 25, values: [408, 408, 410]}
+  - {field: player.ground, from: 4, to: 76, equals: 0x022A}
+  - {field: playback.word, from: 42, values: [0x0601, 0x0902, 0x0901, 0, 0x0908, 0x0907]}
+  - {field: hit_taken, from: 27, to: 89, equals: none}
+  - {field: player.cy, from: 80, to: 89, equals: 376}
+  - {field: playback.word, from: 81, to: 89, equals: 0}

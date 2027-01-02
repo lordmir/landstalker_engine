@@ -14,7 +14,7 @@ Module.cubeAudio = (() =>
 {
     const PROCESSOR = 'cube-driver';
     const TIMEOUT_MS = 20000; // For the worklet to start, and then for each track to load
-    const FIRST_SFX = 0x41, LAST_SFX = 0x7A; // Sound effects (cube_audio_driver/Driver.h)
+    const FIRST_SFX = 0x41, FADE_OUT = 0xFD; // Driver.h: tracks below one, fade/stop/mute from the other
     // Browsers start an AudioContext suspended until the user does something: these count (not
     // touchstart, in Chrome), and iOS wants resume() called in the gesture's own handler
     const GESTURES = ['pointerdown', 'pointerup', 'mousedown', 'touchend', 'keydown', 'click'];
@@ -154,10 +154,10 @@ Module.cubeAudio = (() =>
                         player.state = 1;
                         log(`Cube audio on the browser's audio thread at ${context.sampleRate} Hz`);
                         // The music (and stops and fades) asked for while it loaded, in order; not
-                        // the sound effects, which would come late
+                        // the sound effects, which would come late, nor the level ($FC)
                         for (const id of player.queue)
                         {
-                            if (id < FIRST_SFX || id > LAST_SFX)
+                            if (id < FIRST_SFX || id >= FADE_OUT)
                             {
                                 node.port.postMessage({type: 'command', id});
                             }

@@ -1,0 +1,145 @@
+# Real cutscene dialogue (story, Mercator's gate with too little gold). Room454 with
+# RYUMA_SAFETY_PASS_GIVEN ($023) set and 50 gold, the player at (0x13,0x22) (PlayerAtMercatorGate):
+# Behaviour198 locks the input, walks the guard over and starts Cutscene040 (CSA_0028) on frame 20.
+# $036 with $023 set: "You can come in now, but..." and its Ask, answered Yes by the A pressed every
+# other frame: `RemoveGold: {Amount: number}` (the 200 its run loaded) is short, so `RemoveGold: {Amount:
+# all}` takes all 50 (gold 0 on frame 328 in US; 374 German, 336 French, 312 Japanese) and "...Is
+# that all? OK, go ahead!"; then the cutscene's `if: {flags: {set: [0x023]}}`: the DoorLock sound,
+# tile swap 0 and MERCATOR_GATE_OPEN ($027) as it ends (frame 364 in US). With the placeholder no
+# gold was taken. Engine alone.
+id: CD-21-gate-short-gold
+name: "Mercator's gate: the 200-gold toll answered Yes with 50 gold takes it all"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 454
+player: {x: 312, y: 552, z: 0, facing: NE}
+flags: [0x023]
+gold: 50
+model: false
+frames: 460
+input:
+  - {frames: 460, buttons: [a], every: 2}
+watch: {cutscene: true, action: true, flags: [0x023, 0x027]}
+expect:
+  - {field: frames, equals: 460}
+  - {field: cutscene.started, from: 0, to: 19, equals: -1}
+  - {field: cutscene.started, from: 20, values: [40]}
+  - {field: cutscene.started, from: 21, to: 459, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 363, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 363, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 363, equals: -1}
+  - {release: US, field: cutscene.ended, from: 364, values: [40]}
+  - {release: EUR, field: cutscene.ended, from: 364, values: [40]}
+  - {release: BETA, field: cutscene.ended, from: 364, values: [40]}
+  - {release: US, field: cutscene.ended, from: 365, to: 459, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 365, to: 459, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 365, to: 459, equals: -1}
+  - {field: text.string, from: 0, to: 22, equals: -1}
+  - {release: US, field: text.string, from: 23, values: [1440]}
+  - {release: EUR, field: text.string, from: 23, values: [1440]}
+  - {release: US, field: text.string, from: 24, to: 57, equals: -1}
+  - {release: EUR, field: text.string, from: 24, to: 57, equals: -1}
+  - {release: BETA, field: text.string, from: 24, to: 57, equals: -1}
+  - {release: US, field: text.string, from: 58, values: [1441]}
+  - {release: EUR, field: text.string, from: 58, values: [1441]}
+  - {release: US, field: text.string, from: 59, to: 123, equals: -1}
+  - {release: EUR, field: text.string, from: 59, to: 123, equals: -1}
+  - {release: BETA, field: text.string, from: 59, to: 123, equals: -1}
+  - {release: US, field: text.string, from: 124, values: [1442]}
+  - {release: EUR, field: text.string, from: 124, values: [1442]}
+  - {release: US, field: text.string, from: 125, to: 217, equals: -1}
+  - {release: EUR, field: text.string, from: 125, to: 217, equals: -1}
+  - {release: BETA, field: text.string, from: 125, to: 217, equals: -1}
+  - {release: US, field: text.string, from: 218, values: [1443]}
+  - {release: EUR, field: text.string, from: 218, values: [1443]}
+  - {release: US, field: text.string, from: 219, to: 241, equals: -1}
+  - {release: EUR, field: text.string, from: 219, to: 241, equals: -1}
+  - {release: BETA, field: text.string, from: 219, to: 241, equals: -1}
+  - {release: US, field: text.string, from: 242, values: [1444]}
+  - {release: EUR, field: text.string, from: 242, values: [1444]}
+  - {release: US, field: text.string, from: 243, to: 327, equals: -1}
+  - {release: EUR, field: text.string, from: 243, to: 327, equals: -1}
+  - {release: BETA, field: text.string, from: 243, to: 327, equals: -1}
+  - {release: US, field: text.string, from: 328, values: [1448]}
+  - {release: EUR, field: text.string, from: 328, values: [1448]}
+  - {release: US, field: text.string, from: 329, to: 459, equals: -1}
+  - {release: EUR, field: text.string, from: 329, to: 459, equals: -1}
+  - {release: BETA, field: text.string, from: 329, to: 459, equals: -1}
+  - {release: US, field: flag.0x027, from: 0, to: 363, equals: 0}
+  - {release: EUR, field: flag.0x027, from: 0, to: 363, equals: 0}
+  - {release: BETA, field: flag.0x027, from: 0, to: 363, equals: 0}
+  - {release: US, field: flag.0x027, from: 364, to: 459, equals: 1}
+  - {release: EUR, field: flag.0x027, from: 364, to: 459, equals: 1}
+  - {release: BETA, field: flag.0x027, from: 364, to: 459, equals: 1}
+  - {release: US, field: gold, from: 0, to: 327, equals: 50}
+  - {release: EUR, field: gold, from: 0, to: 327, equals: 50}
+  - {release: BETA, field: gold, from: 0, to: 327, equals: 50}
+  - {release: US, field: gold, from: 328, to: 459, equals: 0}
+  - {release: EUR, field: gold, from: 328, to: 459, equals: 0}
+  - {release: BETA, field: gold, from: 328, to: 459, equals: 0}
+  - {release: US, field: tile_swaps, from: 0, to: 363, equals: ""}
+  - {release: EUR, field: tile_swaps, from: 0, to: 363, equals: ""}
+  - {release: BETA, field: tile_swaps, from: 0, to: 363, equals: ""}
+  - {release: US, field: tile_swaps, from: 364, values: ["0"]}
+  - {release: EUR, field: tile_swaps, from: 364, values: ["0"]}
+  - {release: BETA, field: tile_swaps, from: 364, values: ["0"]}
+  - {release: US, field: tile_swaps, from: 365, to: 459, equals: ""}
+  - {release: EUR, field: tile_swaps, from: 365, to: 459, equals: ""}
+  - {release: BETA, field: tile_swaps, from: 365, to: 459, equals: ""}
+  - {release: DE, field: cutscene.ended, from: 0, to: 413, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 414, values: [40]}
+  - {release: DE, field: cutscene.ended, from: 415, to: 459, equals: -1}
+  - {release: DE, field: text.string, from: 23, values: [1033]}
+  - {release: DE, field: text.string, from: 24, to: 295, equals: -1}
+  - {release: DE, field: text.string, from: 296, values: [1034]}
+  - {release: DE, field: text.string, from: 297, to: 373, equals: -1}
+  - {release: DE, field: text.string, from: 374, values: [1036]}
+  - {release: DE, field: text.string, from: 375, to: 459, equals: -1}
+  - {release: DE, field: flag.0x027, from: 0, to: 413, equals: 0}
+  - {release: DE, field: flag.0x027, from: 414, to: 459, equals: 1}
+  - {release: DE, field: gold, from: 0, to: 373, equals: 50}
+  - {release: DE, field: gold, from: 374, to: 459, equals: 0}
+  - {release: DE, field: tile_swaps, from: 0, to: 413, equals: ""}
+  - {release: DE, field: tile_swaps, from: 414, values: ["0"]}
+  - {release: DE, field: tile_swaps, from: 415, to: 459, equals: ""}
+  - {release: FR, field: cutscene.ended, from: 0, to: 379, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 380, values: [40]}
+  - {release: FR, field: cutscene.ended, from: 381, to: 459, equals: -1}
+  - {release: FR, field: text.string, from: 23, values: [1030]}
+  - {release: FR, field: text.string, from: 24, to: 253, equals: -1}
+  - {release: FR, field: text.string, from: 254, values: [1031]}
+  - {release: FR, field: text.string, from: 255, to: 335, equals: -1}
+  - {release: FR, field: text.string, from: 336, values: [1033]}
+  - {release: FR, field: text.string, from: 337, to: 459, equals: -1}
+  - {release: FR, field: flag.0x027, from: 0, to: 379, equals: 0}
+  - {release: FR, field: flag.0x027, from: 380, to: 459, equals: 1}
+  - {release: FR, field: gold, from: 0, to: 335, equals: 50}
+  - {release: FR, field: gold, from: 336, to: 459, equals: 0}
+  - {release: FR, field: tile_swaps, from: 0, to: 379, equals: ""}
+  - {release: FR, field: tile_swaps, from: 380, values: ["0"]}
+  - {release: FR, field: tile_swaps, from: 381, to: 459, equals: ""}
+  - {release: JP, field: cutscene.ended, from: 0, to: 353, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 354, values: [40]}
+  - {release: JP, field: cutscene.ended, from: 355, to: 459, equals: -1}
+  - {release: JP, field: text.string, from: 23, values: [1340]}
+  - {release: JP, field: text.string, from: 24, to: 85, equals: -1}
+  - {release: JP, field: text.string, from: 86, values: [1341]}
+  - {release: JP, field: text.string, from: 87, to: 161, equals: -1}
+  - {release: JP, field: text.string, from: 162, values: [1342]}
+  - {release: JP, field: text.string, from: 163, to: 243, equals: -1}
+  - {release: JP, field: text.string, from: 244, values: [1343]}
+  - {release: JP, field: text.string, from: 245, to: 311, equals: -1}
+  - {release: JP, field: text.string, from: 312, values: [1346]}
+  - {release: JP, field: text.string, from: 313, to: 459, equals: -1}
+  - {release: JP, field: flag.0x027, from: 0, to: 353, equals: 0}
+  - {release: JP, field: flag.0x027, from: 354, to: 459, equals: 1}
+  - {release: JP, field: gold, from: 0, to: 311, equals: 50}
+  - {release: JP, field: gold, from: 312, to: 459, equals: 0}
+  - {release: JP, field: tile_swaps, from: 0, to: 353, equals: ""}
+  - {release: JP, field: tile_swaps, from: 354, values: ["0"]}
+  - {release: JP, field: tile_swaps, from: 355, to: 459, equals: ""}
+  - {release: BETA, field: text.string, from: 23, values: [1429]}
+  - {release: BETA, field: text.string, from: 58, values: [1430]}
+  - {release: BETA, field: text.string, from: 124, values: [1431]}
+  - {release: BETA, field: text.string, from: 218, values: [1432]}
+  - {release: BETA, field: text.string, from: 242, values: [1433]}
+  - {release: BETA, field: text.string, from: 328, values: [1437]}

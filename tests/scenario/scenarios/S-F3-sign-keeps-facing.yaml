@@ -1,0 +1,23 @@
+# A room's load sets IF_NO_ROTATE for a sprite whose frame is compressed (_roomLoadSprite,
+# spriterender.asm:285-288; sheet.yaml's compressed_frames). Room474's signpost (slot 1, NE, graphic 39) isn't
+# no_rotate by the room, so only that keeps CheckTalk from turning it to the reader: it stays NE, its
+# InteractFlags 0x11 (talkable, no rotate), and its text starts on the press's frame (_talkNoFace: no flush).
+# Every frame checked against the six ROMs' own GameLoop.
+id: S-F3-sign-keeps-facing
+name: A signpost doesn't turn to its reader
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 474
+model: false
+player: {x: 455, y: 360, z: 16, facing: SE}
+frames: 12
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 10, buttons: []}
+watch: {action: true}
+expect:
+  - {field: slot1.interact, from: 0, to: 11, equals: 0x11}
+  - {field: slot1.facing, from: 0, to: 11, equals: 0}
+  - {field: slot1.animation, from: 0, to: 11, equals: 0}
+  - {field: slot1.hflip, from: 0, to: 11, equals: 0}
+  - {field: texts, from: 0, values: [0, 1, 0]}

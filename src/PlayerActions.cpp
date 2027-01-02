@@ -1520,9 +1520,10 @@ void PlayerActions::TalkStart(const Room& room, int body_index)
     const RoomGraphics* graphics = room.graphics;
     speaker_slot = graphics && entity < graphics->entities.size() ? static_cast<uint8_t>(graphics->entities[entity].dialogue) : 0;
     // The press is taken (_talkFinish: andi.b #CTRLBF_AC, the latch), whatever happens between
-    // (but for a cutscene that abandons the talk: the latch and the meter as they were before)
+    // (but for a cutscene that abandons the talk: the pad, the latch and the meter as they were before)
     talk_mask_before = sword_button_mask;
     talk_charge_before = room.state ? room.state->transient.sword_charge : 0;
+    talk_pad_before = room.player->FramePad();
     MaskAC(room);
     sword_button_mask = BUTTONS_AC;
     sequence.Clear();
@@ -1570,6 +1571,7 @@ void PlayerActions::SignTalk(const Room& room, uint8_t slot, uint8_t floor)
     speaker_slot = slot;
     talk_mask_before = sword_button_mask;
     talk_charge_before = room.state ? room.state->transient.sword_charge : 0;
+    talk_pad_before = room.player->FramePad();
     MaskAC(room);
     sword_button_mask = BUTTONS_AC;
     sequence.Clear();
@@ -1623,7 +1625,9 @@ uint8_t PlayerActions::SpeakerSfx(const Room& room, uint8_t slot) const
         {
             if (data.types)
             {
-                const auto type = data.types->find(graphics->entities[i - 1].type);
+                // (xf stage 3) Dialogue & $3FF: its low byte the live SpriteType (a swap_appearance's,
+                // a retype's)
+                const auto type = data.types->find(static_cast<uint16_t>((graphics->entities[i - 1].type & 0x300) | bodies[i].sprite_type));
                 voice = type != data.types->end() ? type->second.talk_sfx : 0;
             }
             break;
@@ -1699,9 +1703,12 @@ void PlayerActions::QueuePendingCutscene(const Room& room, bool sign)
             std::string why;
             // An abandon (the cutscene's RTS past the talk) skips the rest: the talker's turn
             // back, _talkFinish's masks, and the frame's UpdateSwordCharge; the frame goes on at :32
+            // with the pad unmasked (as :26 read it, unless the talk's texts have read it since:
+            // RoomSession::TalkCutscene)
             pending->run = at.scripts->Cutscene(id, sign, [this, at]() {
                 sequence.Clear();
                 sword_button_mask = talk_mask_before;
+                at.player->FramePad() = talk_pad_before;
                 if (at.state)
                 {
                     at.state->transient.sword_charge = talk_charge_before;
@@ -1727,14 +1734,21 @@ void PlayerActions::ResolveFoundString(const Room& room, TextRequest& request)
     request.string_id = room.scripts->FoundString(*request.article_index, *request.item);
 }
 
-void PlayerActions::OnRoomLoad()
+void PlayerActions::OnRoomLoad(bool keep_running)
 {
     // InitPlayerForRoom: g_CarryPhase and g_CarriedEntity cleared; the latch, the swing's frame
     // and the rest kept
     carry_phase = 0;
     carried.reset();
     talking_entity.reset();
-    sequence.Clear();
+    if (keep_running)
+    {
+        sequence.DropQueued();
+    }
+    else
+    {
+        sequence.Clear();
+    }
     sounds.clear();
     word_writes.clear();
     started_sequence = false;

@@ -1,5 +1,6 @@
 #include "Player.h"
 
+#include "SpriteFrame.h"
 #include "combat/Status.h"
 
 #include <algorithm>
@@ -68,12 +69,18 @@ namespace
     constexpr uint8_t BUTTON_A = 0x40;
     constexpr uint8_t BUTTON_START = 0x80;
 
+    // TileSource's TS_HFLIP (its high byte's bit 3)
+    constexpr uint16_t TILE_HFLIP = 0x0800;
+
     // Who starts a door's walk
     const ControllerPlayback::Owner DOOR_OWNER{ControllerPlayback::Owner::Kind::DOOR};
+    // Who starts an ice floor's slide
+    const ControllerPlayback::Owner ICE_OWNER{ControllerPlayback::Owner::Kind::ICE};
 }
 
 Player::Player(const PhysicsRules& physics, const InputPlaybackRules& playback_rules)
-    : rules(MakeCollisionRules(physics))
+    : arrival_hflip((physics.player_tile_source & TILE_HFLIP) != 0)
+    , rules(MakeCollisionRules(physics))
     , staircase_up(physics.staircase_up)
     , staircase_down(physics.staircase_down)
     , sprites(1)
@@ -81,7 +88,9 @@ Player::Player(const PhysicsRules& physics, const InputPlaybackRules& playback_r
     , door_walks(playback_rules.doors)
     , door_warp_timer(playback_rules.door_warp_timer)
     , damage_floors{physics.spikes_damage, physics.swamp_damage, physics.lava_damage}
+    , ice_floors(physics.ice)
 {
+    SetLook({});
 }
 
 void Player::Enter(const RoomGraphics& room)
@@ -182,6 +191,38 @@ void Player::SetHead(uint16_t head)
     Body().box.z_end = head;
 }
 
+void Player::SetAction(uint16_t action)
+{
+    state.action = action;
+    Body().action = action;
+}
+
+void Player::SetPreviousAction(uint16_t action)
+{
+    animation.SetPreviousAction(action);
+    Body().prev_action = action;
+}
+
+void Player::SetRates(uint8_t fall_rate, uint8_t jump_rate)
+{
+    state.fall_rate = fall_rate;
+    state.jump_rate = jump_rate;
+    Body().fall_rate = fall_rate;
+    Body().jump_rate = jump_rate;
+}
+
+void Player::SetGround(uint16_t ground)
+{
+    state.ground = ground;
+    Body().ground = ground;
+}
+
+void Player::SetFloor(uint8_t floor)
+{
+    state.floor = floor;
+    Body().floor_height = floor;
+}
+
 void Player::ReadBody()
 {
     const SpriteBody& body = Body();
@@ -262,9 +303,19 @@ void Player::ClearAction()
     Body().action = 0;
 }
 
-void Player::SetCombatFlags(bool hurt_flag, bool no_rotate, bool no_draw)
+void Player::SetLook(const PlayerLook& appearance)
+{
+    look = appearance;
+    SpriteBody& body = Body();
+    body.graphic = look.graphic;
+    body.sprite_type = look.sprite_type;
+    body.anim_ctrl = static_cast<uint8_t>(look.anim_ctrl & ~PlayerLook::FRAME_DIRTY);
+}
+
+void Player::SetCombatFlags(bool hurt_flag, bool no_rotate, bool no_draw, uint8_t hit_effect)
 {
     SpriteBody& body = Body();
+    body.hit_effect = hit_effect;
     const auto bit = [&body](uint8_t mask, bool set) {
         body.interact = set ? static_cast<uint8_t>(body.interact | mask) : static_cast<uint8_t>(body.interact & ~mask);
     };
@@ -307,17 +358,19 @@ void Player::AddAction(uint16_t bits)
 void Player::Rotate(uint8_t facing)
 {
     // EB_RotatePlayer: the facing bits of Player_RotationAndSize (andi.b #~DIR_MASK; or.b), then
-    // SetPlayerIdlePose. (Its AC_FRAME_DIRTY and LoadSprites draw the pose at once: the session's
+    // AC_FRAME_DIRTY, SetPlayerIdlePose. (Its LoadSprites draws the pose at once: the session's
     // EntityBehaviours::Session::load_sprites.)
     position.facing = static_cast<Facing>(facing & 3);
+    look.anim_ctrl |= PlayerLook::FRAME_DIRTY;
     animation.SetIdlePose(position.facing);
 }
 
 std::function<void()> Player::SaveRotation()
 {
-    return [this, facing = position.facing, pose = animation]() {
+    return [this, facing = position.facing, pose = animation, was = look]() {
         position.facing = facing;
         animation = pose;
+        look = was;
     };
 }
 
@@ -429,12 +482,29 @@ std::optional<FloorEvent> Player::BeginTick()
         {
             continue;
         }
-        if ((damage.blocked_by == 0 || boots_worn != damage.blocked_by) && IsStandingOnFloor() && !hurt)
+        if (!BootsBlock(damage.blocked_by) && IsStandingOnFloor() && !hurt)
         {
             hit.pending = true;
             hit.code = 0x80;
             hit.strength = damage.strength;
             hit.attacker = -1;
+        }
+        return std::nullopt;
+    }
+    // The ice floors (HandleIceNE, SE, SW and NW, floortypes.asm:458-500): unless the boots worn
+    // block it, or anything is being played (tst.w (g_ControllerPlayback): the lock too), the way's
+    // slide starts (PlaybackInput), played from this frame's ReadControls on. Whatever their height
+    // (no _chkStandingOnFloor) and the hurt timer.
+    for (std::size_t way = 0; way < ice_floors.size(); ++way)
+    {
+        if (ice_floors[way].floor != floor_type)
+        {
+            continue;
+        }
+        if (!BootsBlock(ice_floors[way].blocked_by) && !playback.Active())
+        {
+            const InputPlaybackRules::Ways& slides = playback.GetRules()->ice;
+            playback.Start(std::array{slides.ne, slides.se, slides.sw, slides.nw}[way], ICE_OWNER);
         }
         return std::nullopt;
     }
@@ -566,7 +636,6 @@ std::optional<FloorEvent> Player::BeginTick()
         reached_statue = true;
         return std::nullopt;
     default:
-        // (Those whose handler isn't run yet: GetUnrunFloorHandler)
         return std::nullopt;
     }
 }
@@ -605,21 +674,9 @@ uint8_t Player::GetFloorType() const
     return static_cast<uint8_t>(state.ground & FLOOR_TYPE_MASK);
 }
 
-const char* Player::GetUnrunFloorHandler(uint8_t floor_type)
+bool Player::BootsBlock(const std::optional<uint8_t>& item) const
 {
-    // The floor types FloorTypeDispatch (floortypes.asm:11-59) sends to a handler of their own that
-    // BeginTick doesn't run (floors.inc). (The damage floors' it runs: physics.yaml's.)
-    switch (floor_type)
-    {
-    case 0x2A: // FLOOR_ICE_NE
-    case 0x2B: // FLOOR_ICE_SE
-    case 0x2C: // FLOOR_ICE_SW
-    case 0x2D: // FLOOR_ICE_NW
-        return "HandleIceNE/SE/SW/NW (floortypes.asm:458-500): the player slides (input playback $36-$39), "
-               "unless Snow Spikes are worn";
-    default:
-        return nullptr;
-    }
+    return item && static_cast<uint8_t>(boots_worn) == *item;
 }
 
 Joypad Player::ReadButtons(const Joypad& pad)
@@ -827,11 +884,42 @@ void Player::Animate()
     {
         return;
     }
-    // The animation steps by the speed, which a wall slows (UpdatePlayerSprite, playeranim.asm), and
-    // backwards if a script has them walk backwards (their CombatFlags, which only scripts and
-    // conditions set: the room's load clears them)
-    animation.OnTick(state.action, state.speed, position.facing, (Body().combat_flags & SpriteBody::CF_WALK_BACKWARDS) != 0,
-                     (Body().interact & SpriteBody::IF_NO_ROTATE) != 0);
+    SpriteBody& body = Body();
+    const bool walk_backwards = (body.combat_flags & SpriteBody::CF_WALK_BACKWARDS) != 0;
+    const bool no_rotate = (body.interact & SpriteBody::IF_NO_ROTATE) != 0;
+    if (HasOwnAnimator())
+    {
+        // The animation steps by the speed, which a wall slows (UpdatePlayerSprite, playeranim.asm),
+        // and backwards if a script has them walk backwards (their CombatFlags, which only scripts and
+        // conditions set: the room's load clears them)
+        if (animation.OnTick(state.action, state.speed, position.facing, walk_backwards, no_rotate))
+        {
+            look.anim_ctrl |= PlayerLook::FRAME_DIRTY;
+            body.layout_dirty = true; // (RF_LAYOUT_DIRTY with it; a form's animator sets no such mark)
+        }
+        return;
+    }
+    // j_UpdateSpriteFrame on their struct. Its Speed is the body's, 0: g_PlayerSpeed is no field of it
+    sprite_frame::AnimatedSprite sprite;
+    sprite.pose = animation.GetPose();
+    sprite.phase = animation.GetPhase();
+    sprite.previous = animation.GetPreviousAction();
+    sprite.frame_dirty = (look.anim_ctrl & PlayerLook::FRAME_DIRTY) != 0;
+    sprite.no_draw = (body.interact & SpriteBody::IF_NO_DRAW) != 0;
+    sprite.action = state.action;
+    sprite.speed = body.speed;
+    sprite.flags = look.anim_flags;
+    sprite.facing = position.facing;
+    sprite.animates = (look.anim_ctrl & ~PlayerLook::FRAME_DIRTY) != 0;
+    sprite.no_rotate = no_rotate;
+    sprite.hurt = (body.interact & SpriteBody::IF_HURT) != 0;
+    sprite.alt_bank = (body.combat_flags & SpriteBody::CF_ALT_ANIM_BANK) != 0;
+    sprite.walk_backwards = walk_backwards;
+    sprite.render_flags = body.hit_effect;
+    sprite_frame::Update(sprite, hurt_flicker_mask);
+    animation.SetFrame(sprite.pose, sprite.phase, sprite.previous);
+    look.anim_ctrl = static_cast<uint8_t>((look.anim_ctrl & ~PlayerLook::FRAME_DIRTY) | (sprite.frame_dirty ? PlayerLook::FRAME_DIRTY : 0));
+    body.interact = static_cast<uint8_t>((body.interact & ~SpriteBody::IF_NO_DRAW) | (sprite.no_draw ? SpriteBody::IF_NO_DRAW : 0));
 }
 
 void Player::OnTick(const Joypad& pad)
@@ -920,7 +1008,13 @@ void Player::Arrive(const RoomGraphics& room, const FloorEvent& event)
     // door's turn, and the cell they came from (so a warp pad they arrive on doesn't send them
     // back). The room load picks their sprite's frame once more, as they were moving in the last
     // frame.
-    animation.OnTick(state.action, state.speed, position.facing);
+    LoadPose();
+}
+
+void Player::LoadPose()
+{
+    animation.SetFlip(arrival_hflip);
+    Animate();
 }
 
 void Player::Walk(Facing direction, int speed)

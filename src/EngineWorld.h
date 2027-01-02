@@ -2,6 +2,7 @@
 #define _ENGINE_WORLD_H_
 
 #include "BehaviourContext.h"
+#include "PlayerLook.h"
 #include "world/World.h"
 
 #include <cstddef>
@@ -169,6 +170,8 @@ public:
     void TileSwap(uint16_t swap) override;
     void WriteCram(uint8_t entry, uint16_t colour) override;
     void LoadPal3Low() override;
+    // (API 16) A cutscene's swap_appearance (RoomSession::SwapAppearance, through the entities' hooks)
+    void SwapAppearance(int a, int b) override;
     // From now on the kit's methods that change the room (TryHitPlayer, LoadBehaviour, OnTick)
     // throw world::Refused, naming hook: an observe-only hook's world (enemy_tick: its writes are
     // undone, but not what a script tick does outside the journal)
@@ -196,6 +199,10 @@ private:
     ControllerPlayback& Playback() const;
     TickJournal& Journal() const { return parts.owner.GetJournal(); }
     void RefuseWhileObserving(const char* method) const;
+    // (API 16) The player's appearance as it is (the player's, which a tick may have marked; without one
+    // the state's), and its write to both
+    const PlayerLook& Look() const;
+    void SetLook(const PlayerLook& look);
     // (API 13, CB9) A write to the player's field that the drains make (Write's for the player):
     // whether it was one
     bool WritePlayer(world::Field field, int64_t value);

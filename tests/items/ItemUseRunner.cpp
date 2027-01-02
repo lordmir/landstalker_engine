@@ -4,12 +4,16 @@
 // What each pass does against the game's own code is the oracle's (ItemUseOracle.cpp); here the
 // runner's own rules: the frames its waits and ConsumeItem take, the texts and their answers, the
 // default (no handler), the placeholder (an item needing what isn't built, refused whole, nothing
-// done), the B-skip, and the post-use pass's frames; the Key's passes over a world's doors; and the
-// menu's world (items::MenuWorld), which forwards every call to the room's (the doors' included) but
-// plays the sounds as the menu's, an ailment's included.
+// done), the B-skip, and the post-use pass's frames; the Key's passes over a world's doors; the
+// Short Cake's Post over a world's cutscene dialogue (the tests' double: the roll, the flush frame,
+// the box's frames on each frame's pad, then the effects); the Einstein Whistle's Post over a world's
+// room loads (its calls in order, each on its frame); the Bell's chime (CheckBell); and the menu's world (items::MenuWorld), which
+// forwards every call to the room's (the doors', the cutscene dialogue and the room loads included)
+// but plays the sounds as the menu's, an ailment's included.
 // Needs no ROM or archive.
 #include "collision/Check.h"
 #include "collision/PlaybackFixture.h"
+#include "cutscenes/FixedCutsceneDialogue.h"
 
 #include "RoomSession.h"
 #include "items/ItemUseRunner.h"
@@ -80,7 +84,14 @@ public:
         return field == IU::PlayerField::X ? x : field == IU::PlayerField::Y ? y : field == IU::PlayerField::GROUND_TYPE ? ground_type : 0;
     }
     bool AnyHostileEnemies() const override { return hostile; }
-    bool LifeStockNearby(uint8_t, int) const override { return life_stock; }
+    mutable std::pair<int, int> looked_for; // LifeStockNearby's item and slots
+    bool LifeStockNearby(uint8_t item, int slots) const override
+    {
+        looked_for = {item, slots};
+        return life_stock;
+    }
+    std::optional<uint16_t> lantern; // the room's Lantern flag (none: not a room it lights)
+    std::optional<uint16_t> LanternFlag() const override { return lantern; }
     void PlaySound(uint8_t sound) override { sounds.push_back(sound); }
     bool TileSwap(uint8_t trigger) override
     {
@@ -106,6 +117,25 @@ public:
     void UnlockDoorSprite() override { doors.push_back("sprite"); }
     void UnlockDoorTileSwap(uint8_t id) override { doors.push_back("tileswap " + std::to_string(id)); }
     void RefreshPlayerGround() override { doors.push_back("ground"); }
+    // The cutscene dialogue (none: the world has none)
+    cutscene::CutsceneDialogue* dialogue = nullptr;
+    cutscene::CutsceneDialogue* CutsceneDialogue() override { return dialogue; }
+    // The room loads (none: the world has none)
+    items::ItemRoomLoads* loads = nullptr;
+    items::ItemRoomLoads* RoomLoads() override { return loads; }
+};
+
+// The tests' dialogue double (K frames, then over with no frame), with the pads its Ticks were given
+class PadDialogue : public cutscene_test::FixedCutsceneDialogue
+{
+public:
+    using FixedCutsceneDialogue::FixedCutsceneDialogue;
+    std::vector<Joypad> pads;
+    bool Tick(const Joypad& pad) override
+    {
+        pads.push_back(pad);
+        return FixedCutsceneDialogue::Tick(pad);
+    }
 };
 
 // Runs a menu use to its end, the texts answered at once: the frames it took, and the texts
@@ -146,7 +176,7 @@ void CheckMenuUses()
                          "    - drain_health_for_gold: {step: 0x100, gold: 10, floor: 0xFF, sound: 0x69, wait: 11}\n    - succeed\n"},
         {"Item027.yaml", "Index: 27\nPre:\n  Do:\n    - require: [{room: Room758}, {player: {y: {max: 0x11}}}]\n    - succeed: post\n"
                          "Post:\n  Do:\n    - set_flag: 0x0B8\n"},
-        {"Item032.yaml", "Index: 32\nPre:\n  Do:\n    - consume\n    - succeed: post\nPost:\n  Do:\n    - fade: {out: dark}\n"},
+        {"Item026.yaml", "Index: 26\nPre:\n  Do:\n    - consume\n    - require: {lantern: unlit}\n    - light_room\n    - succeed\n"},
     });
     // EkeEke: the heal (half the maximum, at least $A00), one fewer, the sound; ConsumeItem's frames
     {
@@ -277,40 +307,73 @@ void CheckMenuUses()
         CHECK(near.GetResult() == UseResult::POST && near.PostArmed());
         CHECK_EQ(state->transient.item_being_used, 0x80 | 27);
     }
-    // An item needing what isn't built (here a post-use's fade, the Einstein Whistle's): refused
-    // whole, its Pre's consume never run, the placeholder shown, nothing armed
+    // The Lantern (ItemUseLantern, its consume the next case's): CheckIfRoomIsLit's three outcomes. The
+    // room's flag clear: set, and success; set already, or a room it doesn't light: Nothing happened
+    {
+        CHECK(!items::FindMissing(*program->Find(26), program->data->module, program->capabilities));
+        auto state = MakeState();
+        state->inventory.SetQuantity(26, 1);
+        FakeWorld world;
+        const auto use_lantern = [&](std::optional<uint16_t> flag, UseResult result, std::vector<std::string> shown)
+        {
+            world.lantern = flag;
+            const FlagSet before = state->flags;
+            ItemUseMenu use(MakeProgram({{"Item026.yaml", "Index: 26\nPre:\n  Do:\n    - require: {lantern: unlit}\n    - light_room\n    - succeed\n"}}), 26);
+            std::vector<std::string> texts;
+            CHECK_EQ(RunMenu(use, *state, world, &texts), 0);
+            CHECK(use.GetResult() == result && texts == shown && !use.PostArmed());
+            int changed = 0;
+            for (uint16_t f = 0; f < 0x200; ++f)
+            {
+                changed += state->flags.IsSet(f) != before.IsSet(f);
+            }
+            CHECK_EQ(changed, result == UseResult::SUCCESS ? 1 : 0);
+            CHECK_EQ(state->inventory.Quantity(26), 1);
+            CHECK(world.sounds.empty() && world.swaps.empty());
+        };
+        use_lantern(uint16_t{496}, UseResult::SUCCESS, {});
+        CHECK(state->flags.IsSet(496));
+        use_lantern(uint16_t{496}, UseResult::FAILURE, {"22"});
+        use_lantern(std::nullopt, UseResult::FAILURE, {"22"});
+        // Another room's flag is its own
+        use_lantern(uint16_t{507}, UseResult::SUCCESS, {});
+        CHECK(state->flags.IsSet(507) && state->flags.IsSet(496));
+    }
+    // An item needing what the host doesn't have (here the Lantern's palette, withheld): refused whole,
+    // the consume before it never run, the placeholder shown, nothing armed
     {
         auto state = MakeState();
-        state->inventory.SetQuantity(32, 1);
-        CHECK(items::FindMissing(*program->Find(32), program->data->module, program->capabilities) == items::Capability::CUTSCENE_ROOM_LOAD);
-        CHECK(!items::FindMissing(*program->Find(32)->pre, program->data->module, program->capabilities));
+        state->inventory.SetQuantity(26, 1);
+        auto withheld = std::make_shared<items::ItemUseProgram>(*program);
+        withheld->capabilities.reset(static_cast<std::size_t>(items::Capability::LANTERN_PALETTE));
+        CHECK(items::FindMissing(*withheld->Find(26), withheld->data->module, withheld->capabilities) == items::Capability::LANTERN_PALETTE);
         FakeWorld world;
-        ItemUseMenu use(program, 32);
+        world.lantern = uint16_t{496};
+        ItemUseMenu use(withheld, 26);
         std::vector<std::string> texts;
         RunMenu(use, *state, world, &texts);
         CHECK(use.GetResult() == UseResult::UNSUPPORTED && !use.PostArmed());
-        CHECK(texts.size() == 1 && texts[0] == "Item 32 can't be used yet: needs cutscene room loads");
-        CHECK_EQ(state->inventory.Quantity(32), 1);
-        CHECK_EQ(state->transient.item_being_used, 32);
+        CHECK(texts.size() == 1 && texts[0] == "Item 26 can't be used yet: needs the lantern's palette");
+        CHECK_EQ(state->inventory.Quantity(26), 1);
+        CHECK(!state->flags.IsSet(496));
+        CHECK_EQ(state->transient.item_being_used, 26);
         // Logged once a session (the program's), however often it's chosen
-        auto logged = std::make_shared<items::ItemUseProgram>(*program);
+        auto logged = std::make_shared<items::ItemUseProgram>(*withheld);
         logged->logged = {}; // (a fresh session's)
         std::vector<std::string> log;
         logged->log = [&log](const std::string& line) { log.push_back(line); };
         for (int n = 0; n < 3; ++n)
         {
-            ItemUseMenu chosen(logged, 32);
+            ItemUseMenu chosen(logged, 26);
             RunMenu(chosen, *state, world);
             CHECK(chosen.GetResult() == UseResult::UNSUPPORTED);
         }
-        CHECK(log.size() == 1 && log[0] == "Item 32 can't be used yet: needs cutscene room loads");
-        // With the capability, it runs
-        auto full = std::make_shared<items::ItemUseProgram>(*program);
-        full->capabilities.set();
-        ItemUseMenu runs(full, 32);
+        CHECK(log.size() == 1 && log[0] == "Item 26 can't be used yet: needs the lantern's palette");
+        // With the capability, it runs, its consume too
+        ItemUseMenu runs(program, 26);
         RunMenu(runs, *state, world);
-        CHECK(runs.GetResult() == UseResult::POST);
-        CHECK_EQ(state->inventory.Quantity(32), 0);
+        CHECK(runs.GetResult() == UseResult::SUCCESS && state->flags.IsSet(496));
+        CHECK_EQ(state->inventory.Quantity(26), 0);
     }
 }
 
@@ -641,7 +704,7 @@ Post:
             ItemPass post(*entry.post, IU::Context::POST, program->data->module, 50);
             GameRandom random;
             int frames = 0;
-            while (post.Run(*state, world, random) != ItemPass::Status::DONE && frames < 100)
+            while (post.Run(*state, world, random, Joypad{}) != ItemPass::Status::DONE && frames < 100)
             {
                 ++frames;
             }
@@ -668,11 +731,419 @@ Post:
         world.ground_type = 0x1A;
         ItemPass post(*other->Find(50)->post, IU::Context::POST, other->data->module, 50);
         GameRandom random;
-        while (post.Run(*state, world, random) != ItemPass::Status::DONE)
+        while (post.Run(*state, world, random, Joypad{}) != ItemPass::Status::DONE)
         {
         }
         CHECK(world.doors == std::vector<std::string>{"tileswap 56"});
     }
+}
+
+// The Short Cake (PostUseShortcake, itempostuse.asm:127-159) as the archive writes it
+// (items/use/Item054.yaml): it needs the cutscene dialogue (CUTSCENE_DIALOGUE, which the program's
+// maker sets with the archive's dialogue scripts, not EngineCapabilities). Its Post: the roll
+// (GenerateRandomNumber(2)) first, then the dialogue step's flush frame (j_FlushDMACopyQueue), then
+// the world's cutscene dialogue ($152 for 0, else $153, with the item for the hook) on the pad given
+// each frame, K frames, the pass going on in the frame of the box's last (so 1 + K frames in all),
+// and only then the effects. A dialogue whose Result has an error faults the pass, nothing after it
+// done; a world with no cutscene dialogue faults it too.
+void CheckShortCake()
+{
+    const char* cake = R"(Index: 54
+Pre:
+  Do:
+    - consume
+    - succeed: post
+Post:
+  Do:
+    - let: {roll: {random: 2}}
+    - if: {local: roll, mask: 0xFF, eq: 0}
+      then:
+        - dialogue: 0x152
+        - set: {player: {health: 0xFF}}
+        - set_item: {item: 0x00, count: 0}
+      else:
+        - dialogue: 0x153
+        - set_item: {item: 0x00, count: 9}
+        - health: {add: 0xFFFF}
+)";
+    const auto program = MakeProgram({{"Item054.yaml", cake}});
+    const IU::Entry& entry = *program->Find(54);
+    const IU::Module& module = program->data->module;
+    // Refused without the cutscene dialogue (the menu's placeholder, nothing consumed), run with it
+    CHECK(!program->capabilities.test(static_cast<std::size_t>(items::Capability::CUTSCENE_DIALOGUE)));
+    CHECK(items::FindMissing(entry, module, items::EngineCapabilities()) == items::Capability::CUTSCENE_DIALOGUE);
+    items::Capabilities with = items::EngineCapabilities();
+    with.set(static_cast<std::size_t>(items::Capability::CUTSCENE_DIALOGUE));
+    CHECK(!items::FindMissing(entry, module, with));
+    {
+        auto state = MakeState();
+        state->inventory.SetQuantity(54, 1);
+        FakeWorld world;
+        std::vector<std::string> texts;
+        ItemUseMenu refused(program, 54);
+        RunMenu(refused, *state, world, &texts);
+        CHECK(refused.GetResult() == UseResult::UNSUPPORTED && !refused.PostArmed());
+        CHECK(texts.size() == 1 && texts[0] == "Item 54 can't be used yet: needs cutscene dialogue");
+        CHECK_EQ(state->inventory.Quantity(54), 1);
+        auto full = std::make_shared<items::ItemUseProgram>(*program);
+        full->capabilities = with;
+        ItemUseMenu runs(full, 54);
+        CHECK_EQ(RunMenu(runs, *state, world), ItemPass::CONSUME_FRAMES);
+        CHECK(runs.GetResult() == UseResult::POST && runs.PostArmed());
+        CHECK_EQ(state->inventory.Quantity(54), 0);
+        CHECK_EQ(state->transient.item_being_used, 0x80 | 54);
+        // A dialogue of its Post ($153, one of the roll's two branches) that can't run: refused as the
+        // missing capability is, before its Pre, said once
+        auto unsaid = std::make_shared<items::ItemUseProgram>(*full);
+        unsaid->logged = {};
+        std::vector<std::string> log;
+        unsaid->log = [&log](const std::string& line) { log.push_back(line); };
+        PadDialogue box;
+        box.missing = [](std::optional<uint16_t> id) { return id == 0x153 ? std::string("no cutscene dialogue 339") : std::string(); };
+        world.dialogue = &box;
+        state->inventory.SetQuantity(54, 1);
+        state->transient.item_being_used = 0;
+        for (int n = 0; n < 2; ++n)
+        {
+            texts.clear();
+            ItemUseMenu unsayable(unsaid, 54);
+            RunMenu(unsayable, *state, world, &texts);
+            CHECK(unsayable.GetResult() == UseResult::UNSUPPORTED && !unsayable.PostArmed());
+            CHECK(texts == std::vector<std::string>{"Item 54 can't be used: its dialogue can't run (no cutscene dialogue 339)"});
+            CHECK_EQ(state->inventory.Quantity(54), 1);
+        }
+        CHECK(log == std::vector<std::string>{"Item 54 can't be used: its dialogue can't run (no cutscene dialogue 339)"});
+        // All can: it runs
+        box.missing = nullptr;
+        ItemUseMenu sayable(unsaid, 54);
+        RunMenu(sayable, *state, world);
+        CHECK(sayable.GetResult() == UseResult::POST && box.seen.empty());
+    }
+    // A seed for each roll
+    std::optional<uint16_t> seeds[2];
+    for (uint16_t seed = 1; !(seeds[0] && seeds[1]); ++seed)
+    {
+        GameRandom probe(seed);
+        const int64_t roll = probe.Next(2);
+        if (!seeds[roll])
+        {
+            seeds[roll] = seed;
+        }
+    }
+    for (const int roll : {0, 1})
+    {
+        for (const int k : {0, 1, 3})
+        {
+            const std::string what = "the Short Cake, roll " + std::to_string(roll) + ", a box of " + std::to_string(k) + " frames";
+            auto state = MakeState();
+            state->inventory.SetQuantity(0, 4);
+            PadDialogue box(k);
+            FakeWorld world;
+            world.dialogue = &box;
+            ItemPass post(*entry.post, IU::Context::POST, module, 54);
+            GameRandom random(*seeds[roll]);
+            GameRandom probe(*seeds[roll]);
+            probe.Next(2);
+            std::vector<Joypad> ticked; // The pads of the frames after the flush's
+            int frames = 0;
+            for (;; ++frames)
+            {
+                CHECK_MSG(frames < 20, what + ": the pass ends");
+                if (frames >= 20)
+                {
+                    break;
+                }
+                // A different pad each frame (the hardware's: the runner reads it only through the box)
+                Joypad pad;
+                pad.a = frames % 2 == 0;
+                pad.b = frames % 3 == 1;
+                pad.left = frames == 2;
+                const ItemPass::Status status = post.Run(*state, world, random, pad);
+                if (frames > 0)
+                {
+                    ticked.push_back(pad);
+                }
+                if (frames == 0)
+                {
+                    // The roll before the flush frame; the box not begun in it
+                    CHECK_MSG(random.GetSeed() == probe.GetSeed(), what + ": GenerateRandomNumber before the flush");
+                    CHECK_MSG(box.seen.empty(), what + ": the flush frame before the box");
+                }
+                if (status == ItemPass::Status::DONE)
+                {
+                    break;
+                }
+                CHECK_MSG(status == ItemPass::Status::FRAME, what + ": a frame");
+                // Nothing of the effects before the dialogue is over
+                CHECK_MSG(state->health == 0x0300 && state->inventory.Quantity(0) == 4, what + ": no effect during the dialogue");
+            }
+            CHECK_MSG(frames == 1 + k, what + ": 1 + K frames (" + std::to_string(frames) + ")");
+            CHECK_MSG(post.GetResult() == UseResult::SUCCESS, what + ": the pass ends");
+            CHECK_MSG(box.seen.size() == 1 && box.seen[0].id == (roll == 0 ? 0x152 : 0x153) && box.seen[0].item == 54 &&
+                          !box.seen[0].text && !box.seen[0].hold,
+                      what + ": the entry asked for, with the item");
+            CHECK_MSG(box.pads.size() == ticked.size() && std::equal(box.pads.begin(), box.pads.end(), ticked.begin(),
+                                                                       [](const Joypad& x, const Joypad& y) {
+                                                                           return x.a == y.a && x.b == y.b && x.left == y.left;
+                                                                       }),
+                      what + ": the box read each frame's pad");
+            if (roll == 0)
+            {
+                CHECK_MSG(state->health == 0xFF && state->inventory.Quantity(0) == 0, what + ": a sliver of health, no EkeEke");
+            }
+            else
+            {
+                CHECK_MSG(state->health == 0x1000 && state->inventory.Quantity(0) == 9, what + ": full health, 9 EkeEke");
+            }
+        }
+    }
+    // A dialogue that faults: the pass faults, logged, nothing after it done
+    {
+        auto state = MakeState();
+        state->inventory.SetQuantity(0, 4);
+        PadDialogue box(2);
+        box.error = "dialogue $152 stopped: boom";
+        FakeWorld world;
+        world.dialogue = &box;
+        ItemPass post(*entry.post, IU::Context::POST, module, 54);
+        std::vector<std::string> log;
+        post.SetLog([&log](const std::string& line) { log.push_back(line); });
+        GameRandom random(*seeds[0]);
+        int frames = 0;
+        while (post.Run(*state, world, random, Joypad{}) != ItemPass::Status::DONE && frames < 20)
+        {
+            ++frames;
+        }
+        CHECK_EQ(frames, 3);
+        CHECK(post.GetResult() == UseResult::FAULT);
+        CHECK(state->health == 0x0300 && state->inventory.Quantity(0) == 4);
+        CHECK(log.size() == 1 && log[0] == "Item 54: dialogue $152 stopped: boom");
+    }
+    // A world without a cutscene dialogue: the pass faults after the flush, logged
+    {
+        auto state = MakeState();
+        FakeWorld world;
+        ItemPass post(*entry.post, IU::Context::POST, module, 54);
+        std::vector<std::string> log;
+        post.SetLog([&log](const std::string& line) { log.push_back(line); });
+        GameRandom random(*seeds[1]);
+        CHECK(post.Run(*state, world, random, Joypad{}) == ItemPass::Status::FRAME);
+        CHECK(post.Run(*state, world, random, Joypad{}) == ItemPass::Status::DONE);
+        CHECK(post.GetResult() == UseResult::FAULT);
+        CHECK(log.size() == 1 && log[0] == "Item 54: dialogue $153: the world has no cutscene dialogue");
+        CHECK_EQ(state->health, 0x0300);
+    }
+}
+
+// The Einstein Whistle's world: each call of its Post in order, on its frame, with flag $130 as it was
+// then ("360 room 560 -")
+class WhistleWorld : public FakeWorld, public items::ItemRoomLoads
+{
+public:
+    explicit WhistleWorld(GameState& state) : state(state) { loads = this; }
+    GameState& state;
+    int frame = 0;
+    int fade_frames = 21, load_frames = 41; // -1: the room can't load
+    uint32_t position = 0xF0213C07;         // (A word past int's sign: the long comes back as it was)
+    std::vector<std::string> calls;
+    void Call(const std::string& what) { calls.push_back(std::to_string(frame) + " " + what + (state.flags.IsSet(0x130) ? " +" : " -")); }
+    void PlaySound(uint8_t sound) override { Call("sound " + std::to_string(sound)); }
+    uint32_t PlayerPosition() const override { return position; }
+    void SetRoom(uint16_t to) override { Call("room " + std::to_string(to)); }
+    void SetPlayerCell(uint8_t to_x, uint8_t to_y) override
+    {
+        Call("cell " + std::to_string(to_x) + "," + std::to_string(to_y));
+        position = static_cast<uint32_t>(to_x << 8 | to_y) << 16 | (position & 0xFFFF);
+    }
+    void SetPlayerPosition(uint32_t to) override
+    {
+        Call("position " + std::to_string(to));
+        position = to;
+    }
+    void SetPlayerNoDraw(bool on) override { Call(on ? "hidden" : "shown"); }
+    int FadeOut() override
+    {
+        Call("fade");
+        return fade_frames;
+    }
+    int LoadRoom() override
+    {
+        Call("load");
+        return load_frames;
+    }
+    void CheckBell() override { Call("bell"); }
+    void RestartBgm() override { Call("bgm"); }
+};
+
+// The Einstein Whistle (PostUseEinsteinWhistle, itempostuse.asm:40-70) as the archive writes it
+// (items/use/Item032.yaml): run with the cutscene dialogue (the room loads are the engine's). Its
+// Post: the tune and Sleep(359), 360 frames; then the writes and WarpToRoom in its parts (the fade's
+// frames, the load's with the fade in, CheckBell in the frame they're over in); the tune, the flush
+// frame and the box's K frames; the writes back from the long kept, WarpToRoom again, g_BGM and the
+// flag, in the frame the pass ends in.
+void CheckWhistle()
+{
+    const std::string whistle = R"(Index: 32
+Pre:
+  Do:
+    - require: [{room: Room564}, {player: {x: [0x2F, 0x32], y: [0x1E, 0x21]}}, {flags: {clear: [0x130]}}]
+    - succeed: post
+Post:
+  Do:
+    - sound: 0x0D
+    - wait: 360
+    - let: {spot: {player: position}}
+    - set: {room: Room560}
+    - set: {player: {cell: [0x17, 0x32], no_draw: true}}
+    - set_flag: 0x130
+    - fade: {out: dark}
+    - load_room: {display: fade_in, bell: true}
+    - sound: 0x0D
+    - dialogue: 0x0B7
+    - set: {room: Room564}
+    - set: {player: {position: {local: spot}, no_draw: false}}
+    - clear_flag: 0x130
+    - fade: {out: dark}
+    - load_room: {display: fade_in, bell: true}
+    - restart_bgm
+    - set_flag: 0x130
+)";
+    const auto program = MakeProgram({{"Item032.yaml", whistle}});
+    const IU::Entry& entry = *program->Find(32);
+    const IU::Module& module = program->data->module;
+    CHECK(items::EngineCapabilities().test(static_cast<std::size_t>(items::Capability::CUTSCENE_ROOM_LOAD)));
+    CHECK(items::FindMissing(entry, module, items::EngineCapabilities()) == items::Capability::CUTSCENE_DIALOGUE);
+    program->capabilities.set(static_cast<std::size_t>(items::Capability::CUTSCENE_DIALOGUE));
+    CHECK(!items::FindMissing(entry, module, program->capabilities));
+    // The Pre: armed on its spot only; not spent
+    for (const bool there : {false, true})
+    {
+        auto state = MakeState();
+        state->inventory.SetQuantity(32, 1);
+        FakeWorld world;
+        world.room = 564;
+        world.x = there ? 0x2F : 0x2E;
+        world.y = 0x21;
+        ItemUseMenu use(program, 32);
+        RunMenu(use, *state, world);
+        CHECK(use.GetResult() == (there ? UseResult::POST : UseResult::FAILURE) && use.PostArmed() == there);
+        CHECK_EQ(state->inventory.Quantity(32), 1);
+    }
+    // The pass to its end: the frames before the one it ends in (-1: it didn't)
+    const auto run = [](ItemPass& post, GameState& state, WhistleWorld& world)
+    {
+        GameRandom random;
+        for (world.frame = 0; world.frame < 2000; ++world.frame)
+        {
+            if (post.Run(state, world, random, Joypad{}) == ItemPass::Status::DONE)
+            {
+                return world.frame;
+            }
+        }
+        return -1;
+    };
+    for (const int k : {0, 3})
+    {
+        auto state = MakeState();
+        WhistleWorld world(*state);
+        PadDialogue box(k);
+        world.dialogue = &box;
+        ItemPass post(*entry.post, IU::Context::POST, module, 32);
+        CHECK_EQ(run(post, *state, world), 485 + k);
+        CHECK(post.GetResult() == UseResult::SUCCESS);
+        const auto at = [k](int frame, const char* what) { return std::to_string(frame + k) + " " + what; };
+        CHECK(world.calls == (std::vector<std::string>{"0 sound 13 -", "360 room 560 -", "360 cell 23,50 -", "360 hidden -", "360 fade +",
+                                                        "381 load +", "422 bell +", "422 sound 13 +", at(423, "room 564 +"),
+                                                        at(423, "position 4028709895 +"), at(423, "shown +"), at(423, "fade -"),
+                                                        at(444, "load -"), at(485, "bell -"), at(485, "bgm -")}));
+        CHECK_EQ(world.position, 0xF0213C07u);
+        CHECK(state->flags.IsSet(0x130));
+        CHECK(box.seen.size() == 1 && box.seen[0].id == 0xB7 && box.seen[0].item == 32);
+        CHECK_EQ(box.pads.size(), static_cast<std::size_t>(k + 1));
+    }
+    const auto post_of = [](const std::string& steps) { return MakeProgram({{"Item032.yaml", "Index: 32\nPre:\n  Do:\n    - succeed: post\nPost:\n  Do:\n" + steps}}); };
+    // bell: false rings nothing; a load (and a fade) of no frames goes on in its own, the bell after it
+    for (const bool bell : {false, true})
+    {
+        const auto other = post_of(std::string("    - fade: {out: dark}\n    - load_room: {display: fade_in, bell: ") + (bell ? "true" : "false") +
+                                   "}\n    - sound: 0x0D\n");
+        for (const int frames : {0, 5})
+        {
+            auto state = MakeState();
+            WhistleWorld world(*state);
+            world.fade_frames = world.load_frames = frames;
+            ItemPass post(*other->Find(32)->post, IU::Context::POST, other->data->module, 32);
+            CHECK_EQ(run(post, *state, world), 2 * frames);
+            std::vector<std::string> expected{"0 fade -", std::to_string(frames) + " load -"};
+            if (bell)
+            {
+                expected.push_back(std::to_string(2 * frames) + " bell -");
+            }
+            expected.push_back(std::to_string(2 * frames) + " sound 13 -");
+            CHECK(world.calls == expected);
+        }
+    }
+    // A room that can't load: the pass faults there, logged, nothing after it done
+    {
+        auto state = MakeState();
+        WhistleWorld world(*state);
+        world.load_frames = -1;
+        ItemPass post(*entry.post, IU::Context::POST, module, 32);
+        std::vector<std::string> log;
+        post.SetLog([&log](const std::string& line) { log.push_back(line); });
+        CHECK_EQ(run(post, *state, world), 381);
+        CHECK(post.GetResult() == UseResult::FAULT && world.calls.back() == "381 load +");
+        CHECK(log == std::vector<std::string>{"Item 32: load_room: the room couldn't load"});
+    }
+    // A world with no room loads: the first step that needs them faults the pass, nothing after it done
+    for (const auto& [step, name] : std::vector<std::pair<std::string, std::string>>{
+             {"let: {spot: {player: position}}", "let: {player: position}"},
+             {"set: {room: Room560}", "set"},
+             {"set: {player: {cell: [1, 2], health: 0x10}}", "set"},
+             {"set: {player: {no_draw: true, health: 0x10}}", "set"},
+             {"fade: {out: dark}", "fade"},
+             {"load_room: {display: fade_in, bell: true}", "load_room"},
+             {"restart_bgm", "restart_bgm"}})
+    {
+        const auto other = post_of("    - " + step + "\n    - set_flag: 0x30\n");
+        auto state = MakeState();
+        WhistleWorld world(*state);
+        world.loads = nullptr;
+        ItemPass post(*other->Find(32)->post, IU::Context::POST, other->data->module, 32);
+        std::vector<std::string> log;
+        post.SetLog([&log](const std::string& line) { log.push_back(line); });
+        CHECK_MSG(run(post, *state, world) == 0 && post.GetResult() == UseResult::FAULT, step + ": faults");
+        CHECK_MSG(log == std::vector<std::string>{"Item 32: " + name + ": the world has no room loads"}, step + ": logged");
+        CHECK_MSG(!state->flags.IsSet(0x30) && state->health == 0x0300, step + ": nothing after it");
+    }
+}
+
+// CheckBell (items::CheckBell): the chime when the Bell was ever carried, if none are left too, and a
+// Life Stock is there; its item, slots and sound the archive's (module.yaml's life_stock_nearby)
+void CheckBells()
+{
+    const auto program = MakeProgram({});
+    IU::Module module = program->data->module;
+    module.tests["life_stock_nearby"].values = {{"Item", 61}, {"Slots", 9}, {"Sound", 0x6A}};
+    const auto chimes = [&module](int bells, bool life_stock, uint8_t bell_item)
+    {
+        auto state = MakeState();
+        if (bells >= 0)
+        {
+            state->inventory.SetQuantity(0x35, bells);
+        }
+        FakeWorld world;
+        world.life_stock = life_stock;
+        items::CheckBell(module, state->inventory, bell_item, world);
+        CHECK(world.looked_for == (std::pair{0, 0}) || world.looked_for == (std::pair{61, 9}));
+        return world.sounds;
+    };
+    CHECK(chimes(1, true, 0x35) == std::vector<int>{0x6A});
+    CHECK(chimes(0, true, 0x35) == std::vector<int>{0x6A});
+    CHECK(chimes(-1, true, 0x35).empty());
+    CHECK(chimes(1, false, 0x35).empty());
+    CHECK(chimes(1, true, 0x36).empty());
+    CHECK(chimes(1, true, 0xFF).empty()); // (Past the inventory: no item)
 }
 
 // The menu's world (InventoryMenu::TickUse's): every ItemWorld call forwarded to the room's world,
@@ -693,6 +1164,9 @@ void CheckMenuWorld()
     CHECK(!world.AnyHostileEnemies() && !world.LifeStockNearby(62, 15));
     room.hostile = room.life_stock = true;
     CHECK(world.AnyHostileEnemies() && world.LifeStockNearby(62, 15));
+    CHECK(!world.LanternFlag());
+    room.lantern = uint16_t{496};
+    CHECK(world.LanternFlag() == uint16_t{496});
     CHECK(world.TileSwap(3) && room.swaps == std::vector<int>{3});
     // The doors
     CHECK(!world.LockedDoorUnlockable() && room.unlockable_asked == 1);
@@ -702,6 +1176,17 @@ void CheckMenuWorld()
     world.UnlockDoorTileSwap(16);
     world.RefreshPlayerGround();
     CHECK(room.doors == std::vector<std::string>({"sprite", "tileswap 16", "ground"}));
+    // The cutscene dialogue (the Short Cake's), the room's
+    CHECK(!world.CutsceneDialogue());
+    PadDialogue box;
+    room.dialogue = &box;
+    CHECK(world.CutsceneDialogue() == &box);
+    // The room loads, the room's
+    CHECK(!world.RoomLoads());
+    auto loading_state = MakeState();
+    WhistleWorld loading(*loading_state);
+    room.loads = &loading;
+    CHECK(world.RoomLoads() == &loading);
     world.PlaySound(0x58);
     CHECK(menu_sounds == std::vector<int>{0x58} && room.sounds.empty());
     menu_sounds.clear();
@@ -740,6 +1225,9 @@ int main()
 {
     CheckMenuUses();
     CheckKey();
+    CheckShortCake();
+    CheckWhistle();
+    CheckBells();
     CheckInflict();
     CheckMenuWorld();
     CheckPostUse();

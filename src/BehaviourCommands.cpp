@@ -1,6 +1,7 @@
 #include "BehaviourContext.h"
 
 #include "EnemyStats.h"
+#include "SoundQueue.h"
 
 #include <cstdio>
 
@@ -198,20 +199,23 @@ namespace
         return DecayFlash(c);
     }
 
-    // $62 EB_PlaySound (SB:2329-2333): the param to the sound queue (trap #0); on at once. The engine's
-    // audio plays the sound effects ($41-$7A); music and its commands it doesn't take from here yet.
+    // $62 EB_PlaySound (SB:2329-2333): d0's low byte, the param, to the sound queue (trap #0) whatever
+    // it is (an effect, music or a driver command: SoundQueue sorts them); it writes no g_BGM, so a
+    // track it starts (a boss's) plays until the next room load or RestoreBGM. On at once. The game's
+    // word is $01pp (the $01 ProcessNextCmd's lsl.w #2 of $62 left in d0); the engine's sounds are
+    // bytes, which differs only for a param of 0 (the game queues $0100, sending 0 and pushing it), $FC
+    // (the $01 to MUSIC_LEVEL) or one with bit 7 (the $01 to FADE_IN_PARAMETERS): no release has one,
+    // and one is logged.
     Flow PlaySound(Context& c)
     {
-        constexpr uint8_t FIRST_EFFECT = 0x41;
-        constexpr uint8_t LAST_EFFECT = 0x7A;
         const uint8_t id = c.state.param;
         c.sounds.push_back(id);
-        if (id < FIRST_EFFECT || id > LAST_EFFECT)
+        if (id == 0 || id == SoundQueue::LEVEL || ((id & SoundQueue::PARAM_BIT) && id < SoundQueue::POP && id != SoundQueue::WAIT))
         {
             char hex[8];
             std::snprintf(hex, sizeof(hex), "$%02X", id);
-            c.Log(std::string("PlaySound ") + hex + " is music or a music command, which the engine doesn't play from "
-                      "behaviour scripts yet (first: " + c.Name() + ")",
+            c.Log(std::string("PlaySound ") + hex + ": the game's word is $01" + (hex + 1) + ", its $01 not kept (first: " +
+                      c.Name() + ")",
                   std::string("sound ") + hex);
         }
         return Next(c, 2);

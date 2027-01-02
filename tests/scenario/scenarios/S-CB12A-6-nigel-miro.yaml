@@ -3,7 +3,7 @@
 # engine's Lua body (entities/enemy_ai/Miro.lua) and the model's 68000 run of the release's AI bank.
 # His script (Behaviour386, slot 9) is the game's without its wait for the skeletons' deaths and the
 # walk in: MakeHostile; the controller (Behaviour387, slot 8) keeps only its health wait,
-# Sprite9HealthBelow100 (condition 67: the fight's end, cutscene 150), which holds. The player stands
+# MiroHealthBelow100MirTower (condition 67: the fight's end, cutscene 150), which holds. The player stands
 # 2.5 cells SE of him as he lands from his spawn height: on frame 1 he slashes ($26: behaviour 385,
 # pose 15) in the air, his blow landing on 5 ($300 from slot 9, code $42, SND $61), and lands on 9;
 # on 57 he chases ($10, behaviour 6), on 76 he leaps ($21: behaviour 18, the jump pose 9) and on 107

@@ -32,6 +32,7 @@
 #include <landstalker/misc/Labels.h>
 #include <landstalker/misc/Utils.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -110,7 +111,7 @@ namespace
     constexpr uint32_t LIFE_STOCK_ALARM_BEEPS = 30;
     constexpr uint16_t LIFE_STOCK_ALARM_SOUND = 0x52;
     // The flags.inc entries
-    constexpr std::size_t FLAG_NAMES = 368;
+    constexpr std::size_t FLAG_NAMES = 411;
 
     // Opcode word put in place of the stock code
     constexpr uint16_t NOP = 0x4E71;
@@ -218,6 +219,20 @@ namespace
             Rom split(rom);
             split.write<uint16_t>(0x0005, split.get_section(LR::STATE_POCKETS_TRANSFORM).begin + 0x42);
             CHECK_MSG(!RoomData(split).GetGameStateRules(), Name(release, "a Pockets revert clearing another flag: no state rules"));
+            // Every byte of it but the values and LoadPlayerPalette's displacement is the shape's
+            const auto code = rom.get_section(LR::STATE_POCKETS_TRANSFORM);
+            const std::vector<std::pair<uint32_t, uint32_t>> values = {{2, 8}, {32, 34}, {40, 42}, {50, 52}, {58, 60}, {66, 72}, {74, 76}, {82, 84}};
+            CHECK_EQ(code.end - code.begin, 86u);
+            for (uint32_t at = 0; release == "us" && at < 86; ++at)
+            {
+                if (std::any_of(values.begin(), values.end(), [at](const auto& v) { return at >= v.first && at < v.second; }))
+                {
+                    continue;
+                }
+                Rom patched(rom);
+                patched.write<uint8_t>(static_cast<uint8_t>(rom.read<uint8_t>(code.begin + at) ^ 1), code.begin + at);
+                CHECK_MSG(!RoomData(patched).GetGameStateRules(), "us: CheckPocketsTransform's byte " + std::to_string(at) + " changed: no state rules");
+            }
         }
         {
             // SaveGameRamPtrs without its end: no sizes, so no state rules

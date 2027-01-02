@@ -29,7 +29,7 @@
 // collapses from PlayerDeath's 1 to their end for each facing, the EkeEke's count (0, never
 // carried, 1, 9), the maximum health ($3FF, $A00, $A01, $13FF, $1400, $62FF, and $FFFF over $F000
 // for AddHealth's carry), the stall (held, then let go), the rescue (its room with and without its
-// flag), Fahl's duel; each with IF_NO_DRAW set and not, and as the dog (SpriteGraphic SPR_DOG, design
+// flag), Fahl's duel; each with IF_NO_DRAW set and not, and as the dog (SpriteGraphic SpriteB_Dog, design
 // Q16: the RAM it leaves the same as Nigel's but that byte). And GameOver (startup.asm), found by its
 // bytes and run to DisableDisplayAndInts: its sound command and VBlanks against the engine's
 // (game_over.sound; FadeToBlack's 7 steps of 2; Sleep(game_over.wait)).
@@ -40,6 +40,7 @@
 #include "AssetSource.h"
 #include "InputPlaybackRules.h"
 #include "NewGame.h"
+#include "Player.h"
 #include "PlayerAnimation.h"
 #include "combat/CombatRules.h"
 #include "combat/Faint.h"
@@ -96,7 +97,7 @@ namespace
                        INTERACT = 0x0C, ANIM_INDEX = 0x24, ANIM_FRAME = 0x26, HEALTH = 0x3E, RENDER = 0x48,
                        MAX_HEALTH = 0x7E;
     constexpr uint8_t IF_NO_ROTATE = 0x01, IF_NO_DRAW = 0x40, AC_FRAME_DIRTY = 0x80, RF_LAYOUT_DIRTY = 0x80,
-                      TS_HFLIP = 0x08, SPR_NIGEL = 0x00, SPR_DOG = 0x0E;
+                      TS_HFLIP = 0x08, SPR_NIGEL = 0x00, SPRITE_B_DOG = 0x4D;
     // Where the nested UpdateFridayAnimation's stack is (the main run's is below $FFFE00)
     constexpr uint32_t FRIDAY_STACK = 0xFFF000;
 
@@ -476,12 +477,15 @@ namespace
         uint16_t GetRoom() const override { return 0; }
         int64_t GetPlayer(IU::PlayerField) const override { return 0; }
         bool LifeStockNearby(uint8_t, int) const override { return false; }
+        std::optional<uint16_t> LanternFlag() const override { return std::nullopt; }
         void PlaySound(uint8_t) override {}
         bool TileSwap(uint8_t) override { return false; }
         bool LockedDoorUnlockable() const override { return false; }
         void UnlockDoorSprite() override {}
         void UnlockDoorTileSwap(uint8_t) override {}
         void RefreshPlayerGround() override {}
+        cutscene::CutsceneDialogue* CutsceneDialogue() override { return nullptr; }
+        items::ItemRoomLoads* RoomLoads() override { return nullptr; }
     };
 
     struct Engine
@@ -584,7 +588,7 @@ namespace
             items::ItemPass heal(pass, IU::Context::POST, e.item_use.module, rules.revive_item);
             NoWorld world;
             GameRandom random;
-            for (int guard = 0; heal.Run(*state, world, random) != items::ItemPass::Status::DONE && guard < 0x10000; ++guard)
+            for (int guard = 0; heal.Run(*state, world, random, Joypad{}) != items::ItemPass::Status::DONE && guard < 0x10000; ++guard)
             {
             }
             left.health = state->health;
@@ -673,7 +677,7 @@ namespace
         }
         ++coverage.kinds[static_cast<int>(kind)];
         coverage.vblanks += static_cast<int>(game.vblanks.size());
-        coverage.dog += c.graphic == SPR_DOG && kind == Kind::REVIVE;
+        coverage.dog += c.graphic == SPRITE_B_DOG && kind == Kind::REVIVE;
         coverage.hidden += (c.interact & IF_NO_DRAW) && (kind == Kind::REVIVE || kind == Kind::GAME_OVER);
         const std::string at = what + " (" + Describe(c) + ")";
         const auto field = [&](const char* name, int g, int en)
@@ -729,7 +733,7 @@ namespace
         {
             CombatOracle::Machine dog(rom);
             Case d = c;
-            d.graphic = SPR_DOG;
+            d.graphic = SPRITE_B_DOG;
             Rom dog_run(rom, f, e.rules);
             dog_run.Set(dog, d);
             dog_run.Call(dog);
@@ -738,7 +742,7 @@ namespace
             {
                 differ += a != PLAYER + GRAPHIC && dog.Byte(a) != m.Byte(a);
             }
-            Check(differ == 0 && dog.Byte(PLAYER + GRAPHIC) == SPR_DOG, at + ": as the dog, " + std::to_string(differ) + " bytes differ");
+            Check(differ == 0 && dog.Byte(PLAYER + GRAPHIC) == SPRITE_B_DOG, at + ": as the dog, " + std::to_string(differ) + " bytes differ");
             ++coverage.dog;
         }
         Case next = c;
@@ -972,7 +976,7 @@ namespace
             c.room = rng() % 3 == 0 ? rules.rescue_test_room : static_cast<uint16_t>(rng() & 0x3FF);
             c.stored = static_cast<uint8_t>(rng() % 11);
             c.seed = static_cast<uint16_t>(rng());
-            c.graphic = rng() % 2 ? SPR_NIGEL : SPR_DOG;
+            c.graphic = rng() % 2 ? SPR_NIGEL : SPRITE_B_DOG;
             CompareCall(rom, f, e, c, coverage, "random " + std::to_string(n));
         }
         const int game_over = CheckGameOver(rom, f, rules);

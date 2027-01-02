@@ -1,0 +1,211 @@
+# Cutscene343 (CSA_0157, the casino's respawn and count) through a whole round. The hostess is
+# asked and A says Yes (Cutscene345: 20 gold, flag 8, the count byte $31 cleared). The player
+# jumps onto the red square ($36,$34): her Behaviour907 locks the input for 60 frames, plays sound 87 and
+# starts 343, then again every 5 ticks (frames 646, 651, ...). Each scan counts every body at Z 0 that
+# it can put back where it spawned. Room666's own chickens are never at Z 0 here; the injected one
+# spawned in the pen (level 0), so it is counted by every scan: 110 before the last, 111 after the 367th
+# (frame 2476 = 646 + 1830), when Cutscene344 ends the round. 111 is above the record (3: the byte $3B), so
+# "New room record!" and 5 gold each, 555. The scans go on afterwards, as in the game. Engine alone.
+id: EV-343-round
+name: "A round of Chicken Toss with a chicken left in the pen"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 666
+gold: 100
+player: {x: 968, y: 872, z: 32, facing: NE}
+entities:
+  - {inject: {type: 15, x: 712, y: 872, z: 0, facing: SW, speed: 0, behaviour: 0}}
+frames: 2996
+input:
+  - {release: US, frames: 6, buttons: []}
+  - {release: US, frames: 393, buttons: [a], every: 2}
+  - {release: US, frames: 87, buttons: []}
+  - {release: EUR, frames: 6, buttons: []}
+  - {release: EUR, frames: 393, buttons: [a], every: 2}
+  - {release: EUR, frames: 87, buttons: []}
+  - {release: BETA, frames: 6, buttons: []}
+  - {release: BETA, frames: 393, buttons: [a], every: 2}
+  - {release: BETA, frames: 87, buttons: []}
+  - {release: DE, frames: 5, buttons: []}
+  - {release: DE, frames: 434, buttons: [a], every: 2}
+  - {release: DE, frames: 47, buttons: []}
+  - {release: FR, frames: 5, buttons: []}
+  - {release: FR, frames: 460, buttons: [a], every: 2}
+  - {release: FR, frames: 21, buttons: []}
+  - {release: JP, frames: 6, buttons: []}
+  - {release: JP, frames: 251, buttons: [a], every: 2}
+  - {release: JP, frames: 229, buttons: []}
+  - {frames: 40, buttons: [up, left]}
+  - {frames: 4, buttons: [up, left, b]}
+  - {frames: 8, buttons: [up, left]}
+  - {frames: 30, buttons: []}
+  - {frames: 10, buttons: [up, right]}
+  - {frames: 4, buttons: [up, right, b]}
+  - {frames: 14, buttons: [up, right]}
+  - {frames: 1900, buttons: []}
+  - {frames: 500, buttons: [a], every: 2}
+watch: {action: true, cutscene: true, flags: [0x008, 0x009, 0x188, 0x189, 0x18A, 0x18B, 0x18C, 0x18D, 0x18E, 0x18F, 0x1D8, 0x1D9, 0x1DA, 0x1DB, 0x1DC, 0x1DD, 0x1DE, 0x1DF]}
+expect:
+  - {field: frames, equals: 2996}
+  - {field: cutscene.started, from: 8, to: 645, equals: -1}
+  - {field: cutscene.started, from: 646, values: [343, -1, -1, -1, -1, 343, -1, -1, -1, -1, 343, -1]}
+  - {field: cutscene.started, from: 2471, values: [343, -1, -1, -1, -1, 344]}
+  - {release: US, field: cutscene.ended, from: 0, to: 399, equals: -1}
+  - {release: US, field: cutscene.ended, from: 400, values: [345]}
+  - {release: US, field: cutscene.ended, from: 401, to: 645, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 399, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 400, values: [345]}
+  - {release: EUR, field: cutscene.ended, from: 401, to: 645, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 438, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 439, values: [345]}
+  - {release: DE, field: cutscene.ended, from: 440, to: 645, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 464, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 465, values: [345]}
+  - {release: FR, field: cutscene.ended, from: 466, to: 645, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 257, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 258, values: [345]}
+  - {release: JP, field: cutscene.ended, from: 259, to: 645, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 399, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 400, values: [345]}
+  - {release: BETA, field: cutscene.ended, from: 401, to: 645, equals: -1}
+  - {field: text.string, from: 2476, to: 2478, equals: -1}
+  - {release: US, field: text.string, from: 2479, values: [2072]}
+  - {release: US, field: text.string, from: 2480, to: 2528, equals: -1}
+  - {release: US, field: text.string, from: 2529, values: [2064]}
+  - {release: US, field: text.string, from: 2530, to: 2563, equals: -1}
+  - {release: US, field: text.string, from: 2564, values: [21]}
+  - {release: US, field: text.string, from: 2565, to: 2680, equals: -1}
+  - {release: US, field: text.string, from: 2681, values: [2065]}
+  - {release: US, field: text.string, from: 2682, to: 2995, equals: -1}
+  - {release: EUR, field: text.string, from: 2479, values: [2072]}
+  - {release: EUR, field: text.string, from: 2480, to: 2528, equals: -1}
+  - {release: EUR, field: text.string, from: 2529, values: [2064]}
+  - {release: EUR, field: text.string, from: 2530, to: 2563, equals: -1}
+  - {release: EUR, field: text.string, from: 2564, values: [21]}
+  - {release: EUR, field: text.string, from: 2565, to: 2680, equals: -1}
+  - {release: EUR, field: text.string, from: 2681, values: [2065]}
+  - {release: EUR, field: text.string, from: 2682, to: 2995, equals: -1}
+  - {release: DE, field: text.string, from: 2479, values: [1431]}
+  - {release: DE, field: text.string, from: 2480, to: 2528, equals: -1}
+  - {release: DE, field: text.string, from: 2529, values: [1427]}
+  - {release: DE, field: text.string, from: 2530, to: 2565, equals: -1}
+  - {release: DE, field: text.string, from: 2566, values: [21]}
+  - {release: DE, field: text.string, from: 2567, to: 2683, equals: -1}
+  - {release: DE, field: text.string, from: 2684, values: [1428]}
+  - {release: DE, field: text.string, from: 2685, to: 2995, equals: -1}
+  - {release: FR, field: text.string, from: 2479, values: [1429]}
+  - {release: FR, field: text.string, from: 2480, to: 2530, equals: -1}
+  - {release: FR, field: text.string, from: 2531, values: [1425]}
+  - {release: FR, field: text.string, from: 2532, to: 2557, equals: -1}
+  - {release: FR, field: text.string, from: 2558, values: [21]}
+  - {release: FR, field: text.string, from: 2559, to: 2674, equals: -1}
+  - {release: FR, field: text.string, from: 2675, values: [1426]}
+  - {release: FR, field: text.string, from: 2676, to: 2995, equals: -1}
+  - {release: JP, field: text.string, from: 2479, values: [1934]}
+  - {release: JP, field: text.string, from: 2480, to: 2516, equals: -1}
+  - {release: JP, field: text.string, from: 2517, values: [1927]}
+  - {release: JP, field: text.string, from: 2518, to: 2555, equals: -1}
+  - {release: JP, field: text.string, from: 2556, values: [21]}
+  - {release: JP, field: text.string, from: 2557, to: 2672, equals: -1}
+  - {release: JP, field: text.string, from: 2673, values: [1928]}
+  - {release: JP, field: text.string, from: 2674, to: 2995, equals: -1}
+  - {release: BETA, field: text.string, from: 2479, values: [2051]}
+  - {release: BETA, field: text.string, from: 2480, to: 2528, equals: -1}
+  - {release: BETA, field: text.string, from: 2529, values: [2043]}
+  - {release: BETA, field: text.string, from: 2530, to: 2563, equals: -1}
+  - {release: BETA, field: text.string, from: 2564, values: [21]}
+  - {release: BETA, field: text.string, from: 2565, to: 2680, equals: -1}
+  - {release: BETA, field: text.string, from: 2681, values: [2044]}
+  - {release: BETA, field: text.string, from: 2682, to: 2995, equals: -1}
+  - {release: US, field: gold, from: 0, to: 379, equals: 100}
+  - {release: US, field: gold, from: 380, to: 2563, equals: 80}
+  - {release: US, field: gold, from: 2564, to: 2995, equals: 635}
+  - {release: EUR, field: gold, from: 0, to: 379, equals: 100}
+  - {release: EUR, field: gold, from: 380, to: 2563, equals: 80}
+  - {release: EUR, field: gold, from: 2564, to: 2995, equals: 635}
+  - {release: DE, field: gold, from: 0, to: 418, equals: 100}
+  - {release: DE, field: gold, from: 419, to: 2565, equals: 80}
+  - {release: DE, field: gold, from: 2566, to: 2995, equals: 635}
+  - {release: FR, field: gold, from: 0, to: 442, equals: 100}
+  - {release: FR, field: gold, from: 443, to: 2557, equals: 80}
+  - {release: FR, field: gold, from: 2558, to: 2995, equals: 635}
+  - {release: JP, field: gold, from: 0, to: 233, equals: 100}
+  - {release: JP, field: gold, from: 234, to: 2555, equals: 80}
+  - {release: JP, field: gold, from: 2556, to: 2995, equals: 635}
+  - {release: BETA, field: gold, from: 0, to: 379, equals: 100}
+  - {release: BETA, field: gold, from: 380, to: 2563, equals: 80}
+  - {release: BETA, field: gold, from: 2564, to: 2995, equals: 635}
+  - {field: playback.word, from: 0, to: 585, equals: 0}
+  - {field: playback.word, from: 586, to: 645, equals: 254}
+  - {field: playback.word, from: 646, to: 2445, equals: 0}
+  - {release: US, field: playback.word, from: 2446, to: 2701, equals: 254}
+  - {release: US, field: playback.word, from: 2702, to: 2995, equals: 0}
+  - {release: EUR, field: playback.word, from: 2446, to: 2701, equals: 254}
+  - {release: EUR, field: playback.word, from: 2702, to: 2995, equals: 0}
+  - {release: DE, field: playback.word, from: 2446, to: 2699, equals: 254}
+  - {release: DE, field: playback.word, from: 2700, to: 2995, equals: 0}
+  - {release: FR, field: playback.word, from: 2446, to: 2691, equals: 254}
+  - {release: FR, field: playback.word, from: 2692, to: 2995, equals: 0}
+  - {release: JP, field: playback.word, from: 2446, to: 2693, equals: 254}
+  - {release: JP, field: playback.word, from: 2694, to: 2995, equals: 0}
+  - {release: BETA, field: playback.word, from: 2446, to: 2701, equals: 254}
+  - {release: BETA, field: playback.word, from: 2702, to: 2995, equals: 0}
+  - {field: flag.0x009, from: 0, to: 645, equals: 0}
+  - {field: flag.0x009, from: 646, to: 2995, equals: 1}
+  - {field: flag.0x188, from: 645, values: [0]}
+  - {field: flag.0x189, from: 645, values: [0]}
+  - {field: flag.0x18A, from: 645, values: [0]}
+  - {field: flag.0x18B, from: 645, values: [0]}
+  - {field: flag.0x18C, from: 645, values: [0]}
+  - {field: flag.0x18D, from: 645, values: [0]}
+  - {field: flag.0x18E, from: 645, values: [0]}
+  - {field: flag.0x18F, from: 645, values: [0]}
+  - {field: flag.0x188, from: 646, values: [1]}
+  - {field: flag.0x189, from: 646, values: [0]}
+  - {field: flag.0x18A, from: 646, values: [0]}
+  - {field: flag.0x18B, from: 646, values: [0]}
+  - {field: flag.0x18C, from: 646, values: [0]}
+  - {field: flag.0x18D, from: 646, values: [0]}
+  - {field: flag.0x18E, from: 646, values: [0]}
+  - {field: flag.0x18F, from: 646, values: [0]}
+  - {field: flag.0x188, from: 651, values: [0]}
+  - {field: flag.0x189, from: 651, values: [1]}
+  - {field: flag.0x18A, from: 651, values: [0]}
+  - {field: flag.0x18B, from: 651, values: [0]}
+  - {field: flag.0x18C, from: 651, values: [0]}
+  - {field: flag.0x18D, from: 651, values: [0]}
+  - {field: flag.0x18E, from: 651, values: [0]}
+  - {field: flag.0x18F, from: 651, values: [0]}
+  - {field: flag.0x188, from: 2475, values: [0]}
+  - {field: flag.0x189, from: 2475, values: [1]}
+  - {field: flag.0x18A, from: 2475, values: [1]}
+  - {field: flag.0x18B, from: 2475, values: [1]}
+  - {field: flag.0x18C, from: 2475, values: [0]}
+  - {field: flag.0x18D, from: 2475, values: [1]}
+  - {field: flag.0x18E, from: 2475, values: [1]}
+  - {field: flag.0x18F, from: 2475, values: [0]}
+  - {field: flag.0x188, from: 2476, values: [1]}
+  - {field: flag.0x189, from: 2476, values: [1]}
+  - {field: flag.0x18A, from: 2476, values: [1]}
+  - {field: flag.0x18B, from: 2476, values: [1]}
+  - {field: flag.0x18C, from: 2476, values: [0]}
+  - {field: flag.0x18D, from: 2476, values: [1]}
+  - {field: flag.0x18E, from: 2476, values: [1]}
+  - {field: flag.0x18F, from: 2476, values: [0]}
+  - {field: flag.0x1D8, from: 2475, values: [1]}
+  - {field: flag.0x1D9, from: 2475, values: [1]}
+  - {field: flag.0x1DA, from: 2475, values: [0]}
+  - {field: flag.0x1DB, from: 2475, values: [0]}
+  - {field: flag.0x1DC, from: 2475, values: [0]}
+  - {field: flag.0x1DD, from: 2475, values: [0]}
+  - {field: flag.0x1DE, from: 2475, values: [0]}
+  - {field: flag.0x1DF, from: 2475, values: [0]}
+  - {field: flag.0x1D8, from: 2476, values: [1]}
+  - {field: flag.0x1D9, from: 2476, values: [1]}
+  - {field: flag.0x1DA, from: 2476, values: [1]}
+  - {field: flag.0x1DB, from: 2476, values: [1]}
+  - {field: flag.0x1DC, from: 2476, values: [0]}
+  - {field: flag.0x1DD, from: 2476, values: [1]}
+  - {field: flag.0x1DE, from: 2476, values: [1]}
+  - {field: flag.0x1DF, from: 2476, values: [0]}
+  - {field: sounds, from: 646, values: ["$57"]}

@@ -237,6 +237,93 @@ const FieldSpec* FindField(std::string_view key)
 
 namespace
 {
+    // The size Resolve gives an operand (an immediate's by its digits, a {local}'s 4, a from:'s the
+    // value's it reads, a [cell] pair's 2; 0 for a decimal, a symbol or a word), found without running
+    // it: the capability check's, and AssignEntity's own (WriteSize), so the two can't differ
+    int RefSize(const Value& ref)
+    {
+        if (ref.IsStr())
+        {
+            for (const TopVar& t : TOP_VARS)
+            {
+                if (ref.text == t.key)
+                {
+                    return t.size;
+                }
+            }
+            return 4;
+        }
+        if (const Value* fn = ref.Find("flag_number"))
+        {
+            const Value* bits = fn->Find("bits");
+            return bits && bits->IsInt() ? static_cast<int>(bits->number / 8) : 1;
+        }
+        if (ref.Find("ram"))
+        {
+            return 1;
+        }
+        if (ref.IsMap() && !ref.fields.empty())
+        {
+            const Value* field = ref.fields[0].first == "entity" ? ref.Find("field") : &ref.fields[0].second;
+            const FieldSpec* spec = field && field->IsStr() ? FindField(field->text) : nullptr;
+            return spec ? spec->size : 0;
+        }
+        return 4;
+    }
+    int ValueSize(const Value& v)
+    {
+        if (v.IsInt())
+        {
+            return DigitsSize(v);
+        }
+        if (v.IsMap())
+        {
+            if (v.Find("local") && v.fields.size() == 1)
+            {
+                return 4;
+            }
+            if (const Value* from = v.Find("from"))
+            {
+                return RefSize(*from);
+            }
+            if (const Value* minus = v.Find("minus"))
+            {
+                return ValueSize(*minus);
+            }
+        }
+        if (v.IsList() && v.items.size() == 2 && v.items[0].IsInt() && v.items[1].IsInt())
+        {
+            return 2;
+        }
+        return 0;
+    }
+} // namespace
+
+// The bytes a set/add writes to a field from its offset (AssignEntity's): a bit's 1, an add's the
+// field's, an and/or/xor's or a value's its immediate's (a word written to a byte field covers the
+// next field too: anim_ctrl: 0x8141 is AnimCtrl and SpriteGraphic), else the field's
+int WriteSize(const FieldSpec& spec, const Value& v, bool add)
+{
+    if (spec.bit >= 0)
+    {
+        return 1;
+    }
+    if (add)
+    {
+        return spec.size;
+    }
+    if (v.IsMap() && (v.Find("and") || v.Find("or") || v.Find("xor")))
+    {
+        const int size = ValueSize(v.fields[0].second);
+        return size == 0 || size == 4 ? spec.size : size;
+    }
+    // (a {local}'s 4 is the field's too: a local is written at the field's size)
+    const int size = ValueSize(v);
+    return size == 0 || (size == 4 && !v.IsInt()) ? spec.size : size;
+}
+
+namespace
+{
     bool IsTarget(const std::string& key)
     {
         return key == "self" || key == "player" || key == "entity" || key == "each" || key == "talker";
@@ -791,6 +878,46 @@ void Runner::Need(const Value& body, std::vector<std::string>& seen, std::string
         {
             return;
         }
+        // The player's fields it reads (`from: {player: key}`, a test's `player: {key: ...}`): the
+        // world must have each
+        const auto read = [&](const std::string& key) {
+            const FieldSpec* spec = key == "slot" ? nullptr : FindField(key);
+            if (out.empty() && spec && spec->var.empty() && !world.SupportsPlayerRead(spec->field))
+            {
+                out = "the player's " + key + " (" + std::string(spec->field) + ")";
+            }
+        };
+        const bool tests = op == "if" || op == "wait_until" || op == "repeat";
+        std::function<void(const Value&)> reads = [&](const Value& v) {
+            for (const auto& [key, x] : v.fields)
+            {
+                if (key == "do" || key == "then" || key == "else")
+                {
+                    continue;
+                }
+                if (const Value* field = key == "from" ? x.Find("player") : nullptr; field && field->IsStr())
+                {
+                    read(field->text);
+                }
+                if (tests && key == "player" && x.IsMap())
+                {
+                    for (const auto& field : x.fields)
+                    {
+                        read(field.first);
+                    }
+                }
+                reads(x);
+            }
+            for (const Value& item : v.items)
+            {
+                reads(item);
+            }
+        };
+        reads(s);
+        if (!out.empty())
+        {
+            return;
+        }
         if ((op == "set" || op == "add") && s.IsMap())
         {
             // The entity fields it writes: the world must keep each
@@ -801,14 +928,33 @@ void Runner::Need(const Value& body, std::vector<std::string>& seen, std::string
                 {
                     continue;
                 }
+                // (the player's own: a world may keep a field of the entities' it doesn't keep of the player's)
+                const auto supports = [&](std::string_view field)
+                { return target == "player" ? world.SupportsPlayerField(field) : world.SupportsField(field); };
                 for (const auto& [key, value] : fields.fields)
                 {
-                    (void)value;
                     const FieldSpec* spec = key == "slot" ? nullptr : FindField(key);
-                    if (spec && spec->var.empty() && !world.SupportsField(spec->field))
+                    if (!spec || !spec->var.empty())
+                    {
+                        continue;
+                    }
+                    if (!supports(spec->field))
                     {
                         out = "the " + target + "'s " + key + " (" + std::string(spec->field) + ")";
                         return;
+                    }
+                    // Every byte the write covers: each field that starts within it the world keeps
+                    // too, so none of them is dropped (anim_ctrl: 0x8141's SpriteGraphic)
+                    const auto at = Sym(std::string(spec->field));
+                    const int size = WriteSize(*spec, value, op == "add");
+                    for (int k = 1; at && k < size; ++k)
+                    {
+                        const auto next = Cs::EntityFieldAt(*at + k);
+                        if (next && !supports(*next))
+                        {
+                            out = "the " + target + "'s " + key + " (" + *next + ")";
+                            return;
+                        }
                     }
                 }
             }
@@ -1675,32 +1821,23 @@ void Runner::AssignEntity(const Entity& entity, const Value& fields, bool add)
             write(1, on ? (old | bit) : (old & ~bit));
             continue;
         }
+        // (its size the capability check's: WriteSize)
+        const int size = WriteSize(*spec, v, add);
         if (add)
         {
             const uint32_t k = Resolve(v);
-            write(spec->size, read(spec->size) + k);
+            write(size, read(size) + k);
             continue;
         }
         if (v.IsMap() && (v.Find("and") || v.Find("or") || v.Find("xor")))
         {
             const std::string& op = v.fields[0].first;
-            int size = 0;
-            const uint32_t k = Resolve(v.fields[0].second, &size);
-            if (size == 0 || size == 4)
-            {
-                size = spec->size;
-            }
+            const uint32_t k = Resolve(v.fields[0].second);
             const uint32_t old = read(size);
             write(size, op == "and" ? (old & k) : op == "or" ? (old | k) : (old ^ k));
             continue;
         }
-        int size = 0;
-        const uint32_t value = Resolve(v, &size);
-        if (v.IsMap() && v.Find("local"))
-        {
-            size = 0;
-        }
-        write(size == 0 || (size == 4 && !v.IsInt()) ? spec->size : size, value);
+        write(size, Resolve(v));
     }
 }
 
@@ -2155,13 +2292,31 @@ bool Runner::Event(const std::string& name, const Value& operand, uint32_t* valu
         return false;
     }
     const EventResult r = world.Event(name, Locals(operand));
+    if (const std::string fault = world.TakeFault(); !fault.empty())
+    {
+        Fail(fault);
+        return false;
+    }
     if (value)
     {
         *value = r.value;
     }
     if (name == "respawn")
     {
-        placed = r.value != 0;
+        placed = r.value == 1;
+        if (r.value == 2)
+        {
+            // (CSA_0157's d7, 0 after the validation: the dbf that follows this entity's steps falls
+            // through) No entity after this one
+            for (auto it = stack.rbegin(); it != stack.rend(); ++it)
+            {
+                if (it->kind == Frame::Kind::EACH)
+                {
+                    it->end = it->slot;
+                    break;
+                }
+            }
+        }
     }
     pending += r.frames;
     world_wait = r.poll;

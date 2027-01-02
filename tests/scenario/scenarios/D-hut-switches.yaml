@@ -1,0 +1,36 @@
+# Helga's Hut as the dog (design 5.3): Room 799's switch in slot 10 (shown by flag 137, S-ST4), jumped onto
+# facing NE and pressed: its script's WaitForCondition passes, and flag 125 is set at frame 31. The dog has no
+# jump poses (AnimFlags 1, bit 2 clear: LoadJumpAnimFrame goes on as idle), and walks by 4 frames.
+id: D-hut-switches
+name: The dog jumps onto a switch and presses it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 799
+model: false
+through_doors: true
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x4D, anim_flags: 1}
+locks: [pickup, attack, menu]
+status: 0x10
+player: {x: 408, y: 344, z: 16, facing: NE}
+flag_events:
+  - {frame: 1, set: [137], clear: []}
+frames: 300
+input:
+  - {frames: 6, buttons: []}
+  - {frames: 18, buttons: [up, b]}
+  - {frames: 276, buttons: []}
+watch: {look: true, pose: true, drawn: [0], flags: [0x089, 8, 9, 10, 11, 12, 13, 14, 15]}
+expect:
+  - {field: player.graphic, from: 0, to: 299, equals: 0x4D}
+  - {field: player.anim_ctrl, from: 0, to: 299, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 299, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 299, equals: 1}
+  - {field: locks, from: 0, to: 299, equals: 7}
+  - {field: sounds, from: 5, values: ["", jump, ""]}
+  - {field: player.underneath, from: 29, to: 299, equals: 10}
+  - {field: flags, from: 0, to: 30, equals: ""}
+  - {field: flags, from: 31, values: ["+125", ""]}
+  - {field: slot10.facing, from: 28, values: [0]}
+  - {field: slot10.facing, from: 30, to: 299, equals: 128}
+  - {field: player.animation, from: 0, to: 299, equals: 0}
+  - {field: player.frame, from: 0, to: 299, equals: 0}
+  - {field: drawn.0, from: 0, to: 299, equals: 1}

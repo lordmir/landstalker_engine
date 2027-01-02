@@ -14,8 +14,9 @@ namespace
 
     // Why entity slot's script runs no more (G1), or nothing: it stopped for good, a tick of it went
     // round a loop the game would never leave, it is despawned (on DespawnEntity), halted (on Pause 0:
-    // a command word of 0), or it is gone
-    std::optional<std::string> Stopped(const EntityBehaviours& behaviours, int slot)
+    // a command word of 0), it is past the sprite list's end (UpdateEntities stops before it), or it
+    // is gone
+    std::optional<std::string> Stopped(const EntityBehaviours& behaviours, int slot, std::size_t list_length)
     {
         using Stop = BehaviourState::Stop;
         const auto& entities = behaviours.GetEntities();
@@ -37,7 +38,20 @@ namespace
         {
             return behaviours.Describe(static_cast<std::size_t>(slot)) + " (halted: Pause 0)";
         }
+        if (static_cast<std::size_t>(slot) >= list_length)
+        {
+            return behaviours.Describe(static_cast<std::size_t>(slot)) + " (past the end of the sprite list)";
+        }
         return std::nullopt;
+    }
+
+    // Whether a slot Stopped names came to an end of the game's (DespawnEntity, Pause 0, the sprite
+    // list's end before it), not one of the engine's
+    bool Ended(const EntityBehaviours& behaviours, int slot)
+    {
+        const auto& entities = behaviours.GetEntities();
+        return slot >= 0 && static_cast<std::size_t>(slot) < entities.size() &&
+               entities[static_cast<std::size_t>(slot)].state.stopped == BehaviourState::Stop::NONE;
     }
 }
 
@@ -99,8 +113,8 @@ void PlaybackGuard::Track(ControllerPlayback& playback, EntityBehaviours& behavi
     }
 }
 
-void PlaybackGuard::OnRoomLoad(ControllerPlayback& playback, EntityBehaviours& behaviours, uint32_t room_serial, uint32_t features,
-                               const std::string& room)
+void PlaybackGuard::OnRoomLoad(ControllerPlayback& playback, EntityBehaviours& behaviours, std::size_t list_length,
+                               uint32_t room_serial, uint32_t features, const std::string& room)
 {
     orphan_room.reset();
     rescuers.clear();
@@ -118,10 +132,21 @@ void PlaybackGuard::OnRoomLoad(ControllerPlayback& playback, EntityBehaviours& b
     // G3: a lock carried in. Each entity whose script, from where it stands, can come to a release
     // or take the lock over may yet free the player.
     orphan_room = room_serial;
+    rescuers = Rescuers(playback, behaviours, list_length, features);
+    if (rescuers.empty())
+    {
+        Release(playback, behaviours, "no entity of " + room + " can release it or take it over");
+    }
+}
+
+std::vector<std::size_t> PlaybackGuard::Rescuers(const ControllerPlayback& playback, const EntityBehaviours& behaviours,
+                                                 std::size_t list_length, uint32_t features)
+{
+    std::vector<std::size_t> found;
     const auto& entities = behaviours.GetEntities();
     for (std::size_t k = 0; k < entities.size(); ++k)
     {
-        if (Stopped(behaviours, static_cast<int>(k)))
+        if (Stopped(behaviours, static_cast<int>(k), list_length))
         {
             continue;
         }
@@ -129,17 +154,14 @@ void PlaybackGuard::OnRoomLoad(ControllerPlayback& playback, EntityBehaviours& b
             behaviours.WalkLock(entities[k].state.ptr, EntityBehaviours::WalkMode::TAKEOVER, features, *playback.GetRules());
         if (walk.end == BehaviourProgram::WalkEnd::RELEASES)
         {
-            rescuers.push_back(k);
+            found.push_back(k);
         }
     }
-    if (rescuers.empty())
-    {
-        Release(playback, behaviours, "no entity of " + room + " can release it or take it over");
-    }
+    return found;
 }
 
-void PlaybackGuard::AfterEntities(ControllerPlayback& playback, EntityBehaviours& behaviours, uint32_t room_serial,
-                                  uint32_t features, const std::string& room)
+void PlaybackGuard::AfterEntities(ControllerPlayback& playback, EntityBehaviours& behaviours, std::size_t list_length,
+                                  uint32_t room_serial, uint32_t features, const std::string& room)
 {
     if (!enabled)
     {
@@ -163,10 +185,11 @@ void PlaybackGuard::AfterEntities(ControllerPlayback& playback, EntityBehaviours
         // G3: once none of the room's entities that could free the player can any more
         if (orphan_room != room_serial)
         {
-            OnRoomLoad(playback, behaviours, room_serial, features, room);
+            OnRoomLoad(playback, behaviours, list_length, room_serial, features, room);
             return;
         }
-        std::erase_if(rescuers, [&behaviours](std::size_t k) { return Stopped(behaviours, static_cast<int>(k)).has_value(); });
+        std::erase_if(rescuers, [&behaviours, list_length](std::size_t k)
+                      { return Stopped(behaviours, static_cast<int>(k), list_length).has_value(); });
         if (rescuers.empty())
         {
             Release(playback, behaviours, "no entity of " + room + " can release it or take it over");
@@ -180,8 +203,13 @@ void PlaybackGuard::AfterEntities(ControllerPlayback& playback, EntityBehaviours
         Track(playback, behaviours, features, room);
     }
     // G1
-    if (const auto why = Stopped(behaviours, now.slot))
+    if (const auto why = Stopped(behaviours, now.slot, list_length))
     {
+        if (Ended(behaviours, now.slot) && behaviours.HasData() && playback.GetRules() &&
+            !Rescuers(playback, behaviours, list_length, features).empty())
+        {
+            return; // another entity's release, as in the game
+        }
         Release(playback, behaviours, "its script stopped: " + *why);
         return;
     }

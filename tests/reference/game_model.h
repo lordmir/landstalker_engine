@@ -1756,7 +1756,7 @@ inline FloorTransitionResult WarpIfNewFloor(Ram& r) {
 // ProcessFloorType, floortypes.asm:4-59, for the floors that lead to other rooms (the doors, the
 // stairs, FLOOR_DOOR, the warp pad, the edge exits), the pit, elevator and ladders
 // (ProcessFloorTypeRiding), the Nole staircase and the goddess statue. The rest (spikes, swamp,
-// lava, ice) are not modelled: none of them changes rooms.
+// lava, ice), which change no room, are damage_model.h's (HandleDamageFloor, HandleIce).
 inline FloorTransitionResult ProcessFloorType(Ram& r) {
     const uint8_t t = r.b(kPlayer + off::GroundType) & 0x3F;        // :5-6
     const uint8_t subX = r.b(kPlayer + off::SubX), subY = r.b(kPlayer + off::SubY);

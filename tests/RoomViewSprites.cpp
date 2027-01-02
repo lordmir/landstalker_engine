@@ -4,10 +4,11 @@
 // front of a high-priority one hides it, and where a high-priority tile is over the low-priority one
 // the tile shows, not the sprite behind. On a hand-made room and sprites, with 8-bit textures and
 // with 32-bit ones, through SDL's software renderer in a window of the dummy video driver (no window
-// shows). Needs no ROM or archive. And (M0) the textbox's sprite mask: no sprite on the lines from
-// its top down.
+// shows). Then sheets in own colours and in true colour: each colour as its image gives it, covering
+// and covered as the code's 16 are. Needs no ROM or archive.
 #include "Check.h"
 #include "Graphics.h"
+#include "HeadlessWindow.h"
 #include "Palette.h"
 #include "RoomView.h"
 
@@ -29,9 +30,17 @@ namespace
     constexpr int GREEN_INDEX = 2;
     constexpr int GREY_INDEX = 3;
     constexpr int SPRITE_SHEET = 1;
+    constexpr int OWN_SHEET = 2;
+    constexpr int RGB_SHEET = 3;
+    // Own values whose low four bits are another colour (70: 6) and none (80: 0, transparent)
+    constexpr int OWN = 70, OWN_LOW_0 = 80;
+    constexpr uint32_t OWN_COLOUR = Rgba(0x64, 0x9B, 0xF2), OWN_LOW_0_COLOUR = Rgba(0x35, 0x11, 0x77);
+    constexpr uint32_t TRUE_COLOUR = Rgba(0x0B, 0xC5, 0x37);
     constexpr int SIZE = 16;
-    constexpr int WIDTH = 320;
-    constexpr int HEIGHT = 224;
+    // Two of the output's pixels for a game pixel, Graphics' own scale: drawn smaller, SDL's software renderer
+    // loses an 8-bit texture that reaches over the edge (it copies it without its palette to scale it)
+    constexpr int WIDTH = 640;
+    constexpr int HEIGHT = 448;
 
     // A sheet of 16x16 frames, its anchor the top left: 0 red, 1 green, 2 green on its left half only
     // (its right half transparent)
@@ -53,6 +62,43 @@ namespace
         return sheet;
     }
 
+    std::shared_ptr<SpriteSheet> EmptySheet()
+    {
+        auto sheet = std::make_shared<SpriteSheet>();
+        sheet->frame_width = sheet->frame_height = SIZE;
+        sheet->origin_x = sheet->origin_y = 0;
+        sheet->animations.assign(1, {0});
+        return sheet;
+    }
+
+    // Frames of own colours: 0 OWN, 1 OWN_LOW_0
+    std::shared_ptr<const SpriteSheet> MakeOwnSheet()
+    {
+        auto sheet = EmptySheet();
+        sheet->frames = {std::vector<uint8_t>(SIZE * SIZE, OWN), std::vector<uint8_t>(SIZE * SIZE, OWN_LOW_0)};
+        sheet->own.Set(OWN, OWN_COLOUR);
+        sheet->own.Set(OWN_LOW_0, OWN_LOW_0_COLOUR);
+        return sheet;
+    }
+
+    // A true colour frame with a hole: its right half
+    std::shared_ptr<const SpriteSheet> MakeRgbSheet()
+    {
+        auto sheet = EmptySheet();
+        sheet->colours = ImageColours::RGB;
+        sheet->frames.emplace_back(SIZE * SIZE, uint8_t{0});
+        sheet->rgba.emplace_back(SIZE * SIZE, 0u);
+        for (int i = 0; i < SIZE * SIZE; ++i)
+        {
+            if (i % SIZE < SIZE / 2)
+            {
+                sheet->frames[0][i] = 1;
+                sheet->rgba[0][i] = TRUE_COLOUR;
+            }
+        }
+        return sheet;
+    }
+
     // A room of one block, at the layer images' top left: its top-left tile (pixels 0-7 each way)
     // high-priority grey, the rest blank
     RoomGraphics MakeRoom()
@@ -67,7 +113,7 @@ namespace
         RoomBlock block;
         block.tiles = {static_cast<uint16_t>(1 | RoomBlock::PRIORITY), 0, 0, 0};
         room.blocks = {RoomBlock{}, block};
-        room.palette[GREY_INDEX] = GREY;
+        room.palette.words[GREY_INDEX] = GREY;
         return room;
     }
 
@@ -78,15 +124,17 @@ namespace
         SDL_Surface* shot = nullptr;
 
         explicit Scene(bool indexed)
-            : graphics(std::make_shared<Graphics>(WIDTH, HEIGHT, "RoomView sprites test")),
+            : graphics(HeadlessWindow(WIDTH, HEIGHT, "RoomView sprites test")),
               view(std::make_unique<RoomView>(graphics, 1.0f))
         {
             view->UseIndexedTextures(indexed);
             view->SetRoom(MakeRoom());
             view->SetSpriteSheet(SPRITE_SHEET, MakeSheet());
-            std::array<uint16_t, 16> colours{};
-            colours[RED_INDEX] = RED;
-            colours[GREEN_INDEX] = GREEN;
+            view->SetSpriteSheet(OWN_SHEET, MakeOwnSheet());
+            view->SetSpriteSheet(RGB_SHEET, MakeRgbSheet());
+            PaletteLine colours;
+            colours.words[RED_INDEX] = RED;
+            colours.words[GREEN_INDEX] = GREEN;
             view->SetSpritePalette(0, colours);
             // The room's pixel (0, 0) at the view's top left
             view->CentreOn(static_cast<int>(graphics->GetWidth() / 2), static_cast<int>(graphics->GetHeight() / 2));
@@ -103,6 +151,11 @@ namespace
                 const bool mirrored = (hflip >> sprites.size() & 1) != 0;
                 sprites.push_back(RoomView::SpriteDraw{SPRITE_SHEET, frame, SpritePaletteRef::Own(0), PixelPosition{x, y}, mirrored, high});
             }
+            DrawSprites(std::move(sprites));
+        }
+
+        void DrawSprites(std::vector<RoomView::SpriteDraw> sprites)
+        {
             view->ShowSprites(std::move(sprites));
             SDL_Renderer* renderer = graphics->GetRenderer();
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -113,7 +166,8 @@ namespace
         }
 
         // Whether the room's pixel (x, y) shows this colour (a Genesis word), as the view colours it
-        bool Shows(int x, int y, uint16_t colour) const
+        bool Shows(int x, int y, uint16_t colour) const { return ShowsRgb(x, y, GenesisToRgb(colour)); }
+        bool ShowsRgb(int x, int y, uint32_t colour) const
         {
             if (!shot)
             {
@@ -124,8 +178,7 @@ namespace
             const float per_y = static_cast<float>(shot->h) / graphics->GetHeight();
             Uint8 r = 0, g = 0, b = 0, a = 0;
             SDL_ReadSurfacePixel(shot, static_cast<int>((x + 0.5f) * per_x), static_cast<int>((y + 0.5f) * per_y), &r, &g, &b, &a);
-            const SDL_Color expected = Palette::GenesisToSdlColour(colour);
-            return r == expected.r && g == expected.g && b == expected.b;
+            return r == RedOf(colour) && g == GreenOf(colour) && b == BlueOf(colour);
         }
     };
 
@@ -180,45 +233,61 @@ namespace
         scene.Draw({{1, 100, 40, false}, {0, 48, 40, true}});
         CHECK(scene.Shows(50, 44, RED));
         CHECK(scene.Shows(104, 44, GREEN));
-        // (M0) The textbox's sprite mask (SetSpriteMaskTop): from line 46 on, no sprite shows, of
-        // either priority, whole (below it) or in part (across it: its top rows), mirrored or not
-        scene.view->SetSpriteMaskTop(46.0f);
-        scene.Draw({{1, 100, 40, false}, {0, 48, 40, true}, {0, 140, 50, false}, {1, 170, 46, true}});
-        CHECK(scene.Shows(104, 44, GREEN));
-        CHECK(scene.Shows(104, 45, GREEN));
-        CHECK(scene.Shows(104, 46, 0x000));
-        CHECK(scene.Shows(104, 54, 0x000));
-        CHECK(scene.Shows(50, 45, RED));
-        CHECK(scene.Shows(50, 50, 0x000));
-        CHECK(scene.Shows(144, 54, 0x000));
-        CHECK(scene.Shows(174, 50, 0x000));
-        if (!indexed)
+    }
+
+    void CheckOwnAndTrueColours(bool indexed)
+    {
+        Scene scene(indexed);
+        const auto draw = [](int sheet, std::size_t frame, int x, bool high)
+        { return RoomView::SpriteDraw{sheet, frame, SpritePaletteRef::Own(0), PixelPosition{x, 40}, false, high}; };
+        // Each exactly as its image gives it, whatever its number's low bits are in the palette
+        for (const bool high : {false, true})
         {
-            scene.Draw({{2, 56, 40, false}}, 0b1);
-            CHECK(scene.Shows(50, 44, GREEN));
-            CHECK(scene.Shows(50, 48, 0x000));
-            CHECK(scene.Shows(46, 44, 0x000));
+            scene.DrawSprites({draw(OWN_SHEET, 0, 40, high), draw(OWN_SHEET, 1, 60, high), draw(RGB_SHEET, 0, 80, high), draw(SPRITE_SHEET, 0, 100, high)});
+            CHECK(scene.ShowsRgb(44, 44, OWN_COLOUR));
+            CHECK(scene.ShowsRgb(64, 44, OWN_LOW_0_COLOUR));
+            CHECK(scene.ShowsRgb(84, 44, TRUE_COLOUR));
+            CHECK(scene.Shows(92, 44, 0x000)); // The hole
+            CHECK(scene.Shows(104, 44, RED));
         }
-        // Lifted, they show whole again
-        scene.view->SetSpriteMaskTop(std::nullopt);
-        scene.Draw({{1, 100, 40, false}, {0, 140, 50, false}});
-        CHECK(scene.Shows(104, 54, GREEN));
-        CHECK(scene.Shows(144, 54, RED));
+        // A low-priority one in front hides a high-priority one behind it, as one in the code's colours does
+        for (const std::size_t frame : {std::size_t{0}, std::size_t{1}})
+        {
+            scene.DrawSprites({draw(OWN_SHEET, frame, 40, false), draw(SPRITE_SHEET, 0, 48, true)});
+            CHECK(scene.ShowsRgb(50, 44, frame == 0 ? OWN_COLOUR : OWN_LOW_0_COLOUR));
+            CHECK(scene.Shows(60, 44, RED));
+        }
+        // And is hidden
+        scene.DrawSprites({draw(SPRITE_SHEET, 0, 40, false), draw(OWN_SHEET, 0, 48, true), draw(RGB_SHEET, 0, 52, true)});
+        CHECK(scene.Shows(50, 44, RED));
+        CHECK(scene.Shows(54, 44, RED));
+        CHECK(scene.ShowsRgb(58, 44, OWN_COLOUR));
+        // A true colour one hides what is behind its pixels, and its hole shows it
+        scene.DrawSprites({draw(RGB_SHEET, 0, 40, false), draw(SPRITE_SHEET, 0, 44, true)});
+        CHECK(scene.ShowsRgb(46, 44, TRUE_COLOUR));
+        CHECK(scene.Shows(50, 44, RED));
+        CHECK(scene.Shows(58, 44, RED));
+        // A sheet whose pictures can't be shown: nothing is drawn, and nothing hidden
+        auto refused = EmptySheet();
+        refused->frames.emplace_back();
+        refused->picture_error = "refused";
+        scene.view->SetSpriteSheet(OWN_SHEET, refused);
+        scene.DrawSprites({draw(OWN_SHEET, 0, 40, false), draw(SPRITE_SHEET, 0, 44, true)});
+        CHECK(scene.Shows(42, 44, 0x000));
+        CHECK(scene.Shows(50, 44, RED));
+        // (Nor by one behind it that can't be)
+        scene.DrawSprites({draw(SPRITE_SHEET, 0, 44, false), draw(OWN_SHEET, 0, 40, true)});
+        CHECK(scene.Shows(42, 44, 0x000));
+        CHECK(scene.Shows(50, 44, RED));
     }
 }
 
 int main()
 {
-    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
-    SDL_SetHint(SDL_HINT_RENDER_DRIVER, SDL_SOFTWARE_RENDERER);
-    if (!SDL_Init(SDL_INIT_VIDEO))
-    {
-        std::printf("Unable to start SDL's video: %s\n", SDL_GetError());
-        return 1;
-    }
     Check(false);
     Check(true);
-    SDL_Quit();
+    CheckOwnAndTrueColours(false);
+    CheckOwnAndTrueColours(true);
     std::printf("%d checks passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

@@ -1,7 +1,8 @@
 # Button actions step 7: on the wholesale shop's stairs (floor type 5) in Room661 ($295, the
 # stairs farewell room in player_actions.yaml's shop:): HandleFloorStairs runs RunShopFarewell
 # (no facing or carry test, the record by g_OriginalRoom 660) before DoorWarp. Its stairs can't
-# be walked up in the engine (the step from height 4 to 5), so the player starts on the top cell:
+# be walked up, in the game or the engine (each step is a whole level: they are jumped, as in
+# EV-buy-then-leave), so the player starts on the top cell:
 # shop_event 2 (OnLeave) on frame 0, the change to Room703. Engine alone.
 id: S-BA7-7-shop-stairs-farewell
 name: Up the wholesale shop's stairs (Room661, the stairs farewell)

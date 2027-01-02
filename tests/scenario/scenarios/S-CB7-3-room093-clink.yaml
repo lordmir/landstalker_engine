@@ -1,7 +1,7 @@
 # CB7: room 93's statue (Mercator Castle's south tower) opens the way once struck: Golem Statue 1
 # (type 119, health 255: CurrentHealth $FF00, invincible), Behaviour529: MakeInvisible,
 # ShowWhenCollisionClear, WaitForFlagSet 262, ClearFlag $143, WaitForFlagSet $143, TriggerTileSwap
-# 0, SetFlag $142 (ROOM_093). With flag 262 set it waits on $143 (SWEEP_ATTACK_HIT). The sweep
+# 0, SetFlag $142 (CASTLE_ARMOUR_SWITCH_HIT). With flag 262 set it waits on $143 (SWORD_HIT_INVINCIBLE). The sweep
 # reaching an invincible hostile (HandleAttack, combat.asm) sets $143 and plays the clink ($52), on
 # every frame of the swing it reaches it (no IF_HURT is set: frames 9-23); the statue's script, on
 # the first (frame 9), swaps tile swap 0 and sets $142. Its health is untouched.

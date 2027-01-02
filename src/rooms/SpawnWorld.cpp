@@ -89,6 +89,11 @@ int64_t SpawnWorld::Read(int body, world::Field field) const
 {
     if (body == world::PLAYER)
     {
+        if (field == world::Field::ANIM_CTRL || field == world::Field::ANIM_FLAGS)
+        {
+            // (API 16) Not their body's: the session's (PlayerLook)
+            return Story().Read(body, field);
+        }
         return EngineWorld::ReadBody(parts.player, field, 0);
     }
     if (body >= EntityCount() || body < 0)
@@ -142,6 +147,7 @@ int64_t SpawnWorld::Read(int body, world::Field field) const
     case Field::GROUND_TYPE:
     case Field::HITBOX_Z_END_LOW:
     case Field::SPEED:
+    case Field::ANIM_FLAGS:
         throw std::invalid_argument(std::string(world::GetField(field).name) +
                                     " isn't set until the room's entities are placed (InitSpritePositions: read it at room_load)");
     default:

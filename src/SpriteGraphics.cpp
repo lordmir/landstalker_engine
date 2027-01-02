@@ -1,5 +1,42 @@
 #include "SpriteGraphics.h"
 
+#include <stdexcept>
+
+void AddFrames(SpriteSheet& sheet, const TileImages& images, const std::string& what)
+{
+    if (images.colours == ImageColours::SLOTS && images.own.Empty() && images.bpp > 4)
+    {
+        throw std::runtime_error(what + " isn't 4bpp");
+    }
+    if (sheet.frames.empty())
+    {
+        sheet.frame_width = images.width;
+        sheet.frame_height = images.height;
+        sheet.colours = images.colours;
+    }
+    else if (images.width != sheet.frame_width || images.height != sheet.frame_height)
+    {
+        throw std::runtime_error(what + " isn't the size of the others");
+    }
+    else if (images.colours != sheet.colours)
+    {
+        throw std::runtime_error(what + " isn't of the others' kind: all of them colours: rgb, or none");
+    }
+    if (const auto value = sheet.own.Conflict(images.own))
+    {
+        throw std::runtime_error(what + " gives own colour " + std::to_string(*value) + " another colour than the others");
+    }
+    sheet.own.Overlay(images.own);
+    sheet.frames.insert(sheet.frames.end(), images.tiles.begin(), images.tiles.end());
+    sheet.rgba.insert(sheet.rgba.end(), images.rgba.begin(), images.rgba.end());
+}
+
+bool SpriteSheet::IsCompressed(const SpritePose& pose) const
+{
+    const auto frame = compressed_frames.empty() ? std::nullopt : ChooseSheetFrame(*this, pose);
+    return frame && compressed_frames.count(static_cast<uint16_t>(frame->index)) != 0;
+}
+
 std::optional<SheetFrame> ChooseSheetFrame(const SpriteSheet& sheet, const SpritePose& pose)
 {
     const auto& animations = sheet.animations;
@@ -37,4 +74,36 @@ std::optional<SheetFrame> ChooseSheetFrame(const SpriteSheet& sheet, const Sprit
         }
     }
     return std::nullopt;
+}
+
+GlobalPose ResolveGlobalPose(const SpriteSheetLookup& sheets, uint8_t graphic, const SpritePose& pose)
+{
+    const GlobalPose own{graphic, pose};
+    if (!sheets)
+    {
+        return own;
+    }
+    // The animations left to pass, then the frames from the start of the list reached
+    std::size_t animation = pose.animation;
+    std::size_t frame = pose.frame;
+    for (int id = graphic; id <= 0xFF; ++id)
+    {
+        const std::shared_ptr<const SpriteSheet> sheet = sheets(static_cast<uint8_t>(id));
+        if (!sheet)
+        {
+            return own;
+        }
+        const auto& animations = sheet->animations;
+        for (; animation < animations.size(); ++animation)
+        {
+            const auto& list = animations[animation];
+            if (frame < list.size())
+            {
+                return list[frame] < sheet->frames.size() ? GlobalPose{static_cast<uint8_t>(id), {animation, frame, pose.hflip}} : own;
+            }
+            frame -= list.size();
+        }
+        animation -= animations.size();
+    }
+    return own;
 }

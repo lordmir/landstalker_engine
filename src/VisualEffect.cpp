@@ -104,6 +104,22 @@ uint16_t VisualEffect::Colour(uint16_t colour, Line line) const
     return colour;
 }
 
+bool VisualEffect::MixesChannels(Line line) const
+{
+    return flash != 0 && flash != RED_FLASH && line != Line::STATUS_BAR;
+}
+
+VisualEffect VisualEffect::WithColours(Id effect, int dim, int brightness, int flash)
+{
+    VisualEffect state;
+    state.id = effect;
+    state.frame = 0;
+    state.dim = dim;
+    state.brightness = brightness;
+    state.flash = flash;
+    return state;
+}
+
 std::optional<int> VisualEffect::KazaltIndex() const
 {
     return kazalt >= 0 ? std::optional<int>(kazalt) : std::nullopt;

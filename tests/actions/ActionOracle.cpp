@@ -36,7 +36,15 @@
 //   (:65-240: the grab, lift and hold, a put-down in front or refused, a throw armed, aimed or
 //   dropped, released, the end), random pads, in the air or not, over random heightmaps and tables,
 //   against PlayerActions::Run on the same: the carry's RAM, the player's action, pad, latch and
-//   head, the sounds, the behaviour words written and every sprite's body, each frame.
+//   head, the sounds, the behaviour words written and every sprite's body, each frame;
+// - (Cutscene343, the chicken toss) CSA_0157 whole (dialogueactions.asm: from Sprite3, each slot at
+//   Z 0 back to its Init fields, its box worked out again, ValidateSpritePosition of a5, the caller,
+//   the count byte up for a valid place, else Z cleared; the scan ended by the list's end, or after a
+//   slot whose validation collided with the player, CheckForCollision's d7 0) on random sprite tables
+//   (random Init fields, parked cells, a run-time end, a random caller, the count about to wrap) over
+//   random heightmaps, against EntityBehaviours::PlaceAtSpawn in the same loop: every slot's X, Y,
+//   subs, RotationAndSize, Height, Z, centre, box, top and ground (not a parked cell's: off the
+//   heightmap), and the count byte; and the scan's end on a player collision, directed.
 // The routines are found in each ROM by their code, not their address.
 //
 //   action_oracle_test [--seed N] ARCHIVE --rom ROM [ARCHIVE --rom ROM...]
@@ -45,6 +53,7 @@
 // check passes.
 
 #include "ArchiveOverlay.h"
+#include "EntityBehaviours.h"
 #include "Player.h"
 #include "PlayerActions.h"
 #include "SpriteCollision.h"
@@ -126,6 +135,8 @@ namespace
         uint32_t chest_scan = 0;     // CheckOpenChest
         uint32_t chest_resolve = 0;  // its _chResolve
         uint32_t action_button = 0;  // ProcessActionButton
+        uint32_t respawn = 0;        // CSA_0157
+        uint32_t respawn_count = 0;  // its count byte (g_Flags+FLAGBYTE_CHICKEN_TOSS_COUNT)
     };
 
     std::optional<Routines> Find(const std::vector<uint8_t>& rom, std::string& why)
@@ -178,7 +189,17 @@ namespace
         const auto button = one("ProcessActionButton", {0x08, 0x39, 0x00, 0x04, 0x00, 0xFF, 0x54, 0x2C, 0x66, 0x00, -1, -1, 0x12, 0x39, 0x00,
                                                         0xFF, 0x0F, 0x8E, 0xC3, 0x39, 0x00, 0xFF, 0x11, 0x3D, 0x10, 0x39, 0x00, 0xFF, 0x11,
                                                         0x33, 0x66, 0x00});
-        if (!talk || !sign || !increment || !decrement || !swing || !advance || !scan || !pick_up || !chest || !button)
+        // CSA_0157: lea (Sprite3_X).l,a1; moveq #13,d7; (_c0157Scan) tst.b (a1); bmi.s; tst.w $12(a1);
+        // bne.s; move.w InitX(a1),X(a1); move.w InitSubX(a1),SubX(a1); move.w
+        // InitRotAndSize(a1),RotationAndSize(a1); move.w InitZ(a1),Z(a1); movem.l a1/a5,-(sp); jsr
+        // (j_CalcSpriteHitbox).l; jsr (j_ValidateSpritePosition).l; movem.l (sp)+,a1/a5; bcc.s; clr.w
+        // Z(a1); bra.s; (_c0157Count) addq.b #1,(abs).l; (_c0157Next) lea SPRITE_SIZE(a1),a1; dbf d7
+        const auto respawn = one("CSA_0157", {0x43, 0xF9, 0x00, 0xFF, 0x55, 0x80, 0x7E, 0x0D, 0x4A, 0x11, 0x6B, -1, 0x4A, 0x69, 0x00, 0x12,
+                                              0x66, -1, 0x32, 0xA9, 0x00, 0x40, 0x33, 0x69, 0x00, 0x42, 0x00, 0x02, 0x33, 0x69, 0x00, 0x44,
+                                              0x00, 0x04, 0x33, 0x69, 0x00, 0x52, 0x00, 0x12, 0x48, 0xE7, 0x00, 0x44, 0x4E, 0xB9, -1, -1,
+                                              -1, -1, 0x4E, 0xB9, -1, -1, -1, -1, 0x4C, 0xDF, 0x22, 0x00, 0x64, -1, 0x42, 0x69, 0x00, 0x12,
+                                              0x60, -1, 0x52, 0x39, -1, -1, -1, -1, 0x43, 0xE9, 0x00, 0x80, 0x51, 0xCF});
+        if (!talk || !sign || !increment || !decrement || !swing || !advance || !scan || !pick_up || !chest || !button || !respawn)
         {
             return std::nullopt;
         }
@@ -247,6 +268,15 @@ namespace
         r.chest_scan = *chest;
         r.chest_resolve = *chest_resolve;
         r.action_button = *button;
+        // CSA_0157's jsr (j_ValidateSpritePosition).l: a jmp to the routine CheckPickUpEntity calls
+        const uint32_t j_validate = Long(rom, *respawn + 52);
+        if (j_validate + 6 > rom.size() || rom[j_validate] != 0x4E || rom[j_validate + 1] != 0xF9 || Long(rom, j_validate + 2) != validate)
+        {
+            why = "CSA_0157's j_ValidateSpritePosition isn't ValidateSpritePosition";
+            return std::nullopt;
+        }
+        r.respawn = *respawn;
+        r.respawn_count = Long(rom, *respawn + 70);
         return r;
     }
 
@@ -770,6 +800,217 @@ namespace
             Expect(collided > 1000 && floor_blocked > 1000 && valid > 1000, name + ": ValidateSpritePosition wasn't tried every way");
         }
 
+        // (Cutscene343) CSA_0157 on random sprite tables over random heightmaps, a5 a random entity:
+        // RAM after the run against EntityBehaviours::PlaceAtSpawn in CSA_0157's loop (from Sprite3,
+        // slot 3, to the list's end; a slot at Z 0 placed, the count up for YES, else Z cleared and,
+        // for NO_SCAN_ENDS, the scan over), every slot's fields and the count byte. Directed: the
+        // caller overlapping the player with two slots at Z 0 after it, the first respawned with Z
+        // cleared, the second left as it was, nothing counted.
+        void Respawn(const std::string& name, const AssetSource& assets)
+        {
+            const CollisionRules collision = MakeCollisionRules(assets.GetPhysicsRules());
+            constexpr uint32_t INIT_X = 0x40, INIT_SUB_X = 0x42, INIT_ROTATION = 0x44, INIT_HEIGHT = 0x45, INIT_Z = 0x52;
+            constexpr int PARKED = 0x7F;
+            constexpr std::size_t FIRST = 3; // Sprite3: room entity 2
+            int placed = 0, refused = 0, ended_early = 0, wrapped = 0, run_ends = 0, full = 0;
+            const auto run = [&](int n, int count, int self, SpriteList bodies, std::vector<EntityBehaviours::Entity::Spawn> spawns,
+                                 int end, uint8_t start, CombatOracle::Machine& m, const std::vector<uint16_t>& cells, bool directed) {
+                for (int k = 0; k <= count; ++k)
+                {
+                    LoadBody(m, k, bodies[static_cast<std::size_t>(k)], routines.heightmap);
+                    if (k == 0)
+                    {
+                        continue;
+                    }
+                    const EntityBehaviours::Entity::Spawn& spawn = spawns[static_cast<std::size_t>(k - 1)];
+                    const uint32_t at = PLAYER + static_cast<uint32_t>(k) * SPRITE;
+                    m.SetByte(at + INIT_X, static_cast<uint8_t>(spawn.cell_x));
+                    m.SetByte(at + INIT_X + 1, static_cast<uint8_t>(spawn.cell_y));
+                    m.SetByte(at + INIT_SUB_X, spawn.sub_x);
+                    m.SetByte(at + INIT_SUB_X + 1, spawn.sub_y);
+                    m.SetByte(at + INIT_ROTATION, static_cast<uint8_t>(spawn.facing | spawn.size));
+                    m.SetByte(at + INIT_HEIGHT, spawn.height);
+                    m.SetWord(at + INIT_Z, spawn.z);
+                }
+                // The list's end marker after the last (slot 16: EndOfSpriteTable), and a run-time end
+                m.SetWord(PLAYER + static_cast<uint32_t>(count + 1) * SPRITE, 0xFFFF);
+                if (end != 0)
+                {
+                    bodies[static_cast<std::size_t>(end)].list_end = true;
+                    m.SetWord(PLAYER + static_cast<uint32_t>(end) * SPRITE, 0xFFFF);
+                }
+                m.SetByte(routines.respawn_count, start);
+                std::array<uint32_t, 8> a{};
+                a[5] = PLAYER + static_cast<uint32_t>(self) * SPRITE;
+                std::array<uint32_t, 8> d{};
+                for (uint32_t& reg : d)
+                {
+                    reg = static_cast<uint32_t>(random());
+                }
+                m.Run(routines.respawn, d, a);
+                // The engine's side: CSA_0157's loop over PlaceAtSpawn
+                uint8_t counted = start;
+                std::vector<bool> moved(bodies.size());
+                bool early = false;
+                for (std::size_t s = FIRST; s < bodies.size() && !PastListEnd(bodies, s); ++s)
+                {
+                    if (bodies[s].box.z != 0)
+                    {
+                        continue;
+                    }
+                    moved[s] = true;
+                    const auto result = EntityBehaviours::PlaceAtSpawn(bodies, s - 1, spawns[s - 1], static_cast<std::size_t>(self - 1),
+                                                                       Cells(cells), collision);
+                    if (result == EntityBehaviours::Placed::YES)
+                    {
+                        ++counted;
+                        ++placed;
+                        wrapped += counted == 0;
+                        continue;
+                    }
+                    bodies[s].box.z = 0; // clr.w Z(a1)
+                    ++refused;
+                    if (result == EntityBehaviours::Placed::NO_SCAN_ENDS)
+                    {
+                        // Only an early end counts as one: a slot at Z 0 left after it
+                        for (std::size_t t = s + 1; t < bodies.size() && !PastListEnd(bodies, t); ++t)
+                        {
+                            if (t >= FIRST && bodies[t].box.z == 0)
+                            {
+                                early = true;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+                ended_early += early;
+                run_ends += end != 0;
+                full += count == 15;
+                const std::string what = name + ": CSA_0157 with " + std::to_string(count) + " entities, a5 slot " + std::to_string(self) +
+                                         (end ? ", ended at " + std::to_string(end) : std::string()) + " (trial " + std::to_string(n) + ")";
+                Expect(m.Byte(routines.respawn_count) == counted, what + ": the count " + Hex(m.Byte(routines.respawn_count)) +
+                                                                  ", the engine's " + Hex(counted));
+                for (int k = 0; k <= count; ++k)
+                {
+                    if (k == end && end != 0)
+                    {
+                        continue;
+                    }
+                    const SpriteBody& b = bodies[static_cast<std::size_t>(k)];
+                    const uint32_t at = PLAYER + static_cast<uint32_t>(k) * SPRITE;
+                    // A parked cell's GroundHeight is read off the heightmap (the game's RAM past its
+                    // row, or past g_HeightMap): not the engine's to match
+                    const bool ground = !(moved[static_cast<std::size_t>(k)] && b.parked != SpriteBody::Parked::NO);
+                    const bool same = m.Byte(at) == static_cast<uint8_t>(b.cell_x) && m.Byte(at + 1) == static_cast<uint8_t>(b.cell_y) &&
+                                      m.Byte(at + 2) == (b.centre_x & 0x0F) && m.Byte(at + 3) == (b.centre_y & 0x0F) &&
+                                      m.Byte(at + 4) == (b.facing | b.size) && m.Byte(at + 5) == b.height && m.Word(at + 0x12) == b.box.z &&
+                                      m.Word(at + 0x14) == b.centre_x && m.Word(at + 0x16) == b.centre_y &&
+                                      m.Word(at + 0x18) == b.box.x_start && m.Word(at + 0x1A) == b.box.x_end &&
+                                      m.Word(at + 0x1C) == b.box.y_start && m.Word(at + 0x1E) == b.box.y_end &&
+                                      m.Word(at + 0x54) == b.box.z_end && (!ground || m.Word(at + 0x22) == b.ground);
+                    Expect(same, what + ": slot " + std::to_string(k) + (moved[static_cast<std::size_t>(k)] ? " (respawned)" : "") +
+                                     ": the code's X:Y " + Hex(m.Word(at)) + " sub " + Hex(m.Word(at + 2)) + " rot " + Hex(m.Word(at + 4)) +
+                                     " z " + Hex(m.Word(at + 0x12)) + " centre " + Hex(m.Word(at + 0x14)) + "," + Hex(m.Word(at + 0x16)) +
+                                     " box " + Hex(m.Word(at + 0x18)) + "-" + Hex(m.Word(at + 0x1A)) + "," + Hex(m.Word(at + 0x1C)) + "-" +
+                                     Hex(m.Word(at + 0x1E)) + " top " + Hex(m.Word(at + 0x54)) + " ground " + Hex(m.Word(at + 0x22)) +
+                                     "; the engine's " + Hex(static_cast<uint32_t>(b.cell_x)) + ":" + Hex(static_cast<uint32_t>(b.cell_y)) +
+                                     " z " + Hex(b.box.z) + " centre " + Hex(b.centre_x) + "," + Hex(b.centre_y) + " box " +
+                                     Hex(b.box.x_start) + "-" + Hex(b.box.x_end) + "," + Hex(b.box.y_start) + "-" + Hex(b.box.y_end) +
+                                     " top " + Hex(b.box.z_end) + " ground " + Hex(b.ground));
+                }
+                if (directed)
+                {
+                    // The caller (slot 1) overlaps the player: slot 3 respawned, its Z cleared, the
+                    // scan over: slot 4 as it was, nothing counted
+                    Expect(m.Byte(routines.respawn_count) == start && m.Word(PLAYER + 3 * SPRITE + 0x12) == 0 &&
+                               m.Byte(PLAYER + 3 * SPRITE) == static_cast<uint8_t>(spawns[2].cell_x) &&
+                               m.Byte(PLAYER + 4 * SPRITE) != static_cast<uint8_t>(spawns[3].cell_x) && !moved[4],
+                           what + ": the scan doesn't end after a player collision");
+                }
+            };
+            for (int n = 0; n < 20000; ++n)
+            {
+                CombatOracle::Machine m(pristine);
+                const int base = static_cast<int>(random() % 4);
+                const std::vector<uint16_t> cells = Heightmap(m, base, 6 + static_cast<int>(random() % 40));
+                const int count = n % 4 == 0 ? 15 : 2 + static_cast<int>(random() % 14);
+                SpriteList bodies(static_cast<std::size_t>(count) + 1);
+                std::vector<EntityBehaviours::Entity::Spawn> spawns(static_cast<std::size_t>(count));
+                for (std::size_t k = 0; k < bodies.size(); ++k)
+                {
+                    SpriteBody& b = bodies[k];
+                    const int x = 0x100 + static_cast<int>(random() % 0x40), y = 0x100 + static_cast<int>(random() % 0x40);
+                    const uint16_t z = random() % 2 == 0 && k >= FIRST ? 0
+                                       : static_cast<uint16_t>(base * 16 + static_cast<int>(random() % 0x30) - 8) & 0xFF;
+                    Place(b, x, y, 2 + static_cast<int>(random() % 10), z, static_cast<uint8_t>(1 + random() % 0x30));
+                    b.facing = static_cast<uint8_t>(random() & 0xC0);
+                    b.state_flags = random() % 4 == 0 ? static_cast<uint8_t>(random()) : 0;
+                    b.ground = static_cast<uint16_t>(random() % 4 == 0 ? 0x1000 : 0);
+                    b.graphic = random() % 8 == 0 ? collision.flat_top_sprite : static_cast<uint8_t>(random());
+                    if (k == 0)
+                    {
+                        continue;
+                    }
+                    // Its spawn: near the others mostly, now and then parked ($7F in X, or X and Y)
+                    EntityBehaviours::Entity::Spawn& spawn = spawns[k - 1];
+                    const int parked = random() % 10;
+                    spawn.cell_x = parked == 0 || parked == 1 ? PARKED : 0x10 + static_cast<int>(random() % 4);
+                    spawn.cell_y = parked == 0 ? PARKED : 0x10 + static_cast<int>(random() % 4);
+                    spawn.sub_x = static_cast<uint8_t>(random() % 16);
+                    spawn.sub_y = static_cast<uint8_t>(random() % 16);
+                    spawn.facing = static_cast<uint8_t>(random() & 0xC0);
+                    spawn.size = static_cast<uint8_t>((2 + random() % 10) * 2 & 0x3E);
+                    spawn.height = static_cast<uint8_t>(1 + random() % 0x30);
+                    spawn.z = random() % 6 == 0 ? 0 : static_cast<uint16_t>(base * 16 + static_cast<int>(random() % 0x30)) & 0xFF;
+                }
+                const int self = 1 + static_cast<int>(random() % static_cast<uint32_t>(count));
+                // The caller's own spawn never parked: respawned there (at Z 0 in the scan), its
+                // floor would be read off the heightmap (the game's RAM past it)
+                if (spawns[static_cast<std::size_t>(self - 1)].cell_x == PARKED)
+                {
+                    spawns[static_cast<std::size_t>(self - 1)].cell_x = spawns[static_cast<std::size_t>(self - 1)].cell_y = 0x11;
+                }
+                const int end = count >= 4 && random() % 5 == 0 ? 2 + static_cast<int>(random() % static_cast<uint32_t>(count - 1)) : 0;
+                const uint8_t start = random() % 3 == 0 ? static_cast<uint8_t>(0xF8 + random() % 8) : static_cast<uint8_t>(random());
+                run(n, count, self == end ? 1 : self, bodies, spawns, end, start, m, cells, false);
+            }
+            // Directed: a flat level-0 room; the caller (slot 1, outside the scan) on the player;
+            // slots 3 and 4 at Z 0 with spawns elsewhere, slot 2 above
+            for (int n = 0; n < 200; ++n)
+            {
+                CombatOracle::Machine m(pristine);
+                std::vector<uint16_t> cells(static_cast<std::size_t>(HEIGHTMAP_ROW / 2 * HEIGHTMAP_ROWS), 0);
+                for (std::size_t i = 0; i < cells.size(); ++i)
+                {
+                    m.SetWord(routines.heightmap + static_cast<uint32_t>(i * 2), 0);
+                }
+                const int count = 4 + static_cast<int>(random() % 4);
+                SpriteList bodies(static_cast<std::size_t>(count) + 1);
+                std::vector<EntityBehaviours::Entity::Spawn> spawns(static_cast<std::size_t>(count));
+                Place(bodies[0], 0x180, 0x180, 8, 0, 31);
+                Place(bodies[1], 0x180 + static_cast<int>(random() % 8), 0x180, 6, 0x10, 0x10);
+                for (int k = 2; k <= count; ++k)
+                {
+                    Place(bodies[static_cast<std::size_t>(k)], 0x200 + 0x30 * k, 0x200, 6, k == 3 || k == 4 ? 0 : 0x20, 0x10);
+                    EntityBehaviours::Entity::Spawn& spawn = spawns[static_cast<std::size_t>(k - 1)];
+                    spawn.cell_x = 0x30 + k;
+                    spawn.cell_y = 0x10;
+                    spawn.sub_x = spawn.sub_y = 8;
+                    spawn.size = 12;
+                    spawn.height = 0x10;
+                    spawn.z = 0x20;
+                }
+                spawns[0] = {0x18, 0x18, 8, 8, 0, 12, 0x10, 0, 0, 0x10, 0, 0, 0};
+                run(n, count, 1, bodies, spawns, 0, static_cast<uint8_t>(random()), m, cells, true);
+            }
+            std::cout << name << ": CSA_0157: " << placed << " slots placed and counted, " << refused << " refused (Z cleared), " << ended_early
+                      << " scans ended early by a player collision, " << wrapped << " counts wrapped, " << run_ends
+                      << " tables ended at run time, " << full << " with 15 entities\n";
+            Expect(placed > 5000 && refused > 10000 && ended_early > 1000 && wrapped > 100 && run_ends > 1000 && full > 1000,
+                   name + ": CSA_0157 wasn't tried every way");
+        }
+
         // CheckOpenChest's scan (_interactScanInit and _chLoop, playeractions.asm:838-871, run with
         // _chResolve cut to an rts: d6's low byte $FF for none, else a4) over random sprite tables
         // with chests in reach and not, hidden or not, other graphics, against
@@ -1198,6 +1439,7 @@ int main(int argc, char** argv)
             comparer.Advance(name);
             comparer.PickUp(name);
             comparer.Validate(name);
+            comparer.Respawn(name, *assets);
             comparer.Chest(name);
             comparer.Carry(name, *assets);
         }

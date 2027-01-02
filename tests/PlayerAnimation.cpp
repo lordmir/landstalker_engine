@@ -257,6 +257,18 @@ namespace
         CHECK(player.GetPose().hflip);
         CHECK_EQ(player.GetPose().frame, std::size_t{1});
     }
+
+    // The climb's start (_neLadder: clr.w AnimationFrame, move.b #$FF,AnimPhase) is in the pose at once:
+    // nothing else poses a player in another form (their animator has no climb)
+    void TestClimbStart()
+    {
+        PlayerAnimation animation;
+        animation.SetFrame(SpritePose{1, 3, true}, 5, 0);
+        animation.StartClimb();
+        CHECK_EQ(animation.GetPose().frame, std::size_t{0});
+        CHECK_EQ(animation.GetPose().animation, std::size_t{1});
+        CHECK_EQ(animation.GetPhase(), 0xFF);
+    }
 }
 
 int main()
@@ -264,6 +276,7 @@ int main()
     TestAgainstGame();
     TestAttackAgainstGame();
     TestThroughPlayer();
+    TestClimbStart();
     std::printf("%d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

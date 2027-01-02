@@ -5,7 +5,8 @@
 # quarter turn a frame (SE, SW, NW, NE: animations 1, 1, 0, 0, mirrored for SE and NW). Slot 9, a
 # mushroom (type 54, facing SE, not hostile; b48 too): it lands on frame 13 (its idle pose, mirrored
 # for NW), and from frame 14 each turn gives its ambush pose (animation 6, frame 3), its flip left as
-# it was through every facing. Slot 10, a crate (b49: Turn180Immediate, DespawnEntity): turned round
+# it was through every facing. Slot 10, a crate (b49: EnableRotation, for a
+# sprite whose tiles are compressed loads with IF_NO_ROTATE, then Turn180Immediate, DespawnEntity): turned round
 # and parked in frame 0, posed for SW at once (animation 1, not mirrored), though UpdateFrames skips
 # a parked sprite.
 id: S-BC15
@@ -14,7 +15,7 @@ releases: [US, EUR, DE, FR, JP, BETA]
 room: 1
 scripts:
   48: [{FlashSpinAppear: {Counter: 0}}, {Pause: {Ticks: 0}}]
-  49: [Turn180Immediate, DespawnEntity]
+  49: [EnableRotation, Turn180Immediate, DespawnEntity]
 entities:
   - {inject: {type: 32, x: 456, y: 456, z: 96, facing: NE, speed: 1, behaviour: 48, flags: {hostile: false, no_gravity: true}}}
   - {inject: {type: 54, x: 488, y: 424, z: 32, facing: SE, speed: 1, behaviour: 48, flags: {hostile: false}}}

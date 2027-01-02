@@ -388,7 +388,7 @@ namespace
 
     PhysicsRules MakePhysics()
     {
-        // The US release's (its entities/physics.yaml), as UnrunFloors.cpp's
+        // The US release's (its entities/physics.yaml), as SpecialFloors.cpp's
         PhysicsRules physics;
         physics.player_size = 8;
         physics.player_height = 31;
@@ -402,7 +402,7 @@ namespace
         physics.statue_health = 0xFFFF;
         physics.statue_sound = 0x5A;
         physics.spikes_damage = {FLOOR_SPIKES, 0x100, IRON_BOOTS};
-        physics.swamp_damage = {FLOOR_SWAMP, 0x100, 0};
+        physics.swamp_damage = {FLOOR_SWAMP, 0x100, {}};
         physics.lava_damage = {FLOOR_LAVA, 0x500, FIREPROOF_BOOTS};
         return physics;
     }
@@ -503,6 +503,7 @@ namespace
         // Iron Boots block the spikes, not the swamp; Fireproof Boots the lava, not the spikes
         CHECK(Session(FLOOR_SPIKES, {16, 16, 8, 8, 0, Facing::NORTH_EAST}, IRON_BOOTS).Run(10).empty());
         CHECK(Session(FLOOR_SWAMP, {16, 16, 8, 8, 0, Facing::NORTH_EAST}, IRON_BOOTS).Run(10) == std::vector<int>{0});
+        CHECK(Session(FLOOR_SWAMP).Run(10) == std::vector<int>{0});
         CHECK(Session(FLOOR_LAVA, {16, 16, 8, 8, 0, Facing::NORTH_EAST}, FIREPROOF_BOOTS).Run(10).empty());
         CHECK(Session(FLOOR_SPIKES, {16, 16, 8, 8, 0, Facing::NORTH_EAST}, FIREPROOF_BOOTS).Run(10) == std::vector<int>{0});
         {

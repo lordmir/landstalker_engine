@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #8 (customroomactions1.asm:91-123): with MASSAN_MAYOR_SLEEP (0x007) clear the
+# release's own code. #8 (customroomactions1.asm:91-123): with MASSAN_NIGEL_RECOVERED (0x007) clear the
 # slots stay as they spawned.
 id: R-0593-awake
 name: "Room 593 with the mayor awake: nothing changes"

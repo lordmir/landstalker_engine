@@ -1,0 +1,89 @@
+# Cutscene241 again and again: up+right held against the stairs, B tapped every 3rd frame, so the farewell's
+# text a frame early or late closes its box at another tap (the A of EV-241-leave, every other frame, can
+# hide that); EV-241-taps-4 has US, EUR and the beta. The expected values are the game's: each
+# release's own GameLoop, from its ROM on the tests' 68000 interpreter (no sound driver), from this start with
+# this pad. Engine alone.
+id: EV-241-taps-3
+name: "Held against the wholesaler's stairs, B tapped every 3rd frame"
+releases: [DE, FR, JP]
+model: false
+room: 661
+original_room: 660
+player: {x: 552, y: 520, z: 64, facing: SW}
+frames: 333
+input: [{frames: 120, buttons: [a], every: 2},
+        &tap {frames: 1, buttons: [up, right, b]}, &walk {frames: 2, buttons: [up, right]},
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk]
+watch: {action: true, cutscene: true}
+expect:
+  - {field: frames, equals: 333}
+  - {release: DE, field: cutscene.started, from: 0, values: [240]}
+  - {release: DE, field: cutscene.started, from: 1, to: 121, equals: -1}
+  - {release: DE, field: cutscene.started, from: 122, values: [241]}
+  - {release: DE, field: cutscene.started, from: 123, to: 222, equals: -1}
+  - {release: DE, field: cutscene.started, from: 223, values: [241]}
+  - {release: DE, field: cutscene.started, from: 224, to: 332, equals: -1}
+  - {release: DE, field: shop_event, from: 0, values: [1]}
+  - {release: DE, field: shop_event, from: 1, to: 122, equals: 0}
+  - {release: DE, field: shop_event, from: 123, values: [2]}
+  - {release: DE, field: shop_event, from: 124, to: 223, equals: 0}
+  - {release: DE, field: shop_event, from: 224, values: [2]}
+  - {release: DE, field: shop_event, from: 225, to: 332, equals: 0}
+  - {release: DE, field: playback.word, from: 0, to: 121, equals: 0}
+  - {release: DE, field: playback.word, from: 122, to: 185, equals: 1554}
+  - {release: DE, field: playback.word, from: 186, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: DE, field: playback.word, from: 203, to: 222, equals: 0}
+  - {release: DE, field: playback.word, from: 223, to: 284, equals: 1554}
+  - {release: DE, field: playback.word, from: 285, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: DE, field: playback.word, from: 302, to: 332, equals: 0}
+  - {release: FR, field: cutscene.started, from: 0, values: [240]}
+  - {release: FR, field: cutscene.started, from: 1, to: 121, equals: -1}
+  - {release: FR, field: cutscene.started, from: 122, values: [241]}
+  - {release: FR, field: cutscene.started, from: 123, to: 234, equals: -1}
+  - {release: FR, field: cutscene.started, from: 235, values: [241]}
+  - {release: FR, field: cutscene.started, from: 236, to: 332, equals: -1}
+  - {release: FR, field: shop_event, from: 0, values: [1]}
+  - {release: FR, field: shop_event, from: 1, to: 122, equals: 0}
+  - {release: FR, field: shop_event, from: 123, values: [2]}
+  - {release: FR, field: shop_event, from: 124, to: 235, equals: 0}
+  - {release: FR, field: shop_event, from: 236, values: [2]}
+  - {release: FR, field: shop_event, from: 237, to: 332, equals: 0}
+  - {release: FR, field: playback.word, from: 0, to: 121, equals: 0}
+  - {release: FR, field: playback.word, from: 122, to: 197, equals: 1554}
+  - {release: FR, field: playback.word, from: 198, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: FR, field: playback.word, from: 215, to: 234, equals: 0}
+  - {release: FR, field: playback.word, from: 235, to: 308, equals: 1554}
+  - {release: FR, field: playback.word, from: 309, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: FR, field: playback.word, from: 326, to: 332, equals: 0}
+  - {release: JP, field: cutscene.started, from: 0, values: [240]}
+  - {release: JP, field: cutscene.started, from: 1, to: 121, equals: -1}
+  - {release: JP, field: cutscene.started, from: 122, values: [241]}
+  - {release: JP, field: cutscene.started, from: 123, to: 210, equals: -1}
+  - {release: JP, field: cutscene.started, from: 211, values: [241]}
+  - {release: JP, field: cutscene.started, from: 212, to: 315, equals: -1}
+  - {release: JP, field: cutscene.started, from: 316, values: [241]}
+  - {release: JP, field: cutscene.started, from: 317, to: 332, equals: -1}
+  - {release: JP, field: shop_event, from: 0, values: [1]}
+  - {release: JP, field: shop_event, from: 1, to: 122, equals: 0}
+  - {release: JP, field: shop_event, from: 123, values: [2]}
+  - {release: JP, field: shop_event, from: 124, to: 211, equals: 0}
+  - {release: JP, field: shop_event, from: 212, values: [2]}
+  - {release: JP, field: shop_event, from: 213, to: 316, equals: 0}
+  - {release: JP, field: shop_event, from: 317, values: [2]}
+  - {release: JP, field: shop_event, from: 318, to: 332, equals: 0}
+  - {release: JP, field: playback.word, from: 0, to: 121, equals: 0}
+  - {release: JP, field: playback.word, from: 122, to: 173, equals: 1554}
+  - {release: JP, field: playback.word, from: 174, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: JP, field: playback.word, from: 191, to: 210, equals: 0}
+  - {release: JP, field: playback.word, from: 211, to: 260, equals: 1554}
+  - {release: JP, field: playback.word, from: 261, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: JP, field: playback.word, from: 278, to: 315, equals: 0}
+  - {release: JP, field: playback.word, from: 316, to: 332, equals: 1554}

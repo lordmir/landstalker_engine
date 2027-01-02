@@ -1,8 +1,10 @@
 #include "ItemUseRunner.h"
 
+#include "cutscenes/CutsceneDialogue.h"
 #include "state/GameRules.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace items {
 
@@ -118,6 +120,23 @@ std::optional<Capability> Missing(const std::vector<IU::Step>& steps, const IU::
     return std::nullopt;
 }
 
+std::string MissingDialogue(const std::vector<IU::Step>& steps, const cutscene::CutsceneDialogue& dialogue)
+{
+    for (const IU::Step& step : steps)
+    {
+        std::string why = step.kind == Kind::DIALOGUE ? dialogue.Missing(static_cast<uint16_t>(step.value)) : std::string();
+        for (const auto* list : {&step.then, &step.otherwise})
+        {
+            why = why.empty() ? MissingDialogue(*list, dialogue) : why;
+        }
+        if (!why.empty())
+        {
+            return why;
+        }
+    }
+    return {};
+}
+
 ItemPass::Status FromLua(ItemLuaPass::Status status)
 {
     switch (status)
@@ -198,6 +217,12 @@ Capabilities EngineCapabilities()
     // The Key's doors: the locked_door test, both unlock_door forms and the ground's refresh (the
     // world's: ItemWorld)
     have.set(static_cast<std::size_t>(Capability::DOOR_UNLOCK));
+    // The Einstein Whistle's room loads and the writes around them (ItemRoomLoads: RoomSession's item
+    // world)
+    have.set(static_cast<std::size_t>(Capability::CUTSCENE_ROOM_LOAD));
+    // The Lantern: its flag, by which the room's next load takes the lit palette (RoomSession's
+    // ApplyRoomLighting)
+    have.set(static_cast<std::size_t>(Capability::LANTERN_PALETTE));
     return have;
 }
 
@@ -225,6 +250,11 @@ std::optional<Capability> FindMissing(const IU::Entry& entry, const IU::Module& 
     return std::nullopt;
 }
 
+std::string FindMissingDialogue(const IU::Entry& entry, const cutscene::CutsceneDialogue& dialogue)
+{
+    return entry.post && !entry.post->lua ? MissingDialogue(entry.post->steps, dialogue) : std::string();
+}
+
 const char* UseResultName(UseResult result)
 {
     switch (result)
@@ -238,6 +268,32 @@ const char* UseResultName(UseResult result)
     case UseResult::FAULT: return "fault";
     }
     return "?";
+}
+
+bool ChimeForLifeStock(const IU::Module& module, ItemWorld& world)
+{
+    const auto it = module.tests.find("life_stock_nearby");
+    if (it == module.tests.end())
+    {
+        return false;
+    }
+    // (All three always there: liblandstalker refuses the test without one)
+    const auto& values = it->second.values;
+    if (!world.LifeStockNearby(static_cast<uint8_t>(values.at("Item")), static_cast<int>(values.at("Slots"))))
+    {
+        return false;
+    }
+    world.PlaySound(static_cast<uint8_t>(values.at("Sound")));
+    return true;
+}
+
+void CheckBell(const IU::Module& module, const Inventory& inventory, uint8_t bell_item, ItemWorld& world)
+{
+    // GetItemQtyAndMaxQty's count (tst.w d1; bmi): an item never carried is below 0
+    if (bell_item < inventory.Count() && inventory.HasCarried(bell_item))
+    {
+        ChimeForLifeStock(module, world);
+    }
 }
 
 std::string DescribeUse(uint8_t item, const char* pass, UseResult result, bool consumed)
@@ -275,7 +331,7 @@ void ItemPass::TextDone()
     status = Status::FRAME;
 }
 
-ItemPass::Status ItemPass::Run(GameState& state, ItemWorld& world, GameRandom& random)
+ItemPass::Status ItemPass::Run(GameState& state, ItemWorld& world, GameRandom& random, const Joypad& pad)
 {
     if (status == Status::TEXT || status == Status::DONE)
     {
@@ -319,6 +375,21 @@ ItemPass::Status ItemPass::Run(GameState& state, ItemWorld& world, GameRandom& r
         return Status::FRAME;
     }
     status = Status::FRAME;
+    if (bell)
+    {
+        // WarpToRoom's CheckBell, in the frame of the fade in's last VBlank
+        bell = false;
+        if (ItemRoomLoads* loads = world.RoomLoads())
+        {
+            loads->CheckBell();
+        }
+    }
+    // A dialogue step's box (its flush frame taken): its frames, then the pass goes on in the frame
+    // of its last (PlayCutsceneScript returns in the frame of the script's last VBlank)
+    if (dialogue != Dialogue::NONE && !StepDialogue(world, pad))
+    {
+        return status;
+    }
     for (;;)
     {
         if (draining)
@@ -358,6 +429,55 @@ ItemPass::Status ItemPass::Run(GameState& state, ItemWorld& world, GameRandom& r
     }
 }
 
+bool ItemPass::StepDialogue(ItemWorld& world, const Joypad& pad)
+{
+    cutscene::CutsceneDialogue* box = world.CutsceneDialogue();
+    if (!box)
+    {
+        dialogue = Dialogue::NONE;
+        char id[8];
+        std::snprintf(id, sizeof(id), "$%X", dialogue_id);
+        Log("Item " + std::to_string(item) + ": dialogue " + id + ": the world has no cutscene dialogue");
+        Finish(UseResult::FAULT);
+        return false;
+    }
+    if (dialogue == Dialogue::FLUSHED)
+    {
+        // PlayCutsceneScript: the entry, nothing set up before it (the seam's Begin); the hook's item
+        cutscene::DialogueRequest request;
+        request.id = dialogue_id;
+        request.item = item;
+        box->Begin(request);
+        dialogue = Dialogue::BOX;
+    }
+    if (!box->Tick(pad))
+    {
+        return false;
+    }
+    // Over, with no frame taken. The latch is the world's (the entry writes g_YesNoPromptResult
+    // itself; a test's double's yes_no has nowhere to go: no item reads it)
+    dialogue = Dialogue::NONE;
+    const cutscene::DialogueResult over = box->Result();
+    if (!over.error.empty())
+    {
+        Log("Item " + std::to_string(item) + ": " + over.error);
+        Finish(UseResult::FAULT);
+        return false;
+    }
+    return true;
+}
+
+ItemRoomLoads* ItemPass::NeedRoomLoads(ItemWorld& world, const char* step)
+{
+    ItemRoomLoads* loads = world.RoomLoads();
+    if (!loads)
+    {
+        Log("Item " + std::to_string(item) + ": " + step + ": the world has no room loads");
+        Finish(UseResult::FAULT);
+    }
+    return loads;
+}
+
 bool ItemPass::Holds(const std::vector<IU::Test>& tests, GameState& state, ItemWorld& world)
 {
     return std::all_of(tests.begin(), tests.end(), [&](const IU::Test& t) { return Holds(t, state, world); });
@@ -392,37 +512,20 @@ bool ItemPass::Holds(const IU::Test& test, GameState& state, ItemWorld& world)
     }
     case TestKind::ANY_HOSTILE_ENEMIES: return world.AnyHostileEnemies();
     case TestKind::LIFE_STOCK_NEARBY:
-    {
-        // CheckForLifestock: the chime as it finds one
-        const auto it = module.tests.find("life_stock_nearby");
-        if (it == module.tests.end())
-        {
-            return false;
-        }
-        const auto value = [&](const char* key, int64_t otherwise)
-        {
-            const auto v = it->second.values.find(key);
-            return v == it->second.values.end() ? otherwise : v->second;
-        };
-        if (!world.LifeStockNearby(static_cast<uint8_t>(value("Item", 0x3E)), static_cast<int>(value("Slots", 15))))
-        {
-            return false;
-        }
-        world.PlaySound(static_cast<uint8_t>(value("Sound", 0x69)));
-        return true;
-    }
+        return ChimeForLifeStock(module, world);
     case TestKind::LOCKED_DOOR:
         // j_CheckUnlockDoor's carry (ItemUseKey, itemuse2.asm:279)
         return world.LockedDoorUnlockable();
     case TestKind::LANTERN_UNLIT:
-        // Never started without its capability (FindMissing)
-        Log("Item " + std::to_string(item) + ": lantern isn't built");
-        return false;
+        // CheckIfRoomIsLit (itemuse1.asm:110): the room is one the Lantern lights, and its flag clear;
+        // the flag is kept for light_room (d0 and d1, as the game leaves them)
+        lantern = world.LanternFlag();
+        return GameRules::CheckIfRoomIsLit(lantern, state.flags) == GameRules::Lantern::UNLIT;
     }
     return false;
 }
 
-int64_t ItemPass::Evaluate(const IU::Value& value, GameState& state, ItemWorld&, GameRandom& random) const
+int64_t ItemPass::Evaluate(const IU::Value& value, GameState& state, ItemWorld& world, GameRandom& random) const
 {
     switch (value.kind)
     {
@@ -451,7 +554,13 @@ int64_t ItemPass::Evaluate(const IU::Value& value, GameState& state, ItemWorld&,
         const int64_t half = static_cast<uint16_t>(state.max_health >> value.number);
         return half < value.at_least ? value.at_least : half;
     }
-    case IU::Value::Kind::PLAYER_POSITION: break;
+    case IU::Value::Kind::PLAYER_POSITION:
+        // (The steps that read it have asked for the room loads: NeedRoomLoads)
+        if (const ItemRoomLoads* loads = world.RoomLoads())
+        {
+            return loads->PlayerPosition();
+        }
+        break;
     }
     return 0;
 }
@@ -481,6 +590,10 @@ bool ItemPass::Step(const IU::Step& step, GameState& state, ItemWorld& world, Ga
         stack.push_back({Holds(step.test, state, world) ? &step.then : &step.otherwise, 0});
         return true;
     case Kind::LET:
+        if (step.operand.kind == IU::Value::Kind::PLAYER_POSITION && !NeedRoomLoads(world, "let: {player: position}"))
+        {
+            return false;
+        }
         locals[step.name] = Evaluate(step.operand, state, world, random);
         return true;
     case Kind::CALL:
@@ -537,9 +650,30 @@ bool ItemPass::Step(const IU::Step& step, GameState& state, ItemWorld& world, Ga
                 // tile swap: itempostuse.asm:112-115)
                 world.RefreshPlayerGround();
                 break;
-            default:
-                Log("Item " + std::to_string(item) + ": set " + std::to_string(static_cast<int>(a.target)) + " isn't built");
+            case Target::ROOM:
+            case Target::PLAYER_CELL:
+            case Target::PLAYER_POSITION:
+            case Target::PLAYER_NO_DRAW:
+            {
+                // PostUseEinsteinWhistle's writes, before its WarpToRooms (itempostuse.asm:48-50, 59-62)
+                ItemRoomLoads* loads = NeedRoomLoads(world, "set");
+                if (!loads)
+                {
+                    return false;
+                }
+                switch (a.target)
+                {
+                case Target::ROOM: loads->SetRoom(static_cast<uint16_t>(a.value.number)); break;
+                case Target::PLAYER_CELL:
+                    loads->SetPlayerCell(static_cast<uint8_t>(a.value.number), static_cast<uint8_t>(a.y));
+                    break;
+                case Target::PLAYER_POSITION:
+                    loads->SetPlayerPosition(static_cast<uint32_t>(Evaluate(a.value, state, world, random)));
+                    break;
+                default: loads->SetPlayerNoDraw(a.value.number != 0); break;
+                }
                 break;
+            }
             }
         }
         return true;
@@ -595,13 +729,60 @@ bool ItemPass::Step(const IU::Step& step, GameState& state, ItemWorld& world, Ga
                                                                  static_cast<uint8_t>(step.value)));
         }
         return true;
-    case Kind::LIGHT_ROOM:
-    case Kind::FADE_OUT:
-    case Kind::LOAD_ROOM:
-    case Kind::RESTART_BGM:
     case Kind::DIALOGUE:
-        // Never started without their capability (FindMissing)
-        Log("Item " + std::to_string(item) + ": " + StepName(step.kind) + " isn't built");
+        // PostUseShortcake's j_FlushDMACopyQueue (a frame), then j_PlayCutsceneScript: the box from the
+        // next frame (StepDialogue)
+        dialogue_id = static_cast<uint16_t>(step.value);
+        dialogue = Dialogue::FLUSHED;
+        return false;
+    case Kind::FADE_OUT:
+        if (ItemRoomLoads* loads = NeedRoomLoads(world, StepName(step.kind)))
+        {
+            wait = loads->FadeOut();
+            return wait <= 0;
+        }
+        return false;
+    case Kind::LOAD_ROOM:
+    {
+        ItemRoomLoads* loads = NeedRoomLoads(world, StepName(step.kind));
+        if (!loads)
+        {
+            return false;
+        }
+        const int frames = loads->LoadRoom();
+        if (frames < 0)
+        {
+            Log("Item " + std::to_string(item) + ": load_room: the room couldn't load");
+            Finish(UseResult::FAULT);
+            return false;
+        }
+        if (frames == 0)
+        {
+            if (step.value != 0)
+            {
+                loads->CheckBell();
+            }
+            return true;
+        }
+        wait = frames;
+        bell = step.value != 0;
+        return false;
+    }
+    case Kind::RESTART_BGM:
+        if (ItemRoomLoads* loads = NeedRoomLoads(world, StepName(step.kind)))
+        {
+            loads->RestartBgm();
+            return true;
+        }
+        return false;
+    case Kind::LIGHT_ROOM:
+        // ItemUseLantern's bset d1,(a0,d0.w): the flag the lantern test just before it found
+        // (liblandstalker's reader refuses the step anywhere else). The room's next load shows it, the
+        // menu's close the first (RoomSession::ApplyRoomLighting).
+        if (lantern)
+        {
+            state.flags.Set(*lantern);
+        }
         return true;
     }
     return true;
@@ -722,12 +903,15 @@ ItemUseMenu::Status ItemUseMenu::Tick(GameState& state, ItemWorld& world, GameRa
             status = Status::TEXT;
             return status;
         }
-        if (const auto need = FindMissing(*entry, *module, program->capabilities))
+        const auto need = FindMissing(*entry, *module, program->capabilities);
+        const cutscene::CutsceneDialogue* dialogue = world.CutsceneDialogue();
+        const std::string unsaid = !need && dialogue ? FindMissingDialogue(*entry, *dialogue) : std::string();
+        if (need || !unsaid.empty())
         {
             // Never started: nothing consumed nor armed
             result = UseResult::UNSUPPORTED;
             literal = "Item " + std::to_string(item) + (program->name ? " (" + program->name(item) + ")" : std::string{}) +
-                      " can't be used yet: needs " + CapabilityName(*need);
+                      (need ? std::string(" can't be used yet: needs ") + CapabilityName(*need) : " can't be used: its dialogue can't run (" + unsaid + ")");
             status = Status::TEXT;
             if (!program->logged[item])
             {
@@ -744,7 +928,8 @@ ItemUseMenu::Status ItemUseMenu::Tick(GameState& state, ItemWorld& world, GameRa
         status = Status::DONE;
         return status;
     }
-    switch (pass->Run(state, world, random))
+    // (A Pre never has a dialogue step, liblandstalker's reader refuses one: no pad to read)
+    switch (pass->Run(state, world, random, Joypad{}))
     {
     case ItemPass::Status::FRAME:
         return status;

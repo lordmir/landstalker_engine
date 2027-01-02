@@ -1,4 +1,4 @@
-# WaitForCondition 113 (PlaybackIdleHold: g_ControllerPlayback $00FE) on a played sequence's hold,
+# WaitForCondition 113 (PlaybackHoldingNoButtons: g_ControllerPlayback $00FE) on a played sequence's hold,
 # in Room068, its first cook's script replaced: [PlaybackInput 58, WaitForCondition 113, SetFlag 8,
 # Pause 0]. Sequence 58 (NW for 13 frames, then a hold) plays from frame 1; the fetch on frame 13
 # loads the hold ($00FE), and that frame's tick meets the wait and sets flag 8.

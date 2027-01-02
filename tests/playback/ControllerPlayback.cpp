@@ -8,7 +8,7 @@
 // - Every sequence k of the release's table: Start(k), then 2000 frames.
 // - A seeded fuzz interleaving starts, locks, stops, raw writes of the word and frames.
 // - By hand: a refused start, a lock, a stop, a raw write, Snapshot and Restore, the debug line and
-//   the owner each keeps.
+//   the owner each keeps, the log's lines.
 // - Synthetic tables for what the release's has none of: a last step of timer 1 (no frame played),
 //   a hold with buttons, timers 0 and $FF (counted to the hold), a step of no buttons and timer 0
 //   (W 0 after its fetch); and, the engine's alone (the ROM's byte-wise seek can't hold it), 128
@@ -484,6 +484,67 @@ namespace
         return played;
     }
 
+    // What the log says: an owner that starts its sequence again as it ends (an ice floor's slide)
+    // says neither; any other end is said, by the next frame at the latest
+    void Logs(std::shared_ptr<const Rules> rules)
+    {
+        using Kind = ControllerPlayback::Owner::Kind;
+        using Lines = std::vector<std::string>;
+        Lines lines;
+        ControllerPlayback playback(std::move(rules));
+        playback.SetLog([&lines](const std::string& line) { lines.push_back(line); });
+        const auto to_end = [&playback]()
+        {
+            while (playback.Read())
+            {
+            }
+        };
+        const auto took = [&lines](const Lines& wanted, const std::string& what)
+        {
+            std::string got;
+            for (const std::string& line : lines)
+            {
+                got += "\n  " + line;
+            }
+            CHECK_MSG(lines == wanted, what + ":" + got);
+            lines.clear();
+        };
+        const std::string started = "playback: sequence 6 started by ice", ended = "playback: sequence 6 from ice ended";
+        playback.Start(6, {Kind::ICE});
+        took({started}, "a start");
+        for (int cycle = 0; cycle < 5; ++cycle)
+        {
+            to_end();
+            playback.Start(6, {Kind::ICE});
+        }
+        took({}, "a sequence its owner starts again as it ends");
+        to_end();
+        took({}, "an end, on its frame");
+        playback.Read();
+        took({ended}, "an end, a frame later");
+        playback.Read();
+        playback.Start(6, {Kind::ICE});
+        took({started}, "a start after a frame of the pad's");
+        to_end();
+        playback.Start(6, {Kind::DOOR});
+        took({ended, "playback: sequence 6 started by door"}, "another owner's start as it ends");
+        to_end();
+        playback.Start(1, {Kind::DOOR});
+        took({"playback: sequence 6 from door ended", "playback: sequence 1 started by door"}, "another sequence as it ends");
+        to_end();
+        playback.Lock({Kind::CSA});
+        took({"playback: sequence 1 from door ended", "playback: locked by cutscene"}, "a lock as it ends");
+        // Undone (Restore), an unsaid end is still to be said
+        playback.Start(6, {Kind::ICE});
+        lines.clear();
+        to_end();
+        const ControllerPlayback::Saved saved = playback.Snapshot();
+        playback.Start(6, {Kind::ICE});
+        playback.Restore(saved);
+        playback.Read();
+        took({ended}, "an end after a start undone");
+    }
+
     // The synthetic tables: by hand, then on every side
     void Synthetic(const std::vector<uint8_t>* rom, const Routines* at, const std::string& name)
     {
@@ -576,6 +637,7 @@ namespace
             CHECK(playback.GetOwner().kind == Kind::DOOR);
             playback.Reset();
             CHECK(playback.GetOwner().kind == Kind::NONE);
+            Logs(rules);
         }
         std::vector<uint8_t> patched;
         if (rom)

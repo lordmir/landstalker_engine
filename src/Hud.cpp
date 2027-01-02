@@ -35,25 +35,26 @@ static constexpr unsigned int GetHealthLargeHeartsFilled(unsigned int health)
     return health == 0U ? 0U : (health - 1) / Hud::HP_PER_LARGE_HEART;
 }
 
-std::vector<SDL_Color> StatusBarColours(const Palette& palette, const VisualEffect& effect, int level)
+ShownLine StatusBarColours(const Palette& palette, const VisualEffect& effect, int level)
 {
-    std::vector<SDL_Color> colours = palette.GetSdlColours();
+    ShownLine shown = palette.Shown();
     // Colour 0 is transparent
-    for (std::size_t i = 1; i < colours.size(); ++i)
+    for (std::size_t i = 1; i < shown.code.size(); ++i)
     {
         const uint16_t colour = palette.GetGenesisColour(static_cast<unsigned int>(i));
-        const uint16_t shown = effect.Colour(Palette::Shade(colour, level), VisualEffect::Line::STATUS_BAR);
-        if (shown != colour)
-        {
-            colours[i] = Palette::GenesisToSdlColour(shown);
-        }
+        shown.code[i] = Palette::GenesisToSdlColour(effect.Colour(Palette::Shade(colour, level), VisualEffect::Line::STATUS_BAR));
     }
-    return colours;
+    // No effect mixes this line's channels (VisualEffect::MixesChannels), so ShowOwn is these two
+    shown.shade = [level, tone = EffectTone(effect, VisualEffect::Line::STATUS_BAR)](uint32_t rgba) {
+        return ToneRgb(ShadeRgb(rgba, level), tone);
+    };
+    shown.own = Shaded(shown.own, shown.shade);
+    return shown;
 }
 
 void Hud::ShowEffect(const VisualEffect& effect, int level)
 {
-    ui_tiles->SetColours(StatusBarColours(*palette, effect, level));
+    ui_tiles->Show(StatusBarColours(*palette, effect, level));
 }
 
 Hud::Hud(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette, unsigned int x, unsigned int y, unsigned int width, unsigned int height, float x_scale, float y_scale, HudOptions options)

@@ -1,4 +1,4 @@
-# WaitForCondition 9 (PlayerRow30NoPlayback: the player's Y $30 and g_ControllerPlayback 0) in
+# WaitForCondition 9 (PlayerJustInsideMassan: the player's Y $30 and g_ControllerPlayback 0) in
 # Room592 (Massan), its first villager on B121 (WaitForCondition 9, LockPlayerInput, MoveNoClip 48,
 # ...: the Gumi rites' walk, which the room's own B121 entity runs once it is shown), the player on
 # row $30. No playback: met on frame 0, the script locks the player (W $00FE)

@@ -1,0 +1,34 @@
+# Helga's Hut as the dog (design 5.3): S-BZ1's elevator, ridden from Room 797 up into Room 792 (an ELEVATOR
+# floor at frame 137, the room changed at 158). InitPlayerForRoom keeps AnimCtrl, SpriteGraphic and AnimFlags,
+# and clears SpriteType (a room's load cleared the start's already); the locks stay. The idle dog faces SE,
+# unmirrored in both rooms (C3): a load's TileSource ($439E) has no flip, and UpdatePlayerSprite, the
+# action unchanged (none), leaves the pose.
+id: D-hut-elevator
+name: The dog rides the elevator into the next room
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 797
+model: false
+through_doors: true
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x4D, anim_flags: 1}
+locks: [pickup, attack, menu]
+status: 0x10
+player: {x: 392, y: 376, z: 72, facing: SE}
+frames: 260
+input:
+  - {frames: 260, buttons: []}
+watch: {look: true, pose: true, drawn: [0, 1], status: true}
+expect:
+  - {field: player.graphic, from: 0, to: 259, equals: 0x4D}
+  - {field: player.anim_ctrl, from: 0, to: 259, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 259, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 259, equals: 1}
+  - {field: locks, from: 0, to: 259, equals: 7}
+  - {field: player.tiles_graphic, from: 0, to: 259, equals: 0x4D}
+  - {field: drawn.0, from: 0, to: 259, equals: 1}
+  - {field: player.underneath, from: 0, to: 157, equals: 1}
+  - {field: floor_event, from: 137, to: 137, equals: ELEVATOR}
+  - {field: room, from: 0, to: 157, equals: 797}
+  - {field: room, from: 158, to: 259, equals: 792}
+  - {field: player.animation, from: 0, to: 259, equals: 1}
+  - {field: player.frame, from: 0, to: 259, equals: 0}
+  - {field: player.hflip, from: 0, to: 259, equals: 0}

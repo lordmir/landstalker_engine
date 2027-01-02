@@ -221,6 +221,12 @@ namespace world
             inner.LoadPal3Low();
             record.push_back("load_pal3_low()");
         }
+        // (API 16)
+        void SwapAppearance(int a, int b) override
+        {
+            inner.SwapAppearance(a, b);
+            record.push_back("swap_appearance(" + std::to_string(a) + ", " + std::to_string(b) + ")");
+        }
         // The playback (API 9) and Friday (API 6), read and run as the inner world has them
         PlaybackView ReadPlayback() const override
         {

@@ -2,9 +2,9 @@
 # list at Room 488's entity 1 (the first Raft) at run time, as the game's $FFFF does (RoomSession::
 # EndSpriteList, the cutscene world's X write with bit 7): the other rafts, the Duke Chair and the
 # four soldiers (entities 2-10) leave the room with it. The player stands on Condition103's cell
-# (PlayerX2B_2CRow17) from frame 0: the Duke Chair's Behaviour558 locks the pad (LockPlayerInput,
+# (PlayerOnDestelLakePier) from frame 0: the Duke Chair's Behaviour558 locks the pad (LockPlayerInput,
 # playback $FE), turns him and starts Cutscene233 on frame 16 (the Duke's dialogue $0D6, answered with
-# A every other frame from frame 20 to 449, each release's text its own length), sets ROOM_488
+# A every other frame from frame 20 to 449, each release's text its own length), sets DUKE_RAFTS_DEPARTED
 # (flag 327: the rafts' Behaviour559 MoveNoClip 128) as it ends, pauses 128 and starts Cutscene234:
 # frame 508 (522 in the German release, 552 in the French, 474 in the Japanese). That frame the list
 # ends at slot 2 (entity 1): its X and Y read $FF, its centre kept (the Y write isn't the centre's);

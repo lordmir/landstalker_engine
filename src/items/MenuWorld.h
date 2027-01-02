@@ -21,6 +21,7 @@ public:
     int64_t GetPlayer(Landstalker::ItemUse::PlayerField field) const override { return room.GetPlayer(field); }
     bool AnyHostileEnemies() const override { return room.AnyHostileEnemies(); }
     bool LifeStockNearby(uint8_t item, int slots) const override { return room.LifeStockNearby(item, slots); }
+    std::optional<uint16_t> LanternFlag() const override { return room.LanternFlag(); }
     void PlaySound(uint8_t sound) override { sounds.push_back(sound); }
     bool TileSwap(uint8_t trigger) override { return room.TileSwap(trigger); }
     bool Inflict(uint8_t bit, std::optional<uint8_t>& sound) override { return room.Inflict(bit, sound); }
@@ -28,6 +29,8 @@ public:
     void UnlockDoorSprite() override { room.UnlockDoorSprite(); }
     void UnlockDoorTileSwap(uint8_t id) override { room.UnlockDoorTileSwap(id); }
     void RefreshPlayerGround() override { room.RefreshPlayerGround(); }
+    cutscene::CutsceneDialogue* CutsceneDialogue() override { return room.CutsceneDialogue(); }
+    ItemRoomLoads* RoomLoads() override { return room.RoomLoads(); }
 
 private:
     ItemWorld& room;

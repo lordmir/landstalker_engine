@@ -1,0 +1,38 @@
+# Pockets opens a chest: PlayerTalk's and CheckOpenChest's probes (playeractions.asm) come before any of
+# g_LockPlayerActions' bits, so with all three set (LPABF_ALL) the chest of S-BA1-1 opens on the same
+# frames and gives the same item, the player in Pockets' form throughout (FLAG_PLAYER_IS_POCKETS: put on
+# again by this room's load, CheckPocketsTransform).
+id: P-chest-locked
+name: Pockets still opens a chest with every action locked
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 712
+model: false
+flags: [0x1C]
+player_look: {graphic: 0x41, anim_ctrl: 1, sprite_type: 0x7A, anim_flags: 1}
+locks: [pickup, attack, menu]
+player: {x: 392, y: 792, z: 0, facing: NE}
+frames: 140
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 138, buttons: []}
+watch: {look: true, action: true, drawn: [0, 1]}
+expect:
+  - {field: slot1.frame, from: 0, values: [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]}
+  - {field: slot1.frame, from: 11, to: 128, equals: 2}
+  - {field: slot1.frame, from: 129, to: 139, equals: 3}
+  - {field: slot1.z_end, from: 0, to: 10, equals: 15}
+  - {field: slot1.z_end, from: 11, to: 139, equals: 23}
+  - {field: action_sound, from: 13, values: [-1, 5, -1]}
+  - {field: action_sound, from: 15, to: 128, equals: -1}
+  - {field: action_sound, from: 128, values: [-1, 1, -1]}
+  - {field: texts, from: 13, values: [0, 1, 0]}
+  - {field: controls, from: 1, to: 139, equals: 0}
+  - {field: drawn.1.frame, from: 0, values: [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]}
+  - {field: drawn.1.frame, from: 11, to: 128, equals: 2}
+  - {field: drawn.1.frame, from: 129, to: 139, equals: 3}
+  - {field: drawn.1.posed, from: 0, to: 139, equals: 1}
+  - {field: player.graphic, from: 0, to: 139, equals: 0x41}
+  - {field: player.tiles_graphic, from: 0, to: 139, equals: 0x41}
+  - {field: drawn.0, from: 0, to: 139, equals: 1}
+  - {field: locks, from: 0, to: 139, equals: 7}

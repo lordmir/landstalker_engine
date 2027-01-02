@@ -182,6 +182,7 @@ namespace
         {"shop", "lifestock", {0x3E}},              // ITM_LIFESTOCK
         {"shop", "price_shift", {4}},
         {"shop", "item_mask", {0x3F}},
+        {"room_change", "bell_item", {0x35}},       // CheckBell (floortypes.asm): ITM_BELL
         // UpdatePlayerSprite (playeranim.asm): cmpi.b #SpriteB_Nigel,Player_SpriteGraphic-Player_X(a0)
         // (the player's own graphic, whose frames UpdatePlayerSpriteFrame runs); UpdateSpriteFrame
         // (spriteanimation.asm): andi.b #7,d1 (the hit effect bits that stop the hurt flicker)
@@ -293,6 +294,24 @@ namespace
             CHECK_MSG(!data.GetPlayerActionRules() && !data.GetPlayerActionRulesError().empty(),
                       Name(release, "a changed CheckOpenChest gives no rules, saying why"));
         }
+        // UpdateSpriteFrame's head, to its bchg: each byte but the flicker mask's operand changed, no rules
+        if (release == "us")
+        {
+            constexpr uint32_t LENGTH = 36, MASK = 26;
+            const uint32_t begin = rom.get_section(A::SPRITE_FRAME_CODE).begin;
+            CHECK_MSG(rom.read<uint16_t>(begin + MASK - 2) == 0x0201 && rom.read<uint16_t>(begin + LENGTH - 6) == 0x0868,
+                      "us: UpdateSpriteFrame's andi.b and bchg are where the shape has them");
+            for (uint32_t at = 0; at < LENGTH; ++at)
+            {
+                if (at == MASK || at == MASK + 1)
+                {
+                    continue;
+                }
+                Rom patched(rom);
+                patched.write<uint8_t>(static_cast<uint8_t>(rom.read<uint8_t>(begin + at) ^ 1), begin + at);
+                CHECK_MSG(!SpriteData(patched).GetPlayerActionRules(), "us: UpdateSpriteFrame's byte " + std::to_string(at) + " changed: no rules");
+            }
+        }
     }
 
     std::string Changed(const std::string& base)
@@ -316,6 +335,7 @@ namespace
         changed = Replace(changed, "  hide_at: 0x1e", "  hide_at: 0x20");
         changed = Replace(changed, "  intro_sleep: 0x77", "  intro_sleep: 0x78");
         changed = Replace(changed, "  own_graphic: 0x0", "  own_graphic: 0x1");
+        changed = Replace(changed, "  bell_item: 0x35", "  bell_item: 0x36");
         return changed;
     }
 
@@ -360,6 +380,9 @@ namespace
             CheckApply(data, Replace(base, "  own_graphic: 0x0", "  own_graphic: 0x100"), false, who + "an own graphic past its byte",
                        "sprite.own_graphic");
             CheckApply(data, Replace(base, "  own_graphic: 0x0\n", ""), false, who + "no own graphic", "own_graphic");
+            CheckApply(data, Replace(base, "  bell_item: 0x35", "  bell_item: 0x100"), false, who + "a bell item past its byte",
+                       "room_change.bell_item");
+            CheckApply(data, Replace(base, "room_change:\n  bell_item: 0x35\n", ""), false, who + "no room_change", "room_change");
             CheckApply(data, "", false, who + "no rules");
             CHECK_MSG(!data.SetPlayerActionRules(std::nullopt), who + "nullopt is refused while the code has rules");
         }
@@ -380,6 +403,10 @@ namespace
                       copy.read<uint16_t>(sprite + 10) == 0x000B &&
                       copy.read_array<uint8_t>(sprite + 12, 10) == rom.read_array<uint8_t>(sprite + 12, 10),
                   who + "the own graphic is written into UpdatePlayerSprite's cmpi.b");
+        // CheckBell's move.b #$36,d0, the rest of it as it was
+        const uint32_t bell = copy.get_section(A::BELL_CODE).begin;
+        CHECK_MSG(copy.read<uint32_t>(bell) == 0x103C0036 && copy.read_array<uint8_t>(bell + 4, 16) == rom.read_array<uint8_t>(bell + 4, 16),
+                  who + "the bell item is written into CheckBell's move.b");
     }
 
     class DisassemblyCopy
@@ -426,7 +453,8 @@ namespace
                                             "code/text/textbox.asm", "code/gamelogic/playerstats.asm", "code/gamelogic/playeranim.asm",
                                             "code/gamelogic/playerjump.asm", "code/sprites/spritebehaviours.asm",
                                             "code/scripthandling/shops/shopactions.asm", "code/scripthandling/shops/shoppricing.asm",
-                                            "code/inventory/inventorymenu.asm", "code/sprites/spriteanimation.asm"};
+                                            "code/inventory/inventorymenu.asm", "code/sprites/spriteanimation.asm",
+                                            "code/gamelogic/floortypes.asm"};
 
     std::map<std::string, std::string> Snapshot(const std::filesystem::path& root)
     {
@@ -476,7 +504,7 @@ namespace
         // offset's addq, the wall reach's six subi/addi, the cost's move.w, the base rate's move.w,
         // the towards animation's two move.w: 11 more; the lift's addi.w, the drop sound's dc.w,
         // ThrowSpeedTable's first dc.b line, EB_Item's subi.w, EB_SpecialAnimation's cmpi.b and
-        // GainItem's ScriptSleep word: 6 more; UpdatePlayerSprite's cmpi.b: 1 more
+        // GainItem's ScriptSleep word: 6 more; UpdatePlayerSprite's cmpi.b and CheckBell's move.b: 2 more
         const auto after = Snapshot(copy.root);
         std::size_t lines_changed = 0;
         std::string where;
@@ -493,7 +521,7 @@ namespace
                 }
             }
         }
-        CHECK_MSG(lines_changed == 26, Name(release, "asm: only the changed operands' lines differ (" + std::to_string(lines_changed) + ")" + where));
+        CHECK_MSG(lines_changed == 27, Name(release, "asm: only the changed operands' lines differ (" + std::to_string(lines_changed) + ")" + where));
     }
 
     // The release an archive was extracted from, by its manifest's region
@@ -545,6 +573,7 @@ namespace
             CHECK_MSG(shop, Name(release, "the archive's shop values"));
             CHECK_MSG(rules.sprite.own_graphic == 0 && rules.sprite.hurt_flicker_mask == 7,
                       Name(release, "the archive's player graphic and hurt flicker mask"));
+            CHECK_MSG(rules.room_change.bell_item == 0x35, Name(release, "the archive's Bell"));
             const bool loot = rules.thrown.hit_knockback == 0x0A && rules.thrown.hit_sound == 0x67 &&
                               (german ? rules.loot.found_article == 2 && !rules.loot.found : rules.loot.found == 0x13 && !rules.loot.found_article);
             CHECK_MSG(loot, Name(release, "the archive's thrown hit and loot string values"));
@@ -574,6 +603,8 @@ namespace
         CHECK_MSG(changed->GetActionRulesError().empty() && changed->GetActionRules().probe.inset == 2, "a changed inset is read");
         const auto graphic = open(Replace(yaml, "  own_graphic: 0x0", "  own_graphic: 0x1"));
         CHECK_MSG(graphic->GetActionRulesError().empty() && graphic->GetActionRules().sprite.own_graphic == 1, "a changed own graphic is read");
+        const auto mask = open(Replace(yaml, "  hurt_flicker_mask: 0x7", "  hurt_flicker_mask: 0x3"));
+        CHECK_MSG(mask->GetActionRulesError().empty() && mask->GetActionRules().sprite.hurt_flicker_mask == 3, "a changed flicker mask is read");
         const auto refused = [&](const std::string& text, const std::string& what, const std::string& names) {
             const auto broken = open(text);
             const std::string error = broken->GetActionRulesError();
@@ -585,6 +616,7 @@ namespace
         refused(Replace(yaml, "  jingle: 0x5", "  jingle: 0x10000"), "a jingle past its word", "jingle");
         refused(Replace(yaml, "  own_graphic: 0x0", "  own_graphic: 0x100"), "an own graphic past its byte", "own_graphic");
         refused(Replace(yaml, "  own_graphic: 0x0\n", ""), "no own graphic", "own_graphic");
+        refused(Replace(yaml, "room_change:\n  bell_item: 0x35\n", ""), "no Bell", "room_change");
         refused(Replace(yaml, "  hurt_flicker_mask: 0x7", ""), "no hurt flicker mask", "hurt_flicker_mask");
         refused(Replace(yaml, "  wall_reach: 0x10", "  wall_reach: 0x10000"), "a wall reach past its word", "wall_reach");
         refused(Replace(yaml, "  towards: 0xf\n", ""), "no towards animation", "towards");

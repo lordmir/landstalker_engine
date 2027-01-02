@@ -1,6 +1,8 @@
 #ifndef _PLAYER_CONTROL_H_
 #define _PLAYER_CONTROL_H_
 
+#include "PlayerLook.h"
+
 #include <cstdint>
 #include <functional>
 
@@ -31,6 +33,10 @@ public:
     // what it changes put back as it is now when called. By default the player has none.
     virtual void SetAnimPhase(uint8_t) {}
     virtual std::function<void()> SaveAnimPhase() { return [] {}; }
+    // Their appearance: AnimCtrl, SpriteGraphic, SpriteType and AnimFlags (Lua reads and writes them;
+    // the game state keeps them too, GameState::Transient::look: the writer's to keep in step)
+    virtual void SetLook(const PlayerLook& appearance) = 0;
+    virtual const PlayerLook& GetLook() const = 0;
 };
 
 #endif // _PLAYER_CONTROL_H_

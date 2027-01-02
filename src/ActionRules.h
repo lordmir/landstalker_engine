@@ -265,6 +265,12 @@ struct ActionRules
         uint8_t price_shift = 0;
         uint16_t item_mask = 0;
     } shop;
+    struct RoomChange
+    {
+        // CheckBell (floortypes.asm), the end of every room change but the warp pads' and Nole's: the
+        // item (the Bell) that, once carried, chimes for a Life Stock in the room (RoomSession::CheckBell)
+        uint8_t bell_item = 0;
+    } room_change;
     struct Sprite
     {
         // UpdatePlayerSprite (playeranim.asm): the player's frames run (UpdatePlayerSpriteFrame) only

@@ -1,0 +1,38 @@
+# The hostess's talk queues Cutscene345, which returns: the talk's tail turns her back. The cutscene's end
+# leaves the rest of the talk's action sequence alone (a shop event's cut short drops its own). Each
+# release's GameLoop, from its ROM, turns her on the same frames. Engine alone.
+id: EV-345-turn-back
+name: "The hostess turns back after her talk's cutscene returns"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 666
+gold: 100
+player: {x: 968, y: 872, z: 32, facing: NE}
+entities:
+  - {slot: 1, facing: NW}
+  - {inject: {type: 15, x: 712, y: 872, z: 0, facing: SW, speed: 0, behaviour: 0}}
+frames: 486
+input:
+  - {release: US, frames: 6, buttons: []}
+  - {release: US, frames: 393, buttons: [a], every: 2}
+  - {release: US, frames: 87, buttons: []}
+  - {release: EUR, frames: 6, buttons: []}
+  - {release: EUR, frames: 393, buttons: [a], every: 2}
+  - {release: EUR, frames: 87, buttons: []}
+  - {release: BETA, frames: 6, buttons: []}
+  - {release: BETA, frames: 393, buttons: [a], every: 2}
+  - {release: BETA, frames: 87, buttons: []}
+  - {release: DE, frames: 5, buttons: []}
+  - {release: DE, frames: 434, buttons: [a], every: 2}
+  - {release: DE, frames: 47, buttons: []}
+  - {release: FR, frames: 5, buttons: []}
+  - {release: FR, frames: 460, buttons: [a], every: 2}
+  - {release: FR, frames: 21, buttons: []}
+  - {release: JP, frames: 6, buttons: []}
+  - {release: JP, frames: 251, buttons: [a], every: 2}
+  - {release: JP, frames: 229, buttons: []}
+watch: {action: true, cutscene: true, flags: [0x008, 0x009, 0x188, 0x189, 0x18A, 0x18B, 0x18C, 0x18D, 0x18E, 0x18F, 0x1D8, 0x1D9, 0x1DA, 0x1DB, 0x1DC, 0x1DD, 0x1DE, 0x1DF]}
+expect:
+  - {field: frames, equals: 486}
+  - {field: slot1.facing, from: 7, to: 250, equals: 128}
+  - {field: slot1.facing, from: 466, to: 485, equals: 192}

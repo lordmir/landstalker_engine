@@ -1,17 +1,9 @@
 # The cutscenes the engine refuses in play, and why (RoomSession::CutsceneMissing), every release's
 # the same: cutscene_census_test's golden file (cutscene_census_test --print ARCHIVE.zip). Regenerated
 # when the engine runs new steps, forms or fields, or the archive's cutscenes change.
-009 it needs swap_appearance, which the engine doesn't run yet
-010 it needs swap_appearance, which the engine doesn't run yet
-012 it needs swap_appearance, which the engine doesn't run yet
-061 it needs the player's sprite_type (SpriteType), which the engine doesn't run yet
-067 it needs the player's anim_flags (AnimFlags), which the engine doesn't run yet
 104 it needs lithograph, which the engine doesn't run yet
 210 it needs island_map, which the engine doesn't run yet
 211 it needs island_map, which the engine doesn't run yet
-240 it needs shop_event, which the engine doesn't run yet
-241 it needs shop_event, which the engine doesn't run yet
-243 it needs the entity's anim_flags (AnimFlags), which the engine doesn't run yet
 275 it needs load_room (StartGame's start of the game), which the engine doesn't run yet
 279 it needs intro_text, which the engine doesn't run yet
 280 it needs intro_text, which the engine doesn't run yet
@@ -24,8 +16,7 @@
 288 it needs intro_text, which the engine doesn't run yet
 289 it needs intro_text, which the engine doesn't run yet
 290 it needs intro_text, which the engine doesn't run yet
-293 it needs the player's sprite_type (SpriteType), which the engine doesn't run yet
-297 it needs the player's anim_flags (AnimFlags), which the engine doesn't run yet
 340 it needs ending, which the engine doesn't run yet
-343 it needs respawn, which the engine doesn't run yet
-refused 27 of 347
+refused 16 of 347
+# Of those the talks' scripts queue, the ones a talk can't run (RoomSession::TalkRuleMissing): none
+talk refused 0 of 44

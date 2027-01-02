@@ -1,0 +1,41 @@
+# As EV-240-greet with the stock sold out (SPECIAL_SHOP_GOODS_ORDERED, $154): CSA_00F0 tests nothing, so
+# the greeting is the same. Engine alone.
+id: EV-240-greet-soldout
+name: "The wholesaler still greets when his stock is sold out"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 661
+original_room: 660
+flags: [0x154]
+player: {x: 552, y: 520, z: 64, facing: SW}
+frames: 140
+input:
+  - {frames: 100, buttons: [up, left]}
+  - {frames: 40, buttons: [a], every: 2}
+watch: {action: true, cutscene: true, flags: [0x154]}
+expect:
+  - {field: frames, equals: 140}
+  - {field: shop_event, from: 0, values: [1]}
+  - {field: shop_event, from: 1, to: 139, equals: 0}
+  - {field: cutscene.started, from: 0, values: [240]}
+  - {field: cutscene.started, from: 1, to: 139, equals: -1}
+  - {field: cutscene.ended, from: 0, to: 101, equals: -1}
+  - {field: cutscene.ended, from: 102, values: [240]}
+  - {field: cutscene.ended, from: 103, to: 139, equals: -1}
+  - {release: US, field: text.string, from: 0, values: [1946]}
+  - {field: text.string, from: 1, to: 139, equals: -1}
+  - {release: EUR, field: text.string, from: 0, values: [1946]}
+  - {release: DE, field: text.string, from: 0, values: [1345]}
+  - {release: FR, field: text.string, from: 0, values: [1342]}
+  - {release: JP, field: text.string, from: 0, values: [1814]}
+  - {release: BETA, field: text.string, from: 0, values: [1928]}
+  - {release: US, field: text.speaker, from: 0, values: [247]}
+  - {field: text.speaker, from: 1, to: 139, equals: -1}
+  - {release: EUR, field: text.speaker, from: 0, values: [247]}
+  - {release: DE, field: text.speaker, from: 0, values: [247]}
+  - {release: FR, field: text.speaker, from: 0, values: [247]}
+  - {release: JP, field: text.speaker, from: 0, values: [246]}
+  - {release: BETA, field: text.speaker, from: 0, values: [247]}
+  - {field: player.cx, from: 0, to: 102, equals: 552}
+  - {field: player.facing, from: 0, to: 102, equals: 192}
+  - {field: flag.0x154, from: 0, to: 139, equals: 1}

@@ -1,0 +1,81 @@
+# Real cutscene dialogue (story, the raft refused). As CD-1-raft-there, but B pressed every other
+# frame from frame 40: B pages the text like A, and at the prompt B is No (YesNoPrompt), so $01B
+# prints its No text (string 1378 in US on frame 88) and leaves g_YesNoPromptResult clear: Cutscene022
+# takes its else branch, `set: {playback: {word: 0}}`, which releases the input lock as it ends
+# (frame 124; 132 German, 116 French, 98 Japanese). No tile swap, no $008: the raft stays. Engine
+# alone.
+id: CD-3-raft-no
+name: "The raft refused: Friday's question answered No with B, the lock released, no ride"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 183
+player: {x: 632, y: 664, z: 16, facing: NE}
+model: false
+through_doors: true
+frames: 300
+input:
+  - {frames: 40, buttons: [up, right]}
+  - {frames: 200, buttons: [b], every: 2}
+  - {frames: 60, buttons: []}
+watch: {cutscene: true, action: true, flags: [0x008]}
+expect:
+  - {field: frames, equals: 300}
+  - {field: cutscene.started, from: 0, to: 30, equals: -1}
+  - {field: cutscene.started, from: 31, values: [22]}
+  - {field: cutscene.started, from: 32, to: 299, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 123, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 123, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 123, equals: -1}
+  - {release: US, field: cutscene.ended, from: 124, values: [22]}
+  - {release: EUR, field: cutscene.ended, from: 124, values: [22]}
+  - {release: BETA, field: cutscene.ended, from: 124, values: [22]}
+  - {release: US, field: cutscene.ended, from: 125, to: 299, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 125, to: 299, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 125, to: 299, equals: -1}
+  - {field: text.string, from: 0, to: 33, equals: -1}
+  - {release: US, field: text.string, from: 34, values: [1376]}
+  - {release: EUR, field: text.string, from: 34, values: [1376]}
+  - {release: US, field: text.string, from: 35, to: 87, equals: -1}
+  - {release: EUR, field: text.string, from: 35, to: 87, equals: -1}
+  - {release: BETA, field: text.string, from: 35, to: 87, equals: -1}
+  - {release: US, field: text.string, from: 88, values: [1378]}
+  - {release: EUR, field: text.string, from: 88, values: [1378]}
+  - {release: US, field: text.string, from: 89, to: 299, equals: -1}
+  - {release: EUR, field: text.string, from: 89, to: 299, equals: -1}
+  - {release: BETA, field: text.string, from: 89, to: 299, equals: -1}
+  - {field: flag.0x008, from: 0, to: 299, equals: 0}
+  - {field: tile_swaps, from: 0, to: 299, equals: ""}
+  - {release: US, field: playback.word, from: 90, to: 123, equals: 254}
+  - {release: EUR, field: playback.word, from: 90, to: 123, equals: 254}
+  - {release: BETA, field: playback.word, from: 90, to: 123, equals: 254}
+  - {release: US, field: playback.word, from: 124, to: 140, equals: 0}
+  - {release: EUR, field: playback.word, from: 124, to: 140, equals: 0}
+  - {release: BETA, field: playback.word, from: 124, to: 140, equals: 0}
+  - {release: DE, field: cutscene.ended, from: 0, to: 131, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 132, values: [22]}
+  - {release: DE, field: cutscene.ended, from: 133, to: 299, equals: -1}
+  - {release: DE, field: text.string, from: 34, values: [979]}
+  - {release: DE, field: text.string, from: 35, to: 81, equals: -1}
+  - {release: DE, field: text.string, from: 82, values: [981]}
+  - {release: DE, field: text.string, from: 83, to: 299, equals: -1}
+  - {release: DE, field: playback.word, from: 90, to: 131, equals: 254}
+  - {release: DE, field: playback.word, from: 132, to: 140, equals: 0}
+  - {release: FR, field: cutscene.ended, from: 0, to: 115, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 116, values: [22]}
+  - {release: FR, field: cutscene.ended, from: 117, to: 299, equals: -1}
+  - {release: FR, field: text.string, from: 34, values: [976]}
+  - {release: FR, field: text.string, from: 35, to: 73, equals: -1}
+  - {release: FR, field: text.string, from: 74, values: [978]}
+  - {release: FR, field: text.string, from: 75, to: 299, equals: -1}
+  - {release: FR, field: playback.word, from: 90, to: 115, equals: 254}
+  - {release: FR, field: playback.word, from: 116, to: 140, equals: 0}
+  - {release: JP, field: cutscene.ended, from: 0, to: 97, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 98, values: [22]}
+  - {release: JP, field: cutscene.ended, from: 99, to: 299, equals: -1}
+  - {release: JP, field: text.string, from: 34, values: [1280]}
+  - {release: JP, field: text.string, from: 35, to: 67, equals: -1}
+  - {release: JP, field: text.string, from: 68, values: [1282]}
+  - {release: JP, field: text.string, from: 69, to: 299, equals: -1}
+  - {release: JP, field: playback.word, from: 90, to: 97, equals: 254}
+  - {release: JP, field: playback.word, from: 98, to: 140, equals: 0}
+  - {release: BETA, field: text.string, from: 34, values: [1365]}
+  - {release: BETA, field: text.string, from: 88, values: [1367]}

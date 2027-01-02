@@ -1,0 +1,22 @@
+# The Lantern in Room 1, which has no lantern flag (LanternFlags has no entry of it): the use fails
+# (CheckIfRoomIsLit): Nothing happened ($16), no flag, the room's own colours kept.
+id: L-LANTERN-ELSEWHERE
+name: "The Lantern in a room it does not light (Room 1): nothing happens"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+model: false
+items: {26: 1}
+watch: {action: true, flags: [0x1F0], items: [26]}
+player: {x: 632, y: 308, z: 32, facing: NE}
+item_use: {frame: 2, item: 26}
+frames: 50
+input:
+  - {frames: 50, buttons: []}
+expect:
+  - {field: item.26, from: 0, to: 49, equals: 1}
+  - {field: item_being_used, from: 0, to: 22, equals: 0}
+  - {field: item_being_used, from: 23, to: 49, equals: 26}
+  - {field: palette.1, from: 0, to: 49, equals: 0xCCC}
+  - {field: item_text, from: 23, to: 49, equals: 0x16}
+  - {field: flags, from: 0, to: 49, equals: ""}
+  - {field: palette.2, from: 0, to: 49, equals: 0x022}

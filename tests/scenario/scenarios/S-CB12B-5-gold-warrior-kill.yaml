@@ -5,8 +5,8 @@
 # (A) for 600 frames: the slam's thud ($58, frame 25) and ScreenShake (frames 26-153, shake.offset 9
 # first); three swings land ($67 on frames 217 and 395: $9600 to $4E00 to $6E0; $66 on 573: dead).
 # The player walks NW (Left) and jumps (B) up into column $11 (frame 724): Behaviour863 (the
-# Invisible Cube: WaitForCondition 2, NoLiveEnemies, then 133, PlayerColumn11) locks the pad
-# (LockPlayerInput: playback $00FE), sets flag 420 (ROOM_119), plays the rumble ($59) and swaps
+# Invisible Cube: WaitForCondition 2, NoLiveEnemies, then 133, PlayerAtPalaceArenaDoor) locks the pad
+# (LockPlayerInput: playback $00FE), sets flag 420 (NOLE_PALACE_DOOR2_OPEN), plays the rumble ($59) and swaps
 # the arena's wall in, trigger 0 to 7 every 10 frames (TriggerTileSwap, Pause 10), then
 # ResetPlayback (frame 794). The same in every release.
 id: S-CB12B-5-gold-warrior-kill

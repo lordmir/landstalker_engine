@@ -61,6 +61,19 @@ if(NOT MSVC)
     target_compile_options(controller_read_oracle_test PRIVATE -Wall -Wextra)
 endif()
 
+# The ice floors' slide (Player::BeginTick, ReadControls) against the reference model's HandleIce and,
+# given each release's archive and ROM, against the ROM's own ProcessFloorType and
+# ProcessControlScript run on the 68000 interpreter: random floors, boots, pads and playbacks. ctest
+# runs engine against model; the archives and ROMs are the user's (--archive RELEASE=... --rom
+# RELEASE=...).
+add_executable(ice_slide_oracle_test playback/IceSlideOracle.cpp)
+target_include_directories(ice_slide_oracle_test PRIVATE reference conditions collision)
+target_link_libraries(ice_slide_oracle_test PRIVATE dds520_core dds520_assets)
+add_test(NAME ice_slide_oracle COMMAND ice_slide_oracle_test)
+if(NOT MSVC)
+    target_compile_options(ice_slide_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
 # The controller playback's softlock guard (src/PlaybackGuard.h) on hand-made rooms; given archives
 # and the golden file (data/lock_sites.txt, tools/locks.py's), the engine's static walk from each
 # lock site of their scripts: --golden FILE ARCHIVE.zip... (the user's: not run by ctest)
@@ -97,7 +110,6 @@ target_include_directories(model_trace PRIVATE reference)
 add_library(dds520_session_draw STATIC
     SessionDraw.cpp
     ${CMAKE_SOURCE_DIR}/src/SessionSprites.cpp
-    ${CMAKE_SOURCE_DIR}/src/Bitmap.cpp
     ${CMAKE_SOURCE_DIR}/src/Font.cpp
     ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
     ${CMAKE_SOURCE_DIR}/src/Hud.cpp
@@ -105,7 +117,6 @@ add_library(dds520_session_draw STATIC
     ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
     ${CMAKE_SOURCE_DIR}/src/Texture.cpp
-    ${CMAKE_SOURCE_DIR}/src/Tileset.cpp
     ${CMAKE_SOURCE_DIR}/src/UIBox.cpp
     ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
 target_include_directories(dds520_session_draw PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -122,7 +133,7 @@ endif()
 # draws: SessionDraw.h). The archives and the model's snapshots of them (scenario/snapshot.py) are
 # the user's, given as arguments (scenario/run_scenarios.sh): not run by ctest.
 add_executable(scenario_test scenario/scenario_test.cpp)
-target_include_directories(scenario_test PRIVATE reference ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/conditions)
+target_include_directories(scenario_test PRIVATE reference ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/conditions ${CMAKE_CURRENT_SOURCE_DIR}/collision)
 target_link_libraries(scenario_test PRIVATE dds520_core dds520_clock dds520_session_draw)
 
 # liblandstalker's read of the physics rules (entities/physics.yaml) from each release's ROM and the
@@ -164,6 +175,16 @@ target_link_libraries(elevator_rooms_test PRIVATE dds520_core)
 add_executable(scratch_flag_rooms_test ScratchFlagRooms.cpp)
 target_include_directories(scratch_flag_rooms_test PRIVATE collision)
 target_link_libraries(scratch_flag_rooms_test PRIVATE dds520_core)
+
+# The rooms the Lantern lights (SetRoomPal, CheckIfRoomIsLit): their colours as they load, as the menu
+# closes, and through the stairs and a fall. The archives are the user's, given as arguments: not run by
+# ctest.
+add_executable(room_lighting_test rooms/RoomLighting.cpp)
+target_include_directories(room_lighting_test PRIVATE collision ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(room_lighting_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(room_lighting_test PRIVATE -Wall -Wextra)
+endif()
 
 # The sprite list ended at run time (RoomSession::EndSpriteList, UnlockDoor's $FFFF) right after a
 # room loads against the list ended by the load (the door's flag set before it), in the sprite door
@@ -289,13 +310,13 @@ target_include_directories(room_action_load_test PRIVATE collision ${CMAKE_SOURC
 target_link_libraries(room_action_load_test PRIVATE dds520_core)
 add_test(NAME room_action_load COMMAND room_action_load_test)
 
-# The floors whose handler the game runs (ProcessFloorType) and the engine doesn't yet (ice):
-# RoomSession logs each, once per type; and the Nole staircase, the goddess statue and the damage
-# floors, which it runs. Needs no ROM or archive.
-add_executable(unrun_floors_test UnrunFloors.cpp)
-target_include_directories(unrun_floors_test PRIVATE collision)
-target_link_libraries(unrun_floors_test PRIVATE dds520_core)
-add_test(NAME unrun_floors COMMAND unrun_floors_test)
+# The floors ProcessFloorType runs a handler for that lead to no other room: the ice floors' slide and
+# the boots that stop it, the damage floors' boots, the Nole staircase and the goddess statue. Needs no
+# ROM or archive.
+add_executable(special_floors_test SpecialFloors.cpp)
+target_include_directories(special_floors_test PRIVATE collision)
+target_link_libraries(special_floors_test PRIVATE dds520_core)
+add_test(NAME special_floors COMMAND special_floors_test)
 
 # The player side of combat (src/combat/PlayerDamage.h, CB3): ProcessPlayerDamage on its own RAM by
 # results worked from the asm, then in a RoomSession: the damage floors and their boots, the hurt
@@ -334,6 +355,40 @@ add_executable(player_animation_test PlayerAnimation.cpp)
 target_include_directories(player_animation_test PRIVATE collision)
 target_link_libraries(player_animation_test PRIVATE dds520_core)
 add_test(NAME player_animation COMMAND player_animation_test)
+
+# A sprite's pose (src/SpriteFrame.h) and the room's entities' (RoomEntities::OnTick) against the game's
+# UpdateSpriteFrame and UpdateFrames: the reference model's (scenario/ModelDriver.h) and, given each
+# release's archive and ROM, the ROM's own, found by their code, run on the 68000 interpreter
+# (conditions/m68k/Cpu.h). ctest runs engine against model; the archives and ROMs are the user's, given
+# as arguments (ARCHIVE.zip ROM.bin...).
+add_executable(sprite_frame_oracle_test SpriteFrameOracle.cpp)
+target_include_directories(sprite_frame_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} reference conditions collision playback)
+target_link_libraries(sprite_frame_oracle_test PRIVATE dds520_core dds520_assets)
+add_test(NAME sprite_frame_oracle COMMAND sprite_frame_oracle_test)
+if(NOT MSVC)
+    target_compile_options(sprite_frame_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
+# The player's sprite (Player::Animate, Arrive; GameRules::InitPlayerForRoomLook), in their own graphic
+# and in a form's, against the game's UpdatePlayerSprite and InitPlayerForRoom: the reference model's
+# UpdateSpriteFrame for the forms and, given each release's archive and ROM, the ROM's own, run on the
+# 68000 interpreter. The archives and ROMs are the user's, given as arguments (ARCHIVE.zip ROM.bin...).
+add_executable(player_sprite_oracle_test PlayerSpriteOracle.cpp)
+target_include_directories(player_sprite_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} reference conditions collision playback)
+target_link_libraries(player_sprite_oracle_test PRIVATE dds520_core dds520_assets)
+add_test(NAME player_sprite_oracle COMMAND player_sprite_oracle_test)
+if(NOT MSVC)
+    target_compile_options(player_sprite_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
+# The player's appearance (GameState::Transient::look) in the state (GameRules::InitPlayerForRoomLook,
+# InitLoadGameState) and through RoomSession: the rooms' loads, the sheet they're drawn from, a form's
+# poses, its collapse (drawn from a later graphic's sheet, which the view has: a window of SDL's dummy
+# video driver) and the status effects' gate. Needs no ROM or archive.
+add_executable(player_look_test PlayerLook.cpp)
+target_include_directories(player_look_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} collision)
+target_link_libraries(player_look_test PRIVATE dds520_session_draw)
+add_test(NAME player_look COMMAND player_look_test)
 
 # The story's variant of a room and its original (src/RoomTransitions.h: CheckForRoomTransition and
 # GetOriginalRoomNum), on made-up tables and the game's. Needs no ROM or archive.
@@ -442,11 +497,13 @@ target_link_libraries(sprite_order_tests PRIVATE dds520_core)
 add_test(NAME sprite_order COMMAND sprite_order_tests)
 
 # The sheet frame shown for a pose (ChooseSheetFrame): past an animation's end, the game's frame
-# from the animations after it; past the sheet's, a stand-in. On hand-made sheets: needs no ROM or
-# archive.
+# from the animations after it; past the sheet's, a stand-in. And the sheet a pose past its own sheet's end
+# lies in (ResolveGlobalPose): on hand-made sheets for ctest and, given each release's archive and ROM,
+# against the ROM's own LoadSpriteFrame, run on the 68000 interpreter. The archives and ROMs are the
+# user's, given as arguments (ARCHIVE.zip ROM.bin...).
 add_executable(sprite_frames_test SpriteFrames.cpp)
-target_include_directories(sprite_frames_test PRIVATE collision)
-target_link_libraries(sprite_frames_test PRIVATE dds520_core)
+target_include_directories(sprite_frames_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions collision playback)
+target_link_libraries(sprite_frames_test PRIVATE dds520_core dds520_assets)
 add_test(NAME sprite_frames COMMAND sprite_frames_test)
 
 # The same sort against the game's: each release's ROM's own SortSpritesByDepth, found by its code,
@@ -460,14 +517,12 @@ target_link_libraries(sprite_order_rom_test PRIVATE dds520_core)
 # room, in a window of SDL's dummy video driver (no window shows). Needs no ROM or archive.
 add_executable(room_view_sprites_test
     RoomViewSprites.cpp
-    ${CMAKE_SOURCE_DIR}/src/Bitmap.cpp
     ${CMAKE_SOURCE_DIR}/src/Font.cpp
     ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
     ${CMAKE_SOURCE_DIR}/src/Palette.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
     ${CMAKE_SOURCE_DIR}/src/Texture.cpp
-    ${CMAKE_SOURCE_DIR}/src/Tileset.cpp
     ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
 target_include_directories(room_view_sprites_test PRIVATE collision)
 target_link_libraries(room_view_sprites_test PRIVATE dds520_core SDL3::SDL3)
@@ -476,14 +531,12 @@ add_test(NAME room_view_sprites COMMAND room_view_sprites_test)
 # RoomView::RefreshMap against SetRoom on hand-made rooms whose blocks change, likewise
 add_executable(room_view_refresh_test
     RoomViewRefresh.cpp
-    ${CMAKE_SOURCE_DIR}/src/Bitmap.cpp
     ${CMAKE_SOURCE_DIR}/src/Font.cpp
     ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
     ${CMAKE_SOURCE_DIR}/src/Palette.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
     ${CMAKE_SOURCE_DIR}/src/Texture.cpp
-    ${CMAKE_SOURCE_DIR}/src/Tileset.cpp
     ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
 target_include_directories(room_view_refresh_test PRIVATE collision)
 target_link_libraries(room_view_refresh_test PRIVATE dds520_core SDL3::SDL3)
@@ -494,32 +547,43 @@ add_test(NAME room_view_refresh COMMAND room_view_refresh_test)
 # darkening line 3's 10-15, likewise
 add_executable(room_view_colours_test
     RoomViewColours.cpp
-    ${CMAKE_SOURCE_DIR}/src/Bitmap.cpp
     ${CMAKE_SOURCE_DIR}/src/Font.cpp
     ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
     ${CMAKE_SOURCE_DIR}/src/Palette.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
     ${CMAKE_SOURCE_DIR}/src/Texture.cpp
-    ${CMAKE_SOURCE_DIR}/src/Tileset.cpp
     ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
 target_include_directories(room_view_colours_test PRIVATE collision)
 target_link_libraries(room_view_colours_test PRIVATE dds520_core SDL3::SDL3)
 add_test(NAME room_view_colours COMMAND room_view_colours_test)
+
+# RoomView's rows moved across on their own (SetRowWarp: the Spell Book's ripple; the tree warp's waves),
+# likewise, with SDL's other renderers too where one starts with no window shown. Needs no ROM or archive.
+add_executable(room_view_warp_test
+    RoomViewWarp.cpp
+    ${CMAKE_SOURCE_DIR}/src/Font.cpp
+    ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
+    ${CMAKE_SOURCE_DIR}/src/Palette.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
+    ${CMAKE_SOURCE_DIR}/src/Texture.cpp
+    ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
+target_include_directories(room_view_warp_test PRIVATE collision)
+target_link_libraries(room_view_warp_test PRIVATE dds520_core SDL3::SDL3)
+add_test(NAME room_view_warp COMMAND room_view_warp_test)
 
 # RoomView's view masks (RoomGraphics::view_masks): their blocks left out of the drawing, each in its
 # layers, and nothing else changed, through SetRoom, RefreshMap, the tile animation and the setting
 # turned off and on, likewise. Needs no ROM or archive.
 add_executable(room_view_mask_test
     RoomViewMask.cpp
-    ${CMAKE_SOURCE_DIR}/src/Bitmap.cpp
     ${CMAKE_SOURCE_DIR}/src/Font.cpp
     ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
     ${CMAKE_SOURCE_DIR}/src/Palette.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
     ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
     ${CMAKE_SOURCE_DIR}/src/Texture.cpp
-    ${CMAKE_SOURCE_DIR}/src/Tileset.cpp
     ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
 target_include_directories(room_view_mask_test PRIVATE collision)
 target_link_libraries(room_view_mask_test PRIVATE dds520_core SDL3::SDL3)
@@ -805,6 +869,26 @@ if(NOT MSVC)
     target_compile_options(dialogue_test PRIVATE -Wall -Wextra)
 endif()
 
+# The Spell Book's set piece and the church cure's runs (dialogue/SpellBookEffect.h) by the game's values
+# and others. Needs no ROM or archive.
+add_executable(spell_book_effect_test dialogue/SpellBookEffect.cpp)
+target_include_directories(spell_book_effect_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(spell_book_effect_test PRIVATE dds520_core)
+add_test(NAME spell_book_effect COMMAND spell_book_effect_test)
+if(NOT MSVC)
+    target_compile_options(spell_book_effect_test PRIVATE -Wall -Wextra)
+endif()
+
+# The Spell Book's set piece against each release's own SpellBook, run whole on the WaitForCondition
+# oracle's 68000 interpreter: the colours and the lines' scroll of its every frame, and that it leaves
+# nothing else changed. Given ARCHIVE ROM pairs (the user's): not run by ctest.
+add_executable(spellbook_oracle_test dialogue/SpellBookOracle.cpp)
+target_include_directories(spellbook_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
+target_link_libraries(spellbook_oracle_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(spellbook_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
 # The dialogue script runner against each release's own RunTextCmd (dialogue scripts design DS6),
 # on the WaitForCondition oracle's 68000 interpreter with the textbox, the prompt and the set
 # pieces stubbed: every table entry on random RAM and answer patterns, the events in order and the
@@ -814,6 +898,18 @@ target_include_directories(dialogue_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_D
 target_link_libraries(dialogue_oracle_test PRIVATE dds520_core)
 if(NOT MSVC)
     target_compile_options(dialogue_oracle_test PRIVATE -Wall -Wextra)
+endif()
+
+# A cutscene dialogue's printing against each release's own, nothing of the textbox stubbed
+# (dialogue/PrinterOracle.cpp): LoadCutsceneDialogue run whole on the 68000 interpreter beside the
+# engine's printer, in sequences of dialogues and textbox steps on random pads, the text's pixels,
+# the arrows, the sounds and the state compared at every frame. Given ARCHIVE ROM pairs (the user's):
+# not run by ctest.
+add_executable(printer_oracle_test dialogue/PrinterOracle.cpp)
+target_include_directories(printer_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
+target_link_libraries(printer_oracle_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(printer_oracle_test PRIVATE -Wall -Wextra)
 endif()
 
 # Friday's overlay animation (src/friday/Friday.h) frame by frame on hand-made rules with the game's
@@ -831,6 +927,25 @@ add_test(NAME friday COMMAND friday_tests)
 add_executable(friday_oracle_test friday/FridayOracle.cpp)
 target_include_directories(friday_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
 target_link_libraries(friday_oracle_test PRIVATE dds520_core)
+
+# The game's sound queue (src/SoundQueue.h: trap #0 and ProcessSoundQueue) on hand-made words, and
+# the session's sounds queued in their order (src/SessionSounds.h). Needs no ROM or archive.
+add_executable(sound_queue_tests audio/SoundQueueTest.cpp)
+target_include_directories(sound_queue_tests PRIVATE collision)
+target_link_libraries(sound_queue_tests PRIVATE dds520_core)
+add_test(NAME sound_queue COMMAND sound_queue_tests)
+
+# The game's sound queue against each release's own Trap00Handler, ProcessSoundQueue and
+# EB_PlaySound run by the 68000 oracle (audio/SoundQueueOracle.cpp), from random states, traps and
+# VBlanks: the same queue, stack, depth, wait and mailbox writes. The ROMs are the user's, given as
+# arguments: not run by ctest.
+add_executable(sound_queue_oracle_test audio/SoundQueueOracle.cpp)
+target_include_directories(sound_queue_oracle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} conditions)
+target_link_libraries(sound_queue_oracle_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(sound_queue_tests PRIVATE -Wall -Wextra)
+    target_compile_options(sound_queue_oracle_test PRIVATE -Wall -Wextra)
+endif()
 
 # The WaitForCondition command in the engine (src/BehaviourConditions.cpp over EngineWorld), on
 # hand-made rooms: the game's conditions (the golden set, liblandstalker's tests/data/conditions)
@@ -851,7 +966,7 @@ endforeach()
 # (Not equipment_test, room_view_sprites_test, room_view_refresh_test, room_view_colours_test or room_view_mask_test: they build the engine's drawing sources, which the
 # engine builds without these)
 foreach(target IN ITEMS collision_tests reference_model_test arrival_rom_test reference_behaviour_test reference_behaviour_commands_test model_trace scenario_test physics_read_test code_tables_read_test
-        archive_check elevator_rooms_test scratch_flag_rooms_test sprite_list_end_test key_doors_test effects_tests warp_pads_test room_changes_test room_load_passes_test room_actions_test room_action_load_test unrun_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_frames_test sprite_order_rom_test behaviour_program_tests behaviour_read_test
+        archive_check elevator_rooms_test scratch_flag_rooms_test sprite_list_end_test key_doors_test effects_tests warp_pads_test room_changes_test room_load_passes_test room_actions_test room_action_load_test special_floors_test player_animation_test room_transitions_test yaml_block_test menu_tests sprite_order_tests sprite_frames_test sprite_order_rom_test behaviour_program_tests behaviour_read_test
         entity_behaviours_test behaviour_commands_test carry_commands_test state_commands_test tile_swaps_test view_mask_files_test view_masks_model view_masks_model_test view_masks_check state_tests state_menu_test state_session_test state_data_test ll_state_read_test
         combat_state_test player_actions_test player_damage_test faint_test status_test ai_oracle_test enemy_ai_engine_test)
     if(NOT MSVC)
@@ -862,9 +977,8 @@ endforeach()
 # The cutscene runner (src/cutscenes/CutsceneRunner.h) on hand-made cutscenes over a fake world
 # (cutscenes/RamWorld.h), its dialogue the tests' double (cutscenes/FixedCutsceneDialogue.h): frames,
 # loops, registers, fields, tests, calls and labels, abandon, wait_until, the dialogue seam's
-# contract (over with no frame, the hold, the latch, the error), the placeholder's frames, text and
-# answer, the capability check.
-# Needs no ROM or archive.
+# contract (over with no frame, the hold, the latch, the error), the capability check. Needs no ROM
+# or archive.
 add_executable(cutscene_runner_test cutscenes/CutsceneRunnerTest.cpp)
 target_include_directories(cutscene_runner_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(cutscene_runner_test PRIVATE dds520_core)
@@ -907,12 +1021,144 @@ if(NOT MSVC)
 endif()
 
 # Cutscenes as RoomSession runs them (RoomCutscenes.cpp): the frozen frames, the capability check,
-# hand-over, the placeholder's Yes/No, the white fades, a room load, the hitbox and centre words, on
-# a hand-made room, scripts and cutscenes. Needs no ROM or archive.
+# hand-over, the dialogue in the script textbox (its prompts, its holds, what a room load or an item's
+# post-use does to it), the white fades, a room load, the hitbox and centre words, on a hand-made
+# room, scripts, dialogue and cutscenes. Needs no ROM or archive.
 add_executable(cutscene_session_test cutscenes/SessionTest.cpp)
 target_include_directories(cutscene_session_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(cutscene_session_test PRIVATE dds520_core)
 add_test(NAME cutscene_session COMMAND cutscene_session_test)
 if(NOT MSVC)
     target_compile_options(cutscene_session_test PRIVATE -Wall -Wextra)
+endif()
+
+# Whole frames as the engine draws them (src/FrameParts.h: main.cpp's frame composition, the room,
+# the sprites, the HUD, the textbox and the menu), headless, against each release's golden hashes
+# (limits/data): no vanilla pixel moves while the hardware limits are removed. The archives are the
+# user's (vanilla_frames_test --golden limits/data RELEASE=ARCHIVE...): run by the data checks.
+add_executable(vanilla_frames_test
+    limits/VanillaFrames.cpp
+    ${CMAKE_SOURCE_DIR}/src/FrameParts.cpp
+    ${CMAKE_SOURCE_DIR}/src/SessionSprites.cpp
+    ${CMAKE_SOURCE_DIR}/src/DefaultAssets.cpp
+    ${CMAKE_SOURCE_DIR}/src/DialogueBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/Font.cpp
+    ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
+    ${CMAKE_SOURCE_DIR}/src/Hud.cpp
+    ${CMAKE_SOURCE_DIR}/src/InventoryMenu.cpp
+    ${CMAKE_SOURCE_DIR}/src/Keyboard.cpp
+    ${CMAKE_SOURCE_DIR}/src/Palette.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
+    ${CMAKE_SOURCE_DIR}/src/TextBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/TextLabel.cpp
+    ${CMAKE_SOURCE_DIR}/src/Texture.cpp
+    ${CMAKE_SOURCE_DIR}/src/UIBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/Utils.cpp
+    ${CMAKE_SOURCE_DIR}/src/VarWidthFont.cpp)
+target_include_directories(vanilla_frames_test PRIVATE collision)
+target_compile_definitions(vanilla_frames_test PRIVATE ENGINE_ASSETS_DIR="${ENGINE_ASSETS_DIR}")
+target_link_libraries(vanilla_frames_test PRIVATE dds520_core dds520_clock SDL3::SDL3)
+# (The engine's drawing sources aren't built with -Wall: only these two, without -Wextra for
+# Drawable.h's unused parameters)
+if(NOT MSVC)
+    set_source_files_properties(limits/VanillaFrames.cpp ${CMAKE_SOURCE_DIR}/src/FrameParts.cpp TARGET_DIRECTORY vanilla_frames_test
+                                PROPERTIES COMPILE_OPTIONS "-Wall")
+endif()
+
+# The archives' palettes as the engine reads them (limits/AssetPalettes.cpp): every palette's words
+# against each release's golden file (limits/data), the own colours' keys read and refused. The
+# archives are the user's (asset_palette_test --golden limits/data RELEASE=ARCHIVE...): run by the
+# data checks.
+add_executable(asset_palette_test limits/AssetPalettes.cpp)
+target_include_directories(asset_palette_test PRIVATE collision ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(asset_palette_test PRIVATE dds520_core)
+if(NOT MSVC)
+    target_compile_options(asset_palette_test PRIVATE -Wall -Wextra)
+endif()
+
+# PaletteOps.h's colours against the code's words (limits/PaletteOpsTest.cpp, T1): D(w), the fade's
+# levels, the whole-line operations' tones, the visual effects and the view's order, on every word.
+# Needs no ROM or archive.
+add_executable(palette_ops_test limits/PaletteOpsTest.cpp)
+target_include_directories(palette_ops_test PRIVATE collision)
+target_link_libraries(palette_ops_test PRIVATE dds520_core SDL3::SDL3)
+add_test(NAME palette_ops COMMAND palette_ops_test)
+if(NOT MSVC)
+    target_compile_options(palette_ops_test PRIVATE -Wall -Wextra)
+endif()
+
+# The lines the session keeps (limits/PaletteLines.cpp, T4): the room's as its palette animations, the
+# poison's fill and a changed base leave it, own colours and tone beside the words (PaletteAnimator), and
+# the entities' own lines (RoomEntities). Needs no ROM or archive.
+add_executable(palette_lines_test limits/PaletteLines.cpp)
+target_include_directories(palette_lines_test PRIVATE collision)
+target_link_libraries(palette_lines_test PRIVATE dds520_core)
+add_test(NAME palette_lines COMMAND palette_lines_test)
+if(NOT MSVC)
+    target_compile_options(palette_lines_test PRIVATE -Wall -Wextra)
+endif()
+
+# The UI's colours (limits/HudColours.cpp, T8 and T10): the status bar's line, its own colours and an
+# image's under the fades and effects, a palette's colours from its words, a texture in own colours and
+# in rgb, and the FPS box's pulse, which stays its own. In a window of SDL's dummy video driver (no
+# window shows). Needs no ROM or archive.
+set(DDS520_UI_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/Font.cpp
+    ${CMAKE_SOURCE_DIR}/src/Graphics.cpp
+    ${CMAKE_SOURCE_DIR}/src/Hud.cpp
+    ${CMAKE_SOURCE_DIR}/src/Palette.cpp
+    ${CMAKE_SOURCE_DIR}/src/TextBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/TextLabel.cpp
+    ${CMAKE_SOURCE_DIR}/src/Texture.cpp
+    ${CMAKE_SOURCE_DIR}/src/UIBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/Utils.cpp)
+add_executable(hud_colours_test limits/HudColours.cpp ${DDS520_UI_SOURCES})
+target_include_directories(hud_colours_test PRIVATE collision)
+target_link_libraries(hud_colours_test PRIVATE dds520_core SDL3::SDL3)
+add_test(NAME hud_colours COMMAND hud_colours_test)
+
+# The HUD's, the textbox's and the menu's graphics in own colours and in rgb (limits/UiColours.cpp, T9
+# and T12), over each release's archive in memory, and what is refused. The archives are the user's
+# (ui_colours_test RELEASE=ARCHIVE...): run by the data checks.
+add_executable(ui_colours_test
+    limits/UiColours.cpp
+    ${CMAKE_SOURCE_DIR}/src/FrameParts.cpp
+    ${CMAKE_SOURCE_DIR}/src/SessionSprites.cpp
+    ${CMAKE_SOURCE_DIR}/src/DefaultAssets.cpp
+    ${CMAKE_SOURCE_DIR}/src/DialogueBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/InventoryMenu.cpp
+    ${CMAKE_SOURCE_DIR}/src/Keyboard.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
+    ${CMAKE_SOURCE_DIR}/src/VarWidthFont.cpp
+    ${DDS520_UI_SOURCES})
+target_include_directories(ui_colours_test PRIVATE collision ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(ui_colours_test PRIVATE ENGINE_ASSETS_DIR="${ENGINE_ASSETS_DIR}")
+target_link_libraries(ui_colours_test PRIVATE dds520_core SDL3::SDL3)
+
+# The sprites', the effects' and the rooms' images (limits/SpriteColours.cpp, T3): every vanilla one's
+# pixels against each release's golden file (limits/data), then in own colours and in rgb over each
+# archive in memory, what is refused, and that a sheet whose pictures are keeps what the game reads of
+# it. The archives are the user's (sprite_colours_read_test --golden limits/data RELEASE=ARCHIVE...):
+# run by the data checks.
+add_executable(sprite_colours_read_test
+    limits/SpriteColours.cpp
+    ${CMAKE_SOURCE_DIR}/src/FrameParts.cpp
+    ${CMAKE_SOURCE_DIR}/src/SessionSprites.cpp
+    ${CMAKE_SOURCE_DIR}/src/DefaultAssets.cpp
+    ${CMAKE_SOURCE_DIR}/src/DialogueBox.cpp
+    ${CMAKE_SOURCE_DIR}/src/InventoryMenu.cpp
+    ${CMAKE_SOURCE_DIR}/src/Keyboard.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomLayers.cpp
+    ${CMAKE_SOURCE_DIR}/src/RoomView.cpp
+    ${CMAKE_SOURCE_DIR}/src/VarWidthFont.cpp
+    ${DDS520_UI_SOURCES})
+target_include_directories(sprite_colours_read_test PRIVATE collision ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(sprite_colours_read_test PRIVATE dds520_core SDL3::SDL3)
+# (As vanilla_frames_test's: without -Wextra)
+if(NOT MSVC)
+    set_source_files_properties(limits/SpriteColours.cpp TARGET_DIRECTORY sprite_colours_read_test PROPERTIES COMPILE_OPTIONS "-Wall")
+    set_source_files_properties(limits/HudColours.cpp TARGET_DIRECTORY hud_colours_test PROPERTIES COMPILE_OPTIONS "-Wall")
+    set_source_files_properties(limits/UiColours.cpp TARGET_DIRECTORY ui_colours_test PROPERTIES COMPILE_OPTIONS "-Wall")
 endif()

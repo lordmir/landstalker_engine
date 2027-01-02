@@ -142,7 +142,7 @@ namespace combat
             outcome.kind = Kind::RESCUE;
             return outcome;
         }
-        // EkeEkeRecover: TestFlag FLAG_FALLING_NO_EKEEKE; bne.w _stall (subq.b #1)
+        // EkeEkeRecover: TestFlag FLAG_EKEEKE_REVIVE_BLOCKED; bne.w _stall (subq.b #1)
         if (ram.stall)
         {
             ram.special_animation = static_cast<uint8_t>(ram.special_animation - 1);

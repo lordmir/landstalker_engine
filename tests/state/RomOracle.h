@@ -25,34 +25,34 @@ namespace rom_oracle
     {
         uint32_t loadgame_new, clear_game_data, loadroom0_scratch, temp_health_restore, load_room_music, save_ram_ptrs,
             csa_0112_consume, csa_0113, add_gold, sword_charge, spawn_lifestock, spawn_staircase, getitem_lifestock,
-            init_load_game_sub, hud_ekeeke;
+            init_load_game_sub, hud_ekeeke, pockets_transform;
     };
     inline Addresses AddressesFor(const std::string& release)
     {
         if (release == "us" || release == "eur")
         {
             return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177DC, 0x1788C, 0x19644, 0x19690, 0x291DA,
-                    0x2798, 0x16C3C};
+                    0x2798, 0x16C3C, 0x2AF2};
         }
         if (release == "de")
         {
             return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177D0, 0x17880, 0x1963E, 0x1968A, 0x28A96,
-                    0x2798, 0x16C30};
+                    0x2798, 0x16C30, 0x2AF2};
         }
         if (release == "fr")
         {
             return {0x26F8, 0x27B2, 0x2830, 0x295E, 0x29E8, 0x1628, 0x14D06, 0x14D22, 0x177D0, 0x17880, 0x19638, 0x19684, 0x28DB0,
-                    0x2798, 0x16C30};
+                    0x2798, 0x16C30, 0x2AF2};
         }
         if (release == "jp")
         {
             return {0x26F2, 0x27AC, 0x282A, 0x2958, 0x29E2, 0x1622, 0x14CFA, 0x14D16, 0x177B8, 0x17868, 0x19620, 0x1966C, 0x29F72,
-                    0x2792, 0x16C18};
+                    0x2792, 0x16C18, 0x2AEC};
         }
         if (release == "beta")
         {
             return {0x26F2, 0x27AC, 0x282A, 0x2958, 0x29E2, 0x1622, 0x14CFA, 0x14D16, 0x177B8, 0x17868, 0x19620, 0x1966C, 0x290CC,
-                    0x2792, 0x16C18};
+                    0x2792, 0x16C18, 0x2AEC};
         }
         throw std::invalid_argument("No addresses for release " + release);
     }
@@ -197,6 +197,33 @@ namespace rom_oracle
             // UpdateEkeEkeHUD (hud.asm): moveq #0,d7; move.b #item,d0; jsr j_GetItemQtyAndMaxQty; move.b d1,d7
             Expect(a.hud_ekeeke, "7e00 103c 00?? 4eb9 ???? ???? 1e01", "UpdateEkeEkeHUD");
             v.state.hud_item = B(a.hud_ekeeke + 5);
+            // CheckPocketsTransform (mapload.asm): btst #b,(g_Flags+n).l; beq.s; lea table(pc),a0;
+            // move.w (g_CurrentRoom).l,d0; moveq #count-1,d7; cmp.w (a0)+,d0; beq.s; dbf; move.w
+            // #form,(Player_AnimCtrl).l; move.b #type,(Player_SpriteType).l; rts; move.w
+            // #word,(Player_AnimCtrl).l; move.b #flags,(Player_AnimFlags).l; bclr #b,(g_Flags+n).l;
+            // andi.b #mask,(g_LockPlayerActions).l; bsr.w LoadPlayerPalette; rts; then the table
+            // (RoomsPocketsXformReversed), the moveq's count + 1 room words
+            const uint32_t p = a.pockets_transform;
+            Expect(p,
+                   "0839 00?? 00ff 10?? 67?? 41fa ???? 3039 00ff 1204 7e?? b058 67?? 51cf fffa 33fc ???? 00ff 540a "
+                   "13fc 00?? 00ff 543b 4e75 33fc ???? 00ff 540a 13fc 00?? 00ff 546f 08b9 00?? 00ff 10?? 0239 00?? 00ff 1153 "
+                   "6100 ???? 4e75",
+                   "CheckPocketsTransform");
+            auto& pockets = v.state.pockets;
+            pockets.flag = Flag(p + 2, p + 4, "CheckPocketsTransform");
+            if (Flag(p + 0x42, p + 0x44, "CheckPocketsTransform") != pockets.flag || p + 0x0C + W(p + 0x0C) != p + 0x56)
+            {
+                throw std::runtime_error("CheckPocketsTransform: its bclr's flag or its table isn't as expected");
+            }
+            pockets.form = W(p + 0x20);
+            pockets.sprite_type = B(p + 0x29);
+            for (uint32_t i = 0; i <= B(p + 0x15); ++i)
+            {
+                pockets.revert_rooms.push_back(W(p + 0x56 + 2 * i));
+            }
+            pockets.revert_form = W(p + 0x32);
+            pockets.revert_anim_flags = B(p + 0x3B);
+            pockets.revert_locks_and = B(p + 0x4B);
 
             // LoadGame: tst.w (Player_X); bne.s; SetFlag; move.b #v,(g_Flags+n)
             Expect(a.loadgame_new, "4a79 00ff 5400 661a 08f9 00?? 00ff 10?? 13fc 00?? 00ff 10??", "LoadGame");

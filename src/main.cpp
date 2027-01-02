@@ -29,6 +29,7 @@
 #include "InventoryMenu.h"
 #include "AssetSource.h"
 #include "DialogueBox.h"
+#include "FrameParts.h"
 #include "ActionSequence.h"
 #include "RomProvider.h"
 #include "DefaultAssets.h"
@@ -47,6 +48,7 @@
 #include "RoomMusic.h"
 #include "RoomView.h"
 #include "ScriptResources.h"
+#include "SessionSounds.h"
 #include "SessionSprites.h"
 #include "TileSwaps.h"
 #include "StateMenu.h"
@@ -92,64 +94,24 @@ std::shared_ptr<RoomView> room_view;
 uint16_t current_room = 0;
 
 // The player's sprite, drawn in each room shown
-struct PlayerGraphics
-{
-    std::shared_ptr<const SpriteSheet> sheet;
-    std::array<uint16_t, 16> palette{};
-};
+using frame_parts::PlayerGraphics;
 // The player walking about the room shown, and from room to room, with the room's entities, whose
 // graphics the room view has
 struct PlayerState
 {
     PlayerGraphics graphics;
     RoomSession session;
-    // The sprites (by sheet key) a frame of which the sheet lacks has been logged: only the first is
-    std::set<int> frames_substituted;
+    // The sprites shown each frame besides the session's (Friday, the quake's debris, the hit
+    // overlays), and their sheets
+    frame_parts::FrameSprites sprites;
 };
 std::optional<PlayerState> player;
-constexpr uint8_t PLAYER_SPRITE = session_sprites::PLAYER_SPRITE; // Nigel
 // The status icon's frames (graphics/effects/status), under a key no sprite id takes
 constexpr int STATUS_ICON_SPRITE = session_sprites::STATUS_ICON_SPRITE;
-// Friday's overlay sprite (her animation's tiles: RoomSession::GetFridayPose), likewise
-constexpr int FRIDAY_SPRITE = session_sprites::FRIDAY_SPRITE;
 // (CB10) The player's burn overlay (_chkHitOverlay: the sword effect tiles VRAM's $9880 holds),
 // likewise; (CB11) the others' (VRAM $F180's), and the quake's debris (RunQuakeEffect's pieces of
-// $F180's tiles)
+// $F180's tiles): frame_parts::OVERLAY_SPRITE_FIRST, DEBRIS_SPRITE
 constexpr int BURN_SPRITE = session_sprites::BURN_SPRITE;
-constexpr int OVERLAY_SPRITE_FIRST = 0x110; // + EffectTiles
-constexpr int DEBRIS_SPRITE = 0x120;
-
-// (CB10) A sword's effect tiles (graphics/effects/sword/<Name>Gfx: two 32x48 frames, each
-// _chkHitOverlay's 4x4 then 4x2 pieces) as a sheet drawn with its top left 16 left of and 40 above
-// the anchor (ScreenX - $10, ScreenY - $28). Throws, saying why, if they can't be read.
-// (CB11) The overlay's pieces: the 4x4 piece overlay_left and overlay_up from the anchor, the 4x2
-// one overlay_low_up above it (the tiles' frames lay them out so: the lower piece's top 32 below the
-// upper's, as with the game's values); other tiles (the Gaia Sword's, the coin fall's) aren't laid
-// out as an overlay: throws, saying why
-static std::shared_ptr<const SpriteSheet> MakeBurnSheet(const AssetSource& assets, GameState::Transient::Combat::EffectTiles tiles,
-                                                        const combat::SpawnRules* rules)
-{
-    using Tiles = GameState::Transient::Combat::EffectTiles;
-    if (tiles != Tiles::MAGIC && tiles != Tiles::THUNDER && tiles != Tiles::ICE)
-    {
-        throw std::runtime_error("the tiles there (the Gaia Sword's, or the coin fall's) aren't an overlay's two frames");
-    }
-    const char* name = tiles == Tiles::MAGIC ? "sword/MagicSwordGfx" : tiles == Tiles::THUNDER ? "sword/ThunderSwordGfx" : "sword/IceSwordGfx";
-    const TileImages images = assets.GetEffectTiles(name);
-    if (images.tiles.size() != 2 || images.bpp != 4 || images.width != 32 || images.height != 48)
-    {
-        throw std::runtime_error(std::string("graphics/effects/") + name + " isn't two 4bpp 32x48 frames");
-    }
-    auto sheet = std::make_shared<SpriteSheet>();
-    // _chkHitOverlay's subi.w #left,d1 (ScreenX) and subi.w #up,d2 (ScreenY): combat.yaml's
-    // sword_effect (the game's 16 and 40 without them)
-    sheet->origin_x = rules ? static_cast<int16_t>(rules->overlay_left) : 0x10;
-    sheet->origin_y = rules ? static_cast<int16_t>(rules->overlay_up) : 0x28;
-    sheet->frame_width = images.width;
-    sheet->frame_height = images.height;
-    sheet->frames = images.tiles;
-    return sheet;
-}
 
 std::unique_ptr<RomProvider> rom_provider;
 // The player's ceiling over the limits a mod's lua.yaml asks for (the settings file and the command
@@ -158,36 +120,17 @@ script::Ceiling lua_ceiling;
 
 // The player's sprite and palette (in the colours of the state's sword and armour, if it has one),
 // or nothing (logged) if they can't be read: rooms still show
-static std::optional<PlayerGraphics> LoadPlayer(const AssetSource& assets, const GameState* state)
-{
-    try
-    {
-        auto sheet = assets.GetSprite(PLAYER_SPRITE);
-        const auto [sword, armour] = state ? PlayerPaletteItems(*state) : std::pair<uint16_t, uint16_t>{0, 0};
-        const auto palette = assets.GetPlayerPalette(sword, armour);
-        // Something to stand: any frame the game would show missing has a stand-in (see ChooseSheetFrame)
-        if (!ChooseSheetFrame(sheet, SpritePose{}))
-        {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No player to show: the player's sprite has no frame to stand in");
-            return std::nullopt;
-        }
-        return PlayerGraphics{std::make_shared<const SpriteSheet>(std::move(sheet)), palette};
-    }
-    catch (const std::exception& e)
-    {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No player to show: %s", e.what());
-        return std::nullopt;
-    }
-}
+using frame_parts::LoadPlayer;
 
 // The sprite sheets the rooms' entities are drawn with, by sprite id (the room view's keys for
 // them), each read from the assets the first time a room needs it, and kept. One that can't be read
-// is logged, once, and its entities aren't shown.
+// is logged, once, and its entities aren't shown; one whose pictures alone can't be
+// (SpriteSheet::picture_error) too, its entities there as ever but unseen.
 static RoomEntities::SheetLookup MakeSpriteSheetLookup(std::shared_ptr<const AssetSource> source,
     std::shared_ptr<const SpriteSheet> player_sheet)
 {
     auto sheets = std::make_shared<std::map<uint8_t, std::shared_ptr<const SpriteSheet>>>();
-    (*sheets)[PLAYER_SPRITE] = std::move(player_sheet);
+    (*sheets)[frame_parts::PLAYER_GRAPHIC] = std::move(player_sheet);
     return [source = std::move(source), sheets](uint8_t id) -> std::shared_ptr<const SpriteSheet>
     {
         const auto found = sheets->find(id);
@@ -199,6 +142,10 @@ static RoomEntities::SheetLookup MakeSpriteSheetLookup(std::shared_ptr<const Ass
         try
         {
             sheet = std::make_shared<const SpriteSheet>(source->GetSprite(id));
+            if (!sheet->picture_error.empty())
+            {
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Sprite %u can't be seen: %s", id, sheet->picture_error.c_str());
+            }
         }
         catch (const std::exception& e)
         {
@@ -215,6 +162,7 @@ static RoomEntities::Data LoadEntityData(const std::shared_ptr<const AssetSource
     std::shared_ptr<const SpriteSheet> player_sheet, const std::array<uint16_t, 16>& status_bar)
 {
     RoomEntities::Data data;
+    data.sheets = MakeSpriteSheetLookup(assets, std::move(player_sheet)); // (The player's too)
     if (!assets->GetEntitiesError().empty())
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No entities to show: %s", assets->GetEntitiesError().c_str());
@@ -231,7 +179,6 @@ static RoomEntities::Data LoadEntityData(const std::shared_ptr<const AssetSource
     data.types = std::shared_ptr<const EntityTypes>(assets, &assets->GetEntityTypes());
     data.rules = std::shared_ptr<const EntitySpawnRules>(assets, &assets->GetEntitySpawnRules());
     data.status_bar = status_bar;
-    data.sheets = MakeSpriteSheetLookup(assets, std::move(player_sheet));
     data.log = [](const std::string& message) { SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", message.c_str()); };
     // The room actions (rooms/room_actions.yaml), which the rooms' loads run (Init has refused an
     // archive whose actions can't be read: this throws for one, saying why)
@@ -284,152 +231,12 @@ static RoomEntities::Data LoadEntityData(const std::shared_ptr<const AssetSource
 // and forget those it no longer needs. Throws if a palette can't be made.
 using session_sprites::SetRoomSprites;
 
-// Draw the player and the room's entities as the session lists them, in the frames the game would
-// show, and keep the camera on the player: as in the game, it follows their feet exactly, with no
-// lag. (The game keeps them 8 pixels above the middle of its 224 lines, at (160, 104); here they're
-// in the middle of the window, which has the HUD over its top and the dialogue over its bottom.)
-// Cheap: the view makes each frame once.
+// Draw the player and the room's entities as the session lists them, and what's drawn besides them
+// (Friday, the quake's debris, the hit overlays: frame_parts::FrameSprites::Show), in the game's
+// state, from its assets; the camera on the player
 static void ShowSprites(RoomView& view, PlayerState& state)
 {
-    const RoomSession& session = state.session;
-    const Player& walker = session.GetPlayer();
-    if (!walker.IsInRoom())
-    {
-        return;
-    }
-    std::vector<RoomView::SpriteDraw> shown;
-    // Friday's overlay sprite (gVDPSprFriday, the sprite table's entry 7, before the room's
-    // sprites: in front of them; the textbox's masking sprites 3-6 come before her, so the game
-    // hides her on the textbox's lines while a box is up: RoomView::SetSpriteMaskTop), while her
-    // Y isn't 0, in normal and frozen frames alike: the frame her animation last
-    // loaded to VRAM (LoadFridayTiles: GetFridayPose), at her VDP position (the screen's top left
-    // + 128; the frame's top left, its sheet's origin 8, 16 in), the player's anchor at the
-    // screen's (160, 104), her tile word's palette line, flip and priority
-    const auto& friday_pose = session.GetFridayPose();
-    if (game_state && friday_pose && game_state->transient.friday.y != 0)
-    {
-        const GameState::Transient::Friday& friday = game_state->transient.friday;
-        const auto& lookup = session.GetEntities().GetData().sheets;
-        const std::shared_ptr<const SpriteSheet> sheet = lookup ? lookup(friday_pose->graphic) : nullptr;
-        const auto frame = sheet ? ChooseSheetFrame(*sheet, friday_pose->pose) : std::nullopt;
-        if (frame)
-        {
-            view.SetSpriteSheet(FRIDAY_SPRITE, sheet);
-            constexpr int SCREEN_ANCHOR_X = 160;
-            constexpr int SCREEN_ANCHOR_Y = 104;
-            constexpr int VDP_OFFSET = 128;
-            const PixelPosition player_anchor = walker.GetAnchor();
-            // The VDP flips a sprite within its own box; a sheet's frame flips about its anchor
-            const bool hflip = (friday.tile & 0x0800) != 0;
-            const int left = player_anchor.x + friday.x - VDP_OFFSET - SCREEN_ANCHOR_X;
-            const PixelPosition anchor{hflip ? left + sheet->frame_width - sheet->origin_x : left + sheet->origin_x,
-                                       player_anchor.y + friday.y - VDP_OFFSET + sheet->origin_y - SCREEN_ANCHOR_Y};
-            // (Her palette line is 2, the player's, in every release's data)
-            shown.push_back(RoomView::SpriteDraw{FRIDAY_SPRITE, frame->index, SpritePaletteRef::Player(), anchor, hflip,
-                                                 (friday.tile & 0x8000) != 0});
-        }
-    }
-    // (CB11) The quake's debris (RunQuakeEffect: the entries after the room's sprites' in the
-    // table, linked before them: in front of them), $F180's tiles as GaiaSwordGfx's frames (the
-    // tile word's index from overlay_enemy_tiles', a frame each 16 tiles), its palette line and
-    // priority, at its VDP position from the player's anchor (the screen's (160, 104))
-    if (const combat::QuakeDebris* debris = session.GetQuakeDebris(); debris && game_state && game_assets &&
-        game_state->transient.combat.effect_tiles.f180 == GameState::Transient::Combat::EffectTiles::GAIA && session.GetSpawnRules())
-    {
-        static std::shared_ptr<const SpriteSheet> rocks;
-        static bool no_rocks = false;
-        if (!rocks && !no_rocks)
-        {
-            try
-            {
-                const TileImages images = game_assets->GetEffectTiles("sword/GaiaSwordGfx");
-                if (images.bpp != 4 || images.width != 32 || images.height != 32)
-                {
-                    throw std::runtime_error("graphics/effects/sword/GaiaSwordGfx isn't 4bpp 32x32 frames");
-                }
-                auto sheet = std::make_shared<SpriteSheet>();
-                sheet->frame_width = images.width;
-                sheet->frame_height = images.height;
-                sheet->frames = images.tiles;
-                rocks = std::move(sheet);
-            }
-            catch (const std::exception& e)
-            {
-                no_rocks = true;
-                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No quake debris shown: %s", e.what());
-            }
-        }
-        if (rocks)
-        {
-            view.SetSpriteSheet(DEBRIS_SPRITE, rocks);
-            constexpr int SCREEN_ANCHOR_X = 160;
-            constexpr int SCREEN_ANCHOR_Y = 104;
-            constexpr int VDP_OFFSET = 128;
-            constexpr int TILES_PER_FRAME = 16;
-            const PixelPosition player_anchor = walker.GetAnchor();
-            const int base = session.GetSpawnRules()->overlay_enemy_tiles & 0x7FF;
-            for (const combat::QuakeDebris::Piece& piece : debris->GetPieces())
-            {
-                const int frame = ((piece.tile & 0x7FF) - base) / TILES_PER_FRAME;
-                if (piece.y == 0 || piece.tile == 0 || frame < 0 || static_cast<std::size_t>(frame) >= rocks->frames.size())
-                {
-                    continue;
-                }
-                const int line = (piece.tile >> 13) & 3;
-                const SpritePaletteRef palette = line == 2 ? SpritePaletteRef::Player() : SpritePaletteRef::Room();
-                // (The VDP reads 9 bits of each: a piece above the screen wraps to below it)
-                const PixelPosition anchor{player_anchor.x + (piece.x & 0x1FF) - VDP_OFFSET - SCREEN_ANCHOR_X,
-                                           player_anchor.y + (piece.y & 0x1FF) - VDP_OFFSET - SCREEN_ANCHOR_Y};
-                shown.push_back(RoomView::SpriteDraw{DEBRIS_SPRITE, static_cast<std::size_t>(frame), palette, anchor, false,
-                                                     (piece.tile & 0x8000) != 0});
-            }
-        }
-    }
-    view.SetPlaneShake(session.GetPlaneShake());
-    // (CB10) The player's burn: its two pieces instead of theirs, in line 1's colours; (CB11) an
-    // entity's, of $F180's tiles, in line 2's (the player's)
-    const auto overlay = [&view, &session](const RoomSession::ShownSprite& sprite) -> std::optional<RoomView::SpriteDraw> {
-        if (!game_state || !game_assets)
-        {
-            return std::nullopt;
-        }
-        static std::map<GameState::Transient::Combat::EffectTiles, std::shared_ptr<const SpriteSheet>> burn_sheets;
-        static std::set<GameState::Transient::Combat::EffectTiles> unshown;
-        const auto tiles = sprite.overlay_tiles;
-        auto& burn = burn_sheets[tiles];
-        if (!burn && !unshown.count(tiles))
-        {
-            try
-            {
-                burn = MakeBurnSheet(*game_assets, tiles, session.GetSpawnRules());
-            }
-            catch (const std::exception& e)
-            {
-                unshown.insert(tiles);
-                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No hit overlay: %s (the sprite shows its own frame)", e.what());
-            }
-        }
-        if (!burn)
-        {
-            return std::nullopt;
-        }
-        const int key = OVERLAY_SPRITE_FIRST + static_cast<int>(tiles);
-        view.SetSpriteSheet(key, burn);
-        return RoomView::SpriteDraw{key, *sprite.burn_frame, sprite.entity ? SpritePaletteRef::Player() : session.GetEntities().GetBurnPalette(),
-                                    sprite.anchor, false, sprite.high_priority};
-    };
-    const auto substituted = [&state](int key, const RoomSession::ShownSprite& sprite, const SheetFrame& frame) {
-        if (state.frames_substituted.insert(key).second)
-        {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s has no frame %zu in animation %zu: showing sheet frame %zu instead "
-                "(and so on for any others missing)", sprite.entity ? ("Sprite " + std::to_string(key)).c_str() : "The player's sprite",
-                sprite.pose.frame, sprite.pose.animation, frame.index);
-        }
-    };
-    session_sprites::AppendListedSprites(shown, session, *state.graphics.sheet, overlay, substituted);
-    view.ShowSprites(std::move(shown));
-    const PixelPosition anchor = walker.GetAnchor();
-    view.CentreOn(anchor.x, anchor.y);
+    state.sprites.Show(view, state.session, game_state.get(), game_assets.get());
 }
 
 // The virtual pad's buttons for the tick being run (see VirtualPad::TakeButtons)
@@ -538,27 +345,37 @@ static void ShowNoRoom(RoomView& view, uint16_t index, const char* error, Audio*
     view.Clear();
     if (sound)
     {
-        sound->PlayRoomMusic(CUBE_STOP);
+        sound->Trap(CUBE_STOP);
     }
     const std::string title = std::string(PROJECT_NAME) + " - room " + std::to_string(index) + " can't be shown";
     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to show room %u: %s", index, error);
     SDL_SetWindowTitle(graphics->GetWindow(), title.c_str());
 }
 
-// Show a room in the view, with the music its load started (RoomSession::Events::music) if any,
-// named in the window title. Throws if the view can't show it.
+// Show a room in the view, with music if given (a room shown without a session: the session's
+// rooms start theirs through QueueSounds), named in the window title. Throws if the view can't show
+// it.
 static void ShowRoomInView(RoomView& view, const RoomGraphics& room, Audio* sound, std::optional<uint8_t> music)
 {
     view.SetRoom(room);
     if (sound && music)
     {
-        sound->PlayRoomMusic(*music);
+        sound->Trap(*music);
     }
     // e.g. "Verla Mine/B1F/240 Revolving Spiked Ball Room (Map327)"
     const std::string title = std::string(PROJECT_NAME) + " - " + room.info.display_name + " (" +
         (room.info.display_name == room.info.name ? "" : room.info.name + ", ") + room.info.map + ")";
     SDL_SetWindowTitle(graphics->GetWindow(), title.c_str());
     SDL_Log("Showing room %u: %s, %s (%s)", room.info.index, room.info.name.c_str(), room.info.map.c_str(), room.info.display_name.c_str());
+}
+
+// The sounds a tick of the session (or its Enter) started, into the sound queue (QueueSessionSounds)
+static void QueueSounds(const RoomSession& session, Audio* sound)
+{
+    if (sound)
+    {
+        QueueSessionSounds(session.GetEvents(), sound->Queue());
+    }
 }
 
 // Show a room, with the player standing in it (see FindPlayerStart, but facing facing if given, or
@@ -577,8 +394,12 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
         RoomGraphics room = assets.GetRoom(index);
         if (!player_state)
         {
-            // The room as the state's flags change it as it loads (its tile swaps), as the session
-            // loads it for the player
+            // The room as the state's flags change it as it loads (the Lantern's light, its tile swaps),
+            // as the session loads it for the player
+            if (state && room.lit_palette && GameRules::CheckIfRoomIsLit(room.info.lantern_flag, state->flags) == GameRules::Lantern::LIT)
+            {
+                room.palette = *room.lit_palette;
+            }
             ApplyRoomLoadTileSwaps(room, [state](uint16_t flag) { return state && state->flags.IsSet(flag); });
             ShowRoomInView(view, room, sound,
                 state ? SelectRoomMusicTrack(assets.GetRoomMusic(), room.info.music, state->flags) : std::optional<uint8_t>(room.info.music));
@@ -601,11 +422,15 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
             {
                 player_state->session.Enter(std::move(room), *start, mode);
             }
+            // The player's colours as the load leaves them (a flash of the room left cut short, say)
+            frame_parts::ApplyPlayerColours(view, player_state->session, player_state->graphics, state, &assets);
             // Dark if the session is stopped for a Life Stock's alarm as the room loads
             view.SetColourState(player_state->session.GetTransition(), player_state->session.GetDarkness(),
                                 player_state->session.IsWholePaletteFade());
-            // As the session loaded it: its map with the swaps its flags apply
-            ShowRoomInView(view, *player_state->session.GetRoom(), sound, player_state->session.GetEvents().music);
+            // As the session loaded it: its map with the swaps its flags apply; then its load's
+            // sounds (the room's music, room_spawn's)
+            ShowRoomInView(view, *player_state->session.GetRoom(), sound, std::nullopt);
+            QueueSounds(player_state->session, sound);
             SetRoomSprites(view, player_state->session);
             ShowSprites(view, *player_state);
             const Player& walker = player_state->session.GetPlayer();
@@ -625,15 +450,12 @@ static void ShowRoom(RoomView& view, const AssetSource& assets, std::optional<Pl
 }
 
 // The sounds Friday's animation sent at the end of the session's last frame (its spell's), after the
-// frame's own, on any frame the session counted (Hold's too): trap #0 commands
+// frame's own, on any frame the session counted (Hold's too): trap #0 words
 static void PlayFridaySounds(const RoomSession& session, Audio* sound)
 {
     if (sound)
     {
-        for (const uint16_t id : session.GetFridayFrame().sounds)
-        {
-            sound->PlayCommand(static_cast<uint8_t>(id));
-        }
+        QueueFridaySounds(session.GetFridayFrame(), sound->Queue());
     }
 }
 
@@ -641,37 +463,11 @@ static void PlayFridaySounds(const RoomSession& session, Audio* sound)
 static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* sound)
 {
     const RoomSession::Events& events = session.GetEvents();
-    if (sound)
-    {
-        for (const uint8_t id : events.sounds)
-        {
-            sound->PlayEffect(id);
-        }
-        // An action's: a chest's jingle, then its RestoreBGM
-        for (const uint8_t id : events.action_sounds)
-        {
-            sound->PlayCommand(id);
-        }
-        // The music of a room loaded on an earlier tick, which its load held up (see Events::music);
-        // a room's that changed this tick starts as it shows, below
-        if (events.music && !events.room_changed)
-        {
-            sound->PlayRoomMusic(*events.music);
-        }
-    }
+    QueueSounds(session, sound);
     // Darkened before a new room is shown, so it never shows at full brightness first; a fade of all
     // 64 colours darkens or whitens the status bar's too, the HUD's and the textbox's (FadeToBlack's,
     // the white fades'); the room fades' 58 leave them
-    session_sprites::ApplyColourState(view, session, [](const VisualEffect& effect, int level) {
-        if (hud)
-        {
-            hud->ShowEffect(effect, level);
-        }
-        if (dialogue_box)
-        {
-            dialogue_box->ShowEffect(effect, level);
-        }
-    });
+    frame_parts::ApplyColourState(view, session, hud.get(), dialogue_box.get());
     if (events.error)
     {
         current_room = session.GetRoomIndex();
@@ -684,9 +480,9 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
     {
         session_sprites::ApplyViewEvents(
             view, session,
-            [&view, &session, sound, &events](const RoomGraphics& room) {
+            [&view, &session, sound](const RoomGraphics& room) {
                 current_room = session.GetRoomIndex();
-                ShowRoomInView(view, room, sound, events.music);
+                ShowRoomInView(view, room, sound, std::nullopt); // (its music queued above)
             },
             [](const std::exception& e) {
                 SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A changed sprite's colours can't be shown: %s", e.what());
@@ -701,22 +497,7 @@ static void ApplySessionEvents(RoomView& view, RoomSession& session, Audio* soun
     // The player's colours under a script's flash (the church cure's CurePaletteEffect), and back
     if (events.player_palette_changed && player)
     {
-        // (CB11) GaiaEffect's sword, worn for the quake and taken off after (UpdateEquipPal): the
-        // colours of the equipment the state has now
-        if (game_state && game_assets)
-        {
-            try
-            {
-                const auto worn = PlayerPaletteItems(*game_state);
-                player->graphics.palette = game_assets->GetPlayerPalette(worn.first, worn.second);
-            }
-            catch (const std::exception& e)
-            {
-                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The player's colours stay: %s", e.what());
-            }
-        }
-        const auto flashed = session.GetPlayerPaletteFx(player->graphics.palette);
-        view.SetPlayerPalette(flashed ? *flashed : player->graphics.palette);
+        frame_parts::ApplyPlayerColours(view, session, player->graphics, game_state.get(), game_assets.get());
     }
 }
 
@@ -809,30 +590,7 @@ static void ToggleViewMasking()
 // Place the HUD, the FPS counter and the dialogue in the view, whatever size it is now
 static void LayOutUi(Hud& hud_box, TextBox& fps_box, DialogueBox& dialogue_box)
 {
-    // Whole game pixels (even view units), so each is drawn the same size whatever the view's scale
-    const auto snap = [](float units) { return std::floor(units / Graphics::UNITS_PER_GAME_PIXEL) * Graphics::UNITS_PER_GAME_PIXEL; };
-    // Lined up against the units wholly on screen, so nothing at the right or bottom is cut off
-    const unsigned int view_width = graphics->GetWholeWidth();
-    // The HUD runs along the top, as many whole tiles as fit beside the FPS counter (it widens
-    // itself to fit its contents)
-    const unsigned int fps_width = fps_box.GetExternalWidthPixels();
-    const unsigned int hud_tiles = view_width > fps_width ? (view_width - fps_width) / hud_box.tile_width : 0;
-    hud_box.SetExternalWidthTiles(std::max(hud_tiles, 2u));
-    // The FPS counter goes at the right, beside the HUD (any gap the HUD's whole tiles leave being
-    // between them, not at the screen's edge), or below the HUD if the view is too narrow for both
-    // with the HUD's parts spaced out, the HUD then having the whole width
-    const unsigned int hud_border_tiles = hud_box.GetExternalWidthTiles() - hud_box.GetInternalWidthTiles();
-    const bool beside = hud_tiles >= hud_box.GetSpacedInternalWidthTiles() + hud_border_tiles &&
-        hud_box.GetExternalWidthPixels() + fps_width <= view_width;
-    if (!beside)
-    {
-        hud_box.SetExternalWidthTiles(std::max(view_width / hud_box.tile_width, 2u));
-    }
-    fps_box.SetX(view_width > fps_width ? static_cast<unsigned int>(snap(static_cast<float>(view_width - fps_width))) : 0);
-    fps_box.SetY(beside ? 0 : hud_box.GetExternalHeightPixels());
-    // The textbox sits in the middle of the bottom of the screen, as in the game
-    dialogue_box.SetPosition(snap((view_width - dialogue_box.GetWidthPixels()) / 2),
-        snap(static_cast<float>(graphics->GetWholeHeight()) - dialogue_box.GetHeightPixels()));
+    frame_parts::LayOutUi(*graphics, hud_box, fps_box, dialogue_box);
 }
 
 // A new game from the assets (MakeNewGame), or none (logged) if they can't give one
@@ -873,38 +631,16 @@ static void Init(const std::filesystem::path& path)
         }
     }
 
-    // The engine's fonts, with the release's glyphs in place of their own for each character it has
-    auto main_font = std::make_shared<TextFont>(default_assets->main_font);
-    auto menu_glyphs = default_assets->menu_font;
-    assets->GetTextEncoding().MergeMainFont(*main_font, assets->GetTileImages("MainFont"));
-    assets->GetTextEncoding().MergeMenuFont(menu_glyphs, assets->GetTileImages("MenuFont"));
-
-    auto menu_font = std::make_shared<Font>(
-        std::make_shared<Texture>(graphics, menu_glyphs.PackTiles(), menu_glyphs.GetGlyphWidth(), menu_glyphs.GetGlyphHeight(), 1),
-        menu_glyphs.GetCharacters(), std::unordered_map<char32_t, Font::CONTROL_CHAR>{{U'\n', Font::CONTROL_CHAR::NEWLINE}});
-    const auto ui_images = assets->GetTileImages("StatusBarGfx");
-    if (ui_images.width != 8 || ui_images.height != 8 || ui_images.bpp != 4)
-    {
-        throw std::runtime_error("StatusBarGfx is not 8x8 4bpp tiles");
-    }
-    auto ui_tiles = std::make_shared<Texture>(graphics, ui_images.Pack(), 8, 8, 4);
-    auto ui_pal = std::make_shared<Palette>(assets->GetPalette("StatusBarPal"), 10, true);
-    // Its colours as palette line 3 has them, which some of the rooms' entities are drawn in
-    const auto status_bar = assets->GetStatusBarPalette();
-    // As in the game, colour 15 is opaque black, for the outlines (only colour 0 is transparent):
-    // InitPalettes, screeninit.asm
-    ui_pal->SetSdlColour(15, Palette::GenesisToSdlColour(0x0000));
-    ui_tiles->SetColours(ui_pal->GetSdlColours());
-    menu_font->SetColours(ui_pal->GetSdlColours());
-
-    // As tall as the menu font: 8px, or 16px with room for accents in the French and German fonts
-    auto new_fps = std::make_shared<FpsBox>(ui_tiles, ui_pal, menu_font, 0, 0, 128, menu_font->GetCharHeight() * 2);
     // The game state, which the HUD shows (without one it shows nothing)
     std::shared_ptr<GameState> new_state = LoadNewGame(*assets);
-    auto new_hud = std::make_shared<Hud>(ui_tiles, ui_pal, 0, 0, 0, 8);
-    new_hud->SetState(new_state);
-    auto new_dialogue = std::make_shared<DialogueBox>(graphics, assets, main_font, ui_tiles, ui_pal);
-    LayOutUi(*new_hud, *new_fps, *new_dialogue);
+    // The UI: the engine's fonts with the release's glyphs, the status bar's tiles and colours, the
+    // FPS box, the HUD and the dialogue box, laid out in the view
+    const frame_parts::Ui ui = frame_parts::MakeUi(graphics, assets, *default_assets, new_state);
+    // Its colours as palette line 3 has them, which some of the rooms' entities are drawn in
+    const auto status_bar = assets->GetStatusBarPalette();
+    const auto new_fps = ui.fps;
+    const auto new_hud = ui.hud;
+    const auto new_dialogue = ui.dialogue;
     std::unique_ptr<Audio> new_audio;
     std::unique_ptr<MusicClock> new_clock = MakeDriverClock(assets->GetSoundBank());
     try
@@ -919,7 +655,7 @@ static void Init(const std::filesystem::path& path)
     {
         if (audio)
         {
-            audio->PlayEffect(id);
+            audio->Trap(id);
         }
     });
 
@@ -943,8 +679,7 @@ static void Init(const std::filesystem::path& path)
         {
             try
             {
-                // The player's sheet, under its sprite id, in the player's palette
-                new_room_view->SetSpriteSheet(PLAYER_SPRITE, player_graphics->sheet);
+                // (Their sheet goes to the view with each room's: SetRoomSprites)
                 new_room_view->SetPlayerPalette(player_graphics->palette);
                 // Rooms the player walks into come from the same assets, and their entities. The
                 // player moves by the release's physics, and the doors walk them by its input
@@ -1157,7 +892,7 @@ static void Init(const std::filesystem::path& path)
     {
         try
         {
-            new_inventory = std::make_shared<InventoryMenu>(graphics, assets, menu_glyphs, main_font, ui_tiles, ui_pal);
+            new_inventory = frame_parts::MakeInventoryMenu(graphics, assets, ui);
         }
         catch (const std::exception& e)
         {
@@ -1180,6 +915,13 @@ static void Init(const std::filesystem::path& path)
     {
         auto program = std::make_shared<items::ItemUseProgram>();
         program->data = GameItemUse(assets);
+        // A post-use's cutscene dialogue (the Short Cake's) runs where the session has the dialogue
+        // scripts (SetDialogue's, above: the archive's dialogue/ and the action rules); the program
+        // is shared const with the menu, which refuses an item at its Pre by it
+        if (assets->GetDialogueError().empty() && assets->GetActionRulesError().empty())
+        {
+            program->capabilities.set(static_cast<std::size_t>(items::Capability::CUTSCENE_DIALOGUE));
+        }
         program->name = [assets](uint8_t id)
         {
             std::u32string name;
@@ -1239,11 +981,7 @@ static void Init(const std::filesystem::path& path)
     current_room = new_room;
     game_assets = assets;
     game_path = path;
-    drawables = {dialogue_box, hud, fps};
-    if (room_view)
-    {
-        drawables.insert(drawables.begin(), room_view);
-    }
+    drawables = frame_parts::Drawables(room_view, dialogue_box, hud, fps);
 }
 
 static void ShowError(const std::string& msg)
@@ -1504,7 +1242,7 @@ static void DebugFaint()
     {
         if (audio)
         {
-            audio->PlayEffect(*sound);
+            audio->Trap(*sound);
         }
         SDL_Log("The player faints (PlayerDeath): the collapse runs, then the revive, or game over with no EkeEke");
     }
@@ -1522,7 +1260,7 @@ static void CycleDebugStatus()
     const auto [what, sound] = player->session.CycleStatus();
     if (sound && audio)
     {
-        audio->PlayEffect(*sound);
+        audio->Trap(*sound);
     }
     SDL_Log("%s", what.c_str());
 }
@@ -2160,7 +1898,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
                 {
                     if (audio)
                     {
-                        audio->PlayEffect(sound);
+                        audio->Trap(static_cast<uint16_t>(sound));
                     }
                 }
                 if (!inventory->IsOpen())
@@ -2228,18 +1966,12 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     }
     if (menu_shown())
     {
-        graphics->Render({inventory, hud, fps});
+        graphics->Render(frame_parts::MenuDrawables(inventory, hud, fps));
         return SDL_APP_CONTINUE;
     }
     if (player && room_view)
     {
         ShowSprites(*room_view, *player);
-    }
-    if (room_view)
-    {
-        // The textbox's sprite mask, while the box is up: no sprite on its lines (Friday's, the
-        // player's and the room's alike), as the game's masking sprites hide them
-        room_view->SetSpriteMaskTop(dialogue_box->GetSpriteMaskTop(RoomSession::GAME_SCREEN_HEIGHT));
     }
     graphics->Render(drawables);
 

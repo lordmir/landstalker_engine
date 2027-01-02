@@ -1,0 +1,225 @@
+# xf stage 3: swap_appearance in Room 28 (Swamp Shrine, the Orc King room). The player walks up onto
+# row $22, floor $20 (condition 13): Behaviour130 (slot 0, a praying bear) locks the input and starts
+# Cutscene009: swap_appearance [0, 6] (SwapSpriteAppearance, dialogueactionshelpers.asm:24-70), redraw,
+# dialogue $012, slot 0 turned NE (set facing), its idle frame refreshed, redraw, dialogue $013. Slot 0
+# is drawn from slot 6's sprite (SpriteGfx082, the female bear) and slot 6's tiles, facing SW, then NE;
+# the scripts' type (the AI dispatch's, Lua's) and the body's SpriteType follow (C5). Flag 10 then
+# starts Cutscene010 in slots 1-3 the same frame: [self, {self_plus: 6}], so 1-3 take 7-9's sprite
+# and share 7's tiles (7 drew from its own, 8 and 9 from 7's), 7-9 take 1's. The three copies show the
+# frame the last of them loaded (r319's "last loader wins", C12): the same frame each frame while they
+# walk their 4-frame walk, and slot 0 sets flag 11 after its 56 steps.
+# The priority (C2): the three cells in front of slot 0 are raised (cells:), so its own is behind the
+# map (0). The swap gives it slot 6's (1), which it keeps through dialogue $012, a sprite resting
+# (BuildVdpSpriteEntry's _keepPriority); the refresh reloads it and works its own out again (0).
+# Engine alone.
+id: R28-swap-009-010
+name: "Room 28: Cutscene009 and 010's swap_appearance: sprites, shared tiles, types, the priority kept and rebuilt"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 28
+player: {x: 488, y: 568, z: 32, facing: NE}
+cells:
+  - {x: 31, y: 31, word: 0x0F00}
+  - {x: 31, y: 32, word: 0x0F00}
+  - {x: 30, y: 32, word: 0x0F00}
+model: false
+frames: 200
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 12, buttons: [up]}
+  - {frames: 187, buttons: [a], every: 2}
+watch: {cutscene: true, ai: true, drawn: [1, 2, 3, 4], flags: [0x00A, 0x00B]}
+expect:
+  - {field: frames, equals: 200}
+  - {field: cutscene.started, from: 0, values: [-1, -1, -1, -1, -1, 9]}
+  - {field: ai.1.sprite, from: 0, to: 4, equals: 83}
+  - {field: ai.1.sprite, from: 5, to: 199, equals: 82}
+  - {field: ai.7.sprite, from: 0, to: 4, equals: 82}
+  - {field: ai.7.sprite, from: 5, to: 199, equals: 83}
+  - {field: ai.1.tile_owner, from: 0, to: 4, equals: 1}
+  - {field: ai.1.tile_owner, from: 5, to: 199, equals: 7}
+  - {field: ai.7.tile_owner, from: 0, to: 4, equals: 7}
+  - {field: ai.7.tile_owner, from: 5, to: 199, equals: 1}
+  - {field: ai.1.type, from: 0, to: 4, equals: 67}
+  - {field: ai.1.type, from: 5, to: 199, equals: 49}
+  - {field: ai.1.script_type, from: 0, to: 4, equals: 67}
+  - {field: ai.1.script_type, from: 5, to: 199, equals: 49}
+  - {field: ai.7.type, from: 0, to: 4, equals: 49}
+  - {field: ai.7.type, from: 5, to: 199, equals: 67}
+  - {field: ai.7.script_type, from: 0, to: 4, equals: 49}
+  - {field: ai.7.script_type, from: 5, to: 199, equals: 67}
+  - {field: ai.1.priority, from: 0, to: 4, equals: 0}
+  - {field: drawn.1.frame, from: 0, to: 4, equals: 0}
+  - {release: US, field: ai.1.priority, from: 5, to: 82, equals: 1}
+  - {release: US, field: ai.1.priority, from: 83, to: 114, equals: 0}
+  - {release: US, field: drawn.1.frame, from: 5, to: 82, equals: 4}
+  - {release: US, field: slot1.facing, from: 5, to: 82, equals: 128}
+  - {release: US, field: slot1.facing, from: 83, to: 114, equals: 0}
+  - {release: US, field: cutscene.started, from: 6, to: 114, equals: -1}
+  - {release: US, field: cutscene.started, from: 115, values: [10]}
+  - {release: US, field: flag.0x00A, from: 114, values: [0, 1]}
+  - {release: US, field: flag.0x00B, from: 170, values: [0, 1]}
+  - {release: US, field: ai.2.sprite, from: 114, values: [83, 82]}
+  - {release: US, field: ai.2.tile_owner, from: 114, values: [2, 8]}
+  - {release: US, field: ai.2.script_type, from: 114, values: [67, 49]}
+  - {release: US, field: ai.3.sprite, from: 114, values: [83, 82]}
+  - {release: US, field: ai.3.tile_owner, from: 114, values: [2, 8]}
+  - {release: US, field: ai.3.script_type, from: 114, values: [67, 49]}
+  - {release: US, field: ai.4.sprite, from: 114, values: [83, 82]}
+  - {release: US, field: ai.4.tile_owner, from: 114, values: [2, 8]}
+  - {release: US, field: ai.4.script_type, from: 114, values: [67, 49]}
+  - {release: US, field: ai.8.sprite, from: 114, values: [82, 83]}
+  - {release: US, field: ai.8.tile_owner, from: 114, values: [8, 2]}
+  - {release: US, field: ai.9.sprite, from: 114, values: [82, 83]}
+  - {release: US, field: ai.9.tile_owner, from: 114, values: [8, 2]}
+  - {release: US, field: ai.10.sprite, from: 114, values: [82, 83]}
+  - {release: US, field: ai.10.tile_owner, from: 114, values: [8, 2]}
+  - {release: US, field: drawn.2.frame, from: 115, values: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0]}
+  - {release: US, field: drawn.3.frame, from: 0, to: 157, same_as: drawn.2.frame}
+  - {release: US, field: drawn.3.posed, from: 0, to: 157, same_as: drawn.2.posed}
+  - {release: US, field: drawn.4.frame, from: 0, to: 157, same_as: drawn.2.frame}
+  - {release: US, field: drawn.4.posed, from: 0, to: 157, same_as: drawn.2.posed}
+  - {release: EUR, field: ai.1.priority, from: 5, to: 82, equals: 1}
+  - {release: EUR, field: ai.1.priority, from: 83, to: 114, equals: 0}
+  - {release: EUR, field: drawn.1.frame, from: 5, to: 82, equals: 4}
+  - {release: EUR, field: slot1.facing, from: 5, to: 82, equals: 128}
+  - {release: EUR, field: slot1.facing, from: 83, to: 114, equals: 0}
+  - {release: EUR, field: cutscene.started, from: 6, to: 114, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 115, values: [10]}
+  - {release: EUR, field: flag.0x00A, from: 114, values: [0, 1]}
+  - {release: EUR, field: flag.0x00B, from: 170, values: [0, 1]}
+  - {release: EUR, field: ai.2.sprite, from: 114, values: [83, 82]}
+  - {release: EUR, field: ai.2.tile_owner, from: 114, values: [2, 8]}
+  - {release: EUR, field: ai.2.script_type, from: 114, values: [67, 49]}
+  - {release: EUR, field: ai.3.sprite, from: 114, values: [83, 82]}
+  - {release: EUR, field: ai.3.tile_owner, from: 114, values: [2, 8]}
+  - {release: EUR, field: ai.3.script_type, from: 114, values: [67, 49]}
+  - {release: EUR, field: ai.4.sprite, from: 114, values: [83, 82]}
+  - {release: EUR, field: ai.4.tile_owner, from: 114, values: [2, 8]}
+  - {release: EUR, field: ai.4.script_type, from: 114, values: [67, 49]}
+  - {release: EUR, field: ai.8.sprite, from: 114, values: [82, 83]}
+  - {release: EUR, field: ai.8.tile_owner, from: 114, values: [8, 2]}
+  - {release: EUR, field: ai.9.sprite, from: 114, values: [82, 83]}
+  - {release: EUR, field: ai.9.tile_owner, from: 114, values: [8, 2]}
+  - {release: EUR, field: ai.10.sprite, from: 114, values: [82, 83]}
+  - {release: EUR, field: ai.10.tile_owner, from: 114, values: [8, 2]}
+  - {release: EUR, field: drawn.2.frame, from: 115, values: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0]}
+  - {release: EUR, field: drawn.3.frame, from: 0, to: 157, same_as: drawn.2.frame}
+  - {release: EUR, field: drawn.3.posed, from: 0, to: 157, same_as: drawn.2.posed}
+  - {release: EUR, field: drawn.4.frame, from: 0, to: 157, same_as: drawn.2.frame}
+  - {release: EUR, field: drawn.4.posed, from: 0, to: 157, same_as: drawn.2.posed}
+  - {release: DE, field: ai.1.priority, from: 5, to: 92, equals: 1}
+  - {release: DE, field: ai.1.priority, from: 93, to: 126, equals: 0}
+  - {release: DE, field: drawn.1.frame, from: 5, to: 92, equals: 4}
+  - {release: DE, field: slot1.facing, from: 5, to: 92, equals: 128}
+  - {release: DE, field: slot1.facing, from: 93, to: 126, equals: 0}
+  - {release: DE, field: cutscene.started, from: 6, to: 126, equals: -1}
+  - {release: DE, field: cutscene.started, from: 127, values: [10]}
+  - {release: DE, field: flag.0x00A, from: 126, values: [0, 1]}
+  - {release: DE, field: flag.0x00B, from: 182, values: [0, 1]}
+  - {release: DE, field: ai.2.sprite, from: 126, values: [83, 82]}
+  - {release: DE, field: ai.2.tile_owner, from: 126, values: [2, 8]}
+  - {release: DE, field: ai.2.script_type, from: 126, values: [67, 49]}
+  - {release: DE, field: ai.3.sprite, from: 126, values: [83, 82]}
+  - {release: DE, field: ai.3.tile_owner, from: 126, values: [2, 8]}
+  - {release: DE, field: ai.3.script_type, from: 126, values: [67, 49]}
+  - {release: DE, field: ai.4.sprite, from: 126, values: [83, 82]}
+  - {release: DE, field: ai.4.tile_owner, from: 126, values: [2, 8]}
+  - {release: DE, field: ai.4.script_type, from: 126, values: [67, 49]}
+  - {release: DE, field: ai.8.sprite, from: 126, values: [82, 83]}
+  - {release: DE, field: ai.8.tile_owner, from: 126, values: [8, 2]}
+  - {release: DE, field: ai.9.sprite, from: 126, values: [82, 83]}
+  - {release: DE, field: ai.9.tile_owner, from: 126, values: [8, 2]}
+  - {release: DE, field: ai.10.sprite, from: 126, values: [82, 83]}
+  - {release: DE, field: ai.10.tile_owner, from: 126, values: [8, 2]}
+  - {release: DE, field: drawn.2.frame, from: 127, values: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0]}
+  - {release: DE, field: drawn.3.frame, from: 0, to: 169, same_as: drawn.2.frame}
+  - {release: DE, field: drawn.3.posed, from: 0, to: 169, same_as: drawn.2.posed}
+  - {release: DE, field: drawn.4.frame, from: 0, to: 169, same_as: drawn.2.frame}
+  - {release: DE, field: drawn.4.posed, from: 0, to: 169, same_as: drawn.2.posed}
+  - {release: FR, field: ai.1.priority, from: 5, to: 84, equals: 1}
+  - {release: FR, field: ai.1.priority, from: 85, to: 116, equals: 0}
+  - {release: FR, field: drawn.1.frame, from: 5, to: 84, equals: 4}
+  - {release: FR, field: slot1.facing, from: 5, to: 84, equals: 128}
+  - {release: FR, field: slot1.facing, from: 85, to: 116, equals: 0}
+  - {release: FR, field: cutscene.started, from: 6, to: 116, equals: -1}
+  - {release: FR, field: cutscene.started, from: 117, values: [10]}
+  - {release: FR, field: flag.0x00A, from: 116, values: [0, 1]}
+  - {release: FR, field: flag.0x00B, from: 172, values: [0, 1]}
+  - {release: FR, field: ai.2.sprite, from: 116, values: [83, 82]}
+  - {release: FR, field: ai.2.tile_owner, from: 116, values: [2, 8]}
+  - {release: FR, field: ai.2.script_type, from: 116, values: [67, 49]}
+  - {release: FR, field: ai.3.sprite, from: 116, values: [83, 82]}
+  - {release: FR, field: ai.3.tile_owner, from: 116, values: [2, 8]}
+  - {release: FR, field: ai.3.script_type, from: 116, values: [67, 49]}
+  - {release: FR, field: ai.4.sprite, from: 116, values: [83, 82]}
+  - {release: FR, field: ai.4.tile_owner, from: 116, values: [2, 8]}
+  - {release: FR, field: ai.4.script_type, from: 116, values: [67, 49]}
+  - {release: FR, field: ai.8.sprite, from: 116, values: [82, 83]}
+  - {release: FR, field: ai.8.tile_owner, from: 116, values: [8, 2]}
+  - {release: FR, field: ai.9.sprite, from: 116, values: [82, 83]}
+  - {release: FR, field: ai.9.tile_owner, from: 116, values: [8, 2]}
+  - {release: FR, field: ai.10.sprite, from: 116, values: [82, 83]}
+  - {release: FR, field: ai.10.tile_owner, from: 116, values: [8, 2]}
+  - {release: FR, field: drawn.2.frame, from: 117, values: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0]}
+  - {release: FR, field: drawn.3.frame, from: 0, to: 159, same_as: drawn.2.frame}
+  - {release: FR, field: drawn.3.posed, from: 0, to: 159, same_as: drawn.2.posed}
+  - {release: FR, field: drawn.4.frame, from: 0, to: 159, same_as: drawn.2.frame}
+  - {release: FR, field: drawn.4.posed, from: 0, to: 159, same_as: drawn.2.posed}
+  - {release: JP, field: ai.1.priority, from: 5, to: 62, equals: 1}
+  - {release: JP, field: ai.1.priority, from: 63, to: 94, equals: 0}
+  - {release: JP, field: drawn.1.frame, from: 5, to: 62, equals: 4}
+  - {release: JP, field: slot1.facing, from: 5, to: 62, equals: 128}
+  - {release: JP, field: slot1.facing, from: 63, to: 94, equals: 0}
+  - {release: JP, field: cutscene.started, from: 6, to: 94, equals: -1}
+  - {release: JP, field: cutscene.started, from: 95, values: [10]}
+  - {release: JP, field: flag.0x00A, from: 94, values: [0, 1]}
+  - {release: JP, field: flag.0x00B, from: 150, values: [0, 1]}
+  - {release: JP, field: ai.2.sprite, from: 94, values: [83, 82]}
+  - {release: JP, field: ai.2.tile_owner, from: 94, values: [2, 8]}
+  - {release: JP, field: ai.2.script_type, from: 94, values: [67, 49]}
+  - {release: JP, field: ai.3.sprite, from: 94, values: [83, 82]}
+  - {release: JP, field: ai.3.tile_owner, from: 94, values: [2, 8]}
+  - {release: JP, field: ai.3.script_type, from: 94, values: [67, 49]}
+  - {release: JP, field: ai.4.sprite, from: 94, values: [83, 82]}
+  - {release: JP, field: ai.4.tile_owner, from: 94, values: [2, 8]}
+  - {release: JP, field: ai.4.script_type, from: 94, values: [67, 49]}
+  - {release: JP, field: ai.8.sprite, from: 94, values: [82, 83]}
+  - {release: JP, field: ai.8.tile_owner, from: 94, values: [8, 2]}
+  - {release: JP, field: ai.9.sprite, from: 94, values: [82, 83]}
+  - {release: JP, field: ai.9.tile_owner, from: 94, values: [8, 2]}
+  - {release: JP, field: ai.10.sprite, from: 94, values: [82, 83]}
+  - {release: JP, field: ai.10.tile_owner, from: 94, values: [8, 2]}
+  - {release: JP, field: drawn.2.frame, from: 95, values: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0]}
+  - {release: JP, field: drawn.3.frame, from: 0, to: 137, same_as: drawn.2.frame}
+  - {release: JP, field: drawn.3.posed, from: 0, to: 137, same_as: drawn.2.posed}
+  - {release: JP, field: drawn.4.frame, from: 0, to: 137, same_as: drawn.2.frame}
+  - {release: JP, field: drawn.4.posed, from: 0, to: 137, same_as: drawn.2.posed}
+  - {release: BETA, field: ai.1.priority, from: 5, to: 78, equals: 1}
+  - {release: BETA, field: ai.1.priority, from: 79, to: 110, equals: 0}
+  - {release: BETA, field: drawn.1.frame, from: 5, to: 78, equals: 4}
+  - {release: BETA, field: slot1.facing, from: 5, to: 78, equals: 128}
+  - {release: BETA, field: slot1.facing, from: 79, to: 110, equals: 0}
+  - {release: BETA, field: cutscene.started, from: 6, to: 110, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 111, values: [10]}
+  - {release: BETA, field: flag.0x00A, from: 110, values: [0, 1]}
+  - {release: BETA, field: flag.0x00B, from: 166, values: [0, 1]}
+  - {release: BETA, field: ai.2.sprite, from: 110, values: [83, 82]}
+  - {release: BETA, field: ai.2.tile_owner, from: 110, values: [2, 8]}
+  - {release: BETA, field: ai.2.script_type, from: 110, values: [67, 49]}
+  - {release: BETA, field: ai.3.sprite, from: 110, values: [83, 82]}
+  - {release: BETA, field: ai.3.tile_owner, from: 110, values: [2, 8]}
+  - {release: BETA, field: ai.3.script_type, from: 110, values: [67, 49]}
+  - {release: BETA, field: ai.4.sprite, from: 110, values: [83, 82]}
+  - {release: BETA, field: ai.4.tile_owner, from: 110, values: [2, 8]}
+  - {release: BETA, field: ai.4.script_type, from: 110, values: [67, 49]}
+  - {release: BETA, field: ai.8.sprite, from: 110, values: [82, 83]}
+  - {release: BETA, field: ai.8.tile_owner, from: 110, values: [8, 2]}
+  - {release: BETA, field: ai.9.sprite, from: 110, values: [82, 83]}
+  - {release: BETA, field: ai.9.tile_owner, from: 110, values: [8, 2]}
+  - {release: BETA, field: ai.10.sprite, from: 110, values: [82, 83]}
+  - {release: BETA, field: ai.10.tile_owner, from: 110, values: [8, 2]}
+  - {release: BETA, field: drawn.2.frame, from: 111, values: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0]}
+  - {release: BETA, field: drawn.3.frame, from: 0, to: 153, same_as: drawn.2.frame}
+  - {release: BETA, field: drawn.3.posed, from: 0, to: 153, same_as: drawn.2.posed}
+  - {release: BETA, field: drawn.4.frame, from: 0, to: 153, same_as: drawn.2.frame}
+  - {release: BETA, field: drawn.4.posed, from: 0, to: 153, same_as: drawn.2.posed}

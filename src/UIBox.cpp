@@ -5,7 +5,7 @@ UIBox::UIBox(std::shared_ptr<Texture> ui_tiles, std::shared_ptr<Palette> palette
     , palette(std::make_unique<Palette>(*palette))
     , x(x), y(y), width(0), height(0)
 {
-    this->ui_tiles->SetColours(palette->GetSdlColours());
+    this->ui_tiles->Show(palette->Shown());
     SetXScale(x_scale);
     SetYScale(y_scale);
     SetInternalWidthPixels(width);
@@ -84,7 +84,7 @@ float UIBox::GetYScale() const
 
 SDL_Color UIBox::GetBackgroundColour() const
 {
-    return palette->GetSdlColour(box_background_idx);
+    return background.value_or(palette->GetSdlColour(box_background_idx));
 }
 
 void UIBox::SetX(unsigned int nx)
@@ -166,8 +166,10 @@ void UIBox::SetScale(float s)
 
 void UIBox::SetBackgroundColour(const SDL_Color& colour)
 {
-    palette->SetSdlColour(box_background_idx, colour);
-    ui_tiles->SetColours(palette->GetSdlColours());
+    background = colour;
+    ShownLine line = palette->Shown();
+    line.code[box_background_idx] = colour;
+    ui_tiles->Show(line);
 }
 
 void UIBox::SetTile(const Texture::Tile &tile, const unsigned int x, const unsigned int y)

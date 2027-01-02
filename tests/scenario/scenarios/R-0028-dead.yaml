@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #3 (customroomactions1.asm:38-44): with SWAMP_SHRINE_BOSS_DEAD (0x015) set,
+# release's own code. #3 (customroomactions1.asm:38-44): with SWAMP_SHRINE_FARA_RESCUED (0x015) set,
 # $FFFF over slot 1's X:Y: no entity is left.
 id: R-0028-dead
 name: "Room 28 with the Orc King dead: the list ends at slot 1, the room empty"

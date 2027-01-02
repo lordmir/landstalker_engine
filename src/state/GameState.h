@@ -3,6 +3,7 @@
 
 #include "FlagSet.h"
 #include "Inventory.h"
+#include "PlayerLook.h"
 #include "StateRules.h"
 
 #include <array>
@@ -51,6 +52,11 @@ struct GameState
     static constexpr int STATUS_NOHEAL = 4;
     static constexpr int STATUS_CURSE = 3;
     uint8_t status = 0;
+    // g_LockPlayerActions' bits (lockactions.inc: LPA_NO_PICKUP 0, LPA_NO_ATTACK 1, LPA_NO_MENU 2), kept
+    // as Transient's pickup_locked, attack_locked and menu_locked
+    static constexpr uint8_t LOCK_PICKUP = 1;
+    static constexpr uint8_t LOCK_ATTACK = 2;
+    static constexpr uint8_t LOCK_MENU = 4;
     // Where the player is: written when asked (GameRules::CaptureLocation), not as they move
     StateLocation location;
     // g_OriginalRoom: the room a room change asked for, before the story's variant replaced it
@@ -151,6 +157,12 @@ struct GameState
             uint8_t hit_effect = 0;
             bool operator==(const Combat&) const = default;
         } combat;
+
+        // The player's appearance: kept from room to room (InitPlayerForRoom skips $0A-$0D and $6F),
+        // but its sprite_type cleared at every room load (the word at $3A) and Pockets' put on again
+        // (GameRules::InitPlayerForRoomLook); all 0 as a game starts or loads (InitLoadGameState
+        // clears the struct); none of it saved (SaveGameRamPtrs)
+        PlayerLook look;
 
         // Friday's overlay animation (UpdateFridayAnimation, fridayanimation.asm, which every
         // WaitUntilVBlank runs: friday/Friday.h): her state, its count, the state to go to, her

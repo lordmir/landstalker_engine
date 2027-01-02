@@ -1,0 +1,29 @@
+# Pockets' locks (CSA_003B's g_LockPlayerActions $07), a sword worn: Start at frame 10 opens no menu
+# (CheckForMenuOpen's LPA_NO_MENU), and A from frame 30 swings nothing (LPA_NO_ATTACK).
+id: P-menu-locked
+name: Pockets can open no menu and swing no sword
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 680
+model: false
+behaviours: frozen
+flags: [0x1C]
+player_look: {graphic: 0x41, anim_ctrl: 1, sprite_type: 0x7A, anim_flags: 1}
+locks: [pickup, attack, menu]
+equip: {sword: 2}
+player: {x: 424, y: 408, z: 0, facing: SE}
+menu: {frame: 10}
+frames: 60
+input:
+  - {frames: 30, buttons: []}
+  - {frames: 30, buttons: [a], every: 2}
+watch: {look: true, action: true}
+expect:
+  - {field: player.graphic, from: 0, to: 59, equals: 0x41}
+  - {field: player.anim_ctrl, from: 0, to: 59, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 59, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 59, equals: 1}
+  - {field: locks, from: 0, to: 59, equals: 7}
+  - {field: in_menu, from: 0, to: 59, equals: 0}
+  - {field: swing_frame, from: 0, to: 59, equals: 0}
+  - {field: action.darkness, from: 0, to: 59, equals: 0}
+  - {field: controls, from: 10, to: 10, equals: 0x80}

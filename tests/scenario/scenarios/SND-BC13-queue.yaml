@@ -1,0 +1,33 @@
+# M: S-BC13's sounds as the driver gets them (the sound queue: Trap00Handler, ProcessSoundQueue). Slot
+# 5 (b52: Pause 2, then PlaySound 22, 253, 65, 66, 67) traps all five on frame 2 (EB_PlaySound has no
+# range test: music and the driver's commands go the effects' way). The queue has four slots: the
+# fifth trap overwrites the fourth, so $42 is lost; one entry goes each VBlank: $16 (Kayla's music,
+# pushed: the stack's top), $FD (the fade out, the stack untouched), $41, $43, on frames 2-5. Room005's
+# track ($03) went at frame 0's VBlank; g_BGM stays $03 (EB_PlaySound writes none). The same in every
+# release.
+id: SND-BC13-queue
+name: Five behaviour sounds in one frame reach the driver one a frame, the fifth over the fourth
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+model: false
+scripts:
+  48: [{FlashSpinAppear: {Counter: 0}}, {Pause: {Ticks: 0}}]
+  49: [{FlashSpinDisappear: {Counter: 0}}, {Pause: {Ticks: 0}}]
+  50: [MakeInvisible, {DecayFlash: {Counter: 0}}, {Pause: {Ticks: 0}}]
+  51: [Hide, MakeVisible, {Pause: {Ticks: 0}}]
+  52: [{Pause: {Ticks: 2}}, {PlaySound: {Sound: 22}}, {PlaySound: {Sound: 253}}, {PlaySound: {Sound: 65}}, {PlaySound: {Sound: 66}}, {PlaySound: {Sound: 67}}, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 4, behaviour: 51}
+  - {slot: 5, behaviour: 52}
+  - {slot: 6, behaviour: 51}
+player: {x: 672, y: 552, z: 32, facing: SW}
+frames: 10
+input:
+  - {frames: 10, buttons: []}
+watch: {sound: true}
+expect:
+  - {field: frames, equals: 10}
+  - {field: sounds, from: 2, values: ["$16 $FD $41 $42 $43"]}
+  - {field: sound.sent, from: 0, values: ["$03", "", "$16", "$FD", "$41", "$43", "", "", "", ""]}
+  - {field: sound.top, from: 0, values: [3, 3, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16]}
+  - {field: music, from: 0, to: 9, equals: 3}

@@ -1,0 +1,41 @@
+# The wholesaler's stock room (Room661, Room660's in its second version, flag 160 or 305): slot 12's
+# Behaviour602 starts Cutscene240 (CSA_00F0, jmp j_RunShopWelcome) in the room's first frame. Its OnEnter
+# string (shop_event 1, the original room's shopkeeper, 247; JP 246), and the room waits: up+left held for
+# 100 frames moves no one. The first A then closes the box (frame 102). Engine alone.
+id: EV-240-greet
+name: "The Mercator wholesaler's greeting on entering the stock room"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 661
+original_room: 660
+player: {x: 552, y: 520, z: 64, facing: SW}
+frames: 140
+input:
+  - {frames: 100, buttons: [up, left]}
+  - {frames: 40, buttons: [a], every: 2}
+watch: {action: true, cutscene: true}
+expect:
+  - {field: frames, equals: 140}
+  - {field: shop_event, from: 0, values: [1]}
+  - {field: shop_event, from: 1, to: 139, equals: 0}
+  - {field: cutscene.started, from: 0, values: [240]}
+  - {field: cutscene.started, from: 1, to: 139, equals: -1}
+  - {field: cutscene.ended, from: 0, to: 101, equals: -1}
+  - {field: cutscene.ended, from: 102, values: [240]}
+  - {field: cutscene.ended, from: 103, to: 139, equals: -1}
+  - {release: US, field: text.string, from: 0, values: [1946]}
+  - {field: text.string, from: 1, to: 139, equals: -1}
+  - {release: EUR, field: text.string, from: 0, values: [1946]}
+  - {release: DE, field: text.string, from: 0, values: [1345]}
+  - {release: FR, field: text.string, from: 0, values: [1342]}
+  - {release: JP, field: text.string, from: 0, values: [1814]}
+  - {release: BETA, field: text.string, from: 0, values: [1928]}
+  - {release: US, field: text.speaker, from: 0, values: [247]}
+  - {field: text.speaker, from: 1, to: 139, equals: -1}
+  - {release: EUR, field: text.speaker, from: 0, values: [247]}
+  - {release: DE, field: text.speaker, from: 0, values: [247]}
+  - {release: FR, field: text.speaker, from: 0, values: [247]}
+  - {release: JP, field: text.speaker, from: 0, values: [246]}
+  - {release: BETA, field: text.speaker, from: 0, values: [247]}
+  - {field: player.cx, from: 0, to: 102, equals: 552}
+  - {field: player.facing, from: 0, to: 102, equals: 192}

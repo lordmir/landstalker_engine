@@ -53,6 +53,9 @@ namespace
     {
         rom_oracle::Values v;
         v.state = {512, 64, 512, 800, 0x01, 0x02F, 0xFFFF, 0x3200, 62, 0x100, 0x100, 0, 0xFFFF};
+        // CheckPocketsTransform: FLAG_PLAYER_IS_POCKETS; $0141 and SPR_POCKETS; RoomsPocketsXformReversed's
+        // $0276, $027E and $01C6; then the word 0, AnimFlags 0 and the locks & $F8
+        v.state.pockets = {0x01C, 0x0141, 0x7A, {630, 638, 454}, 0x0000, 0x00, 0xF8};
         v.new_game.location = {139, {0x3E, 0x18, 8, 8, 0x90, Facing::NORTH_EAST}};
         v.new_game.health = 0x3FF;
         v.new_game.max_health = 0x3FF;
@@ -463,6 +466,12 @@ int main(int argc, char** argv)
         if (equals == std::string::npos)
         {
             std::printf("Not RELEASE=ASSETS: %s\n", arg.c_str());
+            return 2;
+        }
+        // A name it doesn't know would leave its archive unread, and the ROM checked instead
+        if (std::find(RELEASES.begin(), RELEASES.end(), arg.substr(0, equals)) == RELEASES.end())
+        {
+            std::printf("Not a release (us, eur, de, fr, jp or beta): %s\n", arg.c_str());
             return 2;
         }
         assets[arg.substr(0, equals)] = arg.substr(equals + 1);

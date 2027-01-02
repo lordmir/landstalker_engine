@@ -1,7 +1,7 @@
 # Room 779's Key door (floor $1B at (20,22-23); LockedDoorGfxSwapFlags: flag $041, swap 1), and its
 # behaviour-script opening (design C7): on the first visit (flag 187 clear) the double's Behaviour379
 # opens the door as the room loads (TriggerTileSwap 1, frame 0), with no flag. The player walks to
-# (23,21) (Condition064, PlayerX17YAtMost15): the double walks out NW, flag 187 is set and the door
+# (23,21) (Condition064, PlayerNearMirTowerLockedDoor): the double walks out NW, flag 187 is set and the door
 # locks again (TriggerTileSwap 0, SND_DoorLock) on frame 35. Back on the door's cell (SubX 8: no door
 # walk), the Key (Start on frame 75): the menu's reload rebuilds the map without B379's swap
 # (heightmap as loaded), then the post-use on frame 119 opens the door for good: flag $041, swap 1

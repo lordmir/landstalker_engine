@@ -47,10 +47,12 @@
 // the same text. Compared as above, so the dialogue's frames (the flush, the script, the hold, the
 // steps after in the frame of its last), its strings, prompts, sounds, and what it leaves in RAM (the
 // latch as the CSA then reads it, the flags, gold, items, g_RNG...), but the speaker's RAM the engine
-// doesn't keep (SpeakerRam). The printer's own frames stay stubbed: the text frames are checked
-// against the asm's counts elsewhere (DialogueTest).
+// doesn't keep (SpeakerRam). The printer's own frames stay stubbed: printer_oracle
+// (dialogue/PrinterOracle.cpp) checks them against the game's. With the full count of cases, fewer
+// dialogues or prompts than the stock cutscenes reach (REACHED_DIALOGUES, REACHED_PROMPTS) is a failure.
 //
-// Usage: cutscene_oracle_test [--cases N] [--quick] [--composed] (ARCHIVE --rom ROM | --rom ROM)...
+// Usage: cutscene_oracle_test [--cases N] [--quick] [--seed N] [--composed] (ARCHIVE --rom ROM | --rom ROM)...
+// (--seed: other random cases; 0, the default, the ones the checks run)
 // Exits 1 if a check fails.
 #include "conditions/m68k/Cpu.h"
 #include "cutscenes/FixedCutsceneDialogue.h"
@@ -143,10 +145,11 @@ const std::set<int>& TierAB()
 // (CB13) Cutscenes of tiers C and D that must run: the combat design's cutscene-tied pieces (§7
 // CB13), the dojo's (CSA_0031 and CSA_0032's retypes, CSA_0033), the sword's effect tiles (CSA_00E3,
 // CSA_0153), Zak's carry (CSA_00F5), the rescue's (CSA_0000, CSA_001D) and CSA_0063's collapse
-// loop (CSA_0057, CSA_008C and CSA_00F6 are tier A/B's)
+// loop (CSA_0057, CSA_008C and CSA_00F6 are tier A/B's); the wholesaler's welcome and farewell or
+// steal (CSA_00F0, CSA_00F1: Behaviour602's) and the chicken toss's respawn (CSA_0157)
 const std::set<int>& MustRun()
 {
-    static const std::set<int> ids = {0x0000, 0x001D, 0x0031, 0x0032, 0x0033, 0x0063, 0x00E3, 0x00F5, 0x0153};
+    static const std::set<int> ids = {0x0000, 0x001D, 0x0031, 0x0032, 0x0033, 0x0063, 0x00E3, 0x00F0, 0x00F1, 0x00F5, 0x0153, 0x0157};
     return ids;
 }
 
@@ -509,12 +512,15 @@ public:
     {
         on_event = [this](std::string_view name, const cutscene::Value& v) { return Do(std::string(name), v); };
     }
-    // ((CB13) retype_enemy and sword_effect_tiles run: CSA_0031/0032's pieces, CSA_00E3/0153's)
-    std::set<std::string> refused = {"intro_text", "island_map", "lithograph", "swap_appearance", "shop_event", "ending", "credits", "end_game"};
+    // ((CB13) retype_enemy and sword_effect_tiles run: CSA_0031/0032's pieces, CSA_00E3/0153's; (xf
+    // stage 3) swap_appearance: CSA_0009/000A/000C's)
+    // (shop_event runs: its three RunShop routines are stubs on both sides)
+    std::set<std::string> refused = {"intro_text", "island_map", "lithograph", "ending", "credits", "end_game"};
     // (CB13) The set, for _fahlApplySprite's sound (CSA_0031's piece reads it; CSA_0032 calls it too)
     const Cs::CutsceneSet* set = nullptr;
     bool Supports(std::string_view event) const override { return !refused.count(std::string(event)); }
     int runner_frame = 0;
+    int scan_ends = 0; // (CSA_0157) The respawns that ended their scan (the caller's box over the player's)
 
 private:
     uint32_t R(const std::string& name) const
@@ -878,6 +884,25 @@ private:
                 Jsr("j_LoadMagicSwordEffect", {{0, 1}, {10, 0x9880}});
             }
         }
+        else if (name == "swap_appearance")
+        {
+            // (xf stage 3) CSA_0009's, CSA_000A's and CSA_000C's piece, as the templates have it: d0
+            // and d1 bytes (move.b #n; or (a5 - Player_X) >> 7 - 1, then addi.b #k), then
+            // SwapSpriteAppearance on the second core (RAM alone: the piece buffers, the struct words)
+            const uint32_t own = ((self - player) >> 7) - 1;
+            const auto slot = [&](const cutscene::Value& item) -> uint32_t {
+                if (item.IsInt())
+                {
+                    return static_cast<uint32_t>(item.number) & 0xFF;
+                }
+                if (Is(item, "self"))
+                {
+                    return own & 0xFF;
+                }
+                return (own + static_cast<uint32_t>(Key(item, "self_plus")->number)) & 0xFF;
+            };
+            Jsr("SwapSpriteAppearance", {{0, slot(v.items.at(0))}, {1, slot(v.items.at(1))}, {13, self}});
+        }
         else if (name == "room_transition")
         {
             const uint32_t room = Symbol("g_CurrentRoom");
@@ -924,6 +949,11 @@ private:
             Write(to + Symbol("BehaviourLUTIndex"), 2, static_cast<uint32_t>(Key(v, "behaviour")->number));
             Jsr("j_LoadSpriteBehaviour", {{13, to}});
         }
+        else if (name == "shop_event")
+        {
+            // The CSA's tail jmp: RunShopDialogue's routine for the event (stubbed: its call recorded)
+            Jsr(Is(v, "welcome") ? "j_RunShopWelcome" : Is(v, "steal") ? "j_RunShopSteal" : "j_RunShopFarewell", {{13, self}});
+        }
         else if (name == "respawn")
         {
             const uint32_t a1 = EntityBase(v);
@@ -934,7 +964,10 @@ private:
             Jsr("j_CalcSpriteHitbox", {{9, a1}, {13, self}});
             const m68k::Cpu after = *last;
             Jsr("j_ValidateSpritePosition", {{9, a1}, {13, self}, {0, after.d[0]}, {1, after.d[1]}, {8, after.a[0]}});
-            value = last->Flag(m68k::CCR_C) ? 0 : 1;
+            // (CSA_0157's loop counter is what the routine leaves in d7: 0, after a collision with
+            // the player alone, ends its scan at this slot's dbf)
+            value = !last->Flag(m68k::CCR_C) ? 1 : (last->d[7] & 0xFFFF) == 0 ? 2 : 0;
+            scan_ends += value == 2;
         }
         else if (name == "random")
         {
@@ -1285,14 +1318,23 @@ std::pair<uint32_t, uint32_t> FindFriday(const std::vector<uint8_t>& rom)
     return {*update, *end + 22};
 }
 
+// (Composed) What FULL_CASES cases of each cutscene reach at least, in every release (305 dialogues
+// and 788 prompts with the checks' seed): fewer, and cutscenes no longer get to their dialogue
+constexpr int FULL_CASES = 24;
+constexpr std::size_t REACHED_DIALOGUES = 300;
+constexpr int REACHED_PROMPTS = 600;
+// A cutscene that has to run gets up to this many times the cases until one of them is a case the
+// game's own code can run (with few cases, none may be)
+constexpr int MORE_TRIES = 16;
+
 struct Totals
 {
     int ran = 0, skipped = 0, refused = 0;
     int collapse_ran = 0; // (CB13) The dojo's actions from the collapse
+    int scan_ends = 0;    // (CSA_0157) The scans the player's box ended
     std::set<int> refused_ids;
     std::set<int> never_ran; // Every case skipped
-    // (Composed) The cases that called LoadCutsceneDialogue, the dialogues they ran, the prompts
-    // answered, the cutscenes with a dialogue step none of whose cases reached one
+    // (Composed) The cases that called LoadCutsceneDialogue, the prompts answered, the dialogues run
     int with_dialogue = 0, prompts = 0;
     std::set<int> dialogue_ids;
 };
@@ -1445,8 +1487,8 @@ Release MakeRelease(const std::shared_ptr<const AssetSource>& assets)
 // The cutscenes against the ROM's handlers: the stub mode (release null: the dialogue the tests'
 // double, LoadCutsceneDialogue stubbed), or the composed mode (the release's dialogue data: the
 // game's PlayCutsceneScript run, the engine's ScriptedCutsceneDialogue over the same RAM)
-void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std::string& label, int cases, Totals& totals,
-              const Release* release = nullptr)
+void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std::string& label, int cases, uint32_t seed,
+              Totals& totals, const Release* release = nullptr)
 {
     const Landstalker::Rom rom(rom_path);
     const std::vector<uint8_t>& bytes = rom.get_vec();
@@ -1526,7 +1568,7 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
             Fail(label + ": j_WaitUntilVBlank isn't Sleep's");
         }
     };
-    std::mt19937 rng(0xC5A0);
+    std::mt19937 rng(0xC5A0 ^ seed);
     // The engine's side of a case, world's RAM and self set and em over it: the runner from cutscene
     // id, its dialogue the tests' double (box_frames, yes) or the scripted dialogue (the pattern)
     struct EngineCase
@@ -1647,8 +1689,12 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                 continue;
             }
         }
+        // (xf stage 3) Each cutscene's cases from a seed of its own: one more or less refused
+        // (009, 010 and 012 run since swap_appearance does) moves no other's cases
+        rng.seed((0xC5A0u + static_cast<unsigned>(id)) ^ seed);
+        const bool required = TierAB().count(id) || MustRun().count(id);
         int ran = 0;
-        for (int c = 0; c < cases; ++c)
+        for (int c = 0; c < cases || (required && ran == 0 && c < cases * MORE_TRIES); ++c)
         {
             const bool yes = (c & 1) != 0;
             const int box_frames = 1 + static_cast<int>(rng() % 3);
@@ -1674,9 +1720,44 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                     count = static_cast<uint8_t>(count % op.Find("enemies")->items.size());
                 }
             }
+            // CSA_00F1's test of Player_Action+1 (andi.b #$C0; cmpi.b #$C0): the carry's bits each
+            // way, and with others (the steal for $C0 and $C3 only)
+            if (id == 0x00F1)
+            {
+                static const uint8_t CARRY[] = {0x00, 0x40, 0x80, 0xC0, 0xC3};
+                ram[(Symbol("Player_Action") + 1) & 0xFFFF] = CARRY[c % 5];
+            }
             const uint32_t sprite1 = Symbol("Sprite1_X");
-            const uint32_t self = sprite1 + 0x80u * (rng() % 15);
+            uint32_t self = sprite1 + 0x80u * (rng() % 15);
             const uint32_t talker = sprite1 + 0x80u * (rng() % 15);
+            // CSA_0157's scan ended by the player: every other case, the caller entity 0 with its box
+            // the player's, entities 2 and 3 at Z 0 (the second left as it is), 4 and 5 off it, the
+            // list's end after them
+            if (id == 0x0157 && c % 2 == 1)
+            {
+                self = sprite1;
+                const uint32_t player = Symbol("Player_X");
+                const auto put = [&ram](uint32_t at, const std::vector<int>& data) {
+                    for (std::size_t k = 0; k < data.size(); ++k)
+                    {
+                        ram[(at + k) & 0xFFFF] = static_cast<uint8_t>(data[k]);
+                    }
+                };
+                for (const uint32_t body : {player, self})
+                {
+                    put(body, {0x11, 0x11});
+                    put(body + Symbol("StateFlags"), {0});
+                    put(body + Symbol("Z"), {0x00, 0x20});
+                    put(body + Symbol("HitBoxXStart"), {0x01, 0x10, 0x01, 0x20, 0x01, 0x10, 0x01, 0x20});
+                    put(body + Symbol("HitBoxZEnd"), {0x00, 0x3F});
+                }
+                for (uint32_t k = 1; k < 6; ++k)
+                {
+                    put(sprite1 + 0x80u * k, {0x20, 0x20});
+                    put(sprite1 + 0x80u * k + Symbol("Z"), {0x00, k == 2 || k == 3 ? 0x00 : 0x20});
+                }
+                put(sprite1 + 0x80u * 6, {0xFF, 0xFF});
+            }
             std::vector<uint8_t> game_ram = ram;
             // The game's side
             Machine a(bytes, program, game_ram);
@@ -1729,6 +1810,7 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                 count_dialogues(a.calls);
             }
             const EngineCase e = run_engine(world, em, id, yes, box_frames, pattern);
+            totals.scan_ends += world.scan_ends;
             const int frame = e.frames;
             const std::string what = label + " " + Cs::CutsceneName(id) + " case " + std::to_string(c) + case_text(yes, box_frames, pattern);
             if (!e.thrown.empty() || e.status != Runner::Status::DONE)
@@ -1770,10 +1852,14 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
                 break;
             }
         }
+        if (id == 0x0157 && ran > 1 && totals.scan_ends == 0)
+        {
+            Fail(label + " Cutscene343: no case's scan ended at the player");
+        }
         if (ran == 0)
         {
             totals.never_ran.insert(id);
-            if (TierAB().count(id) || MustRun().count(id))
+            if (required)
             {
                 Fail(label + " " + Cs::CutsceneName(id) + " (tier A/B, or CB13's): the game's code ran no case");
             }
@@ -1789,7 +1875,7 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
     for (const Collapse::Action& action : collapse->actions)
     {
         int ran = 0;
-        for (int c = 0; c < cases; ++c)
+        for (int c = 0; c < cases || (ran == 0 && c < cases * MORE_TRIES); ++c)
         {
             const bool yes = (c & 1) != 0;
             const int box_frames = 1 + static_cast<int>(rng() % 3);
@@ -1947,7 +2033,8 @@ void CheckRom(const Cs::CutsceneSet& set, const std::string& rom_path, const std
 
 int main(int argc, char** argv)
 {
-    int cases = 24;
+    int cases = FULL_CASES;
+    uint32_t seed = 0;
     bool composed = false;
     std::vector<std::pair<std::string, std::string>> inputs; // (archive or "", ROM)
     std::string archive;
@@ -1961,6 +2048,10 @@ int main(int argc, char** argv)
         else if (arg == "--quick")
         {
             cases = 6;
+        }
+        else if (arg == "--seed" && i + 1 < argc)
+        {
+            seed = static_cast<uint32_t>(std::stoul(argv[++i]));
         }
         else if (arg == "--composed")
         {
@@ -1978,7 +2069,7 @@ int main(int argc, char** argv)
     }
     if (inputs.empty())
     {
-        std::printf("usage: cutscene_oracle_test [--cases N] [--quick] [--composed] (ARCHIVE --rom ROM | --rom ROM)...\n");
+        std::printf("usage: cutscene_oracle_test [--cases N] [--quick] [--seed N] [--composed] (ARCHIVE --rom ROM | --rom ROM)...\n");
         return 2;
     }
     for (const auto& [arc, rom_path] : inputs)
@@ -2015,7 +2106,7 @@ int main(int argc, char** argv)
                 }
             }
             Totals totals;
-            CheckRom(set, rom_path, label, cases, totals, release ? &*release : nullptr);
+            CheckRom(set, rom_path, label, cases, seed, totals, release ? &*release : nullptr);
             std::string ids;
             for (int id : totals.refused_ids)
             {
@@ -2037,6 +2128,11 @@ int main(int argc, char** argv)
             {
                 std::printf("%s: composed: %d cases ran the game's PlayCutsceneScript, %d distinct dialogues, %d prompts answered\n", label.c_str(),
                             totals.with_dialogue, static_cast<int>(totals.dialogue_ids.size()), totals.prompts);
+                if (cases >= FULL_CASES && (totals.dialogue_ids.size() < REACHED_DIALOGUES || totals.prompts < REACHED_PROMPTS))
+                {
+                    Fail(label + ": the cutscenes reached fewer than " + std::to_string(REACHED_DIALOGUES) + " dialogues or " +
+                         std::to_string(REACHED_PROMPTS) + " prompts");
+                }
             }
         }
         catch (const std::exception& e)

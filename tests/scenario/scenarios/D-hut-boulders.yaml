@@ -1,0 +1,29 @@
+# Helga's Hut as the dog (design 5.3): Room 800's steps, each a jump, up to its stairs into Room 795, the
+# boulders' scripts running. The locks (pick-up, attack, menu) leave the walk, the jump and the floors.
+id: D-hut-boulders
+name: The dog jumps up the steps and takes the stairs
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 800
+model: false
+through_doors: true
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x4D, anim_flags: 1}
+locks: [pickup, attack, menu]
+status: 0x10
+player: {x: 320, y: 360, z: 0, facing: NE}
+frames: 300
+input:
+  - {frames: 4, buttons: [up]}
+  - {frames: 296, buttons: [up, b], every: 2}
+watch: {look: true, pose: true, drawn: [0]}
+expect:
+  - {field: player.graphic, from: 0, to: 299, equals: 0x4D}
+  - {field: player.anim_ctrl, from: 0, to: 299, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 299, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 299, equals: 1}
+  - {field: locks, from: 0, to: 299, equals: 7}
+  - {field: sounds, from: 3, values: ["", jump]}
+  - {field: floor_event, from: 103, values: [none, STAIRS, none]}
+  - {field: floor_event.room, from: 104, to: 104, equals: 795}
+  - {field: room, from: 0, to: 124, equals: 800}
+  - {field: room, from: 125, to: 299, equals: 795}
+  - {field: drawn.0, from: 0, to: 299, equals: 1}

@@ -17,14 +17,15 @@ std::unique_ptr<Texture> DialogueBox::LoadArrow(std::shared_ptr<Graphics> graphi
                                                 const char* name, const Palette& palette)
 {
     // One 16x16 image (four 8x8 hardware tiles)
-    TileImages image = assets.GetTileImages(name);
-    if (image.width != ARROW_SIZE || image.height != ARROW_SIZE || image.bpp != 4 || image.tiles.empty())
+    TileImages image = assets.GetTileImages(name, AllowedColours::RGB);
+    if (image.width != ARROW_SIZE || image.height != ARROW_SIZE || image.tiles.empty())
     {
-        throw std::runtime_error(std::string(name) + " is not a 16x16 4bpp image");
+        throw std::runtime_error(std::string(name) + " is not a 16x16 image");
     }
     image.tiles.resize(1);
-    auto texture = std::make_unique<Texture>(graphics, image.Pack(), ARROW_SIZE, ARROW_SIZE, 4);
-    texture->SetColours(palette.GetSdlColours());
+    image.rgba.resize(image.colours == ImageColours::RGB ? 1 : 0);
+    auto texture = std::make_unique<Texture>(graphics, image);
+    texture->Show(palette.Shown());
     return texture;
 }
 
@@ -133,17 +134,6 @@ float DialogueBox::GetHeightPixels() const
     return tilemap.height * 8 * scale;
 }
 
-std::optional<float> DialogueBox::GetSpriteMaskTop(int screen_height) const
-{
-    if (layout != Layout::DIALOGUE || !printer->BoxVisible())
-    {
-        return std::nullopt;
-    }
-    // The VDP's sprite Y is the screen line + $80
-    const int line = static_cast<int>(printer->GetRules().textbox_sprite_mask_y) - 0x80;
-    return y + GetHeightPixels() - static_cast<float>(screen_height - line) * scale;
-}
-
 void DialogueBox::UpdateBufferTexture(SDL_Renderer* renderer)
 {
     using dialogue::TextPrinter;
@@ -179,19 +169,21 @@ void DialogueBox::UpdateBufferTexture(SDL_Renderer* renderer)
 
 void DialogueBox::ShowEffect(const VisualEffect& effect, int level)
 {
-    std::vector<SDL_Color> colours = StatusBarColours(*palette, effect, level);
+    const ShownLine line = StatusBarColours(*palette, effect, level);
+    // (Nothing to do for one that shows them already)
+    arrow->Show(line);
+    right_arrow->Show(line);
+    // The text's colours, all the code's
     const auto same = [](const std::vector<SDL_Color>& a, const std::vector<SDL_Color>& b) {
         return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](SDL_Color p, SDL_Color q) {
                    return p.r == q.r && p.g == q.g && p.b == q.b && p.a == q.a;
                });
     };
-    if (same(colours, shown_colours.empty() ? palette->GetSdlColours() : shown_colours))
+    if (same(line.code, shown_colours.empty() ? palette->GetSdlColours() : shown_colours))
     {
         return;
     }
-    arrow->SetColours(colours);
-    right_arrow->SetColours(colours);
-    shown_colours = std::move(colours);
+    shown_colours = line.code;
     recoloured = true;
 }
 

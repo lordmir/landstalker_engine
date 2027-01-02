@@ -1,0 +1,632 @@
+# The whole of it with the archive's scripts: the Teller's Cutscene061 in Room 685; as Pockets out into
+# Mercator East (633) and up the street to Madame Yard's (680); the owner lets him in (Cutscene062), Linda
+# comes and turns him round (Behaviour264's RotatePlayer 2, Cutscene063) and he jumps up the stairs after her
+# to the hallway (707, Cutscene064) and into her room (708): Cutscene067's rite, flag 0x01E, and he walks on
+# as Nigel. SpriteType is $7A till the first door. At each door the walk goes on, so its mirroring is worked
+# out again in the load's frame (NW into 680 and SE into 708 mirrored). guard: the softlock guard is on, as in
+# play. The people in the street wander by the random numbers, which the text's length shifts: if a change of
+# those stops the walk there, walk another row (the route script's: 708, 724, 674 or 690). Engine alone.
+id: P-route
+name: "Pockets from the Teller to Linda's room and back to Nigel"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 685
+flags: [0x2D, 0x2E]
+health: 0x3FF
+max_health: 0x3FF
+player: {x: 410, y: 376, z: 0, facing: NW}
+guard: true
+through_doors: true
+model: false
+frames: 3394
+input:
+  - {release: US, frames: 3, buttons: []}
+  - {release: US, frames: 1, buttons: [a]}
+  - {release: US, frames: 6, buttons: []}
+  - {release: US, frames: 299, buttons: [a], every: 2}
+  - {release: US, frames: 4, buttons: []}
+  - {release: US, frames: 7, buttons: [down, right]}
+  - {release: US, frames: 65, buttons: [down, left]}
+  - {release: US, frames: 30, buttons: [down, left]}
+  - {release: US, frames: 40, buttons: [down, left]}
+  - {release: US, frames: 72, buttons: [up, left]}
+  - {release: US, frames: 102, buttons: [up, right]}
+  - {release: US, frames: 46, buttons: [up, left]}
+  - {release: US, frames: 30, buttons: [up, left]}
+  - {release: US, frames: 82, buttons: [up, left]}
+  - {release: US, frames: 15, buttons: [up, right]}
+  - {release: US, frames: 4, buttons: []}
+  - {release: US, frames: 349, buttons: [a], every: 2}
+  - {release: US, frames: 165, buttons: [a], every: 2}
+  - {release: US, frames: 200, buttons: []}
+  - {release: US, frames: 22, buttons: [down, left]}
+  - {release: US, frames: 24, buttons: [up, left]}
+  - {release: US, frames: 20, buttons: [up, right, b]}
+  - {release: US, frames: 8, buttons: [up, right]}
+  - {release: US, frames: 20, buttons: [up, right, b]}
+  - {release: US, frames: 8, buttons: [up, right]}
+  - {release: US, frames: 20, buttons: [up, right, b]}
+  - {release: US, frames: 8, buttons: [up, right]}
+  - {release: US, frames: 20, buttons: [up, right, b]}
+  - {release: US, frames: 8, buttons: [up, right]}
+  - {release: US, frames: 20, buttons: [up, right, b]}
+  - {release: US, frames: 8, buttons: [up, right]}
+  - {release: US, frames: 14, buttons: [up, right]}
+  - {release: US, frames: 73, buttons: [a], every: 2}
+  - {release: US, frames: 60, buttons: []}
+  - {release: US, frames: 16, buttons: [up, right]}
+  - {release: US, frames: 41, buttons: [down, right]}
+  - {release: US, frames: 1369, buttons: [a], every: 2}
+  - {release: US, frames: 4, buttons: []}
+  - {release: US, frames: 30, buttons: [down, right]}
+  - {release: US, frames: 1, buttons: []}
+  - {release: US, frames: 81, buttons: []}
+  - {release: EUR, frames: 3, buttons: []}
+  - {release: EUR, frames: 1, buttons: [a]}
+  - {release: EUR, frames: 6, buttons: []}
+  - {release: EUR, frames: 299, buttons: [a], every: 2}
+  - {release: EUR, frames: 4, buttons: []}
+  - {release: EUR, frames: 7, buttons: [down, right]}
+  - {release: EUR, frames: 65, buttons: [down, left]}
+  - {release: EUR, frames: 30, buttons: [down, left]}
+  - {release: EUR, frames: 40, buttons: [down, left]}
+  - {release: EUR, frames: 72, buttons: [up, left]}
+  - {release: EUR, frames: 102, buttons: [up, right]}
+  - {release: EUR, frames: 46, buttons: [up, left]}
+  - {release: EUR, frames: 30, buttons: [up, left]}
+  - {release: EUR, frames: 82, buttons: [up, left]}
+  - {release: EUR, frames: 15, buttons: [up, right]}
+  - {release: EUR, frames: 4, buttons: []}
+  - {release: EUR, frames: 349, buttons: [a], every: 2}
+  - {release: EUR, frames: 165, buttons: [a], every: 2}
+  - {release: EUR, frames: 200, buttons: []}
+  - {release: EUR, frames: 22, buttons: [down, left]}
+  - {release: EUR, frames: 24, buttons: [up, left]}
+  - {release: EUR, frames: 20, buttons: [up, right, b]}
+  - {release: EUR, frames: 8, buttons: [up, right]}
+  - {release: EUR, frames: 20, buttons: [up, right, b]}
+  - {release: EUR, frames: 8, buttons: [up, right]}
+  - {release: EUR, frames: 20, buttons: [up, right, b]}
+  - {release: EUR, frames: 8, buttons: [up, right]}
+  - {release: EUR, frames: 20, buttons: [up, right, b]}
+  - {release: EUR, frames: 8, buttons: [up, right]}
+  - {release: EUR, frames: 20, buttons: [up, right, b]}
+  - {release: EUR, frames: 8, buttons: [up, right]}
+  - {release: EUR, frames: 14, buttons: [up, right]}
+  - {release: EUR, frames: 73, buttons: [a], every: 2}
+  - {release: EUR, frames: 60, buttons: []}
+  - {release: EUR, frames: 16, buttons: [up, right]}
+  - {release: EUR, frames: 41, buttons: [down, right]}
+  - {release: EUR, frames: 1369, buttons: [a], every: 2}
+  - {release: EUR, frames: 4, buttons: []}
+  - {release: EUR, frames: 30, buttons: [down, right]}
+  - {release: EUR, frames: 1, buttons: []}
+  - {release: EUR, frames: 81, buttons: []}
+  - {release: DE, frames: 3, buttons: []}
+  - {release: DE, frames: 1, buttons: [a]}
+  - {release: DE, frames: 6, buttons: []}
+  - {release: DE, frames: 301, buttons: [a], every: 2}
+  - {release: DE, frames: 4, buttons: []}
+  - {release: DE, frames: 7, buttons: [down, right]}
+  - {release: DE, frames: 65, buttons: [down, left]}
+  - {release: DE, frames: 30, buttons: [down, left]}
+  - {release: DE, frames: 40, buttons: [down, left]}
+  - {release: DE, frames: 72, buttons: [up, left]}
+  - {release: DE, frames: 102, buttons: [up, right]}
+  - {release: DE, frames: 46, buttons: [up, left]}
+  - {release: DE, frames: 30, buttons: [up, left]}
+  - {release: DE, frames: 82, buttons: [up, left]}
+  - {release: DE, frames: 15, buttons: [up, right]}
+  - {release: DE, frames: 4, buttons: []}
+  - {release: DE, frames: 371, buttons: [a], every: 2}
+  - {release: DE, frames: 173, buttons: [a], every: 2}
+  - {release: DE, frames: 200, buttons: []}
+  - {release: DE, frames: 22, buttons: [down, left]}
+  - {release: DE, frames: 24, buttons: [up, left]}
+  - {release: DE, frames: 20, buttons: [up, right, b]}
+  - {release: DE, frames: 8, buttons: [up, right]}
+  - {release: DE, frames: 20, buttons: [up, right, b]}
+  - {release: DE, frames: 8, buttons: [up, right]}
+  - {release: DE, frames: 20, buttons: [up, right, b]}
+  - {release: DE, frames: 8, buttons: [up, right]}
+  - {release: DE, frames: 20, buttons: [up, right, b]}
+  - {release: DE, frames: 8, buttons: [up, right]}
+  - {release: DE, frames: 20, buttons: [up, right, b]}
+  - {release: DE, frames: 8, buttons: [up, right]}
+  - {release: DE, frames: 14, buttons: [up, right]}
+  - {release: DE, frames: 71, buttons: [a], every: 2}
+  - {release: DE, frames: 60, buttons: []}
+  - {release: DE, frames: 16, buttons: [up, right]}
+  - {release: DE, frames: 41, buttons: [down, right]}
+  - {release: DE, frames: 1419, buttons: [a], every: 2}
+  - {release: DE, frames: 4, buttons: []}
+  - {release: DE, frames: 30, buttons: [down, right]}
+  - {release: DE, frames: 1, buttons: []}
+  - {release: DE, frames: 1, buttons: []}
+  - {release: FR, frames: 3, buttons: []}
+  - {release: FR, frames: 1, buttons: [a]}
+  - {release: FR, frames: 6, buttons: []}
+  - {release: FR, frames: 305, buttons: [a], every: 2}
+  - {release: FR, frames: 4, buttons: []}
+  - {release: FR, frames: 7, buttons: [down, right]}
+  - {release: FR, frames: 65, buttons: [down, left]}
+  - {release: FR, frames: 30, buttons: [down, left]}
+  - {release: FR, frames: 40, buttons: [down, left]}
+  - {release: FR, frames: 72, buttons: [up, left]}
+  - {release: FR, frames: 102, buttons: [up, right]}
+  - {release: FR, frames: 46, buttons: [up, left]}
+  - {release: FR, frames: 30, buttons: [up, left]}
+  - {release: FR, frames: 82, buttons: [up, left]}
+  - {release: FR, frames: 15, buttons: [up, right]}
+  - {release: FR, frames: 4, buttons: []}
+  - {release: FR, frames: 361, buttons: [a], every: 2}
+  - {release: FR, frames: 195, buttons: [a], every: 2}
+  - {release: FR, frames: 200, buttons: []}
+  - {release: FR, frames: 22, buttons: [down, left]}
+  - {release: FR, frames: 24, buttons: [up, left]}
+  - {release: FR, frames: 20, buttons: [up, right, b]}
+  - {release: FR, frames: 8, buttons: [up, right]}
+  - {release: FR, frames: 20, buttons: [up, right, b]}
+  - {release: FR, frames: 8, buttons: [up, right]}
+  - {release: FR, frames: 20, buttons: [up, right, b]}
+  - {release: FR, frames: 8, buttons: [up, right]}
+  - {release: FR, frames: 20, buttons: [up, right, b]}
+  - {release: FR, frames: 8, buttons: [up, right]}
+  - {release: FR, frames: 20, buttons: [up, right, b]}
+  - {release: FR, frames: 8, buttons: [up, right]}
+  - {release: FR, frames: 14, buttons: [up, right]}
+  - {release: FR, frames: 73, buttons: [a], every: 2}
+  - {release: FR, frames: 60, buttons: []}
+  - {release: FR, frames: 16, buttons: [up, right]}
+  - {release: FR, frames: 41, buttons: [down, right]}
+  - {release: FR, frames: 1375, buttons: [a], every: 2}
+  - {release: FR, frames: 4, buttons: []}
+  - {release: FR, frames: 30, buttons: [down, right]}
+  - {release: FR, frames: 1, buttons: []}
+  - {release: FR, frames: 27, buttons: []}
+  - {release: JP, frames: 3, buttons: []}
+  - {release: JP, frames: 1, buttons: [a]}
+  - {release: JP, frames: 6, buttons: []}
+  - {release: JP, frames: 259, buttons: [a], every: 2}
+  - {release: JP, frames: 4, buttons: []}
+  - {release: JP, frames: 7, buttons: [down, right]}
+  - {release: JP, frames: 65, buttons: [down, left]}
+  - {release: JP, frames: 30, buttons: [down, left]}
+  - {release: JP, frames: 40, buttons: [down, left]}
+  - {release: JP, frames: 72, buttons: [up, left]}
+  - {release: JP, frames: 102, buttons: [up, right]}
+  - {release: JP, frames: 46, buttons: [up, left]}
+  - {release: JP, frames: 30, buttons: [up, left]}
+  - {release: JP, frames: 82, buttons: [up, left]}
+  - {release: JP, frames: 15, buttons: [up, right]}
+  - {release: JP, frames: 4, buttons: []}
+  - {release: JP, frames: 255, buttons: [a], every: 2}
+  - {release: JP, frames: 147, buttons: [a], every: 2}
+  - {release: JP, frames: 200, buttons: []}
+  - {release: JP, frames: 22, buttons: [down, left]}
+  - {release: JP, frames: 24, buttons: [up, left]}
+  - {release: JP, frames: 20, buttons: [up, right, b]}
+  - {release: JP, frames: 8, buttons: [up, right]}
+  - {release: JP, frames: 20, buttons: [up, right, b]}
+  - {release: JP, frames: 8, buttons: [up, right]}
+  - {release: JP, frames: 20, buttons: [up, right, b]}
+  - {release: JP, frames: 8, buttons: [up, right]}
+  - {release: JP, frames: 20, buttons: [up, right, b]}
+  - {release: JP, frames: 8, buttons: [up, right]}
+  - {release: JP, frames: 20, buttons: [up, right, b]}
+  - {release: JP, frames: 8, buttons: [up, right]}
+  - {release: JP, frames: 14, buttons: [up, right]}
+  - {release: JP, frames: 69, buttons: [a], every: 2}
+  - {release: JP, frames: 60, buttons: []}
+  - {release: JP, frames: 16, buttons: [up, right]}
+  - {release: JP, frames: 41, buttons: [down, right]}
+  - {release: JP, frames: 1059, buttons: [a], every: 2}
+  - {release: JP, frames: 4, buttons: []}
+  - {release: JP, frames: 30, buttons: [down, right]}
+  - {release: JP, frames: 1, buttons: []}
+  - {release: JP, frames: 547, buttons: []}
+  - {release: BETA, frames: 3, buttons: []}
+  - {release: BETA, frames: 1, buttons: [a]}
+  - {release: BETA, frames: 6, buttons: []}
+  - {release: BETA, frames: 299, buttons: [a], every: 2}
+  - {release: BETA, frames: 4, buttons: []}
+  - {release: BETA, frames: 7, buttons: [down, right]}
+  - {release: BETA, frames: 65, buttons: [down, left]}
+  - {release: BETA, frames: 30, buttons: [down, left]}
+  - {release: BETA, frames: 40, buttons: [down, left]}
+  - {release: BETA, frames: 72, buttons: [up, left]}
+  - {release: BETA, frames: 102, buttons: [up, right]}
+  - {release: BETA, frames: 46, buttons: [up, left]}
+  - {release: BETA, frames: 30, buttons: [up, left]}
+  - {release: BETA, frames: 82, buttons: [up, left]}
+  - {release: BETA, frames: 15, buttons: [up, right]}
+  - {release: BETA, frames: 4, buttons: []}
+  - {release: BETA, frames: 349, buttons: [a], every: 2}
+  - {release: BETA, frames: 165, buttons: [a], every: 2}
+  - {release: BETA, frames: 200, buttons: []}
+  - {release: BETA, frames: 22, buttons: [down, left]}
+  - {release: BETA, frames: 24, buttons: [up, left]}
+  - {release: BETA, frames: 20, buttons: [up, right, b]}
+  - {release: BETA, frames: 8, buttons: [up, right]}
+  - {release: BETA, frames: 20, buttons: [up, right, b]}
+  - {release: BETA, frames: 8, buttons: [up, right]}
+  - {release: BETA, frames: 20, buttons: [up, right, b]}
+  - {release: BETA, frames: 8, buttons: [up, right]}
+  - {release: BETA, frames: 20, buttons: [up, right, b]}
+  - {release: BETA, frames: 8, buttons: [up, right]}
+  - {release: BETA, frames: 20, buttons: [up, right, b]}
+  - {release: BETA, frames: 8, buttons: [up, right]}
+  - {release: BETA, frames: 14, buttons: [up, right]}
+  - {release: BETA, frames: 73, buttons: [a], every: 2}
+  - {release: BETA, frames: 60, buttons: []}
+  - {release: BETA, frames: 16, buttons: [up, right]}
+  - {release: BETA, frames: 41, buttons: [down, right]}
+  - {release: BETA, frames: 1365, buttons: [a], every: 2}
+  - {release: BETA, frames: 4, buttons: []}
+  - {release: BETA, frames: 30, buttons: [down, right]}
+  - {release: BETA, frames: 1, buttons: []}
+  - {release: BETA, frames: 85, buttons: []}
+watch: {look: true, pose: true, cutscene: true, drawn: [0], flags: [0x1C, 0x1E, 0x1A]}
+expect:
+  - {field: frames, equals: 3394}
+  - {release: US, field: player.graphic, from: 0, to: 191, equals: 0}
+  - {release: US, field: player.graphic, from: 192, to: 2591, equals: 65}
+  - {release: US, field: player.graphic, from: 2592, to: 3393, equals: 0}
+  - {release: EUR, field: player.graphic, from: 0, to: 191, equals: 0}
+  - {release: EUR, field: player.graphic, from: 192, to: 2591, equals: 65}
+  - {release: EUR, field: player.graphic, from: 2592, to: 3393, equals: 0}
+  - {release: DE, field: player.graphic, from: 0, to: 191, equals: 0}
+  - {release: DE, field: player.graphic, from: 192, to: 2623, equals: 65}
+  - {release: DE, field: player.graphic, from: 2624, to: 3393, equals: 0}
+  - {release: FR, field: player.graphic, from: 0, to: 193, equals: 0}
+  - {release: FR, field: player.graphic, from: 194, to: 2637, equals: 65}
+  - {release: FR, field: player.graphic, from: 2638, to: 3393, equals: 0}
+  - {release: JP, field: player.graphic, from: 0, to: 159, equals: 0}
+  - {release: JP, field: player.graphic, from: 160, to: 2433, equals: 65}
+  - {release: JP, field: player.graphic, from: 2434, to: 3393, equals: 0}
+  - {release: BETA, field: player.graphic, from: 0, to: 191, equals: 0}
+  - {release: BETA, field: player.graphic, from: 192, to: 2589, equals: 65}
+  - {release: BETA, field: player.graphic, from: 2590, to: 3393, equals: 0}
+  - {release: US, field: player.anim_ctrl, from: 0, to: 191, equals: 0}
+  - {release: US, field: player.anim_ctrl, from: 192, to: 2591, equals: 1}
+  - {release: US, field: player.anim_ctrl, from: 2592, to: 3393, equals: 0}
+  - {release: EUR, field: player.anim_ctrl, from: 0, to: 191, equals: 0}
+  - {release: EUR, field: player.anim_ctrl, from: 192, to: 2591, equals: 1}
+  - {release: EUR, field: player.anim_ctrl, from: 2592, to: 3393, equals: 0}
+  - {release: DE, field: player.anim_ctrl, from: 0, to: 191, equals: 0}
+  - {release: DE, field: player.anim_ctrl, from: 192, to: 2623, equals: 1}
+  - {release: DE, field: player.anim_ctrl, from: 2624, to: 3393, equals: 0}
+  - {release: FR, field: player.anim_ctrl, from: 0, to: 193, equals: 0}
+  - {release: FR, field: player.anim_ctrl, from: 194, to: 2637, equals: 1}
+  - {release: FR, field: player.anim_ctrl, from: 2638, to: 3393, equals: 0}
+  - {release: JP, field: player.anim_ctrl, from: 0, to: 159, equals: 0}
+  - {release: JP, field: player.anim_ctrl, from: 160, to: 2433, equals: 1}
+  - {release: JP, field: player.anim_ctrl, from: 2434, to: 3393, equals: 0}
+  - {release: BETA, field: player.anim_ctrl, from: 0, to: 191, equals: 0}
+  - {release: BETA, field: player.anim_ctrl, from: 192, to: 2589, equals: 1}
+  - {release: BETA, field: player.anim_ctrl, from: 2590, to: 3393, equals: 0}
+  - {release: US, field: player.sprite_type, from: 0, to: 191, equals: 0}
+  - {release: US, field: player.sprite_type, from: 192, to: 383, equals: 122}
+  - {release: US, field: player.sprite_type, from: 384, to: 3393, equals: 0}
+  - {release: EUR, field: player.sprite_type, from: 0, to: 191, equals: 0}
+  - {release: EUR, field: player.sprite_type, from: 192, to: 383, equals: 122}
+  - {release: EUR, field: player.sprite_type, from: 384, to: 3393, equals: 0}
+  - {release: DE, field: player.sprite_type, from: 0, to: 191, equals: 0}
+  - {release: DE, field: player.sprite_type, from: 192, to: 385, equals: 122}
+  - {release: DE, field: player.sprite_type, from: 386, to: 3393, equals: 0}
+  - {release: FR, field: player.sprite_type, from: 0, to: 193, equals: 0}
+  - {release: FR, field: player.sprite_type, from: 194, to: 389, equals: 122}
+  - {release: FR, field: player.sprite_type, from: 390, to: 3393, equals: 0}
+  - {release: JP, field: player.sprite_type, from: 0, to: 159, equals: 0}
+  - {release: JP, field: player.sprite_type, from: 160, to: 343, equals: 122}
+  - {release: JP, field: player.sprite_type, from: 344, to: 3393, equals: 0}
+  - {release: BETA, field: player.sprite_type, from: 0, to: 191, equals: 0}
+  - {release: BETA, field: player.sprite_type, from: 192, to: 383, equals: 122}
+  - {release: BETA, field: player.sprite_type, from: 384, to: 3393, equals: 0}
+  - {release: US, field: player.anim_flags, from: 0, to: 191, equals: 0}
+  - {release: US, field: player.anim_flags, from: 192, to: 2591, equals: 1}
+  - {release: US, field: player.anim_flags, from: 2592, to: 3393, equals: 0}
+  - {release: EUR, field: player.anim_flags, from: 0, to: 191, equals: 0}
+  - {release: EUR, field: player.anim_flags, from: 192, to: 2591, equals: 1}
+  - {release: EUR, field: player.anim_flags, from: 2592, to: 3393, equals: 0}
+  - {release: DE, field: player.anim_flags, from: 0, to: 191, equals: 0}
+  - {release: DE, field: player.anim_flags, from: 192, to: 2623, equals: 1}
+  - {release: DE, field: player.anim_flags, from: 2624, to: 3393, equals: 0}
+  - {release: FR, field: player.anim_flags, from: 0, to: 193, equals: 0}
+  - {release: FR, field: player.anim_flags, from: 194, to: 2637, equals: 1}
+  - {release: FR, field: player.anim_flags, from: 2638, to: 3393, equals: 0}
+  - {release: JP, field: player.anim_flags, from: 0, to: 159, equals: 0}
+  - {release: JP, field: player.anim_flags, from: 160, to: 2433, equals: 1}
+  - {release: JP, field: player.anim_flags, from: 2434, to: 3393, equals: 0}
+  - {release: BETA, field: player.anim_flags, from: 0, to: 191, equals: 0}
+  - {release: BETA, field: player.anim_flags, from: 192, to: 2589, equals: 1}
+  - {release: BETA, field: player.anim_flags, from: 2590, to: 3393, equals: 0}
+  - {release: US, field: locks, from: 0, to: 191, equals: 0}
+  - {release: US, field: locks, from: 192, to: 2591, equals: 7}
+  - {release: US, field: locks, from: 2592, to: 3393, equals: 0}
+  - {release: EUR, field: locks, from: 0, to: 191, equals: 0}
+  - {release: EUR, field: locks, from: 192, to: 2591, equals: 7}
+  - {release: EUR, field: locks, from: 2592, to: 3393, equals: 0}
+  - {release: DE, field: locks, from: 0, to: 191, equals: 0}
+  - {release: DE, field: locks, from: 192, to: 2623, equals: 7}
+  - {release: DE, field: locks, from: 2624, to: 3393, equals: 0}
+  - {release: FR, field: locks, from: 0, to: 193, equals: 0}
+  - {release: FR, field: locks, from: 194, to: 2637, equals: 7}
+  - {release: FR, field: locks, from: 2638, to: 3393, equals: 0}
+  - {release: JP, field: locks, from: 0, to: 159, equals: 0}
+  - {release: JP, field: locks, from: 160, to: 2433, equals: 7}
+  - {release: JP, field: locks, from: 2434, to: 3393, equals: 0}
+  - {release: BETA, field: locks, from: 0, to: 191, equals: 0}
+  - {release: BETA, field: locks, from: 192, to: 2589, equals: 7}
+  - {release: BETA, field: locks, from: 2590, to: 3393, equals: 0}
+  - {release: US, field: player.tiles_graphic, from: 0, to: 191, equals: 0}
+  - {release: US, field: player.tiles_graphic, from: 192, to: 2591, equals: 65}
+  - {release: US, field: player.tiles_graphic, from: 2592, to: 3393, equals: 0}
+  - {release: EUR, field: player.tiles_graphic, from: 0, to: 191, equals: 0}
+  - {release: EUR, field: player.tiles_graphic, from: 192, to: 2591, equals: 65}
+  - {release: EUR, field: player.tiles_graphic, from: 2592, to: 3393, equals: 0}
+  - {release: DE, field: player.tiles_graphic, from: 0, to: 191, equals: 0}
+  - {release: DE, field: player.tiles_graphic, from: 192, to: 2623, equals: 65}
+  - {release: DE, field: player.tiles_graphic, from: 2624, to: 3393, equals: 0}
+  - {release: FR, field: player.tiles_graphic, from: 0, to: 193, equals: 0}
+  - {release: FR, field: player.tiles_graphic, from: 194, to: 2637, equals: 65}
+  - {release: FR, field: player.tiles_graphic, from: 2638, to: 3393, equals: 0}
+  - {release: JP, field: player.tiles_graphic, from: 0, to: 159, equals: 0}
+  - {release: JP, field: player.tiles_graphic, from: 160, to: 2433, equals: 65}
+  - {release: JP, field: player.tiles_graphic, from: 2434, to: 3393, equals: 0}
+  - {release: BETA, field: player.tiles_graphic, from: 0, to: 191, equals: 0}
+  - {release: BETA, field: player.tiles_graphic, from: 192, to: 2589, equals: 65}
+  - {release: BETA, field: player.tiles_graphic, from: 2590, to: 3393, equals: 0}
+  - {field: drawn.0, from: 0, to: 3393, equals: 1}
+  - {field: drawn.0.palette, from: 0, to: 3393, equals: 1}
+  - {release: US, field: flag.0x1C, from: 0, to: 4, equals: 0}
+  - {release: US, field: flag.0x1C, from: 5, to: 2591, equals: 1}
+  - {release: US, field: flag.0x1C, from: 2592, to: 3393, equals: 0}
+  - {release: EUR, field: flag.0x1C, from: 0, to: 4, equals: 0}
+  - {release: EUR, field: flag.0x1C, from: 5, to: 2591, equals: 1}
+  - {release: EUR, field: flag.0x1C, from: 2592, to: 3393, equals: 0}
+  - {release: DE, field: flag.0x1C, from: 0, to: 4, equals: 0}
+  - {release: DE, field: flag.0x1C, from: 5, to: 2623, equals: 1}
+  - {release: DE, field: flag.0x1C, from: 2624, to: 3393, equals: 0}
+  - {release: FR, field: flag.0x1C, from: 0, to: 4, equals: 0}
+  - {release: FR, field: flag.0x1C, from: 5, to: 2637, equals: 1}
+  - {release: FR, field: flag.0x1C, from: 2638, to: 3393, equals: 0}
+  - {release: JP, field: flag.0x1C, from: 0, to: 4, equals: 0}
+  - {release: JP, field: flag.0x1C, from: 5, to: 2433, equals: 1}
+  - {release: JP, field: flag.0x1C, from: 2434, to: 3393, equals: 0}
+  - {release: BETA, field: flag.0x1C, from: 0, to: 4, equals: 0}
+  - {release: BETA, field: flag.0x1C, from: 5, to: 2589, equals: 1}
+  - {release: BETA, field: flag.0x1C, from: 2590, to: 3393, equals: 0}
+  - {release: US, field: flag.0x1E, from: 0, to: 3277, equals: 0}
+  - {release: US, field: flag.0x1E, from: 3278, to: 3393, equals: 1}
+  - {release: EUR, field: flag.0x1E, from: 0, to: 3277, equals: 0}
+  - {release: EUR, field: flag.0x1E, from: 3278, to: 3393, equals: 1}
+  - {release: DE, field: flag.0x1E, from: 0, to: 3357, equals: 0}
+  - {release: DE, field: flag.0x1E, from: 3358, to: 3393, equals: 1}
+  - {release: FR, field: flag.0x1E, from: 0, to: 3331, equals: 0}
+  - {release: FR, field: flag.0x1E, from: 3332, to: 3393, equals: 1}
+  - {release: JP, field: flag.0x1E, from: 0, to: 2811, equals: 0}
+  - {release: JP, field: flag.0x1E, from: 2812, to: 3393, equals: 1}
+  - {release: BETA, field: flag.0x1E, from: 0, to: 3273, equals: 0}
+  - {release: BETA, field: flag.0x1E, from: 3274, to: 3393, equals: 1}
+  - {release: US, field: room, from: 0, to: 383, equals: 685}
+  - {release: US, field: room, from: 384, to: 673, equals: 633}
+  - {release: US, field: room, from: 674, to: 1718, equals: 680}
+  - {release: US, field: room, from: 1719, to: 1908, equals: 707}
+  - {release: US, field: room, from: 1909, to: 3393, equals: 708}
+  - {release: EUR, field: room, from: 0, to: 383, equals: 685}
+  - {release: EUR, field: room, from: 384, to: 673, equals: 633}
+  - {release: EUR, field: room, from: 674, to: 1718, equals: 680}
+  - {release: EUR, field: room, from: 1719, to: 1908, equals: 707}
+  - {release: EUR, field: room, from: 1909, to: 3393, equals: 708}
+  - {release: DE, field: room, from: 0, to: 385, equals: 685}
+  - {release: DE, field: room, from: 386, to: 675, equals: 633}
+  - {release: DE, field: room, from: 676, to: 1750, equals: 680}
+  - {release: DE, field: room, from: 1751, to: 1938, equals: 707}
+  - {release: DE, field: room, from: 1939, to: 3393, equals: 708}
+  - {release: FR, field: room, from: 0, to: 389, equals: 685}
+  - {release: FR, field: room, from: 390, to: 679, equals: 633}
+  - {release: FR, field: room, from: 680, to: 1766, equals: 680}
+  - {release: FR, field: room, from: 1767, to: 1956, equals: 707}
+  - {release: FR, field: room, from: 1957, to: 3393, equals: 708}
+  - {release: JP, field: room, from: 0, to: 343, equals: 685}
+  - {release: JP, field: room, from: 344, to: 633, equals: 633}
+  - {release: JP, field: room, from: 634, to: 1566, equals: 680}
+  - {release: JP, field: room, from: 1567, to: 1752, equals: 707}
+  - {release: JP, field: room, from: 1753, to: 3393, equals: 708}
+  - {release: BETA, field: room, from: 0, to: 383, equals: 685}
+  - {release: BETA, field: room, from: 384, to: 673, equals: 633}
+  - {release: BETA, field: room, from: 674, to: 1718, equals: 680}
+  - {release: BETA, field: room, from: 1719, to: 1908, equals: 707}
+  - {release: BETA, field: room, from: 1909, to: 3393, equals: 708}
+  - {release: US, field: health, from: 0, to: 2291, equals: 1023}
+  - {release: US, field: health, from: 2292, to: 2391, equals: 768}
+  - {release: US, field: health, from: 2392, to: 2491, equals: 513}
+  - {release: US, field: health, from: 2492, to: 2591, equals: 258}
+  - {release: US, field: health, from: 2592, to: 3393, equals: 3}
+  - {release: EUR, field: health, from: 0, to: 2291, equals: 1023}
+  - {release: EUR, field: health, from: 2292, to: 2391, equals: 768}
+  - {release: EUR, field: health, from: 2392, to: 2491, equals: 513}
+  - {release: EUR, field: health, from: 2492, to: 2591, equals: 258}
+  - {release: EUR, field: health, from: 2592, to: 3393, equals: 3}
+  - {release: DE, field: health, from: 0, to: 2323, equals: 1023}
+  - {release: DE, field: health, from: 2324, to: 2423, equals: 768}
+  - {release: DE, field: health, from: 2424, to: 2523, equals: 513}
+  - {release: DE, field: health, from: 2524, to: 2623, equals: 258}
+  - {release: DE, field: health, from: 2624, to: 3393, equals: 3}
+  - {release: FR, field: health, from: 0, to: 2337, equals: 1023}
+  - {release: FR, field: health, from: 2338, to: 2437, equals: 768}
+  - {release: FR, field: health, from: 2438, to: 2537, equals: 513}
+  - {release: FR, field: health, from: 2538, to: 2637, equals: 258}
+  - {release: FR, field: health, from: 2638, to: 3393, equals: 3}
+  - {release: JP, field: health, from: 0, to: 2133, equals: 1023}
+  - {release: JP, field: health, from: 2134, to: 2233, equals: 768}
+  - {release: JP, field: health, from: 2234, to: 2333, equals: 513}
+  - {release: JP, field: health, from: 2334, to: 2433, equals: 258}
+  - {release: JP, field: health, from: 2434, to: 3393, equals: 3}
+  - {release: BETA, field: health, from: 0, to: 2289, equals: 1023}
+  - {release: BETA, field: health, from: 2290, to: 2389, equals: 768}
+  - {release: BETA, field: health, from: 2390, to: 2489, equals: 513}
+  - {release: BETA, field: health, from: 2490, to: 2589, equals: 258}
+  - {release: BETA, field: health, from: 2590, to: 3393, equals: 3}
+  - {release: US, field: cutscene.started, from: 0, to: 3, equals: -1}
+  - {release: US, field: cutscene.started, from: 4, values: [61]}
+  - {release: US, field: cutscene.started, from: 5, to: 806, equals: -1}
+  - {release: US, field: cutscene.started, from: 807, values: [62]}
+  - {release: US, field: cutscene.started, from: 808, to: 1234, equals: -1}
+  - {release: US, field: cutscene.started, from: 1235, values: [63]}
+  - {release: US, field: cutscene.started, from: 1236, to: 1759, equals: -1}
+  - {release: US, field: cutscene.started, from: 1760, values: [64]}
+  - {release: US, field: cutscene.started, from: 1761, to: 1949, equals: -1}
+  - {release: US, field: cutscene.started, from: 1950, values: [67]}
+  - {release: US, field: cutscene.started, from: 1951, to: 3393, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 0, to: 3, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 4, values: [61]}
+  - {release: EUR, field: cutscene.started, from: 5, to: 806, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 807, values: [62]}
+  - {release: EUR, field: cutscene.started, from: 808, to: 1234, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 1235, values: [63]}
+  - {release: EUR, field: cutscene.started, from: 1236, to: 1759, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 1760, values: [64]}
+  - {release: EUR, field: cutscene.started, from: 1761, to: 1949, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 1950, values: [67]}
+  - {release: EUR, field: cutscene.started, from: 1951, to: 3393, equals: -1}
+  - {release: DE, field: cutscene.started, from: 0, to: 3, equals: -1}
+  - {release: DE, field: cutscene.started, from: 4, values: [61]}
+  - {release: DE, field: cutscene.started, from: 5, to: 808, equals: -1}
+  - {release: DE, field: cutscene.started, from: 809, values: [62]}
+  - {release: DE, field: cutscene.started, from: 810, to: 1258, equals: -1}
+  - {release: DE, field: cutscene.started, from: 1259, values: [63]}
+  - {release: DE, field: cutscene.started, from: 1260, to: 1791, equals: -1}
+  - {release: DE, field: cutscene.started, from: 1792, values: [64]}
+  - {release: DE, field: cutscene.started, from: 1793, to: 1979, equals: -1}
+  - {release: DE, field: cutscene.started, from: 1980, values: [67]}
+  - {release: DE, field: cutscene.started, from: 1981, to: 3393, equals: -1}
+  - {release: FR, field: cutscene.started, from: 0, to: 3, equals: -1}
+  - {release: FR, field: cutscene.started, from: 4, values: [61]}
+  - {release: FR, field: cutscene.started, from: 5, to: 812, equals: -1}
+  - {release: FR, field: cutscene.started, from: 813, values: [62]}
+  - {release: FR, field: cutscene.started, from: 814, to: 1252, equals: -1}
+  - {release: FR, field: cutscene.started, from: 1253, values: [63]}
+  - {release: FR, field: cutscene.started, from: 1254, to: 1807, equals: -1}
+  - {release: FR, field: cutscene.started, from: 1808, values: [64]}
+  - {release: FR, field: cutscene.started, from: 1809, to: 1997, equals: -1}
+  - {release: FR, field: cutscene.started, from: 1998, values: [67]}
+  - {release: FR, field: cutscene.started, from: 1999, to: 3393, equals: -1}
+  - {release: JP, field: cutscene.started, from: 0, to: 3, equals: -1}
+  - {release: JP, field: cutscene.started, from: 4, values: [61]}
+  - {release: JP, field: cutscene.started, from: 5, to: 766, equals: -1}
+  - {release: JP, field: cutscene.started, from: 767, values: [62]}
+  - {release: JP, field: cutscene.started, from: 768, to: 1100, equals: -1}
+  - {release: JP, field: cutscene.started, from: 1101, values: [63]}
+  - {release: JP, field: cutscene.started, from: 1102, to: 1607, equals: -1}
+  - {release: JP, field: cutscene.started, from: 1608, values: [64]}
+  - {release: JP, field: cutscene.started, from: 1609, to: 1793, equals: -1}
+  - {release: JP, field: cutscene.started, from: 1794, values: [67]}
+  - {release: JP, field: cutscene.started, from: 1795, to: 3393, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 0, to: 3, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 4, values: [61]}
+  - {release: BETA, field: cutscene.started, from: 5, to: 806, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 807, values: [62]}
+  - {release: BETA, field: cutscene.started, from: 808, to: 1234, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 1235, values: [63]}
+  - {release: BETA, field: cutscene.started, from: 1236, to: 1759, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 1760, values: [64]}
+  - {release: BETA, field: cutscene.started, from: 1761, to: 1949, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 1950, values: [67]}
+  - {release: BETA, field: cutscene.started, from: 1951, to: 3393, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 307, equals: -1}
+  - {release: US, field: cutscene.ended, from: 308, values: [61]}
+  - {release: US, field: cutscene.ended, from: 309, to: 1153, equals: -1}
+  - {release: US, field: cutscene.ended, from: 1154, values: [62]}
+  - {release: US, field: cutscene.ended, from: 1155, to: 1318, equals: -1}
+  - {release: US, field: cutscene.ended, from: 1319, values: [63]}
+  - {release: US, field: cutscene.ended, from: 1320, to: 1791, equals: -1}
+  - {release: US, field: cutscene.ended, from: 1792, values: [64]}
+  - {release: US, field: cutscene.ended, from: 1793, to: 3277, equals: -1}
+  - {release: US, field: cutscene.ended, from: 3278, values: [67]}
+  - {release: US, field: cutscene.ended, from: 3279, to: 3393, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 307, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 308, values: [61]}
+  - {release: EUR, field: cutscene.ended, from: 309, to: 1153, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 1154, values: [62]}
+  - {release: EUR, field: cutscene.ended, from: 1155, to: 1318, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 1319, values: [63]}
+  - {release: EUR, field: cutscene.ended, from: 1320, to: 1791, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 1792, values: [64]}
+  - {release: EUR, field: cutscene.ended, from: 1793, to: 3277, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 3278, values: [67]}
+  - {release: EUR, field: cutscene.ended, from: 3279, to: 3393, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 309, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 310, values: [61]}
+  - {release: DE, field: cutscene.ended, from: 311, to: 1177, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 1178, values: [62]}
+  - {release: DE, field: cutscene.ended, from: 1179, to: 1350, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 1351, values: [63]}
+  - {release: DE, field: cutscene.ended, from: 1352, to: 1821, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 1822, values: [64]}
+  - {release: DE, field: cutscene.ended, from: 1823, to: 3357, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 3358, values: [67]}
+  - {release: DE, field: cutscene.ended, from: 3359, to: 3393, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 313, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 314, values: [61]}
+  - {release: FR, field: cutscene.ended, from: 315, to: 1171, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 1172, values: [62]}
+  - {release: FR, field: cutscene.ended, from: 1173, to: 1366, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 1367, values: [63]}
+  - {release: FR, field: cutscene.ended, from: 1368, to: 1839, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 1840, values: [64]}
+  - {release: FR, field: cutscene.ended, from: 1841, to: 3331, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 3332, values: [67]}
+  - {release: FR, field: cutscene.ended, from: 3333, to: 3393, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 267, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 268, values: [61]}
+  - {release: JP, field: cutscene.ended, from: 269, to: 1019, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 1020, values: [62]}
+  - {release: JP, field: cutscene.ended, from: 1021, to: 1166, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 1167, values: [63]}
+  - {release: JP, field: cutscene.ended, from: 1168, to: 1635, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 1636, values: [64]}
+  - {release: JP, field: cutscene.ended, from: 1637, to: 2811, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 2812, values: [67]}
+  - {release: JP, field: cutscene.ended, from: 2813, to: 3393, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 307, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 308, values: [61]}
+  - {release: BETA, field: cutscene.ended, from: 309, to: 1153, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 1154, values: [62]}
+  - {release: BETA, field: cutscene.ended, from: 1155, to: 1318, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 1319, values: [63]}
+  - {release: BETA, field: cutscene.ended, from: 1320, to: 1791, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 1792, values: [64]}
+  - {release: BETA, field: cutscene.ended, from: 1793, to: 3273, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 3274, values: [67]}
+  - {release: BETA, field: cutscene.ended, from: 3275, to: 3393, equals: -1}
+  - {release: US, field: player.hflip, from: 382, to: 386, equals: 0}
+  - {release: EUR, field: player.hflip, from: 382, to: 386, equals: 0}
+  - {release: DE, field: player.hflip, from: 384, to: 388, equals: 0}
+  - {release: FR, field: player.hflip, from: 388, to: 392, equals: 0}
+  - {release: JP, field: player.hflip, from: 342, to: 346, equals: 0}
+  - {release: BETA, field: player.hflip, from: 382, to: 386, equals: 0}
+  - {release: US, field: player.hflip, from: 672, to: 676, equals: 1}
+  - {release: EUR, field: player.hflip, from: 672, to: 676, equals: 1}
+  - {release: DE, field: player.hflip, from: 674, to: 678, equals: 1}
+  - {release: FR, field: player.hflip, from: 678, to: 682, equals: 1}
+  - {release: JP, field: player.hflip, from: 632, to: 636, equals: 1}
+  - {release: BETA, field: player.hflip, from: 672, to: 676, equals: 1}
+  - {release: US, field: player.hflip, from: 1717, to: 1721, equals: 0}
+  - {release: EUR, field: player.hflip, from: 1717, to: 1721, equals: 0}
+  - {release: DE, field: player.hflip, from: 1749, to: 1753, equals: 0}
+  - {release: FR, field: player.hflip, from: 1765, to: 1769, equals: 0}
+  - {release: JP, field: player.hflip, from: 1565, to: 1569, equals: 0}
+  - {release: BETA, field: player.hflip, from: 1717, to: 1721, equals: 0}
+  - {release: US, field: player.hflip, from: 1907, to: 1911, equals: 1}
+  - {release: EUR, field: player.hflip, from: 1907, to: 1911, equals: 1}
+  - {release: DE, field: player.hflip, from: 1937, to: 1941, equals: 1}
+  - {release: FR, field: player.hflip, from: 1955, to: 1959, equals: 1}
+  - {release: JP, field: player.hflip, from: 1751, to: 1755, equals: 1}
+  - {release: BETA, field: player.hflip, from: 1907, to: 1911, equals: 1}
+  - {release: US, field: drawn.0.posed, from: 2554, to: 2593, equals: 1}
+  - {release: EUR, field: drawn.0.posed, from: 2554, to: 2593, equals: 1}
+  - {release: DE, field: drawn.0.posed, from: 2586, to: 2625, equals: 1}
+  - {release: FR, field: drawn.0.posed, from: 2600, to: 2639, equals: 1}
+  - {release: JP, field: drawn.0.posed, from: 2396, to: 2435, equals: 1}
+  - {release: BETA, field: drawn.0.posed, from: 2552, to: 2591, equals: 1}

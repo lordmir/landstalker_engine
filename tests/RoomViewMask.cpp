@@ -15,6 +15,7 @@
 #include "Check.h"
 #include "EntityPlacement.h"
 #include "Graphics.h"
+#include "HeadlessWindow.h"
 #include "RoomView.h"
 #include "TileSwaps.h"
 
@@ -95,7 +96,7 @@ namespace
         for (int colour = 1; colour < 16; ++colour)
         {
             // Each its own, none black: blue from colour's low bits, green from its 8 bit
-            room.palette[static_cast<std::size_t>(colour)] = static_cast<uint16_t>((colour & 7) * 2 << 8 | (colour >> 3 & 1) * 0xE0);
+            room.palette.words[static_cast<std::size_t>(colour)] = static_cast<uint16_t>((colour & 7) * 2 << 8 | (colour >> 3 & 1) * 0xE0);
         }
         RoomTileAnimation animation;
         animation.name = "test";
@@ -145,7 +146,7 @@ namespace
 
         // A window of width x height pixels, a game pixel to each
         Scene(int width, int height, bool indexed)
-            : graphics(std::make_shared<Graphics>(width, height, "RoomView mask test")),
+            : graphics(HeadlessWindow(width, height, "RoomView mask test")),
               view(std::make_unique<RoomView>(graphics, static_cast<float>(graphics->GetWidth()) / width))
         {
             view->UseIndexedTextures(indexed);
@@ -292,13 +293,6 @@ namespace
 
 int main()
 {
-    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
-    SDL_SetHint(SDL_HINT_RENDER_DRIVER, SDL_SOFTWARE_RENDERER);
-    if (!SDL_Init(SDL_INIT_VIDEO))
-    {
-        std::printf("Unable to start SDL's video: %s\n", SDL_GetError());
-        return 1;
-    }
     {
         // The process's first window's first frame read back has a stray pixel with SDL's software
         // renderer, so one is drawn first and thrown away
@@ -307,7 +301,6 @@ int main()
     }
     CheckMade(false);
     CheckMade(true);
-    SDL_Quit();
     std::printf("room_view_mask_test: %d passed, %d failed\n", check::passed, check::failed);
     return check::failed == 0 ? 0 : 1;
 }

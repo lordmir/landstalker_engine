@@ -4,7 +4,8 @@
 # RF_LAYOUT_DIRTY in the same pass that clears it: one IF_NO_DRAW with it set goes to _offScreen
 # (spriterender.asm:177-182), which clears it and lists it all the same (ScreenX 0, so not seen),
 # and LoadSpriteFrames loads its frame into the sprite table (it isn't SF_HIDDEN). Room072's gate
-# (slot 1, Behaviour413) given MakeInvisible (IF_NO_DRAW) then TurnSEImmediate (RefreshSpriteFacing:
+# (slot 1, Behaviour413) given EnableRotation (its tiles
+# are compressed: it loads with IF_NO_ROTATE), MakeInvisible (IF_NO_DRAW) then TurnSEImmediate (RefreshSpriteFacing:
 # RF_LAYOUT_DIRTY), then the first knight (slot 2, Behaviour411) RotatePlayer 2 and cutscene 21:
 # the cutscene's frames show the sprite table RotatePlayer's LoadSprites filled, the gate's 5
 # entries in it (vdp_entries 15); once the cutscene is over, :46's LoadSprites lists the gate no
@@ -32,7 +33,7 @@ input:
   - {release: BETA, frames: 117, buttons: [a], every: 2}
   - {frames: 1, buttons: []}
 scripts:
-  413: [MakeInvisible, TurnSEImmediate, {Pause: {Ticks: 0}}]
+  413: [EnableRotation, MakeInvisible, TurnSEImmediate, {Pause: {Ticks: 0}}]
   411: [{RotatePlayer: {Direction: 2}}, {StartLoCutscene: {Cutscene: 21}}]
 watch: {cutscene: true, quake: true, draw: [0, 1]}
 expect:

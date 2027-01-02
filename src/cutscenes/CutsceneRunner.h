@@ -47,7 +47,9 @@ struct Entity
 };
 
 // What an event did: the frames it took (the runner yields them), and its value for the steps that
-// have one (`let: {dN: {random: n}}`: the number; `respawn`: 1 when the entity was placed)
+// have one (`let: {dN: {random: n}}`: the number; `respawn`: 1 when the entity was placed, 0 when it
+// wasn't, 2 when it wasn't and the for_each_entity it is in ends after this entity's steps: CSA_0157's
+// loop counter, which ValidateSpritePosition clears for a collision with the player)
 struct EventResult
 {
     int frames = 0;
@@ -87,6 +89,12 @@ public:
     // Whether the world keeps an entity field the steps write (by its entity.inc name): the
     // capability check's too, so a cutscene writing one it doesn't is refused before it runs
     virtual bool SupportsField(std::string_view /*field*/) const { return true; }
+    // The same of the player's (a `player:` target's writes): a world may keep a field of the
+    // entities' it doesn't keep of the player's; by default SupportsField's answer
+    virtual bool SupportsPlayerField(std::string_view field) const { return SupportsField(field); }
+    // Whether the world has a field of the player's to read (a `from: {player: ...}`, a `player:` test):
+    // one it hasn't would read 0, so the capability check refuses the cutscene
+    virtual bool SupportsPlayerRead(std::string_view /*field*/) const { return true; }
     // Whether it keeps a RAM value (a `ram:` key's g_ name, read or written): one it doesn't would
     // be read as 0 and written to nothing, so the capability check refuses the cutscene
     virtual bool SupportsVar(std::string_view /*name*/) const { return true; }
@@ -95,6 +103,10 @@ public:
     virtual std::string Unsupported(std::string_view /*event*/, const Value& /*operand*/) const { return {}; }
     // An event's poll (EventResult::poll): true while it still waits, tested after each frame
     virtual bool Waiting() { return false; }
+    // (xf stage 3) Asked after each Event: not "" if the step couldn't be done as it resolved at run
+    // time (a swap_appearance whose `self` names the player or no entity of the room), the fault's
+    // reason, given once: the cutscene faults (what ran before it stays)
+    virtual std::string TakeFault() { return {}; }
 };
 
 // (API 12) A cutscene's Lua: body (cutscenes/CutsceneNNN.yaml's Lua:), run as a coroutine on the
@@ -145,6 +157,10 @@ struct FieldSpec
 };
 // nullptr for a key the engine doesn't know
 const FieldSpec* FindField(std::string_view key);
+// The bytes a set/add of the field writes from its offset, by its operand (an immediate's digits:
+// anim_ctrl: 0x8141 is a word over AnimCtrl and SpriteGraphic; a {local}'s or a decimal's the
+// field's own size): what the capability check asks the world to keep, byte by byte
+int WriteSize(const FieldSpec& spec, const Value& v, bool add);
 
 // What a body names that the runner's vocabulary doesn't (the reader's strict check, beyond
 // liblandstalker's Check): an entity field no key of FindField's, a set/add target or a top-level

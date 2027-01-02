@@ -3,6 +3,7 @@
 #include "Palette.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <optional>
 #include <stdexcept>
@@ -79,11 +80,13 @@ RoomView::RoomView(std::shared_ptr<Graphics> graphics, float scale)
     }
     // The software renderer scales and blends 8-bit textures pixel by pixel through the palette,
     // several times slower than 32-bit ones; and it draws a mirrored one without its palette (SDL
-    // 3.3's SW_RenderCopyEx copies the pixels to a surface of its own, but not the palette)
+    // 3.3's SW_RenderCopyEx copies the pixels to a surface of its own, but not the palette), and so one
+    // scaled past the output's edge (SW_RunCommandQueue's: a warped row by a part of a pixel)
     const char* renderer_name = SDL_GetRendererName(this->graphics->GetRenderer());
     if (renderer_name && std::string(renderer_name) == SDL_SOFTWARE_RENDERER)
     {
         use_indexed = false;
+        software_renderer = true;
     }
 }
 
@@ -130,25 +133,33 @@ void RoomView::DestroySpriteTextures()
     }
 }
 
-RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, int level, uint16_t undarkened,
-    VisualEffect::Line line) const
+RoomView::Colours RoomView::ToColours(const PaletteColours& palette, const OwnColours& image_own) const
 {
-    // Colour 0 is transparent, as are the entries after the 16: what's behind shows through
+    const int level = darkness;
+    // Colour 0 is transparent, as are the entries no image uses: what's behind shows through
     Colours colours{};
-    for (std::size_t i = 0; i < genesis.size(); ++i)
+    for (std::size_t i = 0; i < palette.colours.words.size(); ++i)
     {
         // Each component is 3 bits (in bits 1-3 of its nibble): down by level, stopping at 0
         // (DarkenColour, palette.asm), or up by -level (a cutscene's white fades: BrightenColour).
         // A fade of 58 colours (FadeOutToDarkness's) leaves the colours in undarkened as they are;
         // black is black, though, whatever isn't darkened before. A fade of all 64 (FadeToBlack's)
         // darkens them too.
-        const bool shaded = level < 0 || (level > 0 && (level >= BLACK || whole_fade || (undarkened >> i & 1) == 0));
-        const uint16_t colour = shaded ? Palette::Shade(genesis[i], level) : genesis[i];
-        colours[i] = Palette::GenesisToSdlColour(effect.Colour(colour, line));
+        const bool shaded = level < 0 || (level > 0 && (level >= BLACK || whole_fade || (palette.undarkened >> i & 1) == 0));
+        const uint16_t colour = shaded ? Palette::Shade(palette.colours.words[i], level) : palette.colours.words[i];
+        colours[i] = Palette::GenesisToSdlColour(effect.Colour(colour, palette.line));
+    }
+    for (int value = OwnColours::FIRST; value <= OwnColours::LAST; ++value)
+    {
+        if (palette.colours.own.Has(value) || image_own.Has(value))
+        {
+            const OwnColours& from = palette.colours.own.Has(value) ? palette.colours.own : image_own;
+            colours[value] = Palette::RgbaToSdl(ShowInLine(from.rgba[value], palette));
+        }
     }
     // The Nole warp writes its colours over whatever else it does (NoleWarpKazaltFlash)
     const auto kazalt = effect.KazaltIndex();
-    if (line == VisualEffect::Line::ROOM && kazalt && static_cast<std::size_t>(*kazalt) < kazalt_pairs.size())
+    if (palette.line == VisualEffect::Line::ROOM && kazalt && static_cast<std::size_t>(*kazalt) < kazalt_pairs.size())
     {
         colours[KAZALT_FIRST_COLOUR] = Palette::GenesisToSdlColour(kazalt_pairs[*kazalt][0]);
         colours[KAZALT_FIRST_COLOUR + 1] = Palette::GenesisToSdlColour(kazalt_pairs[*kazalt][1]);
@@ -157,18 +168,20 @@ RoomView::Colours RoomView::ToColours(const std::array<uint16_t, 16>& genesis, i
     return colours;
 }
 
-RoomView::Colours RoomView::ToColours(const PaletteColours& palette, int level) const
+uint32_t RoomView::ShowInLine(uint32_t rgba, const PaletteColours& palette) const
 {
-    return ToColours(palette.genesis, level, palette.undarkened, palette.line);
+    // (Faded in full whatever the line leaves undarkened: that is the status bar's colours, numbers
+    // the code keeps, and no image's own)
+    return ShowOwn(rgba, palette.colours.tone, darkness, true, effect, palette.line);
 }
 
-void RoomView::SetPaletteColours(PaletteColours& palette, const std::array<uint16_t, 16>& genesis, uint16_t undarkened)
+void RoomView::SetPaletteColours(PaletteColours& palette, const PaletteLine& line, uint16_t undarkened)
 {
-    palette.genesis = genesis;
+    palette.colours = line;
     palette.undarkened = undarkened;
     palette.version = ++colour_changes;
-    const Colours colours = ToColours(palette, darkness);
-    SDL_SetPaletteColors(palette.palette, colours.data(), 0, static_cast<int>(colours.size()));
+    const Colours shown = ToColours(palette, palette.layer_own);
+    SDL_SetPaletteColors(palette.palette, shown.data(), 0, static_cast<int>(shown.size()));
 }
 
 void RoomView::CheckImageSize(const RoomLayerImage& image) const
@@ -221,19 +234,22 @@ SDL_Texture* RoomView::CreateImageTexture(const RoomLayerImage& image, SDL_Palet
 
 SDL_Texture* RoomView::CreateRgbaTexture(const RoomLayerImage& image, const Colours& image_colours) const
 {
-    SDL_Renderer* renderer = graphics->GetRenderer();
     std::vector<SDL_Color> rgba(image.pixels.size());
     for (std::size_t i = 0; i < image.pixels.size(); ++i)
     {
         rgba[i] = image_colours[image.pixels[i]];
     }
-    SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, image.width, image.height);
-    if (!texture || !SDL_UpdateTexture(texture, nullptr, rgba.data(), image.width * static_cast<int>(sizeof(SDL_Color))))
+    return CreateRgbaTexture(rgba, image.width, image.height);
+}
+
+SDL_Texture* RoomView::CreateRgbaTexture(const std::vector<SDL_Color>& pixels, int width, int height) const
+{
+    SDL_Texture* texture = SDL_CreateTexture(graphics->GetRenderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, width, height);
+    if (!texture || !SDL_UpdateTexture(texture, nullptr, pixels.data(), width * static_cast<int>(sizeof(SDL_Color))))
     {
         const std::string error = SDL_GetError();
         SDL_DestroyTexture(texture);
-        throw std::runtime_error("Unable to create a " + std::to_string(image.width) + "x" + std::to_string(image.height) +
-            " texture: " + error);
+        throw std::runtime_error("Unable to create a " + std::to_string(width) + "x" + std::to_string(height) + " texture: " + error);
     }
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
@@ -247,7 +263,11 @@ void RoomView::SetRoom(const RoomGraphics& given)
     const std::optional<RoomGraphics> masked = mask_view && !given.view_masks.empty() ?
         std::optional<RoomGraphics>(WithViewMasks(given, &blanked)) : std::nullopt;
     const RoomGraphics& room = masked ? *masked : given;
-    const Colours colours = ToColours(room.palette, darkness, 0, VisualEffect::Line::ROOM);
+    PaletteColours shown;
+    shown.colours = room.palette;
+    shown.layer_own = room.own;
+    shown.line = VisualEffect::Line::ROOM;
+    const Colours colours = ToColours(shown, shown.layer_own);
 
     // Make every part before replacing any, so a failure leaves the old room showing in its own
     // colours
@@ -309,19 +329,27 @@ void RoomView::SetRoom(const RoomGraphics& given)
     layer_parts = textures;
     layer_images = use_indexed && !any_animated ? std::array<RoomLayerImage, LAYER_PART_COUNT>{} : std::move(images);
     animated = any_animated ? std::move(new_animated) : std::vector<AnimatedTiles>{};
-    animated_colours = 0;
+    animated_colours.reset();
     for (const auto& animation : room.palette_animations)
     {
         for (const int slot : animation.slots)
         {
-            if (slot >= 0 && slot < static_cast<int>(room.palette.size()))
+            // (The room's line's: the code's other lines' are 16-63, which no pixel is)
+            if (slot >= 0 && slot < static_cast<int>(room.palette.words.size()))
             {
-                animated_colours |= static_cast<uint16_t>(1u << slot);
+                animated_colours.set(static_cast<std::size_t>(slot));
+            }
+        }
+        for (const int slot : animation.own_slots)
+        {
+            if (slot >= OwnColours::FIRST && slot <= OwnColours::LAST)
+            {
+                animated_colours.set(static_cast<std::size_t>(slot));
             }
         }
     }
     animated_colour_areas = {};
-    if (!use_indexed && animated_colours != 0)
+    if (!use_indexed && animated_colours.any())
     {
         // Where the images have those colours, and the animated tiles, whose frames may have them
         for (std::size_t part = 0; part < LAYER_PART_COUNT; ++part)
@@ -346,7 +374,7 @@ void RoomView::SetRoom(const RoomGraphics& given)
                 for (int x = 0; x < image.width; ++x)
                 {
                     const uint8_t pixel = image.pixels[static_cast<std::size_t>(y) * image.width + x];
-                    if (pixel < 16 && (animated_colours >> pixel & 1))
+                    if (animated_colours.test(pixel))
                     {
                         first = first < 0 ? x : first;
                         last = x;
@@ -366,6 +394,7 @@ void RoomView::SetRoom(const RoomGraphics& given)
             }
         }
     }
+    room_palette.layer_own = room.own;
     SetPaletteColours(room_palette, room.palette, 0);
     shown_map = room.map;
     shown_map.heightmap.clear();
@@ -476,7 +505,7 @@ void RoomView::RefreshMap(const RoomGraphics& given)
                     SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Unable to draw the room's changed blocks: %s", SDL_GetError());
                 }
                 // 32-bit textures colour the palette animations' colours again where they may be
-                if (!use_indexed && animated_colours != 0)
+                if (!use_indexed && animated_colours.any())
                 {
                     SDL_Rect& colour_area = animated_colour_areas[part];
                     if (colour_area.w == 0)
@@ -576,27 +605,33 @@ void RoomView::SetTileFrames(const std::vector<int>& frames)
     }
 }
 
-void RoomView::SetRoomPalette(const std::array<uint16_t, 16>& genesis)
+void RoomView::SetRoomPalette(const PaletteLine& line)
 {
-    if (genesis == room_palette.genesis)
+    const PaletteLine before = room_palette.colours;
+    if (line == before)
     {
         return;
     }
-    uint16_t changed = 0;
-    for (std::size_t i = 0; i < genesis.size(); ++i)
+    std::bitset<256> changed;
+    for (std::size_t i = 0; i < line.words.size(); ++i)
     {
-        if (genesis[i] != room_palette.genesis[i])
-        {
-            changed |= static_cast<uint16_t>(1u << i);
-        }
+        changed.set(i, line.words[i] != before.words[i]);
+    }
+    for (std::size_t i = OwnColours::FIRST; i <= OwnColours::LAST; ++i)
+    {
+        changed.set(i, line.own.set[i] != before.own.set[i] || line.own.rgba[i] != before.own.rgba[i]);
+    }
+    if (line.tone != before.tone)
+    {
+        changed |= line.own.set | room_palette.layer_own.set; // The tone moves every one of them
     }
     // The sprites in it too: 8-bit ones now, 32-bit ones as they're next drawn
-    SetPaletteColours(room_palette, genesis, 0);
+    SetPaletteColours(room_palette, line, 0);
     if (use_indexed)
     {
         return;
     }
-    if ((changed & ~animated_colours) != 0)
+    if ((changed & ~animated_colours).any())
     {
         RecolourTextures(); // Not just the animations' colours: all of it
         return;
@@ -633,7 +668,7 @@ bool RoomView::UploadLayerPixels(LayerPart part, const SDL_Rect& area, const uin
     {
         return SDL_UpdateTexture(layer_parts[part], &area, pixels, pitch);
     }
-    const Colours colours = ToColours(room_palette, darkness);
+    const Colours colours = LayerColours();
     std::vector<SDL_Color> rgba(static_cast<std::size_t>(area.w) * area.h);
     for (int y = 0; y < area.h; ++y)
     {
@@ -650,7 +685,7 @@ void RoomView::Clear()
     DestroyTextures();
     layer_images = {};
     animated.clear();
-    animated_colours = 0;
+    animated_colours.reset();
     animated_colour_areas = {};
     shown_map = RoomMap{};
     masked_blocks = 0;
@@ -701,7 +736,7 @@ void RoomView::KeepSpriteSheets(const std::set<int>& keys)
     }
 }
 
-void RoomView::SetSpritePalette(int key, const std::array<uint16_t, 16>& genesis, uint16_t undarkened)
+void RoomView::SetSpritePalette(int key, const PaletteLine& line, uint16_t undarkened)
 {
     auto found = sprite_palettes.find(key);
     if (found == sprite_palettes.end())
@@ -714,11 +749,11 @@ void RoomView::SetSpritePalette(int key, const std::array<uint16_t, 16>& genesis
         found = sprite_palettes.emplace(key, PaletteColours{}).first;
         found->second.palette = palette;
     }
-    else if (found->second.genesis == genesis && found->second.undarkened == undarkened)
+    else if (found->second.colours == line && found->second.undarkened == undarkened)
     {
         return;
     }
-    SetPaletteColours(found->second, genesis, undarkened);
+    SetPaletteColours(found->second, line, undarkened);
 }
 
 void RoomView::KeepSpritePalettes(const std::set<int>& keys)
@@ -747,13 +782,13 @@ void RoomView::KeepSpritePalettes(const std::set<int>& keys)
     }
 }
 
-void RoomView::SetPlayerPalette(const std::array<uint16_t, 16>& genesis)
+void RoomView::SetPlayerPalette(const PaletteLine& line)
 {
-    if (player_palette.version != 0 && player_palette.genesis == genesis)
+    if (player_palette.version != 0 && player_palette.colours == line)
     {
         return;
     }
-    SetPaletteColours(player_palette, genesis, 0);
+    SetPaletteColours(player_palette, line, 0);
 }
 
 RoomView::PaletteColours* RoomView::FindPalette(const SpritePaletteRef& ref)
@@ -816,11 +851,11 @@ void RoomView::RefreshColours()
 {
     // The 8-bit textures take their colours from the palettes as they're drawn; 32-bit sprites are
     // coloured again as they're next drawn
-    SetPaletteColours(room_palette, room_palette.genesis, room_palette.undarkened);
-    SetPaletteColours(player_palette, player_palette.genesis, player_palette.undarkened);
+    SetPaletteColours(room_palette, room_palette.colours, room_palette.undarkened);
+    SetPaletteColours(player_palette, player_palette.colours, player_palette.undarkened);
     for (auto& [key, colours] : sprite_palettes)
     {
-        SetPaletteColours(colours, colours.genesis, colours.undarkened);
+        SetPaletteColours(colours, colours.colours, colours.undarkened);
     }
     if (!use_indexed)
     {
@@ -832,7 +867,7 @@ void RoomView::RecolourTextures()
 {
     try
     {
-        const Colours colours = ToColours(room_palette, darkness);
+        const Colours colours = LayerColours();
         for (std::size_t i = 0; i < layer_parts.size(); ++i)
         {
             if (layer_parts[i] && layer_images[i].width > 0)
@@ -900,6 +935,103 @@ float RoomView::GetCameraY() const
     return std::floor(centre_y - graphics->GetHeight() / scale / 2.0f + 0.5f);
 }
 
+int RoomView::GetCentreRow() const
+{
+    return centre_y - static_cast<int>(GetCameraY());
+}
+
+RoomView::RowWarp RoomView::GetWaveWarp() const
+{
+    RowWarp warp;
+    for (int y = 0; y < GetViewHeight(); ++y)
+    {
+        warp.offsets.push_back(static_cast<float>(effect.LineOffset(y)));
+    }
+    return warp;
+}
+
+std::vector<RoomView::WarpedRow> RoomView::WarpRows(const RowWarp& warp, const SDL_FRect& view, int width, int height, float scale)
+{
+    std::vector<WarpedRow> rows;
+    if (warp.offsets.empty())
+    {
+        return rows;
+    }
+    const auto offset_of = [&warp](int row) {
+        return warp.offsets[static_cast<std::size_t>(std::clamp(row, 0, static_cast<int>(warp.offsets.size()) - 1))];
+    };
+    // A strip for each of the output's rows, or for each game row
+    const int count = static_cast<int>(warp.smooth ? std::ceil(view.h * scale) : view.h);
+    rows.reserve(static_cast<std::size_t>(count));
+    for (int k = 0; k < count; ++k)
+    {
+        // The game row it shows (the one under its middle), and how far it moves
+        int row = k;
+        float offset = 0.0f;
+        if (warp.smooth)
+        {
+            const float middle = (static_cast<float>(k) + 0.5f) / scale;
+            row = static_cast<int>(middle);
+            const float between = middle - 0.5f; // Between the middles of two game rows
+            const int above = static_cast<int>(std::floor(between));
+            offset = std::lerp(offset_of(above), offset_of(above + 1), between - static_cast<float>(above));
+        }
+        else
+        {
+            offset = offset_of(row);
+        }
+        const float y = view.y + static_cast<float>(row);
+        // Whole texels: the first and last may be partly off the view's sides
+        const float x = view.x - offset;
+        const float left = std::max(0.0f, std::floor(x));
+        const float right = std::min(static_cast<float>(width), std::ceil(x + view.w));
+        if (y < 0.0f || y >= static_cast<float>(height) || right <= left)
+        {
+            continue;
+        }
+        const float strip = warp.smooth ? 1.0f : scale;
+        rows.push_back({{left, y, right - left, 1.0f}, {(left - x) * scale, static_cast<float>(k) * strip, (right - left) * scale, strip}});
+    }
+    return rows;
+}
+
+void RoomView::DrawWarpedRows(SDL_Renderer* renderer, SDL_Texture* texture, const std::vector<WarpedRow>& rows) const
+{
+    if (software_renderer)
+    {
+        for (const WarpedRow& row : rows)
+        {
+            SDL_RenderTexture(renderer, texture, &row.src, &row.dst);
+        }
+        return;
+    }
+    // Two triangles a strip, all in one draw
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    vertices.reserve(rows.size() * 4);
+    indices.reserve(rows.size() * 6);
+    constexpr SDL_FColor UNCHANGED{1.0f, 1.0f, 1.0f, 1.0f};
+    for (const WarpedRow& row : rows)
+    {
+        const int first = static_cast<int>(vertices.size());
+        constexpr std::array<std::pair<float, float>, 4> CORNERS{{{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}}};
+        for (const auto& [right, below] : CORNERS)
+        {
+            vertices.push_back({{row.dst.x + right * row.dst.w, row.dst.y + below * row.dst.h}, UNCHANGED,
+                                {(row.src.x + right * row.src.w) / static_cast<float>(width),
+                                 (row.src.y + below * row.src.h) / static_cast<float>(height)}});
+        }
+        for (const int corner : {0, 1, 2, 0, 2, 3})
+        {
+            indices.push_back(first + corner);
+        }
+    }
+    if (!indices.empty())
+    {
+        SDL_RenderGeometry(renderer, texture, vertices.data(), static_cast<int>(vertices.size()), indices.data(), static_cast<int>(indices.size()));
+    }
+}
+
 void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const
 {
     const bool background = part == BACKGROUND_LOW || part == BACKGROUND_HIGH;
@@ -912,20 +1044,14 @@ void RoomView::DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const
     // (CB11) The quake's shake scrolls both planes, not the sprites (VSRAM)
     SDL_FRect s{GetCameraX(), GetCameraY() + static_cast<float>(plane_shake), GetViewWidth(), GetViewHeight()};
     SDL_FRect d{0.0f, 0.0f, s.w * scale, s.h * scale};
-    if (effect.Waves())
+    if (effect.Waves() || row_warp)
     {
-        for (int y = 0; y < GetViewHeight(); ++y)
-        {
-            const float x = s.x - effect.LineOffset(y);
-            const float left = std::max(0.0f, x);
-            const float right = std::min(static_cast<float>(width), x + s.w);
-            if (s.y + y >= 0 && s.y + y < height && right > left)
-            {
-                SDL_FRect src{left, s.y + y, right - left, 1};
-                SDL_FRect dst{(left - x) * scale, y * scale, src.w * scale, scale};
-                SDL_RenderTexture(renderer, texture, &src, &dst);
-            }
-        }
+        // In the output's own pixels: a strip a row of them (the renderer's units are Graphics')
+        float units_x = 1.0f, units_y = 1.0f;
+        SDL_GetRenderScale(renderer, &units_x, &units_y);
+        SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+        DrawWarpedRows(renderer, texture, WarpRows(effect.Waves() ? GetWaveWarp() : *row_warp, s, width, height, scale * units_y));
+        SDL_SetRenderScale(renderer, units_x, units_y);
         return;
     }
     if (s.x < 0)
@@ -1002,6 +1128,10 @@ SDL_Texture* RoomView::GetSpriteTexture(const SpriteDraw& sprite)
     {
         return made.texture;
     }
+    if (frames.frames[sprite.frame].empty())
+    {
+        return nullptr; // A sheet whose pictures can't be shown (SpriteSheet::picture_error: whoever read it says why)
+    }
     try
     {
         RoomLayerImage image;
@@ -1012,11 +1142,8 @@ SDL_Texture* RoomView::GetSpriteTexture(const SpriteDraw& sprite)
         {
             throw std::runtime_error("the frame isn't " + std::to_string(image.width) + "x" + std::to_string(image.height) + " pixels");
         }
-        for (auto& pixel : image.pixels)
-        {
-            pixel &= 0x0F;
-        }
-        MakeSpriteTexture(made, image, *colours);
+        assert(std::all_of(image.pixels.begin(), image.pixels.end(), [&frames](uint8_t value) { return value < 16 || frames.own.Has(value); }));
+        MakeSpriteTexture(made, image, frames, sprite.frame, *colours);
     }
     catch (const std::exception& e)
     {
@@ -1027,20 +1154,39 @@ SDL_Texture* RoomView::GetSpriteTexture(const SpriteDraw& sprite)
     return made.texture;
 }
 
-void RoomView::MakeSpriteTexture(FrameTexture& made, const RoomLayerImage& image, const PaletteColours& colours)
+void RoomView::MakeSpriteTexture(FrameTexture& made, const RoomLayerImage& image, const SpriteSheet& sheet, std::size_t frame,
+                                 const PaletteColours& colours)
 {
     CheckImageSize(image);
     // Made again if it's 32-bit and its palette has changed since. (One that can't be 8-bit is made
     // 32-bit, leaving the rest as they are: they may be.)
-    SDL_Texture* texture = use_indexed ? CreateIndexedTexture(image, colours.palette) : nullptr;
+    const bool may_index = use_indexed && !sheet.NeedsRgba();
+    SDL_Texture* texture = may_index ? CreateIndexedTexture(image, colours.palette) : nullptr;
     const bool indexed = texture != nullptr;
-    if (!texture)
+    if (sheet.colours == ImageColours::RGB)
     {
-        if (use_indexed)
+        const std::vector<uint32_t>& rgba = sheet.rgba.at(frame);
+        if (rgba.size() != image.pixels.size())
+        {
+            throw std::runtime_error("the frame's colours aren't one for each of its pixels");
+        }
+        // The same for every pixel of a channel's value, but in the flashes that mix the channels
+        const bool mixes = effect.MixesChannels(colours.line);
+        const ToneLut lut = mixes ? ToneLut{} : MakeToneLut(colours.colours.tone, darkness, true, effect, colours.line);
+        std::vector<SDL_Color> shown(rgba.size());
+        for (std::size_t i = 0; i < rgba.size(); ++i)
+        {
+            shown[i] = image.pixels[i] == 0 ? SDL_Color{} : Palette::RgbaToSdl(mixes ? ShowInLine(rgba[i], colours) : lut(rgba[i]));
+        }
+        texture = CreateRgbaTexture(shown, image.width, image.height);
+    }
+    else if (!texture)
+    {
+        if (may_index)
         {
             LogOnce("No 8-bit texture for a sprite (" + std::string(SDL_GetError()) + "): using a 32-bit one");
         }
-        texture = CreateRgbaTexture(image, ToColours(colours, darkness));
+        texture = CreateRgbaTexture(image, ToColours(colours, sheet.own));
     }
     SDL_DestroyTexture(made.texture);
     made.texture = texture;
@@ -1114,7 +1260,6 @@ SDL_Texture* RoomView::GetHighSpriteTexture(std::size_t index)
         for (int u = 0; u < rect.w; ++u)
         {
             uint8_t& pixel = image.pixels[static_cast<std::size_t>(v) * rect.w + u];
-            pixel &= 0x0F;
             // Where it is in the room's pixels: the frame's column u is drawn mirrored if it is
             const int x = rect.x + (sprite.hflip ? rect.w - 1 - u : u);
             const int y = rect.y + v;
@@ -1128,7 +1273,8 @@ SDL_Texture* RoomView::GetHighSpriteTexture(std::size_t index)
                 }
                 const auto& front_pixels = sprite_sheets.at(front->sheet).sheet->frames[front->frame];
                 const int fu = front->hflip ? front_rect.w - 1 - fx : fx;
-                if ((front_pixels[static_cast<std::size_t>(fy) * front_rect.w + fu] & 0x0F) != 0)
+                // (Whatever colour it has: one with a little alpha covers too)
+                if (front_pixels[static_cast<std::size_t>(fy) * front_rect.w + fu] != 0)
                 {
                     pixel = 0;
                 }
@@ -1137,7 +1283,7 @@ SDL_Texture* RoomView::GetHighSpriteTexture(std::size_t index)
     }
     try
     {
-        MakeSpriteTexture(made, image, colours);
+        MakeSpriteTexture(made, image, sheet, sprite.frame, colours);
     }
     catch (const std::exception& e)
     {
@@ -1183,22 +1329,6 @@ void RoomView::DrawSprites(SDL_Renderer* renderer, bool high_priority)
         // The same whole-pixel camera as the layers, so the sprite stays put on the floor as it
         // scrolls. The renderer clips whatever is off screen.
         SDL_FRect dst{(rect.x - GetCameraX()) * scale, (rect.y - GetCameraY()) * scale, rect.w * scale, rect.h * scale};
-        if (sprite_mask_top && dst.y + dst.h > *sprite_mask_top)
-        {
-            // The textbox's sprite mask: only the part above its first line shows (a sprite is
-            // only ever mirrored across, so its top rows are the texture's)
-            if (dst.y >= *sprite_mask_top)
-            {
-                continue;
-            }
-            float texture_w = 0.0f, texture_h = 0.0f;
-            SDL_GetTextureSize(texture, &texture_w, &texture_h);
-            const float shown = *sprite_mask_top - dst.y;
-            const SDL_FRect src{0.0f, 0.0f, texture_w, texture_h * shown / dst.h};
-            dst.h = shown;
-            SDL_RenderTextureRotated(renderer, texture, &src, &dst, 0.0, nullptr, sprite.hflip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
-            continue;
-        }
         SDL_RenderTextureRotated(renderer, texture, nullptr, &dst, 0.0, nullptr, sprite.hflip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
     }
     if (high_priority)
@@ -1226,7 +1356,7 @@ void RoomView::Draw(SDL_Renderer* renderer)
     {
         SDL_Color saved{};
         SDL_GetRenderDrawColor(renderer, &saved.r, &saved.g, &saved.b, &saved.a);
-        const SDL_Color c = ToColours(room_palette, darkness)[0];
+        const SDL_Color c = LayerColours()[0];
         SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
         SDL_RenderFillRect(renderer, nullptr);
         SDL_SetRenderDrawColor(renderer, saved.r, saved.g, saved.b, saved.a);
@@ -1283,7 +1413,7 @@ void RoomView::DrawEffect(SDL_Renderer* renderer) const
     {
         // The star sprite (_nwStarTile: a small diamond, colour 13 round colour 14), in the room's
         // palette line as the effect shows it, centred where the game centres the fountain
-        const Colours room_colours = ToColours(room_palette, darkness);
+        const Colours room_colours = LayerColours();
         const SDL_Color outer = room_colours[KAZALT_FIRST_COLOUR];
         const SDL_Color inner = room_colours[KAZALT_FIRST_COLOUR + 1];
         const float centre_left = centre_x - GetCameraX();

@@ -322,7 +322,7 @@ namespace
         physics.statue_health = 0xFFFF;
         physics.statue_sound = 0x5A;
         physics.spikes_damage = {0x10, 0x100, 6};
-        physics.swamp_damage = {0x19, 0x100, 0};
+        physics.swamp_damage = {0x19, 0x100, {}};
         physics.lava_damage = {0x29, 0x500, 5};
         return physics;
     }

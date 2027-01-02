@@ -30,44 +30,69 @@ Texture::Texture(std::shared_ptr<Graphics> graphics, const std::filesystem::path
 }
 
 Texture::Texture(std::shared_ptr<Graphics> graphics, std::vector<uint8_t> pixels, unsigned int tile_w, unsigned int tile_h, unsigned int bitdepth)
-	: tile_width(tile_w)
-	, tile_height(tile_h)
-	, bitdepth(bitdepth)
-    , pixels_per_byte(8 / bitdepth)
-    , bytes_per_tile(tile_w * tile_h / pixels_per_byte)
-    , stride(tile_w / pixels_per_byte)
-    , total_colours(1 << bitdepth)
-	, tile_count(0)
+    : tile_width(tile_w)
+    , tile_height(tile_h)
+    , bitdepth(bitdepth)
+    , stride(tile_w * bitdepth / 8)
+    , total_colours(1u << bitdepth)
+    , bytes(std::make_unique<std::vector<uint8_t>>(std::move(pixels)))
     , graphics(graphics)
-	, tex(nullptr)
-	, surf(nullptr)
 {
-    bytes = std::make_unique<std::vector<uint8_t>>(std::move(pixels));
-
-    total_h = bytes->size() / stride;
-    tile_count = total_h / tile_h;
-
-    surf = SDL_CreateSurfaceFrom(tile_w, total_h, PIXEL_FORMATS[bitdepth],
-        bytes->data(), stride);
-    SDL_SetSurfaceBlendMode(surf, SDL_BLENDMODE_BLEND);
-    SetColours(DEFAULT_PALETTE);
+    Start();
 }
 
-Texture::Texture(const Texture &rhs)
+namespace
+{
+    std::vector<uint32_t> Joined(const std::vector<std::vector<uint32_t>>& tiles)
+    {
+        std::vector<uint32_t> out;
+        for (const auto& tile : tiles)
+        {
+            out.insert(out.end(), tile.begin(), tile.end());
+        }
+        return out;
+    }
+}
+
+Texture::Texture(std::shared_ptr<Graphics> graphics, const TileImages& images)
+    : tile_width(static_cast<unsigned int>(images.width))
+    , tile_height(static_cast<unsigned int>(images.height))
+    , bitdepth(images.colours == ImageColours::RGB ? RGB_BITS : static_cast<unsigned int>(images.PackedBpp()))
+    , stride(tile_width * bitdepth / 8)
+    , total_colours(bitdepth == RGB_BITS ? 0 : 1u << bitdepth)
+    , bytes(std::make_unique<std::vector<uint8_t>>(bitdepth == RGB_BITS ? std::vector<uint8_t>{} : images.Pack()))
+    , rgba(bitdepth == RGB_BITS ? Joined(images.rgba) : std::vector<uint32_t>{})
+    , own(images.own)
+    , graphics(graphics)
+{
+    Start();
+}
+
+Texture::Texture(const Texture& rhs)
     : tile_width(rhs.tile_width)
     , tile_height(rhs.tile_height)
     , bitdepth(rhs.bitdepth)
-    , pixels_per_byte(8 / bitdepth)
-    , bytes_per_tile(tile_width * tile_height / pixels_per_byte)
-    , stride(tile_width / pixels_per_byte)
-    , total_colours(1 << bitdepth)
-	, tile_count(rhs.tile_count)
-    , total_h(rhs.total_h)
+    , stride(rhs.stride)
+    , total_colours(rhs.total_colours)
+    , bytes(std::make_unique<std::vector<uint8_t>>(*rhs.bytes))
+    , rgba(rhs.rgba)
+    , own(rhs.own)
     , graphics(rhs.graphics)
-	, tex(nullptr)
-	, surf(nullptr)
 {
-    bytes = std::make_unique<std::vector<uint8_t>>(*(rhs.bytes));
+    Start();
+}
+
+void Texture::Start()
+{
+    if (IsRgb())
+    {
+        total_h = static_cast<unsigned int>(rgba.size()) / tile_width;
+        tile_count = total_h / tile_height;
+        SetShade({});
+        return;
+    }
+    total_h = static_cast<unsigned int>(bytes->size()) / stride;
+    tile_count = total_h / tile_height;
     surf = SDL_CreateSurfaceFrom(tile_width, total_h, PIXEL_FORMATS[bitdepth],
         bytes->data(), stride);
     SDL_SetSurfaceBlendMode(surf, SDL_BLENDMODE_BLEND);
@@ -89,6 +114,10 @@ Texture::~Texture()
 
 void Texture::SetColours(const std::vector<SDL_Color>& colours, const std::vector<int>& indices)
 {
+    if (IsRgb())
+    {
+        return;
+    }
     std::vector<SDL_Color> effective(std::min<std::size_t>(colours.size(), total_colours));
     for (std::size_t i = 0; i < effective.size(); ++i)
     {
@@ -118,30 +147,92 @@ void Texture::SetColours(const std::vector<SDL_Color>& colours, const std::vecto
 
     // Colour the pixels into the one texture, made once: some boxes change a colour every frame
     // (e.g. FpsBox's pulsing background), and making a new texture each time is slow
-    SDL_Surface* rgba = SDL_ConvertSurface(surf, SDL_PIXELFORMAT_RGBA32);
-    if (!rgba)
+    SDL_Surface* shown = SDL_ConvertSurface(surf, SDL_PIXELFORMAT_RGBA32);
+    if (!shown)
     {
         throw std::runtime_error(std::string("Unable to colour texture: ") + SDL_GetError());
     }
+    try
+    {
+        Upload(shown->pixels, shown->pitch);
+    }
+    catch (const std::runtime_error&)
+    {
+        SDL_DestroySurface(shown);
+        throw;
+    }
+    SDL_DestroySurface(shown);
+    applied_colours = std::move(effective);
+}
+
+void Texture::Show(const ShownLine& line, const std::vector<int>& indices)
+{
+    if (IsRgb())
+    {
+        SetShade(line.shade);
+        return;
+    }
+    if (own.Empty())
+    {
+        SetColours(line.code, indices);
+        return;
+    }
+    // (Its values from the code's up to 63, and 255, aren't used: AssetSource refuses them)
+    std::vector<SDL_Color> colours(line.code.begin(), line.code.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(line.code.size(), OwnColours::FIRST)));
+    colours.resize(total_colours, SDL_Color{0, 0, 0, 0});
+    for (int value = OwnColours::FIRST; value <= OwnColours::LAST; ++value)
+    {
+        const auto v = static_cast<std::size_t>(value);
+        if (own.Has(value))
+        {
+            colours[v] = Palette::RgbaToSdl(line.own.Has(value) ? line.own.rgba[v] : line.shade ? line.shade(own.rgba[v]) : own.rgba[v]);
+        }
+    }
+    SetColours(colours, indices);
+}
+
+void Texture::SetShade(const std::function<uint32_t(uint32_t)>& shade)
+{
+    if (!IsRgb())
+    {
+        return;
+    }
+    std::vector<uint32_t> shown = rgba;
+    if (shade)
+    {
+        std::transform(shown.begin(), shown.end(), shown.begin(), shade);
+    }
+    if (tex && shown == applied_rgba)
+    {
+        return;
+    }
+    std::vector<uint8_t> channels; // RGBA32: red first
+    channels.reserve(shown.size() * 4);
+    for (const uint32_t pixel : shown)
+    {
+        channels.insert(channels.end(), {RedOf(pixel), GreenOf(pixel), BlueOf(pixel), AlphaOf(pixel)});
+    }
+    Upload(channels.data(), static_cast<int>(tile_width * 4));
+    applied_rgba = std::move(shown);
+}
+
+void Texture::Upload(const void* pixels, int pitch)
+{
     if (!tex)
     {
-        tex = SDL_CreateTexture(graphics->GetRenderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, rgba->w, rgba->h);
+        tex = SDL_CreateTexture(graphics->GetRenderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                static_cast<int>(tile_width), static_cast<int>(total_h));
         if (!tex)
         {
-            const std::string error = SDL_GetError();
-            SDL_DestroySurface(rgba);
-            throw std::runtime_error("Unable to create texture: " + error);
+            throw std::runtime_error(std::string("Unable to create texture: ") + SDL_GetError());
         }
         SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_PIXELART);
     }
-    const bool updated = SDL_UpdateTexture(tex, nullptr, rgba->pixels, rgba->pitch);
-    SDL_DestroySurface(rgba);
-    if (!updated)
+    if (!SDL_UpdateTexture(tex, nullptr, pixels, pitch))
     {
         throw std::runtime_error(std::string("Unable to update texture: ") + SDL_GetError());
     }
-    applied_colours = std::move(effective);
 }
 
 SDL_Texture* Texture::GetSdlTexture()

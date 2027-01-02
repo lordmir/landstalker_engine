@@ -339,6 +339,13 @@ namespace
     bool boss_cases = false;
     std::vector<uint8_t> boss_states; // (CB12B) the routine's own states (Expect::states)
 
+    // The library with the kit's body and the routine's alone (the cases call no other)
+    std::shared_ptr<script::ScriptLibrary> Only(std::shared_ptr<script::ScriptLibrary> library, const std::string& routine)
+    {
+        std::erase_if(library->ai_bodies, [&](const script::ScriptLibrary::AiBody& b) { return b.name != "ai_common" && b.name != routine; });
+        return library;
+    }
+
     ai_corpus::Case MakeCase(std::mt19937& rng, const std::vector<uint16_t>& types, uint8_t state, int anim_phase = -1)
     {
         ai_corpus::Case c = ai_corpus::RandomCase(rng, state, anim_phase);
@@ -749,11 +756,12 @@ namespace
             c.ram.rng = static_cast<uint16_t>(seed);
             Compare(runner, host, routine, c, "seed " + std::to_string(seed));
         }
+        const auto alone = Only(std::make_shared<script::ScriptLibrary>(*scripts), routine);
         for (int i = 0; i < (quick ? 30 : 300); ++i)
         {
             const ai_corpus::Case c = MakeCase(rng, types, states[rng() % states.size()]);
             const ai_engine::Result kept = ai_engine::Run(host, c, routine);
-            script::ScriptHost fresh(scripts, log);
+            script::ScriptHost fresh(alone, log);
             const ai_engine::Result made = ai_engine::Run(fresh, c, routine);
             Check(kept.log == made.log && kept.ram == made.ram, routine + " fresh host, case " + std::to_string(i));
         }
@@ -772,7 +780,7 @@ namespace
         {
             const std::vector<uint8_t> patched = Patched(rom, routine, params);
             ai_rom::Runner tuned_runner(patched);
-            script::ScriptHost tuned_host(ai_engine::MakeLibrary({{routine, params}}), log);
+            script::ScriptHost tuned_host(Only(ai_engine::MakeLibrary({{routine, params}}), routine), log);
             for (int i = 0; i < (quick ? 20 : 200); ++i)
             {
                 const ai_corpus::Case c = MakeCase(rng, types, states[rng() % states.size()]);
@@ -784,7 +792,7 @@ namespace
             const ai_engine::Params params = Retune("ai_common", rng, i % 2, i >= 2);
             const std::vector<uint8_t> patched = Patched(rom, "ai_common", params);
             ai_rom::Runner tuned_runner(patched);
-            script::ScriptHost tuned_host(ai_engine::MakeLibrary({{"ai_common", params}}), log);
+            script::ScriptHost tuned_host(Only(ai_engine::MakeLibrary({{"ai_common", params}}), routine), log);
             for (int k = 0; k < (quick ? 30 : 300); ++k)
             {
                 const ai_corpus::Case c = MakeCase(rng, types, states[rng() % states.size()]);

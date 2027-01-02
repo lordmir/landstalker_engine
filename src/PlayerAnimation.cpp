@@ -42,18 +42,27 @@ void PlayerAnimation::Stand(Facing facing)
     pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
 }
 
-void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing, bool walk_backwards, bool frozen)
+void PlayerAnimation::SetFrame(const SpritePose& shown, uint8_t anim_phase, uint16_t previous)
+{
+    pose = shown;
+    frame = static_cast<uint8_t>(shown.frame);
+    phase = anim_phase;
+    previous_action = previous;
+}
+
+bool PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing, bool walk_backwards, bool frozen)
 {
     const uint16_t previous = previous_action;
     previous_action = action;
     if (frozen)
     {
-        return;
+        return false;
     }
+    const bool changed = action != previous; // _markFrameDirty
     if (action == 0)
     {
         Stand(facing);
-        return;
+        return changed;
     }
     const bool towards_camera = facing == Facing::SOUTH_EAST || facing == Facing::SOUTH_WEST;
     if (action & DAMAGE)
@@ -65,12 +74,12 @@ void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing, bool wal
         pose.animation = towards_camera ? damage_towards : damage_away;
         pose.frame = 0;
         pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
-        return;
+        return changed;
     }
     if (action & ATTACK_MASK)
     {
         Attack(action & ATTACK_MASK, facing);
-        return;
+        return changed;
     }
     if (action & (JUMP | FALL))
     {
@@ -95,19 +104,16 @@ void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing, bool wal
         }
         pose.frame = frame;
         pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
-        return;
+        return changed;
     }
     if ((action & WALK_MASK) == 0)
     {
         if (action & CARRY_MASK)
         {
             PickUp(action & CARRY_MASK, facing);
+            return changed;
         }
-        else if (action & CLIMB)
-        {
-            Climb(facing);
-        }
-        return;
+        return (action & CLIMB) != 0 && Climb(facing);
     }
     // A change of direction starts the step at once
     if ((previous & WALK_MASK) != (action & WALK_MASK))
@@ -120,7 +126,8 @@ void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing, bool wal
     const uint8_t step = static_cast<uint8_t>(speed) != 0 ? static_cast<uint8_t>(speed) : 2;
     const uint8_t old_phase = phase;
     phase = static_cast<uint8_t>((phase + step) & static_cast<uint8_t>(-step));
-    if ((old_phase & 7) == 0)
+    const bool stepped = (old_phase & 7) == 0;
+    if (stepped)
     {
         frame = (frame + (walk_backwards ? 7 : 1)) & 7;
     }
@@ -136,6 +143,7 @@ void PlayerAnimation::OnTick(uint16_t action, int speed, Facing facing, bool wal
     }
     pose.frame = frame;
     pose.hflip = shown == Facing::SOUTH_EAST || shown == Facing::NORTH_WEST;
+    return stepped;
 }
 
 void PlayerAnimation::SetAttackPose(const AttackPose& pose)
@@ -168,7 +176,7 @@ void PlayerAnimation::PickUp(uint16_t carry, Facing facing)
     pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
 }
 
-void PlayerAnimation::Climb(Facing facing)
+bool PlayerAnimation::Climb(Facing facing)
 {
     // On a ladder, which comes after everything else (PlayerClimb): animation 16, mirrored as
     // standing is, and a step of the climb every 4 frames, its frames going 0, 1, 0, 2. Between
@@ -177,17 +185,20 @@ void PlayerAnimation::Climb(Facing facing)
     constexpr std::array<uint8_t, 4> CLIMB_FRAMES{0, 1, 0, 2};
     pose.animation = 16;
     pose.hflip = facing == Facing::SOUTH_EAST || facing == Facing::NORTH_WEST;
-    if ((phase & 3) == 0)
+    const bool stepped = (phase & 3) == 0;
+    if (stepped)
     {
         frame = CLIMB_FRAMES[(phase >> 2) & 3];
     }
     pose.frame = frame;
+    return stepped;
 }
 
 void PlayerAnimation::StartClimb()
 {
     // The phase's first step makes it 0, the first frame of the climb
     frame = 0;
+    pose.frame = 0; // (AnimationFrame is the one word: seen where nothing poses them after, in a form)
     phase = 0xFF;
 }
 

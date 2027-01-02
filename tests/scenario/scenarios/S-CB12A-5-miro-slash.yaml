@@ -2,7 +2,7 @@
 # code/gamelogic/ai/enemies/miro.asm) on both sides: the engine's Lua body (entities/enemy_ai/Miro.lua)
 # and the model's 68000 run of the release's AI bank. His script (Behaviour832) is the game's without
 # its intro (the walk in, cutscene 327, the music): MakeHostile, RunSpecialAI; the controller (the
-# hidden chest, Behaviour831, slot 1) keeps only its health wait, Sprite2HealthBelow100 (condition
+# hidden chest, Behaviour831, slot 1) keeps only its health wait, MiroHealthBelow100Labyrinth (condition
 # 127: the fight's end, cutscene 328), which holds. The player, in armour 0x0B, stands 2.5 cells SE
 # of him. He chases ($10) to the slash's box, and on frame 18 slashes ($26: behaviour 385, the slash
 # pose 15, its windup $100, the strike frame at 4 landing $1E00 from slot 2 with code $42, SND $61,

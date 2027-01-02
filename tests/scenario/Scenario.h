@@ -93,15 +93,32 @@
 //   golden_statue_timer: 3            # optional, both sides: g_GoldenStatueTimer in the new game
 //   gold: 100                         # optional, both sides: g_Gold in the new game
 //   locks: [attack]                   # optional, both sides: g_LockPlayerActions' bits set in the
-//                                     # new game (pickup, attack)
+//                                     # new game (pickup, attack; menu, the engine's alone: model:
+//                                     # false)
+//   player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x0E, anim_flags: 9}   # (xf stage 5)
+//                                     # optional, engine alone (model: false): the player's
+//                                     # appearance (GameState::Transient::look) as the scene that
+//                                     # transformed them left it, before the room loads (each 0 if
+//                                     # not given)
 //   item_use: {frame: 2, item: 0}     # optional, engine alone (model: false): Start pressed on that
 //                                     # frame opens the menu; once it shows, the item is used as the
 //                                     # menu does after its use string (items/ItemUseRunner.h's
 //                                     # ItemUseMenu: the extra text, then UseItem), each text answered
 //                                     # on the frame it shows, then the menu closes (post-use armed or
 //                                     # not). skip: true answers the extra text with B held (the
-//                                     # B-skip). The trace watches item_being_used then. As a list of
+//                                     # B-skip). The trace watches item_being_used then, and item_text
+//                                     # (from the frame after the use: the last string it printed,
+//                                     # as its handler has the id, -1 none). As a list of
 //                                     # them each with a release: R, each release's own
+//   menu: {frame: 130}                # (xf stage 3) optional, engine alone (model: false): Start
+//                                     # pressed on that frame opens the menu; once it shows, it
+//                                     # closes, nothing used (RoomSession::CloseMenu: InitRoomSpriteGfx
+//                                     # and the fade in are the next frames')
+//   menu: {frame: 130, boots: 8}      # optionally with other boots worn as it closes (its Equip
+//                                     # screen's choice, GameRules::Equip; 0 none)
+//   guard: true                       # (xf stage 3) optional, engine alone (model: false): with the
+//                                     # controller playback's softlock guard on, as in play
+//                                     # (RoomSession::SetPlaybackGuard); off by default
 //   friday_events:                    # optional, engine alone (model: false): Friday's animation
 //     - {frame: 0, current: 0x01, next: 0x11}   # started before a frame's tick, as the game's code
 //                                     # writes g_FridayAnimation1 (current) and 2 (next): either or
@@ -163,8 +180,13 @@
 //                                     # sprite's index, -1 none), throw_behaviour (g_ThrowBehaviour);
 //                                     # action_sound (the first music command the action's frames
 //                                     # played this frame, -1 none: the jingle, RestoreBGM's track);
-//                                     # palette.1 (the room palette's colour 1 shown: NoMoneyDarken)
-//                                     # and action.darkness (the inn's fades: 0 none to 7 black)
+//                                     # palette.0 to palette.15 (the room palette's colours shown:
+//                                     # NoMoneyDarken, a lit room's) and action.darkness (the inn's
+//                                     # fades: 0 none to 7 black)
+//     wave: [24, 104]                 # The Spell Book's ripple, the engine's alone (model: false):
+//                                     # wave (1 while it runs, else 0) and wave.<line> for these
+//                                     # lines of the game's screen: how far each moves right, in whole
+//                                     # pixels, as the game adds it to the scroll
 //     friday: true                    # Friday's animation after the frame, the engine's alone
 //                                     # (model: false): friday.current, friday.next,
 //                                     # friday.framecount, friday.x, friday.y, friday.steps; and what
@@ -226,10 +248,38 @@
 //                                     # ai.<N>.line (its palette line, the room's lists'),
 //                                     # ai.<N>.anim_ctrl (AnimCtrl's low bits), ai.<N>.frame_dirty
 //                                     # (AC_FRAME_DIRTY the AI set), ai.<N>.repeat_word,
-//                                     # ai.<N>.tile_source (-1 none: a room's sprite) and
-//                                     # ai.<N>.drawable; N the 1-based slot; ai.bodies and
+//                                     # ai.<N>.tile_source (-1 none: a room's sprite),
+//                                     # ai.<N>.drawable and ai.<N>.anim_flags (AnimFlags: its
+//                                     # sheet's as it spawned, or a cutscene's write);
+//                                     # (xf stage 3) ai.<N>.tile_owner (the 1-based slot whose
+//                                     # tiles it draws from: a tile_copy's source, a swap's other),
+//                                     # ai.<N>.priority (1 in front of the map's tiles) and
+//                                     # ai.<N>.script_type (the behaviours' type: Dialogue & $3FF,
+//                                     # its low byte the live SpriteType); N the 1-based slot; ai.bodies and
 //                                     # ai.entities (the sprite list's slots after the player and
 //                                     # the AI's entities: the behaviours' own lists' lengths)
+//     look: true                      # (xf stage 5) the player's appearance after the frame, the
+//                                     # engine's alone (model: false): player.graphic,
+//                                     # player.anim_ctrl, player.sprite_type, player.anim_flags (the
+//                                     # state's), player.no_draw (IF_NO_DRAW), locks
+//                                     # (g_LockPlayerActions), player.tiles_graphic (the graphic the
+//                                     # player is drawn with: what LoadSprites last loaded; -1 not
+//                                     # listed), player.palette_changed (the event's 0/1),
+//                                     # in_menu (0/1: the menu open) and room
+//     sound: true                     # (M) the sound queue, the engine's alone (model: false), fed
+//                                     # with each session tick's sounds as main.cpp feeds it
+//                                     # (QueueSessionSounds, Friday's, the item use's menu sounds),
+//                                     # one entry a VBlank (SoundQueue): sound.sent (the commands
+//                                     # sent to the driver in the frame's VBlanks, "$2F $41", "" for
+//                                     # none; a statue's or RestorePalette0's extra ticks are VBlanks
+//                                     # too), sound.top (g_BGMStack's top: the music last sent) and
+//                                     # music (g_BGM, RoomSession::GetMusic; -1 none). previous_room's
+//                                     # music is queued and sent before frame 0, the room's own load
+//                                     # queued for frame 0. Main's own sounds aren't here: the talk
+//                                     # blips (DialogueBox's) and the debug keys'
+//     view: true                      # where the view is centred after the frame, the engine's alone
+//                                     # (model: false): view.x, view.y (RoomSession::GetCameraAnchor,
+//                                     # the player's anchor but while a scene holds the view)
 //   status_counts: {poison_hits_left: 8, paralysis_timer: 1200}   # optional: those counts as the
 //                                     # room has loaded (poison_steps, poison_hits_left,
 //                                     # paralysis_timer, boots_steps; the load clears poison_steps)
@@ -295,6 +345,8 @@
 //     - {field: player.action, mask: 0x1000, from: 0, to: 5, equals: 0}   # mask: the bits compared
 //     - {side: model, field: slot2.facing, from: 0, equals: 0xC0}   # side: engine or model, that
 //                                     # side's trace alone (by default both)
+//     - {field: drawn.3.frame, from: 5, to: 90, same_as: drawn.2.frame}   # (xf stage 3) same_as:
+//                                     # another field's value on the same frame
 //
 // Fields (Fields()): frames (the trace's length, compared once), slots (the room's sprites: those
 // before the end of the list as it loaded, or every one where the release keeps the slots after a
@@ -308,13 +360,15 @@
 // tile_swaps (space-separated), heightmap_hash, map_hash, hurt_timer, special_animation, status, player_flags, hit_effect (CB10), hit_taken (none or strength/slot),
 // hit_taken.code, hit_taken.damage, controls (the pad
 // after :26), playback.word, playback.offset, and the watched flag.<id>,
-// var.<name>, draw.<N>, drawn.<N>(.frame, .hflip, .posed, .palette, .dx, .dy), drawn.missing, drawn.backdrop, drawn.flat, drawn.black, drawn.sprites.brightest, drawn.hud.(brightest, darkest) and item.<id> (and item_being_used, with item_use:; friday.* and blanked, with
-// watch: friday). Numbers compare as
+// var.<name>, wave, wave.<line>, draw.<N>, drawn.<N>(.frame, .hflip, .posed, .palette, .dx, .dy), drawn.missing, drawn.backdrop, drawn.flat, drawn.black, drawn.sprites.brightest, drawn.hud.(brightest, darkest) and item.<id> (and item_being_used and item_text, with item_use:; friday.* and blanked, with
+// watch: friday; sound.sent, sound.top and music, with watch: sound; view.x and view.y, with watch: view). Numbers compare as
 // numbers (0x0200 equals 512).
 // A field from an engine hook the engine hasn't (Trace.h) reads trace::HOOK_MISSING; stop's "" reads
 // "none".
 
 #include "Trace.h"
+
+#include "PlayerLook.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -375,6 +429,7 @@ namespace scenario
         std::optional<long> mask;
         std::optional<std::string> equals;
         std::vector<std::string> values;
+        std::optional<std::string> same_as; // (xf stage 3) another field's value on each frame
     };
 
     struct Scenario
@@ -441,7 +496,8 @@ namespace scenario
         std::optional<int> status, max_health;
         std::optional<int> equip_sword, equip_ring, sword_charge, golden_statue_timer, gold;
         std::optional<int> equip_boots, equip_armour;
-        bool lock_pickup = false, lock_attack = false;
+        bool lock_pickup = false, lock_attack = false, lock_menu = false;
+        std::optional<PlayerLook> player_look;    // (xf stage 5) player_look:
         bool watch_action = false;
         bool watch_sword = false;
         struct ItemUse
@@ -452,9 +508,13 @@ namespace scenario
         };
         std::optional<ItemUse> item_use;
         std::map<std::string, ItemUse> release_item_use; // (item_use as a list with releases) each release's
+        std::optional<int> menu_frame;            // (xf stage 3) menu: the menu opened and closed
+        std::optional<int> menu_boots;            // menu's boots: put on in it
+        bool guard = false;                       // (xf stage 3) guard: the playback guard on
         std::vector<std::string> watch_vars;
         std::vector<int> watch_draw;              // 0 the player, else 1-based slots
-        std::vector<int> watch_drawn;             // likewise (what the engine draws: SessionDraw.h)
+        std::vector<int> watch_wave;              // lines of the game's screen
+        std::vector<int> watch_drawn;             // as watch_draw (what the engine draws: SessionDraw.h)
         bool watch_screen = false;                // drawn.backdrop, .flat, .black, .sprites.brightest, .hud.*: SessionDraw::LookAtScreen
         std::vector<FridayEvent> friday_events;
         bool watch_friday = false;
@@ -465,6 +525,9 @@ namespace scenario
         bool watch_quake = false;                 // the quake's set piece, the overlays, the sprite table (CB11)
         bool watch_boss = false;                  // the bosses' set pieces (CB12B)
         bool watch_ai = false;                    // the entities' enemy AI side (EB fix-up)
+        bool watch_look = false;                  // the player's appearance (xf stage 5)
+        bool watch_sound = false;                 // the sound queue (M)
+        bool watch_view = false;                  // where the view is centred
         // status_counts: the status effects' counts as the room has loaded (after InitPlayerForRoom's clears)
         std::optional<int> poison_steps, poison_hits_left, paralysis_timer, boots_steps;
         std::vector<std::pair<int, int>> hold;    // from, to (frames held)
@@ -788,11 +851,16 @@ namespace scenario
         for (const auto& lock : root["locks"])
         {
             const std::string name = lock.as<std::string>();
-            if (name != "pickup" && name != "attack")
+            if (name != "pickup" && name != "attack" && name != "menu")
             {
-                throw std::runtime_error(path + ": a lock is pickup or attack");
+                throw std::runtime_error(path + ": a lock is pickup, attack or menu");
             }
-            (name == "pickup" ? s.lock_pickup : s.lock_attack) = true;
+            (name == "pickup" ? s.lock_pickup : name == "attack" ? s.lock_attack : s.lock_menu) = true;
+        }
+        if (const YAML::Node look = root["player_look"])
+        {
+            const auto byte = [&look](const char* key) { return static_cast<uint8_t>(look[key] ? look[key].as<int>() : 0); };
+            s.player_look = PlayerLook{byte("anim_ctrl"), byte("graphic"), byte("sprite_type"), byte("anim_flags")};
         }
         const auto item_use = [](const YAML::Node& node)
         { return Scenario::ItemUse{node["frame"].as<int>(), node["item"].as<int>(), node["skip"].as<bool>(false)}; };
@@ -826,6 +894,19 @@ namespace scenario
         {
             s.item_use = item_use(root["item_use"]);
         }
+        if (root["menu"])
+        {
+            if (root["item_use"])
+            {
+                throw std::runtime_error(path + ": menu and item_use both open the menu");
+            }
+            s.menu_frame = root["menu"]["frame"].as<int>();
+            if (root["menu"]["boots"])
+            {
+                s.menu_boots = root["menu"]["boots"].as<int>();
+            }
+        }
+        s.guard = root["guard"] && root["guard"].as<bool>();
         if (root["health"])
         {
             s.health = root["health"].as<int>();
@@ -916,6 +997,10 @@ namespace scenario
         {
             s.watch_draw.push_back(sprite.as<int>());
         }
+        for (const auto& line : watch["wave"])
+        {
+            s.watch_wave.push_back(line.as<int>());
+        }
         for (const auto& sprite : watch["drawn"])
         {
             s.watch_drawn.push_back(sprite.as<int>());
@@ -931,6 +1016,9 @@ namespace scenario
         s.watch_quake = watch["quake"].as<bool>(false);
         s.watch_boss = watch["boss"].as<bool>(false);
         s.watch_ai = watch["ai"].as<bool>(false);
+        s.watch_look = watch["look"].as<bool>(false);
+        s.watch_sound = watch["sound"].as<bool>(false);
+        s.watch_view = watch["view"].as<bool>(false);
         if (const YAML::Node counts = root["status_counts"])
         {
             for (const auto& entry : counts)
@@ -979,11 +1067,6 @@ namespace scenario
         s.model = root["model"].as<bool>(true);
         s.cutscenes = root["cutscenes"].as<bool>(true);
         s.dialogue = root["dialogue"].as<bool>(true);
-        if (root["cutscene_answer"])
-        {
-            // (The placeholder's answer, gone with it)
-            throw std::runtime_error(path + ": cutscene_answer is no more: the cutscene dialogue's prompts are answered by the input");
-        }
         s.through_doors = root["through_doors"].as<bool>(false);
         if (s.model && s.through_doors)
         {
@@ -993,6 +1076,10 @@ namespace scenario
         {
             throw std::runtime_error(path + ": watch: cutscene needs model: false (the model doesn't run cutscenes)");
         }
+        if (s.model && (s.watch_look || s.player_look || s.lock_menu))
+        {
+            throw std::runtime_error(path + ": player_look, the menu's lock and watch: look are the engine's alone (model: false)");
+        }
         if (s.model && s.watch_ai)
         {
             throw std::runtime_error(path + ": watch: ai needs model: false (the engine's own draw data and AI words)");
@@ -1000,6 +1087,18 @@ namespace scenario
         if (s.model && (!s.files.empty() || !s.edits.empty()))
         {
             throw std::runtime_error(path + ": files and edits need model: false (the model's snapshot is the archive's)");
+        }
+        if (s.model && s.guard)
+        {
+            throw std::runtime_error(path + ": guard needs model: false (the guard is the engine's)");
+        }
+        if (s.model && s.watch_view)
+        {
+            throw std::runtime_error(path + ": watch: view needs model: false (the model has no scroll)");
+        }
+        if (s.model && s.watch_sound)
+        {
+            throw std::runtime_error(path + ": watch: sound needs model: false (the model has no sound queue)");
         }
         if (s.model && s.watch_boss)
         {
@@ -1021,6 +1120,10 @@ namespace scenario
         if (s.model && !s.watch_draw.empty())
         {
             throw std::runtime_error(path + ": watch: draw needs model: false (the model doesn't sort sprites)");
+        }
+        if (s.model && !s.watch_wave.empty())
+        {
+            throw std::runtime_error(path + ": watch: wave needs model: false (the model has no Spell Book)");
         }
         if (s.model && s.watch_action)
         {
@@ -1073,9 +1176,13 @@ namespace scenario
             {
                 e.values.push_back(value.as<std::string>());
             }
-            if (e.equals.has_value() == !e.values.empty())
+            if (node["same_as"])
             {
-                throw std::runtime_error(path + ": expect " + e.field + " needs equals or values");
+                e.same_as = node["same_as"].as<std::string>();
+            }
+            if ((e.equals.has_value() ? 1 : 0) + (e.values.empty() ? 0 : 1) + (e.same_as ? 1 : 0) != 1)
+            {
+                throw std::runtime_error(path + ": expect " + e.field + " needs one of equals, values or same_as");
             }
             s.expect.push_back(e);
         }
@@ -1185,6 +1292,10 @@ namespace scenario
         {
             out[name] = std::to_string(value);
         }
+        for (const auto& [name, value] : f.watched_text)
+        {
+            out[name] = value;
+        }
         return out;
     }
 
@@ -1229,6 +1340,8 @@ namespace scenario
                                                       const std::string& side = "engine")
     {
         std::vector<std::string> failures;
+        // Each frame's fields made once, however many expectations read them
+        std::vector<std::optional<std::map<std::string, std::string>>> made(frames.size());
         for (const Expect& e : s.expect)
         {
             if ((e.release && *e.release != release) || (e.side && *e.side != side))
@@ -1243,19 +1356,29 @@ namespace scenario
                 }
                 continue;
             }
-            const int last = e.equals ? e.to.value_or(e.from) : e.from + static_cast<int>(e.values.size()) - 1;
+            const int last = e.equals || e.same_as ? e.to.value_or(e.from) : e.from + static_cast<int>(e.values.size()) - 1;
             for (int frame = e.from; frame <= last; ++frame)
             {
-                const std::string want = e.equals ? *e.equals : e.values[static_cast<std::size_t>(frame - e.from)];
+                std::string want = e.equals ? *e.equals : e.same_as ? std::string() : e.values[static_cast<std::size_t>(frame - e.from)];
                 if (frame >= static_cast<int>(frames.size()))
                 {
                     failures.push_back(e.field + " at frame " + std::to_string(frame) + ": the trace ended at frame " +
                                        std::to_string(frames.size()));
                     break;
                 }
-                const auto fields = Fields(frames[static_cast<std::size_t>(frame)]);
+                auto& kept = made[static_cast<std::size_t>(frame)];
+                if (!kept)
+                {
+                    kept = Fields(frames[static_cast<std::size_t>(frame)]);
+                }
+                const auto& fields = *kept;
                 const auto found = fields.find(e.field);
                 const std::string got = found == fields.end() ? "(no such field)" : found->second;
+                if (e.same_as)
+                {
+                    const auto other = fields.find(*e.same_as);
+                    want = other == fields.end() ? "(no such field " + *e.same_as + ")" : other->second;
+                }
                 if (!Matches(want, got, e.mask))
                 {
                     const std::string masked = e.mask ? " (masked " + std::to_string(*e.mask) + ")" : "";

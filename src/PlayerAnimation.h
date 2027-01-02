@@ -76,24 +76,33 @@ public:
     // speed (g_PlayerSpeed), facing the way they face afterwards; walking backwards (their
     // CombatFlags' CF_WALK_BACKWARDS), the walk cycle steps back and is drawn facing the other way.
     // frozen (their InteractFlags' IF_NO_ROTATE, the hurt timer's) keeps the pose as it is: only the
-    // action is kept as the previous one (UpdatePlayerSpriteFrame's btst; bne _upsDone)
-    void OnTick(uint16_t action, int speed, Facing facing, bool walk_backwards = false, bool frozen = false);
+    // action is kept as the previous one (UpdatePlayerSpriteFrame's btst; bne _upsDone).
+    // True if it marked the frame to load (bset #AC_FRAME_DIRTY,AnimCtrl: _markFrameDirty on a change
+    // of action, a step of the walk's or the climb's cycle)
+    bool OnTick(uint16_t action, int speed, Facing facing, bool walk_backwards = false, bool frozen = false);
     const SpritePose& GetPose() const;
     // The action given at the last frame (0 after Reset)
     uint16_t GetPreviousAction() const;
+    // PrevAction written (a cutscene's bclr of the damage bit)
+    void SetPreviousAction(uint16_t action) { previous_action = action; }
     // AnimPhase as it stands, and written (a drain's clr.b AnimPhase(a5) with the player in a5)
     uint8_t GetPhase() const { return phase; }
     void SetPhase(uint8_t value) { phase = value; }
     // A climb starts, from the first step up a ladder: the climbing animation's frames start
-    // afresh (_neLadder and _nwLadder, playermovement.asm)
+    // afresh (_neLadder and _nwLadder, playermovement.asm: clr.w AnimationFrame, AnimPhase $FF)
     void StartClimb();
     // A step up the ladder (each frame of climbing, before OnTick): the next frame of the climb
     void ClimbStep();
+    // TileSource's TS_HFLIP written alone (InitPlayerForRoom's move.w #$439E,(a1)+, as a room loads)
+    void SetFlip(bool hflip) { pose.hflip = hflip; }
+    // The struct's AnimationIndex, AnimationFrame, flip, AnimPhase and PrevAction as another animator
+    // left them (UpdateSpriteFrame's, for a player in another form: sprite_frame::Update)
+    void SetFrame(const SpritePose& shown, uint8_t anim_phase, uint16_t previous);
 
 private:
     void Stand(Facing facing);
     void Attack(uint16_t attack, Facing facing);
-    void Climb(Facing facing);
+    bool Climb(Facing facing);
     void PickUp(uint16_t carry, Facing facing);
 
     AttackPose attack_pose;

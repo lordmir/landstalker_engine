@@ -265,6 +265,24 @@ public:
     static std::vector<BehaviourState> LoadSpawnScripts(const BehaviourData& behaviours, const EntitySpawnRules* rules,
                                                         const RoomGraphics& room,
                                                         const std::function<void(const std::string&)>& log);
+    // (Cutscene343, the chicken toss) CSA_0157's piece for one slot (dialogueactions.asm, CSA_0157's
+    // _c0157Scan): entity index's body back where it spawned (InitX:InitY, InitSubX:InitSubY,
+    // InitRotAndSize:InitHeight and InitZ over X:Y, SubX:SubY, RotationAndSize:Height and Z; a $7F
+    // cell parks it again as the room had it), its box worked out again (CalcSpriteHitbox), then
+    // ValidateSpritePosition of entity self, the cutscene's caller (a5), not of the body moved. Nothing
+    // else of it changes: its script, speed, flags, action, fall and floor stay. YES: self's place is
+    // valid. NO: it isn't. NO_SCAN_ENDS: it isn't because self's box overlaps the player:
+    // CheckForCollision leaves d7, CSA_0157's loop counter, at the player's offset 0 (a collision
+    // with another sprite leaves its offset, a floor's block CheckForCollision's count over ($FF).w's
+    // byte: never 0 past the player), so the dbf after that slot ends the scan.
+    enum class Placed : uint8_t
+    {
+        NO,
+        YES,
+        NO_SCAN_ENDS,
+    };
+    static Placed PlaceAtSpawn(SpriteList& bodies, std::size_t index, const Entity::Spawn& spawn, std::size_t self,
+                               const HeightmapCells& heightmap, const CollisionRules& rules);
     // The room's entities take their scripts and their spawn (Entity::Spawn) from their records as the
     // room's load left them (RoomEntities::Spawn, then CheckFlags' passes), one for each body after the
     // player's (bodies: up to the end of the sprite list, RoomEntities::Place). Each body's
@@ -449,6 +467,11 @@ public:
     {
         std::function<AiPose(std::size_t index)> pose;
         std::function<std::pair<AiPose, bool>(std::size_t index, uint8_t way, bool no_rotate, const AiPose& from)> rotation;
+        // (API 16) Entity index's AnimFlags, and their write; the appearances of two entities exchanged
+        // (RoomSession::SwapAppearance: their bodies' part and their types here with them)
+        std::function<uint8_t(std::size_t index)> anim_flags;
+        std::function<void(std::size_t index, uint8_t flags)> set_anim_flags;
+        std::function<void(std::size_t a, std::size_t b)> swap;
     };
     void SetPoseHooks(PoseHooks hooks) { pose_hooks = std::move(hooks); }
     const PoseHooks& GetPoseHooks() const { return pose_hooks; }
@@ -580,7 +603,7 @@ public:
     std::string Describe(std::size_t index) const;
     // And, for one waiting on a condition (WaitForCondition), the condition's terms as they read
     // over bodies (the room's, as the next Run would have them) and the session: the debug view
-    // (cond::Explain), "... WaitForCondition 19 PlayerYAtMost20: player.y 0x22 [max 0x20] no ->
+    // (cond::Explain), "... WaitForCondition 19 PlayerAshoreAtHideoutRaft: player.y 0x22 [max 0x20] no ->
     // otherwise not met"
     std::string Describe(std::size_t index, const SpriteList& bodies) const;
 

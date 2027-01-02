@@ -1,0 +1,115 @@
+# T: a talk whose cutscene loads a room, the game's only one. Mercator's harbour with the boat in
+# (Room494, g_OriginalRoom Room493, flag 0x131: progress 26): A pressed on frame 1 at the sailor of
+# slot 2, from his side, turns him to face the player (NW); his script queues Cutscene210 (CSA_00D2):
+# its dialogue $0BE, the fanfare, the player's facing and cell, flag 0x144, LoadRoom_0 of Room497
+# with the fade in, then the four pops that drop the talk. Its island map (island_map: 0) is taken
+# out here: the engine doesn't run it yet, and it reads no pad. The dialogue's last read of the pad
+# is A and Down (held every other frame up to frame 57, past its end in every release); Right is held
+# from frame 58 on. On the tick the fade in is over (US's 79) the talk has ended and the frame goes on
+# at :32 in the new room with that last read, not the tick's Right, unmasked: the player a step down
+# (SW: 584 to 586); the latch is as it was before the press; the sailor of slot 2 there stands as the
+# room has him (SW), neither turned nor turned back. That step is the player's only one: Behaviour513 (slot 1) locks the
+# input at :37 of the same frame (LockPlayerInput), then waits 240 frames for Cutscene211.
+id: T-210-talk-room-load
+name: A talk's cutscene loads a room and ends the talk, the frame going on at :32 there
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 494
+original_room: 493
+flags: [0x131]
+model: false
+through_doors: true
+edits:
+  - {file: cutscenes/Cutscene210.yaml, replace: "  - island_map: 0\n", with: ""}
+player: {x: 600, y: 776, z: 32, facing: SE}
+frames: 100
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 10, buttons: []}
+  - {frames: 46, buttons: [a, down], every: 2}
+  - {frames: 42, buttons: [right]}
+watch: {action: true, cutscene: true, sound: true, flags: [0x144]}
+expect:
+  - {field: frames, equals: 100}
+  - {field: cutscene, from: 0, to: 1, equals: -1}
+  - {field: cutscene.started, from: 2, values: [210]}
+  - {field: slot2.facing, from: 0, values: [128]}
+  - {field: slot2.facing, from: 1, to: 37, equals: 192}
+  - {release: US, field: room, from: 2, to: 37, equals: 494}
+  - {release: US, field: room, from: 38, to: 99, equals: 497}
+  - {release: US, field: flag.0x144, from: 37, values: [0, 1]}
+  - {release: US, field: sound.sent, from: 38, values: ["$0C", "$12"]}
+  - {release: US, field: cutscene, from: 2, to: 78, equals: 210}
+  - {release: US, field: cutscene.ended, from: 78, values: [-1, 210, -1]}
+  - {release: US, field: cutscene.abandoned, from: 79, values: [1]}
+  - {release: US, field: slot2.facing, from: 38, to: 99, equals: 128}
+  - {release: US, field: player.cy, from: 38, to: 78, equals: 584}
+  - {release: US, field: player.cy, from: 79, to: 99, equals: 586}
+  - {release: US, field: player.cx, from: 38, to: 99, equals: 632}
+  - {release: US, field: controls, from: 78, values: [64, 66, 0, 0]}
+  - {release: US, field: sword_mask, from: 78, values: [96, 0]}
+  - {release: EUR, field: room, from: 2, to: 37, equals: 494}
+  - {release: EUR, field: room, from: 38, to: 99, equals: 497}
+  - {release: EUR, field: flag.0x144, from: 37, values: [0, 1]}
+  - {release: EUR, field: sound.sent, from: 38, values: ["$0C", "$12"]}
+  - {release: EUR, field: cutscene, from: 2, to: 78, equals: 210}
+  - {release: EUR, field: cutscene.ended, from: 78, values: [-1, 210, -1]}
+  - {release: EUR, field: cutscene.abandoned, from: 79, values: [1]}
+  - {release: EUR, field: slot2.facing, from: 38, to: 99, equals: 128}
+  - {release: EUR, field: player.cy, from: 38, to: 78, equals: 584}
+  - {release: EUR, field: player.cy, from: 79, to: 99, equals: 586}
+  - {release: EUR, field: player.cx, from: 38, to: 99, equals: 632}
+  - {release: EUR, field: controls, from: 78, values: [64, 66, 0, 0]}
+  - {release: EUR, field: sword_mask, from: 78, values: [96, 0]}
+  - {release: DE, field: room, from: 2, to: 55, equals: 494}
+  - {release: DE, field: room, from: 56, to: 99, equals: 497}
+  - {release: DE, field: flag.0x144, from: 55, values: [0, 1]}
+  - {release: DE, field: sound.sent, from: 56, values: ["$0C", "$12"]}
+  - {release: DE, field: cutscene, from: 2, to: 96, equals: 210}
+  - {release: DE, field: cutscene.ended, from: 96, values: [-1, 210, -1]}
+  - {release: DE, field: cutscene.abandoned, from: 97, values: [1]}
+  - {release: DE, field: slot2.facing, from: 56, to: 99, equals: 128}
+  - {release: DE, field: player.cy, from: 56, to: 96, equals: 584}
+  - {release: DE, field: player.cy, from: 97, to: 99, equals: 586}
+  - {release: DE, field: player.cx, from: 56, to: 99, equals: 632}
+  - {release: DE, field: controls, from: 96, values: [64, 66, 0, 0]}
+  - {release: DE, field: sword_mask, from: 96, values: [96, 0]}
+  - {release: FR, field: room, from: 2, to: 37, equals: 494}
+  - {release: FR, field: room, from: 38, to: 99, equals: 497}
+  - {release: FR, field: flag.0x144, from: 37, values: [0, 1]}
+  - {release: FR, field: sound.sent, from: 38, values: ["$0C", "$12"]}
+  - {release: FR, field: cutscene, from: 2, to: 78, equals: 210}
+  - {release: FR, field: cutscene.ended, from: 78, values: [-1, 210, -1]}
+  - {release: FR, field: cutscene.abandoned, from: 79, values: [1]}
+  - {release: FR, field: slot2.facing, from: 38, to: 99, equals: 128}
+  - {release: FR, field: player.cy, from: 38, to: 78, equals: 584}
+  - {release: FR, field: player.cy, from: 79, to: 99, equals: 586}
+  - {release: FR, field: player.cx, from: 38, to: 99, equals: 632}
+  - {release: FR, field: controls, from: 78, values: [64, 66, 0, 0]}
+  - {release: FR, field: sword_mask, from: 78, values: [96, 0]}
+  - {release: JP, field: room, from: 2, to: 47, equals: 494}
+  - {release: JP, field: room, from: 48, to: 99, equals: 497}
+  - {release: JP, field: flag.0x144, from: 47, values: [0, 1]}
+  - {release: JP, field: sound.sent, from: 48, values: ["$0C", "$12"]}
+  - {release: JP, field: cutscene, from: 2, to: 88, equals: 210}
+  - {release: JP, field: cutscene.ended, from: 88, values: [-1, 210, -1]}
+  - {release: JP, field: cutscene.abandoned, from: 89, values: [1]}
+  - {release: JP, field: slot2.facing, from: 48, to: 99, equals: 128}
+  - {release: JP, field: player.cy, from: 48, to: 88, equals: 584}
+  - {release: JP, field: player.cy, from: 89, to: 99, equals: 586}
+  - {release: JP, field: player.cx, from: 48, to: 99, equals: 632}
+  - {release: JP, field: controls, from: 88, values: [64, 66, 0, 0]}
+  - {release: JP, field: sword_mask, from: 88, values: [96, 0]}
+  - {release: BETA, field: room, from: 2, to: 37, equals: 494}
+  - {release: BETA, field: room, from: 38, to: 99, equals: 497}
+  - {release: BETA, field: flag.0x144, from: 37, values: [0, 1]}
+  - {release: BETA, field: sound.sent, from: 38, values: ["$0C", "$12"]}
+  - {release: BETA, field: cutscene, from: 2, to: 78, equals: 210}
+  - {release: BETA, field: cutscene.ended, from: 78, values: [-1, 210, -1]}
+  - {release: BETA, field: cutscene.abandoned, from: 79, values: [1]}
+  - {release: BETA, field: slot2.facing, from: 38, to: 99, equals: 128}
+  - {release: BETA, field: player.cy, from: 38, to: 78, equals: 584}
+  - {release: BETA, field: player.cy, from: 79, to: 99, equals: 586}
+  - {release: BETA, field: player.cx, from: 38, to: 99, equals: 632}
+  - {release: BETA, field: controls, from: 78, values: [64, 66, 0, 0]}
+  - {release: BETA, field: sword_mask, from: 78, values: [96, 0]}

@@ -26,6 +26,13 @@ import zipfile
 
 import yaml
 
+# libyaml's parser under safe_load's resolver and constructors: the same data
+_Loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+
+
+def _load(text):
+    return yaml.load(text, Loader=_Loader)
+
 FLAG_NAMES = ('hostile', 'no_rotate', 'no_pickup', 'has_dialogue', 'invisible', 'not_solid', 'no_gravity',
               'no_friction', 'reserved', 'tile_copy')
 
@@ -376,7 +383,7 @@ def original_room(room, read):
             original = entry['destination']
     if original is None:
         return room
-    return yaml.safe_load(read('rooms/%s.yaml' % original))[original]
+    return _load(read('rooms/%s.yaml' % original))[original]
 
 
 def replace_scripts(offsets, table, scripts, where):
@@ -400,16 +407,16 @@ def main(argv):
     disasm, release, out_dir, rooms = argv[2], argv[3], argv[4], argv[5:]
     read = lambda path: archive.read(path).decode()
     types = {}
-    for entry in yaml.safe_load(read('entities/entities.yaml'))['entities']:
+    for entry in _load(read('entities/entities.yaml'))['entities']:
         (_, value), = entry.items()
         types[value['entity_id']] = value
-    rules = yaml.safe_load(read('entities/spawn_rules.yaml'))
+    rules = _load(read('entities/spawn_rules.yaml'))
     sprite_id = lambda name: int(name.replace('SpriteGfx', ''))
     sheets = {}
 
     def sheet(sid):
         if sid not in sheets:
-            data = yaml.safe_load(read('graphics/sprites/SpriteGfx%03d/sheet.yaml' % sid))
+            data = _load(read('graphics/sprites/SpriteGfx%03d/sheet.yaml' % sid))
             (_, value), = [(k, v) for k, v in data.items() if k.startswith('SpriteGfx')]
             hitbox, af = value['hitbox'], value['animation_flags']
             flags = ((1 if af['idle_frame_count'] == 1 else 0) | (2 if af['dedicated_idle_frames'] else 0) |
@@ -419,15 +426,29 @@ def main(argv):
             sheets[sid] = (round(hitbox['base'] * 8), round(hitbox['height'] * 16), flags)
         return sheets[sid]
 
+    def compressed_graphics():
+        # The graphics whose frames the game keeps compressed (_roomLoadSprite gives their sprites
+        # IF_NO_ROTATE as the room loads: ModelDriver.h). Every one is all so, in every release
+        found = []
+        for path in archive.namelist():
+            name = re.fullmatch(r'graphics/sprites/SpriteGfx(\d+)/sheet\.yaml', path)
+            if name:
+                (value,) = [v for k, v in _load(read(path)).items() if k.startswith('SpriteGfx')]
+                if value['compressed_frames']:
+                    if value['compressed_frames'] != list(range(value['frame_count'])):
+                        raise ValueError(path + ': some frames compressed, some not')
+                    found.append(int(name[1]))
+        return sorted(found)
+
     base, rom_offsets, rom_table, enemies, enemy_stats, playback, music, swaps, swap_flags, gate, music_code, \
         room_tables, spawn_poses, chest_offsets = rom_tables(disasm, release)
 
     # (CB12B) and the types the bosses' AI spawns itself (Ifrit's and Gola's _spawnFireball: their
     # bodies' spawn.type, entities/enemy_ai/<routine>.yaml), InitSpawnedSprite's too
-    spawn_types = list(yaml.safe_load(read('entities/combat.yaml'))['spawn']['projectile_types'])
+    spawn_types = list(_load(read('entities/combat.yaml'))['spawn']['projectile_types'])
     for routine in ('Ifrit', 'Gola'):
         try:
-            params = yaml.safe_load(read('entities/enemy_ai/' + routine + '.yaml'))
+            params = _load(read('entities/enemy_ai/' + routine + '.yaml'))
         except KeyError:
             continue
         spawn = params.get('spawn') if isinstance(params, dict) else None
@@ -436,10 +457,11 @@ def main(argv):
     projectile_looks = spawn_looks(disasm, release, spawn_types)
     speeds = rules['speeds']
     chest = sprite_id(rules['chest']['sprite'])
-    chest_actions = yaml.safe_load(read('entities/player_actions.yaml'))['chest']
+    chest_actions = _load(read('entities/player_actions.yaml'))['chest']
     item = sprite_id(rules['item']['sprite'])
     first_item = rules['first_item_type']
     drop_chances = rules['item_drop_chances']
+    compressed = compressed_graphics()
     os.makedirs(out_dir, exist_ok=True)
     for name in rooms:
         patches = {}
@@ -447,16 +469,16 @@ def main(argv):
         offsets, table = rom_offsets, rom_table
         if name.endswith('.yaml'):
             with open(name) as file:
-                scenario = yaml.safe_load(file)
+                scenario = _load(file)
             if scenario.get('model', True) is False or 'model_snapshot' in scenario or \
                     release not in scenario['releases']:
                 continue
             offsets, table = replace_scripts(offsets, table, scenario.get('scripts'), name)
             room_name = 'Room%03d' % scenario['room']
-            room, patches = scenario_room(scenario, yaml.safe_load(read('rooms/%s.yaml' % room_name))[room_name])
+            room, patches = scenario_room(scenario, _load(read('rooms/%s.yaml' % room_name))[room_name])
             out_name = scenario['id']
         else:
-            room = yaml.safe_load(read('rooms/%s.yaml' % name))[name]
+            room = _load(read('rooms/%s.yaml' % name))[name]
             scenario = {}
         cells = list(csv.reader(io.StringIO(read('rooms/maps/%s/heightmap.csv' % room['map']))))
         # Where its pits and ladders lead are its original room's: LoadFallClimbDests looks them up
@@ -482,6 +504,8 @@ def main(argv):
         # InitSpawnedSprite: the types SpawnSmallProjectile makes (combat.yaml's spawn.projectile_types)
         for t, look in sorted(projectile_looks.items()):
             out.append('J %d %d %d %d %d' % ((t,) + look))
+        # The graphics with compressed frames (N)
+        out.append('N ' + ' '.join('%d' % graphic for graphic in compressed))
         # EnemyStats' records (T), without the $FF that ends them
         out.append('T ' + bytes(enemy_stats).hex())
         # InputPlayback (I), the room's DoorTable entries (D), its index and the track its music index

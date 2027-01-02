@@ -10,7 +10,7 @@ B116 #1 LockPlayerInput: RELEASE
 B119 #2 LockPlayerInput: RELEASE
 B121 #2 LockPlayerInput: RELEASE
 B123 #3 PlaybackInput 11: STOP WaitForCondition 12
-B130 #2 LockPlayerInput: STOP StartLoCutscene
+B130 #2 LockPlayerInput: STOP DespawnEntity
 B134 #10 LockPlayerInput: RELEASE
 B138 #2 LockPlayerInput: RELEASE
 B139 #2 PlaybackInput 12: RELEASE
@@ -122,7 +122,7 @@ B682 #26 PlaybackInput 51: STOP Pause 0
 B683 #1 LockPlayerInput: STOP StartHiCutscene
 B684 #16 PlaybackInput 52: STOP Pause 0
 B736 #4 LockPlayerInput: STOP Pause 0
-B738 #1 LockPlayerInput: STOP StartHiCutscene
+B738 #1 LockPlayerInput: RELEASE
 B742 #3 LockPlayerInput: RELEASE
 B743 #2 LockPlayerInput: RELEASE
 B744 #3 LockPlayerInput: RELEASE

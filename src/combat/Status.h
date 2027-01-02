@@ -22,6 +22,7 @@ namespace combat
 {
     struct StatusRules
     {
+        uint8_t skip_anim_ctrl = 0;             // UpdatePlayerStatusEffects does nothing while Player_AnimCtrl is this
         uint8_t sound = 0;                      // AddStatusEffect's trap #0 (SND_Poison)
         uint8_t poison_hits = 0;                // g_PoisonHitsLeft as poison starts
         uint16_t paralysis_time = 0;            // g_ParalysisTimer as paralysis starts
@@ -86,7 +87,7 @@ namespace combat
         uint16_t speed = 0;            // g_PlayerSpeed (its low byte 1: no step)
         uint8_t ring = 0;              // g_EquippedRing
         uint8_t boots = 0;             // g_EquippedBoots
-        bool transformed = false;      // Player_AnimCtrl 1: the status code skipped
+        bool transformed = false;      // Player_AnimCtrl is skip_anim_ctrl (1): the status code skipped
     };
 
     // AddStatusEffect (playerstats.asm:9-44) of bit (d0): refused, silently, while the ring that

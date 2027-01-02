@@ -14,7 +14,7 @@ struct InputPlaybackRules;
 // The player's collapse and what ends it: LoadPlayerSpecialAnimation (playerspecialanim.asm, run
 // from GameLoop's :45 while g_PlayerAnimation isn't 0, which PlayerDeath sets to 1): the collapse's
 // poses, then at its end Fahl's duel (CSA_0033), the Massan rescue (_massanRescue), the stall
-// (FLAG_FALLING_NO_EKEEKE), the EkeEke revive (Friday's spell, EkeEkeHealthRecover) or game over
+// (FLAG_EKEEKE_REVIVE_BLOCKED), the EkeEke revive (Friday's spell, EkeEkeHealthRecover) or game over
 // (_death: GameLoop returns carry, GameOver, startup.asm). By the archive's values (entities/
 // combat.yaml's faint and game_over, input_playback.yaml's uses.rescue_lock). Free of the session:
 // RoomSession runs it on the game state and the player (the revive's and the rescue's frames, game
@@ -40,7 +40,7 @@ namespace combat
         // The Massan rescue: in this room, while this flag is clear (MASSAN_RESCUE_DONE)
         uint16_t rescue_test_room = 0;
         uint16_t rescue_done_flag = 0;
-        // The stall: while this flag is set (FALLING_NO_EKEEKE) the count steps back
+        // The stall: while this flag is set (EKEEKE_REVIVE_BLOCKED) the count steps back
         uint16_t stall_flag = 0;
         // The revive: the item used, the Sleep's count (Sleep(n): n + 1 VBlanks), the hurt timer
         // after it, and Friday's states: the start, the state after it, the spell (written after

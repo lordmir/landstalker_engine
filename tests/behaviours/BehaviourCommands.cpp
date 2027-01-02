@@ -172,6 +172,7 @@ namespace
         ROTATE_LATE,    // Pause 8, RotatePlayer 1, Pause 0
         ROTATE_LOOP,    // RotatePlayer 1, GoToInstruction 0: a loop in a tick
         HIDE_TURN_SE,   // Hide, TurnSEImmediate, Pause 0
+        SOUND_ODD,      // PlaySound $00, $F0, $FC, $85, Pause 0
         SCRIPT_COUNT,
     };
     // ROTATE_LATE's turn of a player walking south-east from the first frame: the frame it runs
@@ -205,6 +206,7 @@ namespace
         s[SPIN] = {FLASH_SPIN_APPEAR, 0, PAUSE, 0};
         s[SOUND] = {PLAY_SOUND, 0x73, PLAY_SOUND, 0x0B, PAUSE, 0};
         s[SOUND_EACH] = {PLAY_SOUND, 0x73, PAUSE, 1, GOTO, static_cast<uint8_t>(-4)};
+        s[SOUND_ODD] = {PLAY_SOUND, 0x00, PLAY_SOUND, 0xF0, PLAY_SOUND, 0xFC, PLAY_SOUND, 0x85, PAUSE, 0};
         s[HIDE_SHOW_NEXT] = {HIDE, PAUSE, 1, SHOW_WHEN_CLEAR, PAUSE, 0};
         s[WAIT] = {PAUSE, 200};
         s[WAIT_SLOT_17] = {WAIT_NOT_HOSTILE, 17, SET_ENTITY_SPEED, 17, 2, PAUSE, 0};
@@ -826,7 +828,7 @@ namespace
         CHECK(!s.Entity(0).pose.hflip);
     }
 
-    // The sounds after the player's, the music logged
+    // The sounds after the player's, the music too: every id is the sound queue's, none logged
     void CheckSound()
     {
         logs.clear();
@@ -842,7 +844,19 @@ namespace
             CHECK_EQ(events.sounds[events.script_sounds_at], 0x73);
             CHECK_EQ(events.sounds[events.script_sounds_at + 1], 0x0B);
         }
-        CHECK_EQ(CountLogs("PlaySound $0B is music"), 1u);
+        CHECK_EQ(CountLogs("PlaySound"), 0u);
+        {
+            // Those whose word the engine's byte loses something of are said ($00, $FC, bit 7's), $F0 not
+            // (the queue's wait, whatever its high byte); all queued
+            RoomGraphics odd_room = MakeRoom();
+            odd_room.entities.push_back(MakeEntity(20, 20, SOUND_ODD));
+            Session odd(std::move(odd_room));
+            odd.Tick();
+            CHECK_EQ(odd.session.GetEvents().script_sound_count, 4u);
+            CHECK(CountLogs("PlaySound $00") == 1 && CountLogs("PlaySound $FC") == 1 && CountLogs("PlaySound $85") == 1);
+            CHECK_EQ(CountLogs("PlaySound"), 3u);
+            logs.clear();
+        }
         s.Tick();
         CHECK_EQ(s.session.GetEvents().script_sound_count, 0u);
         // The player landing in the tick of a script's sound: the landing's first (JumpOrFall runs
@@ -1007,6 +1021,27 @@ namespace
             const uint8_t phase = i.Entity(0).phase;
             i.Tick();
             CHECK_EQ(i.Entity(0).phase, hide ? phase : static_cast<uint8_t>(phase + 1));
+        }
+
+        // The sprite list ended at entity 1: neither its LoadSprites nor the frame's own (:46) clears
+        // RF_LAYOUT_DIRTY from the end on (ProjectAllSprites' bmi), as both do before it
+        {
+            RoomGraphics ended = MakeRoom();
+            ended.entities.push_back(MakeEntity(20, 20, ROTATE));
+            ended.entities.push_back(MakeEntity(22, 20, HALT));
+            ended.entities.push_back(MakeEntity(24, 20, HALT));
+            Session e(std::move(ended));
+            e.session.EndSpriteList(1);
+            SpriteList& bodies = const_cast<SpriteList&>(e.session.GetBodies());
+            for (std::size_t i = 1; i < bodies.size(); ++i)
+            {
+                bodies[i].layout_dirty = true;
+            }
+            e.Tick();
+            CHECK_EQ(e.State(0).cmd, PAUSE); // RotatePlayer has run
+            CHECK(!e.Body(0).layout_dirty);
+            CHECK(e.Body(1).layout_dirty);
+            CHECK(e.Body(2).layout_dirty);
         }
 
         // The player walking south-east as it runs: their idle pose restarts the walk cycle

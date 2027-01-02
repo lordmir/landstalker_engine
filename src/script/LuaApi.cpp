@@ -279,6 +279,13 @@ namespace script
             return 0;
         }
 
+        // What a read of the field on that body needs: (API 16) the player's appearance is the game
+        // state's (PlayerLook), not the enemy AI's
+        uint32_t FieldNeeds(const world::FieldInfo& info, int body)
+        {
+            return info.player_look && body == world::PLAYER ? uint32_t{world::LUA_STATE} : info.needs;
+        }
+
         int BodyIndex(lua_State* L)
         {
             const int body = CheckBody(L, 1);
@@ -344,11 +351,11 @@ namespace script
                 NoField(L, body, key);
             }
             const std::string what = (body == world::PLAYER ? "player." : "entity.") + std::string(key);
-            world::World& world = NeedFeatures(L, what.c_str(), info->needs);
+            world::World& world = NeedFeatures(L, what.c_str(), FieldNeeds(*info, body));
             if (body != world::PLAYER && world.Spawning() &&
                 (info->field == world::Field::FLOOR || info->field == world::Field::ON_FLOOR ||
                  info->field == world::Field::GROUND_TYPE || info->field == world::Field::HITBOX_Z_END_LOW ||
-                 info->field == world::Field::SPEED))
+                 info->field == world::Field::SPEED || info->field == world::Field::ANIM_FLAGS))
             {
                 return luaL_error(L, "%s isn't set until the room's entities are placed (read it at room_load)", what.c_str());
             }
@@ -409,19 +416,25 @@ namespace script
                 NoField(L, body, key);
             }
             const char* body_name = body == world::PLAYER ? "player" : "entity";
-            if (!info->writable && !info->lua_writable)
+            if (!info->writable && !info->lua_writable && !(info->player_look && body == world::PLAYER))
             {
+                if (info->field == world::Field::GRAPHIC)
+                {
+                    return luaL_error(L, "entity.graphic can't be set: an entity takes another's sprite in a cutscene "
+                                         "(cutscene.swap_appearance), or as the room's entities spawn (retype)");
+                }
                 return luaL_error(L, "%s.%s can't be set (docs/lua_api.md lists the fields scripts set)", body_name,
                                   std::string(key).c_str());
             }
             const std::string what = std::string(body_name) + "." + std::string(key);
             // (The enemy AI's writes, API 10, need ENEMY_AI: the action word's too, and API 11's PrevAction)
             // (API 13) and Z and the player's hurt timer: the ambushers' and the drains' writes
-            const bool ai_write = (info->needs & world::ENEMY_AI) != 0 || info->field == world::Field::ACTION ||
+            const uint32_t own = FieldNeeds(*info, body);
+            const bool ai_write = (own & world::ENEMY_AI) != 0 || info->field == world::Field::ACTION ||
                                   info->field == world::Field::PREVIOUS_ACTION || info->field == world::Field::Z ||
                                   info->field == world::Field::HURT_TIMER;
             const uint32_t needs =
-                info->needs | (info->writable ? 0u : ai_write ? uint32_t{world::ENEMY_AI} : uint32_t{world::LUA_STATE});
+                own | (info->writable ? 0u : ai_write ? uint32_t{world::ENEMY_AI} : uint32_t{world::LUA_STATE});
             int64_t value = 0;
             switch (info->kind)
             {

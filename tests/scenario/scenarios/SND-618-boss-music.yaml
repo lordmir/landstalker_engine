@@ -1,0 +1,61 @@
+# M: the Duke's boss music (Room348, its scripts the archive's, as S-CB12A-10, the Duke's health edited
+# to 99 as M-243). Behaviour618 plays $2F (Adventure Spirit) as cutscene 242 ends (frame 213; 263 in
+# the German release, 209 French, 185 Japanese, 215 beta): EB_PlaySound traps it and the VBlank sends
+# it on that frame, pushed (g_BGMStack's top $2F); g_BGM stays $03, the room's (EB_PlaySound writes
+# none). The controller's DukeHealthBelow100 passes at once, and five frames later cutscene 243
+# starts with restart_bgm (_restartBGM: g_BGM again): $03 is sent, though g_BGM was $03 all along,
+# since the repeat is checked against the stack's top. Before M the $2F was dropped (logged) and the
+# restart was a repeat.
+id: SND-618-boss-music
+name: The Duke's boss music reaches the driver, and his surrender's restart_bgm brings the room's back
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+model: false
+edits:
+  - file: entities/entities.yaml
+    replace: "talk_sfx: 72  # <48> Speaker Pitch 5\n      enemy_stats:\n        health: 168"
+    with: "talk_sfx: 72  # <48> Speaker Pitch 5\n      enemy_stats:\n        health: 99"
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 280
+input:
+  - {frames: 17, buttons: []}
+  - {release: US, frames: 195, buttons: [a], every: 2}
+  - {release: EUR, frames: 195, buttons: [a], every: 2}
+  - {release: DE, frames: 245, buttons: [a], every: 2}
+  - {release: FR, frames: 191, buttons: [a], every: 2}
+  - {release: JP, frames: 167, buttons: [a], every: 2}
+  - {release: BETA, frames: 197, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {sound: true, cutscene: true, action: true}
+expect:
+  - {field: frames, equals: 280}
+  - {field: music, from: 0, to: 279, equals: 3}
+  - {field: sound.sent, from: 0, values: ["$03", ""]}
+  - {release: US, field: sound.sent, from: 1, to: 212, equals: ""}
+  - {release: US, field: sound.sent, from: 213, values: ["$2F", "", "", "", "", "$03", ""]}
+  - {release: US, field: sound.top, from: 212, values: [3, 0x2F, 0x2F, 0x2F, 0x2F, 0x2F, 3, 3]}
+  - {release: US, field: cutscene.started, from: 218, values: [243]}
+  - {release: US, field: action_sound, from: 218, values: [3]}
+  - {release: EUR, field: sound.sent, from: 1, to: 212, equals: ""}
+  - {release: EUR, field: sound.sent, from: 213, values: ["$2F", "", "", "", "", "$03", ""]}
+  - {release: EUR, field: sound.top, from: 212, values: [3, 0x2F, 0x2F, 0x2F, 0x2F, 0x2F, 3, 3]}
+  - {release: EUR, field: cutscene.started, from: 218, values: [243]}
+  - {release: DE, field: sound.sent, from: 1, to: 262, equals: ""}
+  - {release: DE, field: sound.sent, from: 263, values: ["$2F", "", "", "", "", "$03", ""]}
+  - {release: DE, field: sound.top, from: 262, values: [3, 0x2F, 0x2F, 0x2F, 0x2F, 0x2F, 3, 3]}
+  - {release: DE, field: cutscene.started, from: 268, values: [243]}
+  - {release: FR, field: sound.sent, from: 1, to: 208, equals: ""}
+  - {release: FR, field: sound.sent, from: 209, values: ["$2F", "", "", "", "", "$03", ""]}
+  - {release: FR, field: sound.top, from: 208, values: [3, 0x2F, 0x2F, 0x2F, 0x2F, 0x2F, 3, 3]}
+  - {release: FR, field: cutscene.started, from: 214, values: [243]}
+  - {release: JP, field: sound.sent, from: 1, to: 184, equals: ""}
+  - {release: JP, field: sound.sent, from: 185, values: ["$2F", "", "", "", "", "$03", ""]}
+  - {release: JP, field: sound.top, from: 184, values: [3, 0x2F, 0x2F, 0x2F, 0x2F, 0x2F, 3, 3]}
+  - {release: JP, field: cutscene.started, from: 190, values: [243]}
+  - {release: BETA, field: sound.sent, from: 1, to: 214, equals: ""}
+  - {release: BETA, field: sound.sent, from: 215, values: ["$2F", "", "", "", "", "$03", ""]}
+  - {release: BETA, field: sound.top, from: 214, values: [3, 0x2F, 0x2F, 0x2F, 0x2F, 0x2F, 3, 3]}
+  - {release: BETA, field: cutscene.started, from: 220, values: [243]}

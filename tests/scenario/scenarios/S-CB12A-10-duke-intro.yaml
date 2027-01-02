@@ -1,6 +1,6 @@
 # CB12A: Duke's fight as the game opens it (Room348, unchanged), the engine's alone (cutscenes). The
 # controller (Behaviour619, slot 4) starts cutscene 244 on frame 0 and waits on AnyLiveEnemy (98,
-# passing as Duke turns hostile) and Sprite5HealthBelow100 (107, from frame 33); Duke's script (Behaviour618, slot 5) pauses 16, starts cutscene
+# passing as Duke turns hostile) and DukeHealthBelow100 (107, from frame 33); Duke's script (Behaviour618, slot 5) pauses 16, starts cutscene
 # 242 (frames 16-32: his dialogue, the placeholder box), plays the music ($2F), MakeHostile (IF_HOSTILE:
 # interact $90) and RunSpecialAI: from frame 32 his AI (entities/enemy_ai/Duke.lua) runs each tick:
 # the chase ($10, behaviour 6), the guard ($21: CF_INVINCIBLE) on 34 for 40 frames, and again at 75.

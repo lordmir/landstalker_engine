@@ -1,0 +1,27 @@
+# S-ICE-371-chute, but on the second frame of the ice that reads the pad (21) the menu opens, and the
+# player puts the Snow Spikes on (item 8). The slide is over by then (CheckForMenuOpen reads the pad's
+# Start), so none runs as the menu closes, and HandleIceNE starts no other: standing on the chute they
+# stay where they are, and walk up it as far as the pad says (frames 66-69), every frame the pad's.
+id: S-ICE-371-snow-spikes
+name: The Snow Spikes, put on in the menu, stop the slide
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 371
+model: false
+behaviours: frozen
+player: {x: 584, y: 392, z: 64, facing: SE}
+menu: {frame: 21, boots: 8}
+frames: 90
+input:
+  - {frames: 4, buttons: [down, right]}
+  - {frames: 62, buttons: []}
+  - {frames: 4, buttons: [up, right]}
+  - {frames: 20, buttons: []}
+expect:
+  - {field: playback.word, from: 4, values: [0x0A08, 0x0A07, 0x0A06, 0x0A05, 0x0A04, 0x0A03, 0x0A02, 0x0A01, 0, 0x0908]}
+  - {field: playback.word, from: 20, values: [0x0901, 0]}
+  - {field: sounds, from: 21, equals: $68}
+  - {field: playback.word, from: 21, to: 89, equals: 0}
+  - {field: player.ground, from: 21, to: 89, equals: 0x042A}
+  - {field: player.cy, from: 21, to: 65, equals: 390}
+  - {field: player.cy, from: 66, values: [388, 386, 384, 382]}
+  - {field: player.cy, from: 69, to: 89, equals: 382}

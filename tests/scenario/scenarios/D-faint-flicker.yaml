@@ -1,0 +1,57 @@
+# As D-faint-towards, the faint 10 frames into a hit's blink (queued on the hook's 3rd call, the faint on its
+# 13th): PlayerDeath (combat.asm:846-855) clears the timer, not IF_HURT, so UpdateSpriteFrame goes on flipping the
+# dog's IF_NO_DRAW every frame through the collapse (spriteanimation.asm:36-41). LoadSprites loads a marked frame
+# only when the sprite is drawn: hidden, _offScreen clears the mark (spriterender.asm:177-186). So the poses of
+# the counts 2 and $14, on hidden frames, are never seen: the dog stands on until $F's (graphic 86's frame 6),
+# which holds until $19's (graphic 87's first).
+id: D-faint-flicker
+name: The dog faints while it blinks, and shows the poses loaded on the frames it is seen
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 799
+behaviours: frozen
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x4D, anim_flags: 1}
+locks: [pickup, attack, menu]
+status: 0x10
+health: 0x1000
+max_health: 0x1000
+items: {0: 1}
+lua:
+  lua.yaml: |
+    api: 8
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [faint]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+  faint.lua: |
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 3 then player.queue_hit(0) end
+      if vars.calls == 13 then player.faint() end
+    end)
+    return {}
+player: {x: 328, y: 344, z: 16, facing: NE}
+frames: 82
+input:
+  - {frames: 82, buttons: []}
+watch: {look: true, pose: true, faint: true, drawn: [0]}
+expect:
+  - {field: hurt_timer, from: 1, values: [0, 1, 2]}
+  - {field: hurt_timer, from: 11, values: [10, 0]}
+  - {field: special_animation, from: 11, values: [0, 2, 3]}
+  - {field: player.no_draw, from: 0, values: [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {field: player.animation, from: 12, to: 81, equals: 18}
+  - {field: player.frame, from: 12, to: 24, equals: 1}
+  - {field: player.frame, from: 25, to: 29, equals: 2}
+  - {field: player.frame, from: 30, to: 34, equals: 3}
+  - {field: player.frame, from: 35, to: 81, equals: 4}
+  - {field: player.tiles_graphic, from: 2, values: [-1, 77, -1, 77, -1, 77, -1, 77, -1, 77, -1, 77, -1, 77, -1, 77, -1, 77, -1, 77, -1, 77, -1]}
+  - {field: drawn.0.frame, from: 2, values: [-1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1]}
+  - {field: drawn.0, from: 2, values: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {field: player.tiles_graphic, from: 25, values: [86, -1, 86, -1, 86, -1, 86, -1, 86, -1]}
+  - {field: drawn.0.frame, from: 25, values: [6, -1, 6, -1, 6, -1, 6, -1, 6, -1]}
+  - {field: drawn.0, from: 25, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {field: player.tiles_graphic, from: 35, values: [87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87, -1, 87]}
+  - {field: drawn.0.frame, from: 35, values: [0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0]}
+  - {field: drawn.0, from: 35, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]}
+  - {field: drawn.missing, from: 0, to: 81, equals: 0}

@@ -7,12 +7,15 @@
 //
 // - ItemPass runs one pass (Pre or Post) a frame at a time: it yields for its waits (Sleep's
 //   frames), for ConsumeItem's (ClearInventoryWindow's FlushDMACopyQueue) and for the texts the
-//   menu prints (until its prompt is answered).
+//   menu prints (until its prompt is answered), and for a Post's cutscene dialogue (dialogue: the
+//   flush frame, then the box's frames, through the world's CutsceneDialogue) and room loads (the
+//   Einstein Whistle's, through the world's ItemRoomLoads).
 // - ItemUseMenu is the menu's part (ItemMenuSelect's extra text, then _useItem's UseItem): the
 //   handler, or Nothing happened ($16) with none, or the placeholder for an item that needs what the
-//   engine doesn't have yet (FindMissing), which is never started: nothing consumed nor armed.
+//   engine doesn't have yet (FindMissing), or whose dialogue can't run (FindMissingDialogue), which is
+//   never started: nothing consumed nor armed.
 // - The Post pass runs in RoomSession after the menu's close (RunItemPostUse), on the frozen frames
-//   of the reloaded room.
+//   of the reloaded room, or of the rooms it loads.
 //
 // The world a pass reads and changes beyond the game state (the room, the player's cell, the
 // sprites, the sounds, the room's map) is its host's (ItemWorld).
@@ -31,6 +34,12 @@
 #include <string>
 #include <vector>
 
+struct Joypad;
+namespace cutscene
+{
+class CutsceneDialogue;
+}
+
 namespace items {
 
 namespace IU = Landstalker::ItemUse;
@@ -44,8 +53,8 @@ enum class Capability : uint8_t
     SWORD_CHARGE_TIMER, // golden_statue_timer (the sword charge reads it)
     DOOR_UNLOCK,        // locked_door, unlock_door, the ground height refresh
     LANTERN_PALETTE,    // lantern: unlit, light_room (SetRoomPal's lit palette)
-    CUTSCENE_DIALOGUE,  // dialogue
-    CUTSCENE_ROOM_LOAD, // fade, load_room, restart_bgm, the room and player writes
+    CUTSCENE_DIALOGUE,  // dialogue (not EngineCapabilities': the program's maker sets it with the archive's dialogue scripts)
+    CUTSCENE_ROOM_LOAD, // fade, load_room, restart_bgm, the room and player writes (ItemRoomLoads)
     LUA_PASSES,         // a Lua pass (no host given)
     COUNT
 };
@@ -53,12 +62,40 @@ using Capabilities = std::bitset<static_cast<std::size_t>(Capability::COUNT)>;
 // "status effects", ... (the placeholder's words)
 const char* CapabilityName(Capability capability);
 // What the engine has now: Lua passes (with a host), the status effects, the Golden Statue's timer,
-// (CB5b) the church's cure, (CB11) the Gaia quake and the Key's doors
+// (CB5b) the church's cure, (CB11) the Gaia quake, the Key's doors and the Einstein Whistle's room
+// loads
 Capabilities EngineCapabilities();
 // The first capability a pass (its helpers followed) needs that have hasn't
 std::optional<Capability> FindMissing(const IU::Pass& pass, const IU::Module& module, const Capabilities& have);
 // Either pass's
 std::optional<Capability> FindMissing(const IU::Entry& entry, const IU::Module& module, const Capabilities& have);
+
+// Why a dialogue step of the Post (its branches too; a Pre or a helper has none) can't run its entry,
+// as the world's cutscene dialogue says (CutsceneDialogue::Missing, which a cutscene's own check asks
+// too): asked before anything of the item's use runs. "" if all can
+std::string FindMissingDialogue(const IU::Entry& entry, const cutscene::CutsceneDialogue& dialogue);
+
+// PostUseEinsteinWhistle's room loads and the RAM it writes around them (itempostuse.asm:40-70), the
+// room's (RoomSession's item world). Only a Post has these steps (liblandstalker's reader refuses
+// them in a Pre).
+class ItemRoomLoads
+{
+public:
+    virtual ~ItemRoomLoads() = default;
+    virtual uint32_t PlayerPosition() const = 0;         // move.l (Player_X): X, Y, SubX, SubY, a byte each
+    virtual void SetRoom(uint16_t room) = 0;             // g_CurrentRoom alone: the room is loaded by LoadRoom
+    virtual void SetPlayerCell(uint8_t x, uint8_t y) = 0; // move.w (Player_X): the sub-positions kept
+    virtual void SetPlayerPosition(uint32_t position) = 0; // move.l d0,(Player_X)
+    virtual void SetPlayerNoDraw(bool on) = 0;           // IF_NO_DRAW of Player_InteractFlags
+    // WarpToRoom (floortypes.asm:149) in its parts. FadeOutToDarkness: its frames
+    virtual int FadeOut() = 0;
+    // LookupWarpDestination at the player's cell, LoadRoom_0 of g_CurrentRoom (mode 0) and
+    // InitRoomDisplayAndFadeIn: their frames, or -1 if the room couldn't load (the world says why)
+    virtual int LoadRoom() = 0;
+    // CheckBell, after them (floortypes.asm:549)
+    virtual void CheckBell() = 0;
+    virtual void RestartBgm() = 0;                       // move.b (g_BGM),d0; trap #0, SND_LoadFromD0
+};
 
 // The world a pass runs in, beyond the game state
 class ItemWorld
@@ -72,6 +109,9 @@ public:
     // CheckForLifestock's scan over the room's first slots sprites (the list's end stops it, a
     // parked one is passed over): an item sprite of item, or a chest of it
     virtual bool LifeStockNearby(uint8_t item, int slots) const = 0;
+    // CheckIfRoomIsLit's lookup (itemuse1.asm:110): g_CurrentRoom's entry in LightableRooms, its flag;
+    // none if the Lantern doesn't light the room
+    virtual std::optional<uint16_t> LanternFlag() const = 0;
     virtual void PlaySound(uint8_t sound) = 0;
     // DoTileSwap: the room's swap trigger applied to its map at once; false if it has none
     virtual bool TileSwap(uint8_t trigger) = 0;
@@ -101,6 +141,14 @@ public:
     // the ground word (its type with it) from the heightmap cell under the player
     // (set: {player: {ground_height: from_heightmap}})
     virtual void RefreshPlayerGround() = 0;
+    // The cutscene dialogue a pass's dialogue step runs (PostUseShortcake's PlayCutsceneScript: the
+    // archive's dialogue/cutscene_dialogue.yaml entry, in the script textbox, read with the hardware
+    // pad), the cutscene runner's seam (the session's, cutscene::CutsceneDialogue); null: the world
+    // has none (the step faults the pass). Every world must give it (or forward it: the menu's).
+    virtual cutscene::CutsceneDialogue* CutsceneDialogue() = 0;
+    // The room loads (the Einstein Whistle's); null: the world has none (a step that needs them faults
+    // the pass). Every world must give it (or forward it: the menu's).
+    virtual ItemRoomLoads* RoomLoads() = 0;
 };
 
 enum class UseResult : uint8_t
@@ -146,8 +194,9 @@ public:
         TEXT,  // a text to print (GetText): call TextDone once its prompt is answered, then Run
         DONE,  // GetResult
     };
-    // A frame of it (the first call starts it)
-    Status Run(GameState& state, ItemWorld& world, GameRandom& random);
+    // A frame of it (the first call starts it). pad: the hardware joypad this frame (the raw pad,
+    // before the engine's post-menu mask), which a dialogue step's text reads (UpdateControllerInputs)
+    Status Run(GameState& state, ItemWorld& world, GameRandom& random, const Joypad& pad);
     void TextDone();
     // The text: a main string, or (Lua's item.say) a literal
     const std::optional<uint16_t>& GetTextString() const { return text; }
@@ -168,8 +217,13 @@ private:
     bool Holds(const IU::Test& test, GameState& state, ItemWorld& world);
     bool Holds(const std::vector<IU::Test>& tests, GameState& state, ItemWorld& world);
     int64_t Evaluate(const IU::Value& value, GameState& state, ItemWorld& world, GameRandom& random) const;
+    // The world's room loads for a step (named); null if it has none: logged, the pass faulted
+    ItemRoomLoads* NeedRoomLoads(ItemWorld& world, const char* step);
     // One step; false to yield (status set)
     bool Step(const IU::Step& step, GameState& state, ItemWorld& world, GameRandom& random);
+    // The dialogue step's run after its flush frame: false to yield (a frame of the box taken, or the
+    // pass faulted: status set), true once it is over with no frame taken (the pass goes on)
+    bool StepDialogue(ItemWorld& world, const Joypad& pad);
     void Finish(UseResult with) { result = with; status = Status::DONE; stack.clear(); }
     void Fail();
     void Log(const std::string& line) const { if (log) log(line); }
@@ -187,6 +241,15 @@ private:
     // The Pawn Ticket's drain: going round (its wait yields between steps)
     bool draining = false;
     const IU::Drain* drain_of = nullptr;
+    // The dialogue step (PlayCutsceneScript): its id, FLUSHED after the flush frame (Begin next),
+    // BOX while the box runs
+    enum class Dialogue : uint8_t { NONE, FLUSHED, BOX };
+    Dialogue dialogue = Dialogue::NONE;
+    uint16_t dialogue_id = 0;
+    // A load_room's CheckBell (bell: true), run once its frames are over
+    bool bell = false;
+    // The flag the lantern test found (CheckIfRoomIsLit's d0 and d1), which light_room sets
+    std::optional<uint16_t> lantern;
     std::optional<uint16_t> text;
     std::string literal;
     UseResult result = UseResult::SUCCESS;
@@ -257,6 +320,13 @@ private:
     std::unique_ptr<ItemPass> pass;
     ItemLuaFactory lua;
 };
+
+// CheckForLifestock (itemuse2.asm:297), by the module's life_stock_nearby (Item, Slots, Sound): the
+// chime as it finds one
+bool ChimeForLifeStock(const IU::Module& module, ItemWorld& world);
+// CheckBell (floortypes.asm:549), as a room change ends: with bell_item (player_actions.yaml's
+// room_change) carried at some time, if none are left too, that chime
+void CheckBell(const IU::Module& module, const Inventory& inventory, uint8_t bell_item, ItemWorld& world);
 
 // One line for the log: "Item 0 Pre: success, consumed"
 std::string DescribeUse(uint8_t item, const char* pass, UseResult result, bool consumed);

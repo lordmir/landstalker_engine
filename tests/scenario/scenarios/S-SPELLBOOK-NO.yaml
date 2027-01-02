@@ -1,0 +1,43 @@
+# S-SPELLBOOK-YES's book refused: B pressed every other frame from 10 (the jump's $53 on 10, before its string).
+# String $038 and nothing else: no sound, no colours, no ripple, g_ShopItemId still the book's, the book on
+# the counter.
+id: S-SPELLBOOK-NO
+name: "The Spell Book, No: nothing but its string, the book left on the counter"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 736
+entities:
+  - {slot: 6, x: 440, y: 424, z: 80}
+player: {x: 456, y: 424, z: 0, facing: NW}
+frames: 400
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 390, buttons: [b], every: 2}
+watch: {action: true, sound: true, items: [0x24], wave: [24, 104, 184]}
+expect:
+  - {release: US, field: text.string, from: 18, equals: 129}
+  - {release: US, field: text.string, from: 254, equals: 130}
+  - {release: US, field: text.string, from: 298, equals: 133}
+  - {release: US, field: sound.sent, from: 11, to: 326, equals: ""}
+  - {release: EUR, field: text.string, from: 18, equals: 129}
+  - {release: EUR, field: text.string, from: 254, equals: 130}
+  - {release: EUR, field: text.string, from: 298, equals: 133}
+  - {release: EUR, field: sound.sent, from: 11, to: 326, equals: ""}
+  - {release: DE, field: text.string, from: 18, equals: 112}
+  - {release: DE, field: text.string, from: 314, equals: 115}
+  - {release: DE, field: sound.sent, from: 11, to: 342, equals: ""}
+  - {release: FR, field: text.string, from: 18, equals: 112}
+  - {release: FR, field: text.string, from: 112, equals: 115}
+  - {release: FR, field: sound.sent, from: 11, to: 140, equals: ""}
+  - {release: JP, field: text.string, from: 18, equals: 130}
+  - {release: JP, field: text.string, from: 66, equals: 133}
+  - {release: JP, field: sound.sent, from: 11, to: 94, equals: ""}
+  - {release: BETA, field: text.string, from: 18, equals: 134}
+  - {release: BETA, field: text.string, from: 110, equals: 137}
+  - {release: BETA, field: sound.sent, from: 11, to: 138, equals: ""}
+  - {field: shop_item, from: 18, to: 399, equals: 0x24}
+  - {field: palette.1, from: 0, to: 399, equals: 0xCCC}
+  - {field: wave, from: 0, to: 399, equals: 0}
+  - {field: slot6.x, from: 100, to: 399, equals: 27}
+  - {field: slot6.z, from: 100, to: 399, equals: 16}
+  - {field: music, from: 0, to: 399, equals: 0x21}

@@ -28,6 +28,7 @@ namespace GameRules
     void InitLoadGameState(GameState& state)
     {
         state.transient.combat = {};
+        state.transient.look = {};
     }
 
     void ApplyIntroEnd(GameState& state, const NewGameRules& new_game)
@@ -137,6 +138,40 @@ namespace GameRules
         }
     }
 
+    bool InitPlayerForRoomLook(GameState& state, uint16_t room)
+    {
+        const GameStateRules::PocketsRule& pockets = state.rules->pockets;
+        GameState::Transient& transient = state.transient;
+        // The word AnimCtrl:SpriteGraphic (move.w #n,(Player_AnimCtrl))
+        const auto form = [&look = transient.look](uint16_t word) {
+            look.anim_ctrl = static_cast<uint8_t>(word >> 8);
+            look.graphic = static_cast<uint8_t>(word);
+        };
+        bool palette = false;
+        if (state.flags.IsSet(pockets.flag))
+        {
+            if (std::find(pockets.revert_rooms.begin(), pockets.revert_rooms.end(), room) == pockets.revert_rooms.end())
+            {
+                form(pockets.form);
+                transient.look.sprite_type = pockets.sprite_type;
+            }
+            else
+            {
+                form(pockets.revert_form);
+                transient.look.anim_flags = pockets.revert_anim_flags;
+                state.flags.Clear(pockets.flag);
+                // andi.b #n,(g_LockPlayerActions)
+                transient.pickup_locked = transient.pickup_locked && (pockets.revert_locks_and & GameState::LOCK_PICKUP) != 0;
+                transient.attack_locked = transient.attack_locked && (pockets.revert_locks_and & GameState::LOCK_ATTACK) != 0;
+                transient.menu_locked = transient.menu_locked && (pockets.revert_locks_and & GameState::LOCK_MENU) != 0;
+                palette = true;
+            }
+        }
+        // _resetEntity's move.w #0 over Dialogue and SpriteType
+        transient.look.sprite_type = 0;
+        return palette;
+    }
+
     void CaptureLocation(GameState& state, uint16_t room, const EntityPosition& position)
     {
         state.location = {room, position};
@@ -212,6 +247,11 @@ namespace GameRules
         // bcc.s _cudNotLocked; btst d0,(a1,d1.w); bne.s _cudNotLocked; ori #$01,ccr
         const RoomEntityFlags::FlagEntity* door = FirstLockedDoor(room);
         return door && !flags.IsSet(door->flag);
+    }
+
+    Lantern CheckIfRoomIsLit(std::optional<uint16_t> lantern_flag, const FlagSet& flags)
+    {
+        return !lantern_flag ? Lantern::NONE : flags.IsSet(*lantern_flag) ? Lantern::LIT : Lantern::UNLIT;
     }
 
     const RoomTileSwapFlags::Entry* FindLockedDoorTileSwap(const RoomTileSwapFlags& room, uint8_t id)

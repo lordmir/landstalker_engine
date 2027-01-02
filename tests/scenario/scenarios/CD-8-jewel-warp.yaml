@@ -1,0 +1,126 @@
+# Real cutscene dialogue (story, the jewel room's warp). Room781 (Mir's Tower 8F) with $0BE set
+# (Behaviour393's cube shown), the player standing in the jewel box (PlayerAtMirJewelChests): Cutscene155
+# (CSA_009B) on frame 0, Mir's $089 "I'm going to send you directly to the ground, OK?" (string 1700
+# in US on frame 3) with a bare Ask, answered Yes by the A pressed every other frame, then ClearTextbox;
+# `if: yes_no` sets $008 as it ends (frame 68; 60 German, 62 French, 36 Japanese), and Cutscene154
+# warps the player to Room475 (the ground, frame 149), abandoned. With the placeholder (No) the warp
+# never happened. Engine alone.
+id: CD-8-jewel-warp
+name: "Mir's warp out of the jewel room: the Ask answered Yes, the warp to Room475"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 781
+flags: [190]
+player: {x: 808, y: 456, z: 16, facing: NE}
+model: false
+through_doors: true
+frames: 230
+input:
+  - {frames: 230, buttons: [a], every: 2}
+watch: {cutscene: true, action: true, flags: [0x008]}
+expect:
+  - {field: frames, equals: 230}
+  - {field: cutscene.started, from: 0, values: [155]}
+  - {release: US, field: cutscene.started, from: 1, to: 67, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 1, to: 67, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 1, to: 67, equals: -1}
+  - {release: US, field: cutscene.started, from: 68, values: [154]}
+  - {release: EUR, field: cutscene.started, from: 68, values: [154]}
+  - {release: BETA, field: cutscene.started, from: 68, values: [154]}
+  - {release: US, field: cutscene.started, from: 69, to: 229, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 69, to: 229, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 69, to: 229, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: US, field: cutscene.ended, from: 68, values: [155]}
+  - {release: EUR, field: cutscene.ended, from: 68, values: [155]}
+  - {release: BETA, field: cutscene.ended, from: 68, values: [155]}
+  - {release: US, field: cutscene.ended, from: 69, to: 189, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 69, to: 189, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 69, to: 189, equals: -1}
+  - {release: US, field: cutscene.ended, from: 190, values: [154]}
+  - {release: EUR, field: cutscene.ended, from: 190, values: [154]}
+  - {release: BETA, field: cutscene.ended, from: 190, values: [154]}
+  - {release: US, field: cutscene.ended, from: 191, to: 229, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 191, to: 229, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 191, to: 229, equals: -1}
+  - {field: text.string, from: 0, to: 2, equals: -1}
+  - {release: US, field: text.string, from: 3, values: [1700]}
+  - {release: EUR, field: text.string, from: 3, values: [1700]}
+  - {field: text.string, from: 4, to: 229, equals: -1}
+  - {release: US, field: flag.0x008, from: 0, to: 67, equals: 0}
+  - {release: EUR, field: flag.0x008, from: 0, to: 67, equals: 0}
+  - {release: BETA, field: flag.0x008, from: 0, to: 67, equals: 0}
+  - {release: US, field: flag.0x008, from: 68, to: 148, equals: 1}
+  - {release: EUR, field: flag.0x008, from: 68, to: 148, equals: 1}
+  - {release: BETA, field: flag.0x008, from: 68, to: 148, equals: 1}
+  - {release: US, field: flag.0x008, from: 149, to: 229, equals: 0}
+  - {release: EUR, field: flag.0x008, from: 149, to: 229, equals: 0}
+  - {release: BETA, field: flag.0x008, from: 149, to: 229, equals: 0}
+  - {release: US, field: room, from: 0, to: 148, equals: 781}
+  - {release: EUR, field: room, from: 0, to: 148, equals: 781}
+  - {release: BETA, field: room, from: 0, to: 148, equals: 781}
+  - {release: US, field: room, from: 149, to: 229, equals: 475}
+  - {release: EUR, field: room, from: 149, to: 229, equals: 475}
+  - {release: BETA, field: room, from: 149, to: 229, equals: 475}
+  - {release: US, field: cutscene.abandoned, from: 0, to: 189, equals: 0}
+  - {release: EUR, field: cutscene.abandoned, from: 0, to: 189, equals: 0}
+  - {release: BETA, field: cutscene.abandoned, from: 0, to: 189, equals: 0}
+  - {release: US, field: cutscene.abandoned, from: 190, values: [1]}
+  - {release: EUR, field: cutscene.abandoned, from: 190, values: [1]}
+  - {release: BETA, field: cutscene.abandoned, from: 190, values: [1]}
+  - {release: US, field: cutscene.abandoned, from: 191, to: 229, equals: 0}
+  - {release: EUR, field: cutscene.abandoned, from: 191, to: 229, equals: 0}
+  - {release: BETA, field: cutscene.abandoned, from: 191, to: 229, equals: 0}
+  - {release: DE, field: cutscene.started, from: 1, to: 59, equals: -1}
+  - {release: DE, field: cutscene.started, from: 60, values: [154]}
+  - {release: DE, field: cutscene.started, from: 61, to: 229, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 59, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 60, values: [155]}
+  - {release: DE, field: cutscene.ended, from: 61, to: 181, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 182, values: [154]}
+  - {release: DE, field: cutscene.ended, from: 183, to: 229, equals: -1}
+  - {release: DE, field: text.string, from: 3, values: [1195]}
+  - {release: DE, field: flag.0x008, from: 0, to: 59, equals: 0}
+  - {release: DE, field: flag.0x008, from: 60, to: 140, equals: 1}
+  - {release: DE, field: flag.0x008, from: 141, to: 229, equals: 0}
+  - {release: DE, field: room, from: 0, to: 140, equals: 781}
+  - {release: DE, field: room, from: 141, to: 229, equals: 475}
+  - {release: DE, field: cutscene.abandoned, from: 0, to: 181, equals: 0}
+  - {release: DE, field: cutscene.abandoned, from: 182, values: [1]}
+  - {release: DE, field: cutscene.abandoned, from: 183, to: 229, equals: 0}
+  - {release: FR, field: cutscene.started, from: 1, to: 61, equals: -1}
+  - {release: FR, field: cutscene.started, from: 62, values: [154]}
+  - {release: FR, field: cutscene.started, from: 63, to: 229, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 61, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 62, values: [155]}
+  - {release: FR, field: cutscene.ended, from: 63, to: 183, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 184, values: [154]}
+  - {release: FR, field: cutscene.ended, from: 185, to: 229, equals: -1}
+  - {release: FR, field: text.string, from: 3, values: [1193]}
+  - {release: FR, field: flag.0x008, from: 0, to: 61, equals: 0}
+  - {release: FR, field: flag.0x008, from: 62, to: 142, equals: 1}
+  - {release: FR, field: flag.0x008, from: 143, to: 229, equals: 0}
+  - {release: FR, field: room, from: 0, to: 142, equals: 781}
+  - {release: FR, field: room, from: 143, to: 229, equals: 475}
+  - {release: FR, field: cutscene.abandoned, from: 0, to: 183, equals: 0}
+  - {release: FR, field: cutscene.abandoned, from: 184, values: [1]}
+  - {release: FR, field: cutscene.abandoned, from: 185, to: 229, equals: 0}
+  - {release: JP, field: cutscene.started, from: 1, to: 35, equals: -1}
+  - {release: JP, field: cutscene.started, from: 36, values: [154]}
+  - {release: JP, field: cutscene.started, from: 37, to: 229, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 35, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 36, values: [155]}
+  - {release: JP, field: cutscene.ended, from: 37, to: 157, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 158, values: [154]}
+  - {release: JP, field: cutscene.ended, from: 159, to: 229, equals: -1}
+  - {release: JP, field: text.string, from: 3, values: [1577]}
+  - {release: JP, field: flag.0x008, from: 0, to: 35, equals: 0}
+  - {release: JP, field: flag.0x008, from: 36, to: 116, equals: 1}
+  - {release: JP, field: flag.0x008, from: 117, to: 229, equals: 0}
+  - {release: JP, field: room, from: 0, to: 116, equals: 781}
+  - {release: JP, field: room, from: 117, to: 229, equals: 475}
+  - {release: JP, field: cutscene.abandoned, from: 0, to: 157, equals: 0}
+  - {release: JP, field: cutscene.abandoned, from: 158, values: [1]}
+  - {release: JP, field: cutscene.abandoned, from: 159, to: 229, equals: 0}
+  - {release: BETA, field: text.string, from: 3, values: [1684]}

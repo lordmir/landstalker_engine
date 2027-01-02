@@ -16,9 +16,11 @@
 // Header-only, C++20, standard library only.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -155,6 +157,25 @@ namespace cond_oracle
         bool operator==(const Ram& other) const
         {
             return *bytes == *other.bytes;
+        }
+        // The first address from `address` on where the two images differ, or BASE + SIZE
+        uint32_t NextDifference(const Ram& other, uint32_t address) const
+        {
+            std::size_t i = address - ram::BASE;
+            while (i < ram::SIZE)
+            {
+                const std::size_t n = std::min<std::size_t>(64 - i % 64, ram::SIZE - i);
+                if (std::memcmp(bytes->data() + i, other.bytes->data() + i, n) != 0)
+                {
+                    while ((*bytes)[i] == (*other.bytes)[i])
+                    {
+                        ++i;
+                    }
+                    break;
+                }
+                i += n;
+            }
+            return ram::BASE + static_cast<uint32_t>(i);
         }
 
     private:

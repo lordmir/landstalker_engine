@@ -88,6 +88,10 @@ namespace world
         // VRAM place below: the axes' $24C0, Zak's $44C0, written after a spawn) and its TS_HFLIP
         // alone (Gola's swoop: bset/bclr #TS_HFLIP)
         TILE_SOURCE, HFLIP,
+        // (API 16) The transformations': SpriteType (the player's, whose bytes are their appearance's,
+        // PlayerLook; an entity's is its type's low byte) and AnimFlags (both). With them the player's
+        // AnimCtrl (ANIM_CTRL) is kept too, and their SpriteGraphic (GRAPHIC) is written
+        SPRITE_TYPE, ANIM_FLAGS,
         COUNT_
     };
     // How a field's value is encoded in a World::Read: INT as it is; BOOL 0 or 1; FACING 0-3 (NE, SE,
@@ -112,6 +116,9 @@ namespace world
                                    // (API 11) invulnerable
         // The most an INT field's value is: a byte's ($FF), the action word's and the centre's ($FFFF)
         int64_t max = 0xFF;
+        // (API 16) The player's is their appearance's (PlayerLook): written by the Lua API whatever
+        // lua_writable says (an entity's graphic isn't: World::SwapAppearance), and it needs LUA_STATE
+        bool player_look = false;
     };
     // In the Field order
     std::span<const FieldInfo> Fields();

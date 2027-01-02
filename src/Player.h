@@ -7,6 +7,7 @@
 #include "PhysicsRules.h"
 #include "PlayerAnimation.h"
 #include "PlayerControl.h"
+#include "PlayerLook.h"
 #include "RoomExits.h"
 #include "SpriteCollision.h"
 
@@ -139,6 +140,7 @@ public:
     // The first part of a frame (1/60s): what the floor they're on does (ProcessFloorType), which
     // may be to start them walking through a doorway, or to change rooms. A pit or a platform's floor
     // depends on whether they stand on a sprite, as the last frame left it (none in a room's first).
+    // An ice floor's starts its slide (PhysicsRules::ice), if nothing is played for them.
     // The Nole staircase's floor moves them half a room up or down (PhysicsRules::staircase_up and
     // staircase_down); the Goddess Statue's says they reached it (ReachedStatue).
     std::optional<FloorEvent> BeginTick();
@@ -150,10 +152,6 @@ public:
     // The floor type of the cell they're in, which ProcessFloorType dispatches on (Player_GroundType
     // & $3F, floortypes.asm:4-8)
     uint8_t GetFloorType() const;
-    // For a floor type BeginTick doesn't run the game's handler for yet (FloorTypeDispatch,
-    // floortypes.asm:11-59), that handler and what it does in the game; null for the floors it runs
-    // and those the game does nothing on. (RoomSession logs it.)
-    static const char* GetUnrunFloorHandler(uint8_t floor_type);
     // The rest of the frame, the room's sprites standing still: RunControls, RunMovement,
     // FollowSupportZ, FollowSupportXY, Animate
     void EndTick(const Joypad& pad);
@@ -185,15 +183,24 @@ public:
     // or south-east, and sprites may stop it, or turn it aside), but turning them nowhere, and not
     // walking them (ACTBH_RIDING). Nothing if it has no speed, or didn't walk.
     void FollowSupportXY();
-    // Their sprite's frame for what they did (UpdatePlayerSprite, :43)
+    // Their sprite's frame for what they did (UpdatePlayerSprite, :43): with their own graphic
+    // (SetSpriteRules) PlayerAnimation's, in any other form the one every other sprite has
+    // (sprite_frame::Update), on their one pose. It may mark the frame (GetLook's anim_ctrl) and, in a
+    // form, flips their body's IF_NO_DRAW while hurt: the caller takes both back
     void Animate();
     // A whole frame, in this room: any room change is left out (for tests of moving about a room)
     void OnTick(const Joypad& pad);
     // Into the room a FloorEvent leads to, as the game loads it (LoadRoom_0): through a doorway,
     // at the arrival cell's centre, at the same height above the floor; down a pit, where they
     // were, falling from just under the room's top; up a ladder, where they were, just above the
-    // floor. Still walking, jumping, falling or climbing as they were, the animation stepped on once.
+    // floor. Still walking, jumping, falling or climbing as they were, the animation stepped on once
+    // (Animate's, from a sprite no longer mirrored: InitPlayerForRoom's TileSource).
     void Arrive(const RoomGraphics& room, const FloorEvent& event);
+    // A room's load on their sprite (LoadRoom_0), once they stand in it (Arrive's end; a game's load,
+    // after Enter): no longer mirrored (InitPlayerForRoom's TileSource), then a step of their animation
+    // (UpdatePlayerSprite, mapload.asm:175), which mirrors them again by their facing, unless it leaves
+    // their pose (frozen by a hit, or a form's that stands)
+    void LoadPose();
     // The room's map changed under them (its tile swaps): the heightmap they walk on from now
     void SetMap(const RoomMap& room_map) { map = room_map; }
 
@@ -204,6 +211,8 @@ public:
     bool IsHighPriority() const;
     // Which of their sprite's frames to show
     const SpritePose& GetPose() const;
+    // The struct's animation as it stands (AnimPhase, PrevAction)
+    const PlayerAnimation& GetAnimation() const { return animation; }
     // The sword's attack poses (the archive's, ActionRules::SwordPose)
     void SetAttackPose(const PlayerAnimation::AttackPose& pose) { animation.SetAttackPose(pose); }
     // The damage pose (combat.yaml's, PlayerAnimation::SetDamagePose)
@@ -213,9 +222,10 @@ public:
     void SetCarryPhase(uint8_t phase, uint8_t walk_end) { animation.SetCarryPhase(phase, walk_end); }
     const State& GetState() const;
     // The buttons played for them, whatever the joypad says (g_ControllerPlayback,
-    // g_InputPlaybackAddr): a door's walk through, a lock, a script's walk. Enter stops it (a new game
-    // or a load: InitLoadGameState), Arrive keeps it (every other room change); only ReadControls
-    // plays it, so a frame that doesn't run (text, a fade, the menu) leaves it as it is.
+    // g_InputPlaybackAddr): a door's walk through, an ice floor's slide, a lock, a script's walk.
+    // Enter stops it (a new game or a load: InitLoadGameState), Arrive keeps it (every other room
+    // change); only ReadControls plays it, so a frame that doesn't run (text, a fade, the menu)
+    // leaves it as it is.
     ControllerPlayback& GetPlayback() { return playback; }
     const ControllerPlayback& GetPlayback() const { return playback; }
     // g_ControllerPlayback as the game's word: the buttons played high, the timer low; and written
@@ -235,13 +245,20 @@ public:
     // writes (CheckPickUpEntity's add.w Height, the put-down's sub.w, the throw's sub.b, EB_Item's
     // subi.w)
     void SetHead(uint16_t head);
+    // A cutscene's writes of other fields of their struct, their body's copy with each: Action,
+    // PrevAction (PlayerAnimation's), FallRate and JumpRate, GroundHeight, FloorHeight
+    void SetAction(uint16_t action);
+    void SetPreviousAction(uint16_t action);
+    void SetRates(uint8_t fall_rate, uint8_t jump_rate);
+    void SetGround(uint16_t ground);
+    void SetFloor(uint8_t floor);
     // HandleJump starts no jump while something is being picked up (0 < g_CarryPhase < held: bcs
     // _jumpDone, before the latch's test): set by the caller before JumpOrFall
     void SetJumpBlocked(bool blocked) { jump_blocked = blocked; }
     // What combat keeps that the player's code reads, set by the caller at each frame's start: the
     // hurt timer runs (g_PlayerHurtTimer non-zero: the walk's clip tests only what isn't hostile,
     // _xxHurtPush, and the damage floors queue nothing), and the boots worn (g_EquippedBoots, 0
-    // none: what blocks a damage floor)
+    // none: what blocks a damage floor or an ice floor's slide)
     void SetCombatGates(bool hurt_timer_running, uint16_t boots)
     {
         hurt = hurt_timer_running;
@@ -251,7 +268,22 @@ public:
     // as combat keeps them (GameState::Transient::Combat): set by the caller at each frame's start
     // and after ProcessPlayerDamage. IF_NO_ROTATE also freezes the pose (UpdatePlayerSpriteFrame's
     // btst: only PrevAction is written).
-    void SetCombatFlags(bool hurt_flag, bool no_rotate, bool no_draw);
+    // hit_effect: Player_RenderFlags' hit effect bits, which stop a form's flicker
+    void SetCombatFlags(bool hurt_flag, bool no_rotate, bool no_draw, uint8_t hit_effect = 0);
+    // Their appearance (GameState::Transient::look), into their body too (graphic, sprite_type and
+    // anim_ctrl's low bits): set by the caller before anything reads it; GetLook has what Animate made
+    // of it
+    void SetLook(const PlayerLook& appearance) override;
+    const PlayerLook& GetLook() const override { return look; }
+    // UpdatePlayerSprite's own graphic, and UpdateSpriteFrame's mask of the hit effects that stop the
+    // hurt flicker (the archive's ActionRules::Sprite)
+    void SetSpriteRules(uint8_t own, uint8_t flicker_mask)
+    {
+        own_graphic = own;
+        hurt_flicker_mask = flicker_mask;
+    }
+    // Their graphic is their own: PlayerAnimation poses them
+    bool HasOwnAnimator() const { return look.graphic == own_graphic; }
     // ProcessPlayerDamage's writes: the facing a directed hit turns them to (RotationAndSize's top
     // bits only: the pose is the animation's), and ACTBH_DAMAGE into Player_Action
     void SetFacing(Facing facing);
@@ -294,8 +326,11 @@ public:
     // kept), and the revive's SetPlayerIdlePose (by the facing)
     void SetSpecialPose(std::size_t animation_index, std::size_t animation_frame) { animation.SetPose(animation_index, animation_frame); }
     void SetIdlePose() { animation.SetIdlePose(position.facing); }
-    // A cutscene's writes (dialogueactions.asm): the idle pose of a facing (SetSpriteRotationAnimFlags
-    // on the player, its facing left as it is), the cell, sub-positions and z as the struct's bytes
+    // AnimationIndex, AnimationFrame and the flip (SetSpriteRotationAnimFlags: RoomEntities::
+    // RotationPose)
+    void SetPose(const SpritePose& pose) { animation.SetFrame(pose, animation.GetPhase(), animation.GetPreviousAction()); }
+    // A cutscene's writes (dialogueactions.asm): the idle pose of a facing (their facing left as it
+    // is), the cell, sub-positions and z as the struct's bytes
     // say (their body worked out again: CalcSpriteHitbox), and the ground word from the heightmap
     // under them (Player_GroundHeight from Player_HeightmapOffset)
     void SetIdlePose(Facing facing) { animation.SetIdlePose(facing); }
@@ -344,6 +379,8 @@ private:
     FloorEvent MakeEvent(FloorEvent::Kind kind) const;
     // Whether they're on the floor of the cell they're in (_chkStandingOnFloor)
     bool IsStandingOnFloor() const;
+    // The boots worn are this item (a floor's blocked_by: none, nothing blocks it)
+    bool BootsBlock(const std::optional<uint8_t>& item) const;
     // The floors whose room change depends on the player's sprite: a pit's (HandleFloorPit), a
     // platform's (HandleFloorElevator, which a pit not stood on goes on to) and a ladder's
     // (HandleFloorLadder, a pit at the bottom of its shaft), floortypes.asm, as GetRidingFloor
@@ -396,6 +433,10 @@ private:
     EntityPosition position;
     State state;
     PlayerAnimation animation;
+    PlayerLook look;                                          // SetLook
+    uint8_t own_graphic = 0;                                  // SetSpriteRules
+    uint8_t hurt_flicker_mask = SpriteBody::RF_HIT_EFFECT;    //   (none given: the three hit effects)
+    bool arrival_hflip = false;                               // PhysicsRules::player_tile_source's TS_HFLIP
     CollisionRules rules;
     PhysicsRules::StaircaseMove staircase_up;
     PhysicsRules::StaircaseMove staircase_down;
@@ -415,6 +456,7 @@ private:
     uint8_t door_warp_timer = 0;         // The timer byte FLOOR_DOOR warps at (uses.door_warp_timer)
     // The damage floors' (PhysicsRules::spikes_damage, swamp_damage and lava_damage)
     std::array<PhysicsRules::FloorDamage, 3> damage_floors{};
+    std::array<PhysicsRules::IceFloor, 4> ice_floors{}; // PhysicsRules::ice
     // FollowSupportXY's step (ACTBH_RIDING), and whether what carries them is on a raft track (its
     // GroundHeight's bit 12)
     bool riding = false;

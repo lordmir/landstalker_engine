@@ -1,9 +1,9 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #26 (customroomactions2.asm:36-46): with WITCHES_HUT_AWAKE (0x13E) set, bclr
+# release's own code. #26 (customroomactions2.asm:36-46): with HELGA_CURSED_NIGEL (0x13E) set, bclr
 # #SF_HIDDEN on slot 3, which spawns invisible.
 id: R-0480
-name: "Room 480 with WITCHES_HUT_AWAKE: slot 3 shown"
+name: "Room 480 with HELGA_CURSED_NIGEL: slot 3 shown"
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 480
 flags: [0x13E]

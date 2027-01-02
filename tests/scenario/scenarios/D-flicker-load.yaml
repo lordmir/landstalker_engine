@@ -1,0 +1,54 @@
+# D-flicker with a room load in it (C4): the dog walks up to Room 633's door (35, 13) into Room 638, is hit
+# at frame 16 (strength 0), recoils and walks through it with the timer at 43 ($2B), in the stretch where the two
+# flips of a frame leave them shown. LoadRoom_0's UpdatePlayerSprite (mapload.asm:175) is UpdateSpriteFrame
+# for a form, IF_HURT still set: one flip more. So the rest of the stretch is hidden (the load and its fades
+# too: the timer stands), and the timer's $40 leaves the dog shown, where without a load it leaves them
+# hidden. (The room actions are left out: about the players of those rooms, not the door.)
+id: D-flicker-load
+name: The dog hit before a door is left shown
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 633
+model: false
+behaviours: frozen
+room_actions: false
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x4D, anim_flags: 1}
+locks: [pickup, attack, menu]
+status: 0x10
+health: 0x1000
+max_health: 0x1000
+lua:
+  lua.yaml: |
+    api: 7
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [hit]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+  hit.lua: |
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 17 then player.queue_hit(0) end
+    end)
+    return {}
+player: {x: 568, y: 264, z: 16, facing: NE}
+through_doors: true
+frames: 170
+input:
+  - {frames: 70, buttons: [up]}
+  - {frames: 100, buttons: []}
+watch: {look: true, pose: true}
+expect:
+  - {field: player.graphic, from: 0, to: 169, equals: 0x4D}
+  - {field: player.anim_ctrl, from: 0, to: 169, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 169, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 169, equals: 1}
+  - {field: locks, from: 0, to: 169, equals: 7}
+  - {field: hurt_timer, from: 15, values: [0, 1, 2]}
+  - {field: player.no_draw, from: 0, to: 15, equals: 0}
+  - {field: player.no_draw, from: 16, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {field: player.no_draw, from: 32, to: 79, equals: 0}
+  - {field: room, from: 0, to: 79, equals: 633}
+  - {field: room, from: 80, to: 169, equals: 638}
+  - {field: hurt_timer, from: 58, to: 120, equals: 43}
+  - {field: player.no_draw, from: 80, to: 140, equals: 1}
+  - {field: hurt_timer, from: 141, to: 141, equals: 0}
+  - {field: player.no_draw, from: 141, to: 169, equals: 0}

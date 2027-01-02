@@ -1,8 +1,8 @@
 # design §9 S-BH9. An unsupported command stops its entity's script: Room068's chef with b252
-# replaced by `MoveRelative 8, StartHiCutscene 293, MoveTimed 32` (StartHiCutscene, $64, of a cutscene
-# the engine doesn't run yet: Cutscene293, CSA_0125, the dog form, writes the player's SpriteGraphic,
-# which the engine's player doesn't take; this used Jump, $27, then StartLoCutscene 113, until the
-# engine ran them). Frames 0..7 step `cx` −2; frame 7 ends the walk at offset 2, on StartHiCutscene.
+# replaced by `MoveRelative 8, StartHiCutscene 340, MoveTimed 32` (StartHiCutscene, $64, of a cutscene
+# the engine doesn't run yet: Cutscene340, CSA_0154, the ending; this used Jump, $27, then
+# StartLoCutscene 113, then StartHiCutscene 293, until the engine ran them). Frames 0..7 step `cx` −2;
+# frame 7 ends the walk at offset 2, on StartHiCutscene.
 # From frame 8 the script is stopped there for good (stop "unsupported", logged once): the chef stands
 # (action 0), the command word unchanged.
 id: S-BH9
@@ -10,7 +10,7 @@ name: An unsupported command stops the script
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 68
 scripts:
-  252: [{MoveRelative: {Steps: 8}}, {StartHiCutscene: {Cutscene: 293}}, {MoveTimed: {Ticks: 32}}]
+  252: [{MoveRelative: {Steps: 8}}, {StartHiCutscene: {Cutscene: 340}}, {MoveTimed: {Ticks: 32}}]
 player: {x: 392, y: 392, z: 0, facing: SW}
 frames: 20
 input:

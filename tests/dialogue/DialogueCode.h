@@ -3,7 +3,8 @@
 // GetYesNoAnswer, Sleep and the table readers), and the frames their textbox stubs take, shared by
 // dialogue_oracle (DialogueOracle.cpp) and cutscene_oracle's composed mode (CutsceneOracle.cpp): the
 // game's DisplayText brings the box up (3 frames if it was down) then counts 1, OpenTextbox 2,
-// ClearTextbox 2 if the box is up (none if down), j_YesNoPrompt 2, a set piece 4; a CSA's
+// ClearTextbox 2 if the box is up (none if down), j_YesNoPrompt 2, a set piece 4 (the Spell Book's
+// is the dialogue oracle's to choose: its own frames, SpellBookCode.h); a CSA's
 // SetUpTextbox 3 and SetUpTextDisplay 2, neither touching the up bit.
 #pragma once
 

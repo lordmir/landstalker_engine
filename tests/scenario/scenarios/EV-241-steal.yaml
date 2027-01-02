@@ -1,0 +1,97 @@
+# Cutscene241 with stock in hand. The stairs can't be climbed carrying (each step must be jumped), so the
+# Spell Book (slot 9) is moved beside the step Condition105 watches. Lifted there, then up+right: with
+# Player_Action's carry bits set ($C0) CSA_00F1 runs the shop's OnSteal (shop_event 3, $94A, "No kidding!")
+# in the cutscene's own frame, with no wait frame, then DoorSW walks him back down. The item stays in
+# his hands and nothing is paid. Engine alone.
+id: EV-241-steal
+name: "Carrying unpaid stock to the wholesaler's stairs: the steal line, then back down"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 661
+original_room: 660
+player: {x: 552, y: 520, z: 64, facing: SE}
+entities:
+  - {slot: 9, x: 568, y: 520, z: 64}
+frames: 681
+input:
+  - {frames: 120, buttons: [b], every: 2}
+  - {frames: 60, buttons: []}
+  - {frames: 1, buttons: [a]}
+  - {frames: 40, buttons: []}
+  - {frames: 140, buttons: [b], every: 2}
+  - {frames: 60, buttons: []}
+  - {frames: 60, buttons: [up, right]}
+  - {frames: 140, buttons: [b], every: 2}
+  - {frames: 60, buttons: []}
+watch: {action: true, cutscene: true}
+expect:
+  - {field: frames, equals: 681}
+  - {field: shop_event, from: 0, values: [1]}
+  - {field: shop_event, from: 1, to: 422, equals: 0}
+  - {field: shop_event, from: 423, values: [3]}
+  - {field: shop_event, from: 424, to: 680, equals: 0}
+  - {field: cutscene.started, from: 0, values: [240]}
+  - {field: cutscene.started, from: 1, to: 422, equals: -1}
+  - {field: cutscene.started, from: 423, values: [241]}
+  - {field: cutscene.started, from: 424, to: 680, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: US, field: cutscene.ended, from: 68, values: [240]}
+  - {release: US, field: cutscene.ended, from: 69, to: 482, equals: -1}
+  - {field: cutscene.ended, from: 483, values: [241]}
+  - {field: cutscene.ended, from: 484, to: 680, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 68, values: [240]}
+  - {release: EUR, field: cutscene.ended, from: 69, to: 482, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 73, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 74, values: [240]}
+  - {release: DE, field: cutscene.ended, from: 75, to: 482, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 71, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 72, values: [240]}
+  - {release: FR, field: cutscene.ended, from: 73, to: 482, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 59, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 60, values: [240]}
+  - {release: JP, field: cutscene.ended, from: 61, to: 482, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 68, values: [240]}
+  - {release: BETA, field: cutscene.ended, from: 69, to: 482, equals: -1}
+  - {release: US, field: text.string, from: 0, values: [1946]}
+  - {field: text.string, from: 1, to: 195, equals: -1}
+  - {release: US, field: text.string, from: 196, values: [1949]}
+  - {field: text.string, from: 197, to: 422, equals: -1}
+  - {release: US, field: text.string, from: 423, values: [1953]}
+  - {field: text.string, from: 424, to: 680, equals: -1}
+  - {release: EUR, field: text.string, from: 0, values: [1946]}
+  - {release: EUR, field: text.string, from: 196, values: [1949]}
+  - {release: EUR, field: text.string, from: 423, values: [1953]}
+  - {release: DE, field: text.string, from: 0, values: [1345]}
+  - {release: DE, field: text.string, from: 196, values: [138]}
+  - {release: DE, field: text.string, from: 423, values: [126]}
+  - {release: FR, field: text.string, from: 0, values: [1342]}
+  - {release: FR, field: text.string, from: 196, values: [139]}
+  - {release: FR, field: text.string, from: 423, values: [127]}
+  - {release: JP, field: text.string, from: 0, values: [1814]}
+  - {release: JP, field: text.string, from: 196, values: [1817]}
+  - {release: JP, field: text.string, from: 423, values: [1821]}
+  - {release: BETA, field: text.string, from: 0, values: [1928]}
+  - {release: BETA, field: text.string, from: 196, values: [1931]}
+  - {release: BETA, field: text.string, from: 423, values: [1935]}
+  - {field: playback.word, from: 420, to: 422, equals: 0}
+  - {field: playback.word, from: 423, to: 483, equals: 1554}
+  - {field: playback.word, from: 484, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {field: playback.word, from: 501, to: 680, equals: 0}
+  - {field: player.cy, from: 483, values: [520, 522, 524, 526, 528, 530, 532, 534, 536, 538, 540, 542, 544, 546, 548, 550, 552]}
+  - {field: player.cy, from: 500, to: 504, equals: 554}
+  - {field: player.z, from: 483, to: 491, equals: 64}
+  - {field: player.z, from: 492, values: [63, 62, 61, 59, 57, 55, 53, 50, 47, 44, 40, 36, 32]}
+  - {release: US, field: carry_phase, from: 233, to: 680, equals: 23}
+  - {release: EUR, field: carry_phase, from: 233, to: 680, equals: 23}
+  - {release: DE, field: carry_phase, from: 233, to: 249, equals: 17}
+  - {release: DE, field: carry_phase, from: 250, values: [18, 19, 20, 21, 22]}
+  - {release: DE, field: carry_phase, from: 255, to: 680, equals: 23}
+  - {release: FR, field: carry_phase, from: 233, to: 249, equals: 17}
+  - {release: FR, field: carry_phase, from: 250, values: [18, 19, 20, 21, 22]}
+  - {release: FR, field: carry_phase, from: 255, to: 680, equals: 23}
+  - {release: JP, field: carry_phase, from: 233, to: 680, equals: 23}
+  - {release: BETA, field: carry_phase, from: 233, to: 680, equals: 23}
+  - {field: shop_item, from: 196, to: 680, equals: 36}
+  - {field: gold, from: 0, to: 680, equals: 0}

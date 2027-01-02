@@ -1,4 +1,4 @@
-# WaitForCondition $36 (spritebehaviours.asm:1735-1742) on condition $74 Sprite2Moved (TA_74,
+# WaitForCondition $36 (spritebehaviours.asm:1735-1742) on condition $74 RouletteBallChangedCell (TA_74,
 # triggeractions.asm: Sprite2's cell against g_TriggerSprite2LastPos, which it then updates; the
 # condition file's declared session value last_pos) in Room664 (Mercator's casino, the roulette).
 # Slot 3 (746: WaitForFlagSet 9, WaitForCondition 116, PlaySound $42, Pause 1, GoToInstruction 2)

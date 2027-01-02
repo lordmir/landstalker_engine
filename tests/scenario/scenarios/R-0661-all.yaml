@@ -1,13 +1,14 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
 # release's own code. #21 (customroomactions1.asm:293-320): the wholesaler's stock parked by its X
-# byte alone (move.b #$7F: Y kept, no SF_HIDDEN): with WHOLESALER_STOCK_ALL (0x154) both stocks;
-# else with WHOLESALER_STOCK_BACK (0x153) clear the front stock (slots 1-4), set the back stock
+# byte alone (move.b #$7F: Y kept, no SF_HIDDEN): with SPECIAL_SHOP_GOODS_ORDERED (0x154) both stocks;
+# else with SPECIAL_SHOP_IS_DRUGSTORE (0x153) clear the front stock (slots 1-4), set the back stock
 # (slots 9-12).
 id: R-0661-all
 name: "Room 661 with the whole stock: both stocks parked"
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 661
+cutscenes: false  # its slot 12 starts Cutscene240 on frame 0, which the model doesn't run
 flags: [0x154]
 player: {x: 584, y: 648, z: 0, facing: NE}
 frames: 4

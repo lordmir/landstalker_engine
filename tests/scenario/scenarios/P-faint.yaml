@@ -1,0 +1,58 @@
+# Pockets' faint, in Room 680 facing NW: the frame hook faints the player on its 3rd call (frame 2). As D-faint's:
+# $44 from graphic 65 is graphic 73's second animation (a boy: its sheet's frames 5, 6 and 7), and $10 runs on
+# into graphic 74's first list (a girl). Mirrored, as the two steps before it left Pockets
+# (the load leaves the pose unmirrored: D-faint-towards).
+id: P-faint
+name: Pockets faints facing away
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 680
+behaviours: frozen
+flags: [0x1C]
+player_look: {graphic: 0x41, anim_ctrl: 1, sprite_type: 0x7A, anim_flags: 1}
+locks: [pickup, attack, menu]
+health: 0x1000
+max_health: 0x1000
+items: {0: 1}
+lua:
+  lua.yaml: |
+    api: 8
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [faint]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+  faint.lua: |
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 3 then player.faint() end
+    end)
+    return {}
+player: {x: 424, y: 408, z: 0, facing: NW}
+frames: 60
+input:
+  - {frames: 2, buttons: [up, left]}
+  - {frames: 58, buttons: []}
+watch: {look: true, pose: true, faint: true, drawn: [0]}
+expect:
+  - {field: player.graphic, from: 0, to: 59, equals: 65}
+  - {field: special_animation, from: 1, values: [0, 2, 3]}
+  - {field: player.animation, from: 0, to: 1, equals: 0}
+  - {field: player.animation, from: 2, to: 59, equals: 17}
+  - {field: player.tiles_graphic, from: 0, to: 1, equals: 65}
+  - {field: drawn.0.frame, from: 0, to: 1, equals: 1}
+  - {field: player.frame, from: 2, to: 14, equals: 1}
+  - {field: player.tiles_graphic, from: 2, to: 14, equals: 73}
+  - {field: drawn.0.frame, from: 2, to: 14, equals: 5}
+  - {field: player.frame, from: 15, to: 19, equals: 2}
+  - {field: player.tiles_graphic, from: 15, to: 19, equals: 73}
+  - {field: drawn.0.frame, from: 15, to: 19, equals: 6}
+  - {field: player.frame, from: 20, to: 24, equals: 3}
+  - {field: player.tiles_graphic, from: 20, to: 24, equals: 73}
+  - {field: drawn.0.frame, from: 20, to: 24, equals: 7}
+  - {field: player.frame, from: 25, to: 59, equals: 4}
+  - {field: player.tiles_graphic, from: 25, to: 59, equals: 74}
+  - {field: drawn.0.frame, from: 25, to: 59, equals: 0}
+  - {field: drawn.0.posed, from: 0, to: 59, equals: 1}
+  - {field: drawn.0.hflip, from: 0, to: 59, equals: 1}
+  - {field: drawn.0.palette, from: 0, to: 59, equals: 1}
+  - {field: drawn.missing, from: 0, to: 59, equals: 0}

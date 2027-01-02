@@ -11,7 +11,9 @@
 // frames if it was down, then 1), OpenTextbox (2 frames), ClearTextbox (2 if the box is up),
 // j_YesNoPrompt (answered from the pattern, 2 frames), the set pieces (NoMoneyEffect and
 // RestoreFromNoMoneyEffect past their latches, the fades, CurePaletteEffect, DisplayIslandMap,
-// SpellBook, SaveGame: recorded, 4 frames; LoadRoom and InitRoomDisplayAndFadeIn after the map: nothing),
+// SaveGame: recorded, 4 frames; LoadRoom and InitRoomDisplayAndFadeIn after the map: nothing; SpellBook:
+// recorded, the frames the ROM's own takes, counted once by running it (dialogue/SpellBookCode.h), the
+// engine's side the archive's effect's),
 // UpdateEkeEke (nothing) and EndGame (the run's end); WaitUntilVBlank counts the frames (Sleep's
 // n + 1, RestoreBGM's wait for the driver, whose ready byte the case sets), trap #0 records the sound
 // (SND_LoadFromD0: d0's byte). The engine's runner runs the same entry from the archive's data on a
@@ -24,11 +26,16 @@
 // their tables, as in the session; entries the engine refuses (the capability check) are counted,
 // not run.
 //
-// Usage: dialogue_oracle_test [--cases N] ARCHIVE ROM [ARCHIVE ROM...]
+// Usage: dialogue_oracle_test [--cases N] [--seed N] ARCHIVE ROM [ARCHIVE ROM...]
+// (--seed: other random cases; 0, the default, the ones the checks run)
 #include "conditions/m68k/Cpu.h"
 #include "dialogue/DialogueCode.h"
+#include "dialogue/DialogueWorld.h"
+#include "dialogue/SpellBookCode.h"
 
+#include "VisualEffect.h"
 #include "dialogue/ScriptRunner.h"
+#include "dialogue/SpellBookEffect.h"
 
 #include "AssetSource.h"
 #include "GameRandom.h"
@@ -39,8 +46,6 @@
 #include <landstalker/main/Rom.h>
 
 #include <cstdio>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <random>
 #include <set>
@@ -52,6 +57,7 @@ namespace
 namespace D = Landstalker::Dialogue;
 using dialogue::ScriptEvent;
 using namespace dialogue_code;
+using namespace dialogue_oracle;
 
 int failures = 0, checks = 0;
 #define CHECK_MSG(cond, msg)                                                                                           \
@@ -66,33 +72,6 @@ int failures = 0, checks = 0;
         }                                                                                                              \
     } while (0)
 
-// ram.inc's equates (every release's)
-constexpr uint32_t RNG = 0xFF0FAA, FLAGS = 0xFF1000, INVENTORY = 0xFF1040, SPEAKER_SLOT = 0xFF1141, STATUS = 0xFF1146,
-                   TALK_SFX = 0xFF1154, BGM = 0xFF1156, TEXT_ITEMS = 0xFF1196, CURRENT_ROOM = 0xFF1204, ORIGINAL_ROOM = 0xFF1206,
-                   GOLD = 0xFF120E, NUMBER = 0xFF1878, TEXTBOX_STATE = 0xFF1902, SHOP_ITEM = 0xFF1903, YES_NO = 0xFF1904,
-                   PROGRESS = 0xFF1906, PROGRESS_FLOOR = 0xFF190E, SPEAKER = 0xFF1924, PENDING_CUTSCENE = 0xFF1926,
-                   HEALTH = 0xFF543E, MAX_HEALTH = 0xFF547E, SPRITE1 = 0xFF5480, Z80_READY = 0xA01303;
-constexpr uint32_t SPRITE_SIZE = 0x80, INTERACT_FLAGS = 0x0C, DIALOGUE = 0x3A;
-constexpr int IF_TALKABLE = 4, SPRITES = 15;
-constexpr int FLAG_BYTES = 0x40;
-constexpr uint32_t RETURN_SENTINEL = 0xF00000;
-constexpr long MAX_STEPS = 4000000;
-// No LifestockSoldFlags entry has this room (g_CurrentRoom): GetItem's Life Stock sets no flag
-constexpr uint16_t NO_SOLD_FLAG_ROOM = 0x7FF;
-
-std::vector<uint8_t> LoadRom(const std::string& path)
-{
-    std::ifstream file(path, std::ios::binary);
-    return std::vector<uint8_t>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-}
-
-std::string Hex(uint32_t v)
-{
-    char b[16];
-    std::snprintf(b, sizeof(b), "$%X", v);
-    return b;
-
-}
 // What a run did
 struct Outcome
 {
@@ -171,11 +150,11 @@ public:
         const auto rts = [&] { cpu.pc = cpu.Pop(4); };
         const auto box_up = [&] { return (Peek(TEXTBOX_STATE) & 1) != 0; };
         const auto set_box = [&](bool up) { Write(TEXTBOX_STATE, 1, up ? (Peek(TEXTBOX_STATE) | 1u) : (Peek(TEXTBOX_STATE) & ~1u)); };
-        const auto set_piece = [&](dialogue::SetPiece::Kind kind, int64_t arg)
+        const auto set_piece = [&](dialogue::SetPiece::Kind kind, int64_t arg, int frames = SET_PIECE_FRAMES)
         {
             ScriptEvent e{ScriptEvent::Kind::SET_PIECE, static_cast<uint32_t>(kind), arg};
             out.events.push_back(e);
-            out.frames += SET_PIECE_FRAMES;
+            out.frames += frames;
             rts();
         };
         std::size_t asked = 0;
@@ -255,7 +234,7 @@ public:
             if (pc == code.fade_out) { set_piece(dialogue::SetPiece::Kind::FADE_OUT, 0); continue; }
             if (pc == code.fade_in) { set_piece(dialogue::SetPiece::Kind::FADE_IN, 0); continue; }
             if (pc == code.cure) { set_piece(dialogue::SetPiece::Kind::CURE_PALETTE, 0); continue; }
-            if (pc == code.spellbook) { set_piece(dialogue::SetPiece::Kind::SPELLBOOK, 0); continue; }
+            if (pc == code.spellbook) { set_piece(dialogue::SetPiece::Kind::SPELLBOOK, 0, spellbook_frames); continue; }
             if (pc == code.save_game) { set_piece(dialogue::SetPiece::Kind::SAVE_GAME, 0); continue; }
             if (pc == code.island_map) { set_piece(dialogue::SetPiece::Kind::ISLAND_MAP, static_cast<int64_t>(cpu.d[0] & 0xFFFF)); continue; }
             if (pc == code.load_room || pc == code.init_room || pc == code.update_ekeeke)
@@ -284,6 +263,7 @@ public:
     std::vector<uint8_t> ram = std::vector<uint8_t>(0x10000, 0);
     int ready_every = 1;
     int z80_reads = 0;
+    int spellbook_frames = SET_PIECE_FRAMES; // the ROM's own (SpellBookMachine)
 
 private:
     const std::vector<uint8_t>& rom;
@@ -371,62 +351,6 @@ private:
     std::optional<bool> answer;
 };
 
-class OracleWorld : public dialogue::ScriptWorld
-{
-public:
-    std::shared_ptr<GameState> state;
-    dialogue::ScriptRam ram;
-    uint8_t bgm = 0;
-    int ready_every = 1;
-    int reads = 0;
-    std::optional<std::vector<uint16_t>> characters;
-    struct Sprite
-    {
-        bool talkable = false;
-        uint8_t slot = 0;
-        uint16_t sprite = 0;
-    };
-    std::vector<Sprite> sprites;
-    const AssetSource* assets = nullptr;
-    GameRandom rng;
-    std::vector<uint16_t> sounds;
-    dialogue::Capabilities capabilities = dialogue::AllCapabilities();
-
-    GameState& State() override { return *state; }
-    dialogue::ScriptRam& Ram() override { return ram; }
-    void Sound(uint16_t command) override { sounds.push_back(command); }
-    uint8_t Bgm() const override { return bgm; }
-    bool MusicReady() override { return (++reads % ready_every) == 0; }
-    std::optional<std::vector<uint16_t>> RoomCharacters() override { return characters; }
-    std::optional<uint8_t> SpeakerSprite(uint8_t slot) override
-    {
-        for (const Sprite& s : sprites)
-        {
-            if (s.talkable && s.slot == slot) return static_cast<uint8_t>(s.sprite & 0xFF);
-        }
-        return std::nullopt;
-    }
-    uint8_t SpriteTalkSfx(uint8_t sprite) override
-    {
-        const auto& types = assets->GetEntityTypes();
-        const auto t = types.find(sprite);
-        return t != types.end() ? t->second.talk_sfx : 0;
-    }
-    uint8_t SpecialCharacterSfx(uint16_t index) override { return assets->GetTalkSoundEffect(static_cast<uint16_t>(1000 + index)); }
-    uint16_t Random(uint16_t range) override { return static_cast<uint16_t>(rng.Next(range)); }
-    uint16_t ItemPrice(uint8_t item) override
-    {
-        const auto& types = assets->GetEntityTypes();
-        // GetItemProperties: the id & the release's mask
-        const auto mask = assets->GetActionRules().shop.item_mask;
-        const auto t = types.find(static_cast<uint16_t>(assets->GetEntitySpawnRules().first_item_type + (item & mask)));
-        return t != types.end() && t->second.item_properties ? t->second.item_properties->price : 0;
-    }
-    std::optional<uint16_t> LifeStockSoldFlag() override { return std::nullopt; }
-    dialogue::Capabilities GetCapabilities() const override { return capabilities; }
-    bool StepSetPiece(const dialogue::SetPiece&, int frame) override { return frame < SET_PIECE_FRAMES; }
-};
-
 Outcome ReadGame(Machine& m)
 {
     Outcome o = m.out;
@@ -491,7 +415,7 @@ struct Totals
     int entries = 0, cases = 0, compared = 0, refused = 0, looped = 0, ended = 0;
 };
 
-void CheckRelease(const std::string& archive, const std::string& rom_path, int cases, Totals& total)
+void CheckRelease(const std::string& archive, const std::string& rom_path, int cases, uint32_t seed, Totals& total)
 {
     const auto assets = OpenAssetSource(archive);
     if (!assets->GetDialogueError().empty())
@@ -503,6 +427,17 @@ void CheckRelease(const std::string& archive, const std::string& rom_path, int c
     const std::vector<uint8_t> bytes = LoadRom(rom_path);
     Landstalker::Rom rom(rom_path);
     const Code code = FindCode(bytes, rom);
+    // The Spell Book's frames, each side's own
+    const int game_spellbook = SpellBookMachine(bytes, code).Run();
+    std::string spellbook_why;
+    SineTable sine;
+    for (std::size_t angle = 0; angle < SineTable::STEPS; ++angle)
+    {
+        sine.values[angle] = static_cast<int16_t>(VisualEffect::Sine(static_cast<int>(angle)));
+    }
+    const auto spellbook = dialogue::SpellBookEffect::Make(data.rules.spell_book, sine, spellbook_why);
+    CHECK_MSG(spellbook && game_spellbook == spellbook->Frames(), archive + ": SpellBook's frames: game " + std::to_string(game_spellbook) +
+                                                                      ", engine " + (spellbook ? std::to_string(spellbook->Frames()) : spellbook_why));
     const auto max_quantity = [&](uint16_t item)
     {
         const auto& types = assets->GetEntityTypes();
@@ -589,8 +524,8 @@ void CheckRelease(const std::string& archive, const std::string& rom_path, int c
     // GetItemFoundString (FR, DE): run where the archive has its tables, as the session does
     // (RoomDialogue: strings/item_articles.yaml's FoundStringOffsets)
     const bool found_strings = !data.item_found_offsets.empty() && !data.item_articles.empty();
-    std::mt19937 rng(0xD1A5);
-    std::mt19937 registers(0x4E75);
+    std::mt19937 rng(0xD1A5 ^ seed);
+    std::mt19937 registers(0x4E75 ^ seed);
     const auto pick = [&](int range) { return static_cast<int>(rng() % static_cast<unsigned>(range)); };
     const std::vector<std::vector<bool>> patterns{{}, {true}, {true, false, false}, {false, true}, {true, true, false}};
     {
@@ -623,6 +558,7 @@ void CheckRelease(const std::string& archive, const std::string& rom_path, int c
         {
             ++total.cases;
             Machine m(bytes, code);
+            m.spellbook_frames = game_spellbook;
             // The game's state
             const int density = pick(4);
             for (int i = 0; i < FLAG_BYTES; ++i)
@@ -727,6 +663,7 @@ void CheckRelease(const std::string& archive, const std::string& rom_path, int c
             }
             world.bgm = m.Peek(BGM);
             world.ready_every = m.ready_every;
+            world.spellbook_frames = spellbook ? spellbook->Frames() : 0;
             if (const auto c = room_characters.find(room); c != room_characters.end()) world.characters = c->second;
             world.sprites = sprites;
             world.rng.SetSeed(m.PeekWord(RNG));
@@ -806,6 +743,7 @@ void CheckRelease(const std::string& archive, const std::string& rom_path, int c
 int main(int argc, char** argv)
 {
     int cases = 10;
+    uint32_t seed = 0;
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i)
     {
@@ -815,11 +753,16 @@ int main(int argc, char** argv)
             cases = std::atoi(argv[++i]);
             continue;
         }
+        if (arg == "--seed" && i + 1 < argc)
+        {
+            seed = static_cast<uint32_t>(std::stoul(argv[++i]));
+            continue;
+        }
         args.push_back(arg);
     }
     if (args.empty() || args.size() % 2)
     {
-        std::fprintf(stderr, "usage: %s [--cases N] ARCHIVE ROM [ARCHIVE ROM...]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s [--cases N] [--seed N] ARCHIVE ROM [ARCHIVE ROM...]\n", argv[0]);
         return 2;
     }
     for (std::size_t i = 0; i < args.size(); i += 2)
@@ -827,7 +770,7 @@ int main(int argc, char** argv)
         Totals total;
         try
         {
-            CheckRelease(args[i], args[i + 1], cases, total);
+            CheckRelease(args[i], args[i + 1], cases, seed, total);
         }
         catch (const std::exception& e)
         {

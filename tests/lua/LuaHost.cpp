@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -628,6 +629,43 @@ namespace
         CHECK_HAS(no_inflict.message, "game.inflict, which this engine doesn't keep yet (player_status)");
         const auto no_timer = host.Call(world, "return game.paralysis_timer == 0");
         CHECK(no_timer.kind == Kind::UNSUPPORTED && no_timer.missing == world::PLAYER_STATUS);
+        // API 16: the player's appearance (anim_ctrl, graphic, sprite_type, anim_flags), bytes, which
+        // need lua_state alone (the player's anim_ctrl not the enemy AI's); an entity's anim_flags; an
+        // entity's graphic and sprite_type aren't set, nor the swap called outside a cutscene
+        CHECK(!(world.Available() & world::ENEMY_AI));
+        CHECK(host.Call(world, "player.anim_ctrl = 0x81 player.graphic = 0x41 player.sprite_type = 0x7A player.anim_flags = 1 "
+                               "entity(1).anim_flags = 0x25 return true")
+                  .kind == Kind::MET);
+        CHECK_EQ(world.Get(world::PLAYER, world::Field::ANIM_CTRL), int64_t{0x81});
+        CHECK_EQ(world.Get(world::PLAYER, world::Field::GRAPHIC), int64_t{0x41});
+        CHECK_EQ(world.Get(world::PLAYER, world::Field::SPRITE_TYPE), int64_t{0x7A});
+        CHECK_EQ(world.Get(world::PLAYER, world::Field::ANIM_FLAGS), int64_t{1});
+        CHECK_EQ(world.Get(1, world::Field::ANIM_FLAGS), int64_t{0x25});
+        CHECK_TEXT(host.Logged(world, "log(player.anim_ctrl, player.graphic, player.sprite_type, player.anim_flags, entity(1).anim_flags) "
+                                      "return true"),
+                   "129 65 122 1 37");
+        for (const char* field : {"player.anim_ctrl", "player.graphic", "player.sprite_type", "player.anim_flags", "entity(1).anim_flags"})
+        {
+            const std::string name = field;
+            const std::string shown = name[0] == 'e' ? "entity" + name.substr(name.find('.')) : name;
+            for (const char* value : {"256", "-1", "1.5", "true", "'1'"})
+            {
+                CHECK_HAS(host.Call(world, (name + " = " + value + " return true").c_str()).message, shown + " is set to an integer 0-255");
+            }
+            const auto none = host.Call(older, (name + " = 1 return true").c_str());
+            CHECK_MSG(none.kind == Kind::UNSUPPORTED && none.missing == world::LUA_STATE, name);
+        }
+        CHECK_HAS(host.Call(world, "entity(0).graphic = 1 return true").message, "entity.graphic can't be set");
+        CHECK_HAS(host.Call(world, "entity(0).graphic = 1 return true").message, "cutscene.swap_appearance");
+        CHECK(host.Call(world, "return entity(0).sprite_type == 1").kind == Kind::FAULT);
+        const auto entity_ctrl = host.Call(world, "return entity(0).anim_ctrl == 1");
+        CHECK(entity_ctrl.kind == Kind::UNSUPPORTED && entity_ctrl.missing == world::ENEMY_AI);
+        CHECK_HAS(host.Call(world, "cutscene.swap_appearance(entity(0), entity(1)) return true").message, "cutscene.swap_appearance");
+        CHECK(world.state.swaps.empty());
+        // Undone with a failed call
+        CHECK(host.Call(world, "player.graphic = 0x4D entity(1).anim_flags = 0 error('no')").kind == Kind::FAULT);
+        CHECK_EQ(world.Get(world::PLAYER, world::Field::GRAPHIC), int64_t{0x41});
+        CHECK_EQ(world.Get(1, world::Field::ANIM_FLAGS), int64_t{0x25});
     }
 
     // Hooks: events.on/off, each function its own call, a failing one rolled back and unregistered
@@ -687,9 +725,10 @@ namespace
         CHECK(script::ScriptSession(MakeLibrary({Module("m", "return {}")}), {}).StartsAtFirstFrame());
     }
 
-    double Seconds(std::chrono::steady_clock::time_point since)
+    // This process's processor time since then: a call that runs long shows, other work on the machine doesn't
+    double Seconds(std::clock_t since)
     {
-        return std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
+        return static_cast<double>(std::clock() - since) / CLOCKS_PER_SEC;
     }
 
     // T-PERINSTR (design.checked.md M1-M8): single instructions whose work in C grew with a table's
@@ -723,7 +762,7 @@ namespace
                                      "for i = 1, 1e7 do rawequal(long_a, long_b) end return true",                       // M7
                                      "for i = 1, 1e7 do parens:find('%b()') end return true"})                           // M8
             {
-                const auto start = std::chrono::steady_clock::now();
+                const std::clock_t start = std::clock();
                 const auto outcome = host.Call(world, body);
                 const double seconds = Seconds(start);
                 CHECK_MSG(outcome.kind == Kind::FAULT && Contains(outcome.message, "ran past its 1000000 instructions"),
@@ -789,7 +828,7 @@ namespace
         for (const char* body : {"return select('#', table.unpack({}, 1, 1e6))", "return os.date(string.rep('%Y', 1e6))",
                                  "return string.pack(string.rep('i8', 1e6), 1)", "return utf8.len(string.rep('\\u{e9}', 1e6))"})
         {
-            const auto start = std::chrono::steady_clock::now();
+            const std::clock_t start = std::clock();
             host.Call(world, body);
             CHECK_MSG(Seconds(start) < 2.0, std::string(body) + ": " + std::to_string(Seconds(start)) + " s");
         }
@@ -799,7 +838,7 @@ namespace
                                  "return string.find(string.rep('a', 1e6), string.rep('a', 5e4) .. 'b', 1, true)",
                                  "return string.format('%s', string.rep('x', 1e7))"})
         {
-            const auto start = std::chrono::steady_clock::now();
+            const std::clock_t start = std::clock();
             const auto outcome = host.Call(world, body);
             CHECK_MSG(outcome.kind == Kind::FAULT && Contains(outcome.message, "ran past its 1000000"),
                       std::string(body) + ": " + outcome.message);
@@ -831,7 +870,7 @@ namespace
     {
         fake::FakeWorld world;
         Host tight(MakeLibrary({}, 10000));
-        const auto start = std::chrono::steady_clock::now();
+        const std::clock_t start = std::clock();
         const auto outcome = tight.Call(world, "for i = 1, 100 do setmetatable({}, {__gc = function() while true do end end}) end\n"
                                                "local t = {} while true do t[#t + 1] = {} end");
         CHECK(outcome.kind == Kind::FAULT && Contains(outcome.message, "ran past its 10000"));
@@ -1046,7 +1085,7 @@ namespace
                        "true true nil nil nil nil nil nil nil");
         }
         const auto stops = [&](Host& host, const char* body, const char* message) {
-            const auto start = std::chrono::steady_clock::now();
+            const std::clock_t start = std::clock();
             const auto outcome = host.Call(world, body);
             const double seconds = Seconds(start);
             CHECK_MSG(outcome.kind == Kind::FAULT && Contains(outcome.message, message), std::string(body) + ": " + outcome.message);
@@ -1170,7 +1209,7 @@ namespace
     {
         fake::FakeWorld world;
         const auto stops = [&](Host& host, const std::string& body, const char* message) {
-            const auto start = std::chrono::steady_clock::now();
+            const std::clock_t start = std::clock();
             const auto outcome = host.Call(world, body);
             const double seconds = Seconds(start);
             CHECK_MSG(outcome.kind == Kind::FAULT && Contains(outcome.message, message), body + ": " + outcome.message);
@@ -1215,7 +1254,7 @@ namespace
                                      "local n = 0 local t = setmetatable({}, {__len = function() n = n + 1 return n % 2 == 1 and 0 or 1 << 40 end, "
                                      "__index = tostring}) pcall(table.concat, t) return true"})
             {
-                const auto start = std::chrono::steady_clock::now();
+                const std::clock_t start = std::clock();
                 const auto outcome = host.Call(world, body);
                 CHECK_MSG(Seconds(start) < 2.0, std::string(body) + ": " + outcome.message);
             }
@@ -1623,7 +1662,7 @@ namespace
             Archive archive;
             archive.files["lua/m.lua"] = "return 'm'";
             Host host(MakeLibrary({}, 10000000), {}, archive.Resources());
-            const auto start = std::chrono::steady_clock::now();
+            const std::clock_t start = std::clock();
             CHECK_TEXT(host.Logged(world, "local found, tried = package.searchpath(('.'):rep(20000), '?', '.', ('/'):rep(20000)) "
                                           "log(found, tried) return true"),
                        "nil \n\tno file '?' (longer than an archive path can be)");
@@ -2004,6 +2043,46 @@ namespace
         body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene012.yaml", "coroutine.wrap(function() cutscene.wait(1) end)()"), info);
         CHECK_HAS(host.host->ResumeBody(body, world, call).message, "not inside a coroutine of the script's own");
         host.host->EndBody(body);
+        // (API 16) cutscene.swap_appearance: two entities of the room, at once (what follows in the
+        // segment sees it done), the player refused as either, a handle from a room since left too
+        fake::FakeWorld swapper(3, world::GAME_STATE | world::MEMORY | world::LUA_STATE);
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene017.yaml",
+                                                            "kept = entity(0)\ncutscene.swap_appearance(entity(0), entity(2))\nset_flag(5)\ncutscene.wait(1)\n"
+                                                            "set_flag(6)\ncutscene.swap_appearance(entity(1), entity(2))\nerror('no')"),
+                                    info);
+        CHECK(host.host->ResumeBody(body, swapper, call).kind == Kind::MET && call.request.kind == Request::Kind::WAIT);
+        CHECK(swapper.state.swaps == (std::vector<std::pair<int, int>>{{0, 2}}) && call.effects.empty());
+        CHECK(host.host->ResumeBody(body, swapper, call).kind == Kind::FAULT);
+        CHECK(swapper.state.swaps == (std::vector<std::pair<int, int>>{{0, 2}}) && !swapper.state.flags[6]);
+        host.host->EndBody(body);
+        swapper.state.story[static_cast<std::size_t>(world::Story::ROOM_SERIAL)] += 1;
+        int file = 18;
+        for (const auto& [args, message] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"player, entity(0)", "swaps two entities: not the player"},
+                 {"entity(0), player", "swaps two entities: not the player"},
+                 {"kept, entity(1)", "is a handle from a room since left"},
+                 {"entity(1), kept", "is a handle from a room since left"},
+                 {"0, 1", "bad argument #1"},
+                 {"entity(0)", "bad argument #2"},
+                 {"entity(0), entity(7)", "bad argument #2"}})
+        {
+            body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene0" + std::to_string(file++) + ".yaml", std::string("cutscene.swap_appearance(") + args + ")"), info);
+            const auto refused = host.host->ResumeBody(body, swapper, call);
+            CHECK_MSG(refused.kind == Kind::FAULT, args);
+            CHECK_HAS(refused.message, message);
+            host.host->EndBody(body);
+        }
+        CHECK_EQ(swapper.state.swaps.size(), std::size_t{1});
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene030.yaml", "cutscene.swap_appearance(entity(0), entity(1))"), info);
+        const auto unkept = host.host->ResumeBody(body, world, call);
+        CHECK(unkept.kind == Kind::UNSUPPORTED && unkept.missing == world::LUA_STATE);
+        host.host->EndBody(body);
+        ScriptHost::BodyInfo item_body = info;
+        item_body.kind = BodyKind::ITEM;
+        body = host.host->StartBody(host.host->CutsceneBody("items/item_use.yaml", "cutscene.swap_appearance(entity(0), entity(1))"), item_body);
+        CHECK(host.host->ResumeBody(body, swapper, call).kind == Kind::FAULT);
+        host.host->EndBody(body);
+        CHECK_EQ(swapper.state.swaps.size(), std::size_t{1});
         // (API 15) cutscene.dialogue past the archive's table (the engine gives its size): an error
         // with the body's line; cutscene.say's {keep = true} the request's flag (not kept: false)
         host.host->SetCutsceneDialogues(340);
@@ -2021,6 +2100,9 @@ namespace
         CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::SAY && !call.request.flag);
         CHECK(host.host->ResumeBody(body, world, call).kind == Kind::MET && call.request.kind == Request::Kind::DIALOGUE && call.request.value == 340);
         CHECK_HAS(host.host->ResumeBody(body, world, call, false).message, "cutscene.say: kept isn't one of its keys");
+        host.host->EndBody(body);
+        body = host.host->StartBody(host.host->CutsceneBody("cutscenes/Cutscene016.yaml", "cutscene.say('a', {keep = 1})"), info);
+        CHECK_HAS(host.host->ResumeBody(body, world, call).message, "cutscene.say: keep is a boolean");
         host.host->EndBody(body);
         CHECK_HAS(host.Call(world, "cutscene.wait(1) return true").message, "wait is only for a body run as a coroutine");
         CHECK_HAS(host.Call(world, "cutscene.say('x') return true").message, "cutscene.say is only for a Lua: cutscene");

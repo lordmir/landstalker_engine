@@ -16,7 +16,7 @@
 // would cut it out. Meanwhile the page holds the commands (cube_audio.js).
 const CUBE_OK = 0;
 const CUBE_STOP = 0xFE; // cube_audio_driver/Driver.h
-const FIRST_SFX = 0x41, LAST_SFX = 0x7A;
+const FIRST_SFX = 0x41; // The first sound effect: below it the tracks
 
 class CubeProcessor extends AudioWorkletProcessor
 {
@@ -136,9 +136,9 @@ class CubeProcessor extends AudioWorkletProcessor
 
     run(id)
     {
-        if (this.cube._Cube_Command(this.driver, id, 0) !== CUBE_OK && (id < FIRST_SFX || id > LAST_SFX))
+        // As Audio::Send: 0 is no command to the driver; a partial archive may be missing a track
+        if (id !== 0 && this.cube._Cube_Command(this.driver, id, 0) !== CUBE_OK && id < FIRST_SFX)
         {
-            // As Audio::Send: a partial archive may be missing a room's music
             this.cube._Cube_Command(this.driver, CUBE_STOP, 0);
         }
     }

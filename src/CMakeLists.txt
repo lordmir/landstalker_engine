@@ -26,6 +26,7 @@ add_library(dds520_core STATIC
     ActionSequence.cpp
     DebugMenu.cpp
     dialogue/ScriptRunner.cpp
+    dialogue/SpellBookEffect.cpp
     dialogue/TextPrinter.cpp
     cutscenes/ScriptedCutsceneDialogue.cpp
     cutscenes/CutsceneRunner.cpp
@@ -44,9 +45,11 @@ add_library(dds520_core STATIC
     InventoryModel.cpp
     items/ItemUseRunner.cpp
     PaletteAnimator.cpp
+    PaletteOps.cpp
     Player.cpp
     PlayerAnimation.cpp
     RoomEntities.cpp
+    SpriteFrame.cpp
     EntityBehaviours.cpp
     BehaviourCarry.cpp
     BehaviourCommands.cpp
@@ -62,6 +65,8 @@ add_library(dds520_core STATIC
     RoomCutscenes.cpp
     RoomDialogue.cpp
     RoomSession.cpp
+    SessionSounds.cpp
+    SoundQueue.cpp
     rooms/RoomActions.cpp
     rooms/SpawnWorld.cpp
     SpriteCollision.cpp
@@ -82,6 +87,8 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE dds520_core)
 add_library(dds520_clock STATIC DriverClock.cpp)
 target_include_directories(dds520_clock PUBLIC .)
 target_link_libraries(dds520_clock PUBLIC dds520_assets PRIVATE cube_audio_driver)
+# (The driver's own headers: DriverClock.cpp keeps the bank parsed, which the public one can't)
+target_include_directories(dds520_clock SYSTEM PRIVATE $<TARGET_PROPERTY:cube_audio_driver,INCLUDE_DIRECTORIES>)
 if(NOT MSVC)
     target_compile_options(dds520_clock PRIVATE -Wall -Wextra)
 endif()
@@ -93,6 +100,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     RoomLayers.cpp
     RoomView.cpp
     SessionSprites.cpp
+    FrameParts.cpp
     VirtualPad.cpp
     DefaultAssets.cpp
     DialogueBox.cpp
@@ -112,7 +120,5 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     InputBox.cpp
     Hud.cpp
     InventoryMenu.cpp
-    Bitmap.cpp
-    Tileset.cpp
     main.cpp
 )

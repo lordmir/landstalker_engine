@@ -140,7 +140,7 @@ namespace
     };
     // HandleFloorSpikes, HandleFloorSwamp, HandleLava (floortypes.asm) and FloorTypeDispatch's ids
     constexpr Physics::FloorDamage SPIKES{0x10, 0x100, 6};
-    constexpr Physics::FloorDamage SWAMP{0x19, 0x100, 0};
+    constexpr Physics::FloorDamage SWAMP{0x19, 0x100, std::nullopt}; // HandleFloorSwamp: no boots compare
     constexpr Physics::FloorDamage LAVA{0x29, 0x500, 5};
     constexpr std::size_t ROUTINE_COUNT = 70; // EnemyAIHandlers' pairs, one per EnemyTable type
 

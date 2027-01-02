@@ -246,6 +246,9 @@ std::size_t ListEnd(const SpriteList& list);
 // InitSpawnedSprite's end after a spawn into slot (spritebehaviours.asm:2551-2554): the next slot
 // ends the list if its X:Y word is zero
 void CloseListAfterSpawn(SpriteList& list, std::size_t slot);
+// What an enemy AI's write of a slot's X byte makes of it, as the walks read the byte: bit 7 set
+// the list's end, $7F parked, any other a sprite at its cell (over an end, the list reopened)
+void SetPlaceByX(SpriteBody& body, uint8_t x);
 
 // The player's pending contact hit (g_PlayerPendingHit, Player_AttackStrength): the game keeps it
 // until ProcessPlayerDamage takes it (see Player::GetPendingHit)

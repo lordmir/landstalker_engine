@@ -1,0 +1,28 @@
+# Down Room390's SW chute with B held: the slide's buttons have no B, so HandleJump starts a jump only
+# on a frame that reads the pad (12, 39), and as they clear g_JumpButtonLatch the held B jumps again at
+# the next such frame the player stands on. The ice under them starts the slide in the air too
+# (HandleIceSW doesn't test the height). Off it (frame 65) the held B jumps once more, at the slide's end.
+id: S-ICE-390-jump
+name: On ice, a held B jumps on the frames that read the pad alone
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 390
+behaviours: frozen
+player: {x: 408, y: 568, z: 32, facing: SW}
+frames: 80
+input:
+  - {frames: 4, buttons: [down, left]}
+  - {frames: 76, buttons: [b]}
+expect:
+  - {field: sounds, from: 4, to: 11, equals: ""}
+  - {field: sounds, from: 12, equals: jump}
+  - {field: controls, from: 11, values: [0x06, 0x10, 0x06]}
+  - {field: playback.word, from: 21, values: [0, 0x0608]}
+  - {field: player.z, from: 11, values: [32, 36, 40]}
+  - {field: player.z, from: 21, values: [58, 59, 60]}
+  - {field: sounds, from: 36, equals: land}
+  - {field: sounds, from: 37, to: 38, equals: ""}
+  - {field: sounds, from: 39, equals: jump}
+  - {field: sounds, from: 63, equals: land}
+  - {field: player.ground, from: 64, values: [0x022C, 0x0200]}
+  - {field: sounds, from: 66, equals: jump}
+  - {field: playback.word, from: 66, to: 79, equals: 0}

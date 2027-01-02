@@ -1,6 +1,6 @@
 # Cutscenes C8: a room load inside a cutscene, to the story's variant of the room, with no warp.
 # Room051 (the throne room) with b278 (the Duke, slot 1) replaced by `StartLoCutscene 79,
-# DespawnEntity`. Cutscene079 (CSA_004F): DUKE_THRONE_SCENE (0x091) set, g_CurrentRoom
+# DespawnEntity`. Cutscene079 (CSA_004F): CASTLE_DUKE_SCENE_DONE (0x091) set, g_CurrentRoom
 # CheckForRoomTransition's (Room051 with 0x091 set: Room052), FadeOutToDarkness (frames 0-20), then
 # WarpToRoomNoFade: no warp at the player's cell, so g_OriginalRoom stays Room051 and the player
 # where they stand; LoadRoom_0 of Room052 on frame 21, FadeInFromDarkness (frames 41-61), the

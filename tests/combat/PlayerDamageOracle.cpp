@@ -19,12 +19,20 @@
 // deviation, docs/assets_format.md's combat.yaml): there the paralysis bit isn't compared, and the
 // cases where the game would have cleared it are counted.
 //
+// Then whole hurt cycles (80 frames from the hit), each frame's ProcessPlayerDamage (:42) and
+// UpdatePlayerSprite (:43), then LoadSprites' clears: the player as Nigel, whom _hurtFlicker alone
+// toggles (48 times: they end visible), and as Pockets and the dog, whom UpdateSpriteFrame's toggle
+// flips too while IF_HURT is set unless a hit effect runs (RenderFlags & 7): they end hidden. Each also
+// with a room's load (LoadRoom_0's UpdatePlayerSprite: one toggle more) at a frame of the cycle. The
+// engine's side is a Player (src/Player.h) given the look and the flags, as RoomSession runs it.
+//
 // Usage: player_damage_oracle_test [--cases N] ARCHIVE.zip ROM.bin [ARCHIVE.zip ROM.bin]...
 #include "CombatOracle.h"
 
 #include "AssetSource.h"
 #include "GameRandom.h"
 #include "InputPlaybackRules.h"
+#include "Player.h"
 #include "combat/CombatRules.h"
 #include "combat/PlayerDamage.h"
 
@@ -373,6 +381,109 @@ namespace
         return s;
     }
 
+    // IF_NO_DRAW after each frame of a cycle, as '-' shown and 'x' hidden, on both sides
+    void CompareCycle(const std::vector<uint8_t>& rom, const Found& f, uint32_t update, const AssetSource& assets,
+                      const combat::PlayerDamageRules& rules, uint8_t graphic, uint8_t effect, std::optional<int> load_at)
+    {
+        constexpr int FRAMES = 80;
+        constexpr uint32_t ANIM_CTRL = 0x0A, GRAPHIC = 0x0B, STOOD_ACTION = 0;
+        const std::string where = "graphic " + Hex(graphic) + " effect " + Hex(effect) + (load_at ? " load at " + std::to_string(*load_at) : "");
+        CombatOracle::Machine m(rom);
+        m.intercept = [&](m68k::Cpu& cpu)
+        {
+            if (cpu.pc == f.playback_input || cpu.pc == f.hud)
+            {
+                m.Rts(cpu);
+                return true;
+            }
+            return false;
+        };
+        State s;
+        s.pending = 0x80;
+        s.health = 0x1000;
+        s.defence = 0x100;
+        m.SetByte(f.pending, s.pending);
+        m.SetWord(f.player + CURRENT_HEALTH, s.health);
+        m.SetWord(f.player + DEFENCE, s.defence);
+        m.SetByte(f.player + GRAPHIC, graphic);
+        m.SetByte(f.player + ANIM_CTRL, graphic ? 1 : 0);
+
+        RoomGraphics room; // (A flat one: where they stand doesn't matter)
+        room.map.heightmap_width = room.map.heightmap_height = 9;
+        room.map.heightmap.assign(81, 0);
+        Player player(assets.GetPhysicsRules(), assets.GetInputPlaybackRules());
+        player.Enter(room, EntityPosition{16, 16, 8, 8, 0, Facing::NORTH_EAST});
+        player.SetSpriteRules(assets.GetActionRules().sprite.own_graphic, assets.GetActionRules().sprite.hurt_flicker_mask);
+        player.SetLook(PlayerLook{static_cast<uint8_t>(graphic ? 1 : 0), graphic, 0, 0});
+        const auto animate = [&player, &s]
+        {
+            player.Action() = s.action;
+            player.SetCombatFlags((s.interact & IF_HURT) != 0, (s.interact & IF_NO_ROTATE) != 0, (s.interact & IF_NO_DRAW) != 0,
+                                  s.render & HIT_EFFECT);
+            player.Animate();
+            const bool hidden = (player.GetSprites()[0].interact & SpriteBody::IF_NO_DRAW) != 0;
+            s.interact = static_cast<uint8_t>((s.interact & ~IF_NO_DRAW) | (hidden ? IF_NO_DRAW : 0));
+        };
+        std::string game, engine;
+        for (int frame = 0; frame < FRAMES; ++frame)
+        {
+            m.SetWord(f.player + QUEUED_ACTION, STOOD_ACTION); // (:25 clears it)
+            s.action = STOOD_ACTION;
+            m.Run(f.process);
+            s = RunEngine(rules, s).result.state;
+            if (frame == 0) // (What an enemy's charged attack leaves with the hit: EB_SwordMagic*)
+            {
+                m.SetByte(f.player + RENDER_FLAGS, effect);
+                s.render = effect;
+            }
+            for (int pass = 0; pass < (load_at == frame ? 2 : 1); ++pass)
+            {
+                m.Run(update);
+                animate();
+            }
+            m.SetByte(f.player + ANIM_CTRL, m.Byte(f.player + ANIM_CTRL) & 0x7F); // :46
+            game += m.Byte(f.player + INTERACT_FLAGS) & IF_NO_DRAW ? 'x' : '-';
+            engine += s.interact & IF_NO_DRAW ? 'x' : '-';
+            Check(m.Byte(f.player + INTERACT_FLAGS) == s.interact && m.Byte(f.hurt_timer) == s.hurt_timer,
+                  where + " frame " + std::to_string(frame) + ": InteractFlags " + Hex(m.Byte(f.player + INTERACT_FLAGS)) + " vs " +
+                      Hex(s.interact) + ", timer " + Hex(m.Byte(f.hurt_timer)) + " vs " + Hex(s.hurt_timer));
+        }
+        Check(game == engine, where + "\n    game   " + game + "\n    engine " + engine);
+        // How it ends, by the toggles. _hurtFlicker's 48 leave it as it was; a form's own are one a frame
+        // while IF_HURT is set (63 frames), from the hit or, with an effect, from the frame the timer's $10
+        // ends it (frame 15: 48); a load's one more, if it comes while they run
+        constexpr int HURT_FRAMES = 63, EFFECT_FRAMES = 15;
+        const int from = (effect & HIT_EFFECT) != 0 ? EFFECT_FRAMES : 0;
+        const int toggles = graphic == 0 ? 0 : HURT_FRAMES - from + (load_at && *load_at >= from && *load_at < HURT_FRAMES ? 1 : 0);
+        const bool hidden = toggles % 2 != 0;
+        Check(game.back() == (hidden ? 'x' : '-'), where + ": ends " + game);
+        Check(!game.empty() && game.find('x') != std::string::npos, where + ": never hidden");
+    }
+
+    void CheckCycles(const std::vector<uint8_t>& rom, const Found& f, const AssetSource& assets, const combat::PlayerDamageRules& rules)
+    {
+        // UpdatePlayerSprite: lea (Player_X).l,a0; cmpi.b #n,SpriteGraphic(a0); beq.s; jsr; rts
+        const auto at = CombatOracle::FindAll(rom, {0x41, 0xF9, -1, -1, -1, -1, 0x0C, 0x28, 0x00, -1, 0x00, 0x0B, 0x67, 0x08, 0x4E,
+                                                    0xB9, -1, -1, -1, -1, 0x4E, 0x75});
+        Check(at.size() == 1, "UpdatePlayerSprite found " + std::to_string(at.size()) + " times");
+        if (at.size() != 1)
+        {
+            return;
+        }
+        const uint32_t update = static_cast<uint32_t>(at[0]);
+        for (const uint8_t graphic : {uint8_t{0x00}, uint8_t{0x41}, uint8_t{0x4D}}) // Nigel, SpriteB_Pockets, SpriteB_Dog
+        {
+            for (const uint8_t effect : {uint8_t{0}, uint8_t{1}, uint8_t{2}, uint8_t{4}})
+            {
+                CompareCycle(rom, f, update, assets, rules, graphic, effect, std::nullopt);
+                for (int load = 0; load < 70; ++load)
+                {
+                    CompareCycle(rom, f, update, assets, rules, graphic, effect, load);
+                }
+            }
+        }
+    }
+
     void CheckRelease(const std::string& archive, const std::string& rom_path, int cases)
     {
         current = rom_path;
@@ -382,6 +493,7 @@ namespace
         const combat::PlayerDamageRules rules = combat::MakePlayerDamageRules(assets->GetCombatRules(), assets->GetInputPlaybackRules());
         Coverage coverage;
         const int before = failures;
+        CheckCycles(rom, f, *assets, rules);
         // Every stage of the hurt timer (no hit, a hit dropped), each with the hit effect bits and
         // without, from the frame after a hit to past its wrap
         for (int timer = 1; timer < 256; ++timer)

@@ -1,0 +1,114 @@
+# Cutscene241 (CSA_00F1), the stock not sold out. The greeting paged with A, then up+right: once the player
+# faces the stairs (NE) on their fourth step (Condition105: X $22-$24, Y $20, Z $40 or more) Behaviour602 waits
+# two ticks and starts it. It sets controller playback 3 (DoorSW), and, nothing carried, waits one frame
+# (FlushDMACopyQueue) and runs the shop's farewell (shop_event 2, Shop660_Leave's "Buy now...", $944). The
+# box closed, DoorSW plays: 17 frames of down+left, so he walks back down the stairs, and the pad is live
+# on the 18th. Nothing else happens: no room change, no gold. Engine alone.
+id: EV-241-leave
+name: "Leaving the wholesaler with stock left: the farewell, then back down the stairs"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 661
+original_room: 660
+player: {x: 552, y: 520, z: 64, facing: SW}
+frames: 400
+input:
+  - {frames: 100, buttons: [a], every: 2}
+  - {frames: 100, buttons: [up, right]}
+  - {frames: 100, buttons: [a, up, right], every: 2}
+  - {frames: 100, buttons: []}
+watch: {action: true, cutscene: true}
+expect:
+  - {field: frames, equals: 400}
+  - {field: shop_event, from: 0, values: [1]}
+  - {release: US, field: shop_event, from: 1, to: 110, equals: 0}
+  - {release: US, field: shop_event, from: 111, values: [2]}
+  - {release: US, field: shop_event, from: 112, to: 399, equals: 0}
+  - {release: EUR, field: shop_event, from: 1, to: 110, equals: 0}
+  - {release: EUR, field: shop_event, from: 111, values: [2]}
+  - {release: EUR, field: shop_event, from: 112, to: 399, equals: 0}
+  - {release: DE, field: shop_event, from: 1, to: 116, equals: 0}
+  - {release: DE, field: shop_event, from: 117, values: [2]}
+  - {release: DE, field: shop_event, from: 118, to: 399, equals: 0}
+  - {release: FR, field: shop_event, from: 1, to: 114, equals: 0}
+  - {release: FR, field: shop_event, from: 115, values: [2]}
+  - {release: FR, field: shop_event, from: 116, to: 399, equals: 0}
+  - {release: JP, field: shop_event, from: 1, to: 102, equals: 0}
+  - {release: JP, field: shop_event, from: 103, values: [2]}
+  - {release: JP, field: shop_event, from: 104, to: 399, equals: 0}
+  - {release: BETA, field: shop_event, from: 1, to: 110, equals: 0}
+  - {release: BETA, field: shop_event, from: 111, values: [2]}
+  - {release: BETA, field: shop_event, from: 112, to: 399, equals: 0}
+  - {field: cutscene.started, from: 0, values: [240]}
+  - {release: US, field: cutscene.started, from: 1, to: 109, equals: -1}
+  - {release: US, field: cutscene.started, from: 110, values: [241]}
+  - {release: US, field: cutscene.started, from: 111, to: 399, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 1, to: 109, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 110, values: [241]}
+  - {release: EUR, field: cutscene.started, from: 111, to: 399, equals: -1}
+  - {release: DE, field: cutscene.started, from: 1, to: 115, equals: -1}
+  - {release: DE, field: cutscene.started, from: 116, values: [241]}
+  - {release: DE, field: cutscene.started, from: 117, to: 399, equals: -1}
+  - {release: FR, field: cutscene.started, from: 1, to: 113, equals: -1}
+  - {release: FR, field: cutscene.started, from: 114, values: [241]}
+  - {release: FR, field: cutscene.started, from: 115, to: 399, equals: -1}
+  - {release: JP, field: cutscene.started, from: 1, to: 101, equals: -1}
+  - {release: JP, field: cutscene.started, from: 102, values: [241]}
+  - {release: JP, field: cutscene.started, from: 103, to: 399, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 1, to: 109, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 110, values: [241]}
+  - {release: BETA, field: cutscene.started, from: 111, to: 399, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: US, field: cutscene.ended, from: 68, values: [240]}
+  - {release: US, field: cutscene.ended, from: 69, to: 201, equals: -1}
+  - {field: cutscene.ended, from: 202, values: [241]}
+  - {field: cutscene.ended, from: 203, to: 399, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 68, values: [240]}
+  - {release: EUR, field: cutscene.ended, from: 69, to: 201, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 73, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 74, values: [240]}
+  - {release: DE, field: cutscene.ended, from: 75, to: 201, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 71, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 72, values: [240]}
+  - {release: FR, field: cutscene.ended, from: 73, to: 201, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 59, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 60, values: [240]}
+  - {release: JP, field: cutscene.ended, from: 61, to: 201, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 68, values: [240]}
+  - {release: BETA, field: cutscene.ended, from: 69, to: 201, equals: -1}
+  - {release: US, field: text.string, from: 0, values: [1946]}
+  - {release: US, field: text.string, from: 1, to: 110, equals: -1}
+  - {release: US, field: text.string, from: 111, values: [1947]}
+  - {release: US, field: text.string, from: 112, to: 399, equals: -1}
+  - {release: EUR, field: text.string, from: 0, values: [1946]}
+  - {release: EUR, field: text.string, from: 1, to: 110, equals: -1}
+  - {release: EUR, field: text.string, from: 111, values: [1947]}
+  - {release: EUR, field: text.string, from: 112, to: 399, equals: -1}
+  - {release: DE, field: text.string, from: 0, values: [1345]}
+  - {release: DE, field: text.string, from: 1, to: 116, equals: -1}
+  - {release: DE, field: text.string, from: 117, values: [1346]}
+  - {release: DE, field: text.string, from: 118, to: 399, equals: -1}
+  - {release: FR, field: text.string, from: 0, values: [1342]}
+  - {release: FR, field: text.string, from: 1, to: 114, equals: -1}
+  - {release: FR, field: text.string, from: 115, values: [1343]}
+  - {release: FR, field: text.string, from: 116, to: 399, equals: -1}
+  - {release: JP, field: text.string, from: 0, values: [1814]}
+  - {release: JP, field: text.string, from: 1, to: 102, equals: -1}
+  - {release: JP, field: text.string, from: 103, values: [1815]}
+  - {release: JP, field: text.string, from: 104, to: 399, equals: -1}
+  - {release: BETA, field: text.string, from: 0, values: [1928]}
+  - {release: BETA, field: text.string, from: 1, to: 110, equals: -1}
+  - {release: BETA, field: text.string, from: 111, values: [1929]}
+  - {release: BETA, field: text.string, from: 112, to: 399, equals: -1}
+  - {field: playback.word, from: 200, to: 202, equals: 1554}
+  - {field: playback.word, from: 203, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {field: playback.word, from: 220, to: 399, equals: 0}
+  - {field: player.cy, from: 202, values: [520, 522, 524, 526, 528, 530, 532, 534, 536, 538, 540, 542, 544, 546, 548, 550, 552]}
+  - {field: player.cy, from: 219, to: 221, equals: 554}
+  - {field: player.cy, from: 222, to: 224, equals: 552}
+  - {field: player.z, from: 202, to: 210, equals: 64}
+  - {field: player.z, from: 211, values: [63, 62, 61, 59, 57, 55, 53, 50, 47, 44, 40, 36]}
+  - {field: player.z, from: 223, to: 224, equals: 32}
+  - {field: gold, from: 0, to: 399, equals: 0}

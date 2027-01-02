@@ -1,0 +1,300 @@
+# The Einstein Whistle (item 32), blown by the sunstone (Room564, its Pre's window of cells $2F-$32,
+# $1E-$21; the player on 48,31), $126 set (the scene there before it is over): PostUseEinsteinWhistle
+# (itempostuse.asm:40-70) from the post-use pass's first frame, P = 46, item_being_used $80|32.
+# - P: the tune ($0D), then Sleep(359): 360 frames.
+# - P+360 = 406: g_CurrentRoom 560, the player on the cell $17,$32 (not drawn there: IF_NO_DRAW, but
+#   in the sprites of Room564 still shown until the load), flag $130; then WarpToRoom: its fade out
+#   (21 frames, blanked after the last), the load of Room560 at 427 (20 frames, its track $13 sent over
+#   the tune's), the fade in from 447.
+#   The view stays on the player's old cell through each fade out (the scroll follows them in the game
+#   loop and a room's display alone), to the frame of the load.
+# - P+422 = 468: the tune again, FlushDMACopyQueue's frame, then the dialogue $0B7 (A every 8 frames
+#   from 470), its strings the release's.
+# - D, the frame its box is over in: the player back on their cell, drawn, $130 clear, and WarpToRoom
+#   back to Room564 (D+21 the load, D+41 the fade in). $130 clear as it loads, its entities hidden by
+#   it are there.
+# - D+62: g_BGM sent again ($13, already g_BGMStack's top: the queue drops it in its VBlank), $130
+#   set, and the frame goes on: the dialogue's last read of the pad (A) swings the sword, its $51 sent
+#   a VBlank after the music's entry, and Behaviour473, waiting for $130, starts Cutscene201.
+id: I-WHISTLE
+name: "The Einstein Whistle: Room560 and back around its dialogue, then the flag starts Friday's Cutscene201"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 564
+flags: [0x126]
+model: false
+through_doors: true
+items: {32: 1}
+player: {x: 776, y: 504, z: 16, facing: NE}
+item_use: {frame: 2, item: 32}
+frames: 900
+input:
+  - {frames: 470, buttons: []}
+  - {frames: 430, buttons: [a], every: 8}
+watch: {cutscene: true, action: true, sound: true, flags: [0x130], items: [32], draw: [0], view: true}
+expect:
+  - {field: frames, equals: 900}
+  - {field: item.32, from: 0, to: 899, equals: 1}
+  - {field: item_being_used, from: 23, to: 899, equals: 0xA0}
+  - {field: flag.0x130, from: 0, to: 405, equals: 0}
+  - {field: slots, from: 0, equals: 9}
+  - {field: slots, from: 427, equals: 10}
+  - {field: sound.sent, from: 46, values: ["$0D", ""]}
+  - {field: room, from: 46, to: 426, equals: 564}
+  - {field: room, from: 427, equals: 560}
+  - {field: player.cx, from: 46, to: 405, equals: 776}
+  - {field: player.cy, from: 46, to: 405, equals: 504}
+  - {field: player.cx, from: 406, equals: 376}
+  - {field: player.cy, from: 406, equals: 808}
+  - {field: darkness, from: 46, to: 405, equals: 0}
+  - {field: darkness, from: 406, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {field: darkness, from: 427, to: 446, equals: 7}
+  - {field: darkness, from: 447, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0]}
+  - {field: darkness, from: 468, equals: 0}
+  - {field: blanked, from: 46, to: 425, equals: 0}
+  - {field: blanked, from: 426, to: 446, equals: 1}
+  - {field: blanked, from: 447, equals: 0}
+  - {field: sound.sent, from: 427, values: ["$13", ""]}
+  - {field: sound.sent, from: 468, values: ["$0D", ""]}
+  - {field: draw.0, from: 406, to: 426, equals: 0}
+  - {field: view.x, from: 0, to: 426, equals: 1168}
+  - {field: view.y, from: 0, to: 426, equals: 528}
+  # US: D is 776
+  - {release: US, field: text.string, from: 471, equals: 1831}
+  - {release: US, field: text.string, from: 520, equals: 1832}
+  - {release: US, field: text.string, from: 552, equals: 1833}
+  - {release: US, field: text.string, from: 616, equals: 1834}
+  - {release: US, field: text.string, from: 680, equals: 1835}
+  - {release: US, field: text.string, from: 744, equals: 1836}
+  - {release: US, field: text.speaker, from: 471, equals: 55}
+  - {release: US, field: room, from: 427, to: 796, equals: 560}
+  - {release: US, field: room, from: 797, to: 899, equals: 564}
+  - {release: US, field: draw.0, from: 427, to: 796, equals: -1}
+  - {release: US, field: draw.0, from: 797, to: 838, equals: 0}
+  - {release: US, field: flag.0x130, from: 406, to: 775, equals: 1}
+  - {release: US, field: flag.0x130, from: 776, to: 837, equals: 0}
+  - {release: US, field: flag.0x130, from: 838, to: 899, equals: 1}
+  - {release: US, field: player.cx, from: 406, to: 775, equals: 376}
+  - {release: US, field: player.cy, from: 406, to: 775, equals: 808}
+  - {release: US, field: player.cx, from: 776, to: 899, equals: 776}
+  - {release: US, field: player.cy, from: 776, to: 899, equals: 504}
+  - {release: US, field: view.x, from: 427, to: 796, equals: 368}
+  - {release: US, field: view.x, from: 797, to: 899, equals: 1168}
+  - {release: US, field: view.y, from: 427, to: 796, equals: 496}
+  - {release: US, field: view.y, from: 797, to: 899, equals: 528}
+  - {release: US, field: player.z, from: 797, to: 899, equals: 16}
+  - {release: US, field: darkness, from: 468, to: 775, equals: 0}
+  - {release: US, field: darkness, from: 776, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {release: US, field: darkness, from: 797, to: 816, equals: 7}
+  - {release: US, field: darkness, from: 817, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0]}
+  - {release: US, field: darkness, from: 838, to: 899, equals: 0}
+  - {release: US, field: blanked, from: 447, to: 795, equals: 0}
+  - {release: US, field: blanked, from: 796, to: 816, equals: 1}
+  - {release: US, field: blanked, from: 817, to: 899, equals: 0}
+  - {release: US, field: slots, from: 797, equals: 9}
+  - {release: US, field: sound.sent, from: 797, values: ["$13", ""]}
+  - {release: US, field: cutscene.started, from: 46, to: 837, equals: -1}
+  - {release: US, field: cutscene.started, from: 838, equals: 201}
+  - {release: US, field: text.string, from: 841, equals: 1837}
+  - {release: US, field: controls, from: 838, equals: 64}
+  - {release: US, field: swing_frame, from: 837, values: [0, 1]}
+  - {release: US, field: sound.sent, from: 838, values: ["", "$51"]}
+  # EUR: D is 776
+  - {release: EUR, field: text.string, from: 471, equals: 1831}
+  - {release: EUR, field: text.string, from: 520, equals: 1832}
+  - {release: EUR, field: text.string, from: 552, equals: 1833}
+  - {release: EUR, field: text.string, from: 616, equals: 1834}
+  - {release: EUR, field: text.string, from: 680, equals: 1835}
+  - {release: EUR, field: text.string, from: 744, equals: 1836}
+  - {release: EUR, field: text.speaker, from: 471, equals: 55}
+  - {release: EUR, field: room, from: 427, to: 796, equals: 560}
+  - {release: EUR, field: room, from: 797, to: 899, equals: 564}
+  - {release: EUR, field: draw.0, from: 427, to: 796, equals: -1}
+  - {release: EUR, field: draw.0, from: 797, to: 838, equals: 0}
+  - {release: EUR, field: flag.0x130, from: 406, to: 775, equals: 1}
+  - {release: EUR, field: flag.0x130, from: 776, to: 837, equals: 0}
+  - {release: EUR, field: flag.0x130, from: 838, to: 899, equals: 1}
+  - {release: EUR, field: player.cx, from: 406, to: 775, equals: 376}
+  - {release: EUR, field: player.cy, from: 406, to: 775, equals: 808}
+  - {release: EUR, field: player.cx, from: 776, to: 899, equals: 776}
+  - {release: EUR, field: player.cy, from: 776, to: 899, equals: 504}
+  - {release: EUR, field: view.x, from: 427, to: 796, equals: 368}
+  - {release: EUR, field: view.x, from: 797, to: 899, equals: 1168}
+  - {release: EUR, field: view.y, from: 427, to: 796, equals: 496}
+  - {release: EUR, field: view.y, from: 797, to: 899, equals: 528}
+  - {release: EUR, field: player.z, from: 797, to: 899, equals: 16}
+  - {release: EUR, field: darkness, from: 468, to: 775, equals: 0}
+  - {release: EUR, field: darkness, from: 776, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {release: EUR, field: darkness, from: 797, to: 816, equals: 7}
+  - {release: EUR, field: darkness, from: 817, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0]}
+  - {release: EUR, field: darkness, from: 838, to: 899, equals: 0}
+  - {release: EUR, field: blanked, from: 447, to: 795, equals: 0}
+  - {release: EUR, field: blanked, from: 796, to: 816, equals: 1}
+  - {release: EUR, field: blanked, from: 817, to: 899, equals: 0}
+  - {release: EUR, field: slots, from: 797, equals: 9}
+  - {release: EUR, field: sound.sent, from: 797, values: ["$13", ""]}
+  - {release: EUR, field: cutscene.started, from: 46, to: 837, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 838, equals: 201}
+  - {release: EUR, field: text.string, from: 841, equals: 1837}
+  - {release: EUR, field: controls, from: 838, equals: 64}
+  - {release: EUR, field: swing_frame, from: 837, values: [0, 1]}
+  - {release: EUR, field: sound.sent, from: 838, values: ["", "$51"]}
+  # DE: D is 816
+  - {release: DE, field: text.string, from: 471, equals: 1277}
+  - {release: DE, field: text.string, from: 528, equals: 1278}
+  - {release: DE, field: text.string, from: 568, equals: 1279}
+  - {release: DE, field: text.string, from: 624, equals: 1280}
+  - {release: DE, field: text.string, from: 704, equals: 1281}
+  - {release: DE, field: text.string, from: 784, equals: 1282}
+  - {release: DE, field: text.speaker, from: 471, equals: 55}
+  - {release: DE, field: room, from: 427, to: 836, equals: 560}
+  - {release: DE, field: room, from: 837, to: 899, equals: 564}
+  - {release: DE, field: draw.0, from: 427, to: 836, equals: -1}
+  - {release: DE, field: draw.0, from: 837, to: 878, equals: 0}
+  - {release: DE, field: flag.0x130, from: 406, to: 815, equals: 1}
+  - {release: DE, field: flag.0x130, from: 816, to: 877, equals: 0}
+  - {release: DE, field: flag.0x130, from: 878, to: 899, equals: 1}
+  - {release: DE, field: player.cx, from: 406, to: 815, equals: 376}
+  - {release: DE, field: player.cy, from: 406, to: 815, equals: 808}
+  - {release: DE, field: player.cx, from: 816, to: 899, equals: 776}
+  - {release: DE, field: player.cy, from: 816, to: 899, equals: 504}
+  - {release: DE, field: view.x, from: 427, to: 836, equals: 368}
+  - {release: DE, field: view.x, from: 837, to: 899, equals: 1168}
+  - {release: DE, field: view.y, from: 427, to: 836, equals: 496}
+  - {release: DE, field: view.y, from: 837, to: 899, equals: 528}
+  - {release: DE, field: player.z, from: 837, to: 899, equals: 16}
+  - {release: DE, field: darkness, from: 468, to: 815, equals: 0}
+  - {release: DE, field: darkness, from: 816, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {release: DE, field: darkness, from: 837, to: 856, equals: 7}
+  - {release: DE, field: darkness, from: 857, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0]}
+  - {release: DE, field: darkness, from: 878, to: 899, equals: 0}
+  - {release: DE, field: blanked, from: 447, to: 835, equals: 0}
+  - {release: DE, field: blanked, from: 836, to: 856, equals: 1}
+  - {release: DE, field: blanked, from: 857, to: 899, equals: 0}
+  - {release: DE, field: slots, from: 837, equals: 9}
+  - {release: DE, field: sound.sent, from: 837, values: ["$13", ""]}
+  - {release: DE, field: cutscene.started, from: 46, to: 877, equals: -1}
+  - {release: DE, field: cutscene.started, from: 878, equals: 201}
+  - {release: DE, field: text.string, from: 881, equals: 1283}
+  - {release: DE, field: controls, from: 878, equals: 64}
+  - {release: DE, field: swing_frame, from: 877, values: [0, 1]}
+  - {release: DE, field: sound.sent, from: 878, values: ["", "$51"]}
+  # FR: D is 792
+  - {release: FR, field: text.string, from: 471, equals: 1274}
+  - {release: FR, field: text.string, from: 528, equals: 1275}
+  - {release: FR, field: text.string, from: 560, equals: 1276}
+  - {release: FR, field: text.string, from: 616, equals: 1277}
+  - {release: FR, field: text.string, from: 680, equals: 1278}
+  - {release: FR, field: text.string, from: 760, equals: 1279}
+  - {release: FR, field: text.speaker, from: 471, equals: 55}
+  - {release: FR, field: room, from: 427, to: 812, equals: 560}
+  - {release: FR, field: room, from: 813, to: 899, equals: 564}
+  - {release: FR, field: draw.0, from: 427, to: 812, equals: -1}
+  - {release: FR, field: draw.0, from: 813, to: 854, equals: 0}
+  - {release: FR, field: flag.0x130, from: 406, to: 791, equals: 1}
+  - {release: FR, field: flag.0x130, from: 792, to: 853, equals: 0}
+  - {release: FR, field: flag.0x130, from: 854, to: 899, equals: 1}
+  - {release: FR, field: player.cx, from: 406, to: 791, equals: 376}
+  - {release: FR, field: player.cy, from: 406, to: 791, equals: 808}
+  - {release: FR, field: player.cx, from: 792, to: 899, equals: 776}
+  - {release: FR, field: player.cy, from: 792, to: 899, equals: 504}
+  - {release: FR, field: view.x, from: 427, to: 812, equals: 368}
+  - {release: FR, field: view.x, from: 813, to: 899, equals: 1168}
+  - {release: FR, field: view.y, from: 427, to: 812, equals: 496}
+  - {release: FR, field: view.y, from: 813, to: 899, equals: 528}
+  - {release: FR, field: player.z, from: 813, to: 899, equals: 16}
+  - {release: FR, field: darkness, from: 468, to: 791, equals: 0}
+  - {release: FR, field: darkness, from: 792, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {release: FR, field: darkness, from: 813, to: 832, equals: 7}
+  - {release: FR, field: darkness, from: 833, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0]}
+  - {release: FR, field: darkness, from: 854, to: 899, equals: 0}
+  - {release: FR, field: blanked, from: 447, to: 811, equals: 0}
+  - {release: FR, field: blanked, from: 812, to: 832, equals: 1}
+  - {release: FR, field: blanked, from: 833, to: 899, equals: 0}
+  - {release: FR, field: slots, from: 813, equals: 9}
+  - {release: FR, field: sound.sent, from: 813, values: ["$13", ""]}
+  - {release: FR, field: cutscene.started, from: 46, to: 853, equals: -1}
+  - {release: FR, field: cutscene.started, from: 854, equals: 201}
+  - {release: FR, field: text.string, from: 857, equals: 1280}
+  - {release: FR, field: controls, from: 854, equals: 64}
+  - {release: FR, field: swing_frame, from: 853, values: [0, 1]}
+  - {release: FR, field: sound.sent, from: 854, values: ["", "$51"]}
+  # JP: D is 696
+  - {release: JP, field: text.string, from: 471, equals: 1704}
+  - {release: JP, field: text.string, from: 520, equals: 1705}
+  - {release: JP, field: text.string, from: 544, equals: 1706}
+  - {release: JP, field: text.string, from: 592, equals: 1707}
+  - {release: JP, field: text.string, from: 640, equals: 1708}
+  - {release: JP, field: text.string, from: 680, equals: 1709}
+  - {release: JP, field: text.speaker, from: 471, equals: 54}
+  - {release: JP, field: room, from: 427, to: 716, equals: 560}
+  - {release: JP, field: room, from: 717, to: 899, equals: 564}
+  - {release: JP, field: draw.0, from: 427, to: 716, equals: -1}
+  - {release: JP, field: draw.0, from: 717, to: 758, equals: 0}
+  - {release: JP, field: flag.0x130, from: 406, to: 695, equals: 1}
+  - {release: JP, field: flag.0x130, from: 696, to: 757, equals: 0}
+  - {release: JP, field: flag.0x130, from: 758, to: 899, equals: 1}
+  - {release: JP, field: player.cx, from: 406, to: 695, equals: 376}
+  - {release: JP, field: player.cy, from: 406, to: 695, equals: 808}
+  - {release: JP, field: player.cx, from: 696, to: 899, equals: 776}
+  - {release: JP, field: player.cy, from: 696, to: 899, equals: 504}
+  - {release: JP, field: view.x, from: 427, to: 716, equals: 368}
+  - {release: JP, field: view.x, from: 717, to: 899, equals: 1168}
+  - {release: JP, field: view.y, from: 427, to: 716, equals: 496}
+  - {release: JP, field: view.y, from: 717, to: 899, equals: 528}
+  - {release: JP, field: player.z, from: 717, to: 899, equals: 16}
+  - {release: JP, field: darkness, from: 468, to: 695, equals: 0}
+  - {release: JP, field: darkness, from: 696, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {release: JP, field: darkness, from: 717, to: 736, equals: 7}
+  - {release: JP, field: darkness, from: 737, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0]}
+  - {release: JP, field: darkness, from: 758, to: 899, equals: 0}
+  - {release: JP, field: blanked, from: 447, to: 715, equals: 0}
+  - {release: JP, field: blanked, from: 716, to: 736, equals: 1}
+  - {release: JP, field: blanked, from: 737, to: 899, equals: 0}
+  - {release: JP, field: slots, from: 717, equals: 9}
+  - {release: JP, field: sound.sent, from: 717, values: ["$13", ""]}
+  - {release: JP, field: cutscene.started, from: 46, to: 757, equals: -1}
+  - {release: JP, field: cutscene.started, from: 758, equals: 201}
+  - {release: JP, field: text.string, from: 761, equals: 1710}
+  - {release: JP, field: controls, from: 758, equals: 64}
+  - {release: JP, field: swing_frame, from: 757, values: [0, 1]}
+  - {release: JP, field: sound.sent, from: 758, values: ["", "$51"]}
+  # BETA: D is 776
+  - {release: BETA, field: text.string, from: 471, equals: 1813}
+  - {release: BETA, field: text.string, from: 520, equals: 1814}
+  - {release: BETA, field: text.string, from: 552, equals: 1815}
+  - {release: BETA, field: text.string, from: 616, equals: 1816}
+  - {release: BETA, field: text.string, from: 680, equals: 1817}
+  - {release: BETA, field: text.string, from: 744, equals: 1818}
+  - {release: BETA, field: text.speaker, from: 471, equals: 55}
+  - {release: BETA, field: room, from: 427, to: 796, equals: 560}
+  - {release: BETA, field: room, from: 797, to: 899, equals: 564}
+  - {release: BETA, field: draw.0, from: 427, to: 796, equals: -1}
+  - {release: BETA, field: draw.0, from: 797, to: 838, equals: 0}
+  - {release: BETA, field: flag.0x130, from: 406, to: 775, equals: 1}
+  - {release: BETA, field: flag.0x130, from: 776, to: 837, equals: 0}
+  - {release: BETA, field: flag.0x130, from: 838, to: 899, equals: 1}
+  - {release: BETA, field: player.cx, from: 406, to: 775, equals: 376}
+  - {release: BETA, field: player.cy, from: 406, to: 775, equals: 808}
+  - {release: BETA, field: player.cx, from: 776, to: 899, equals: 776}
+  - {release: BETA, field: player.cy, from: 776, to: 899, equals: 504}
+  - {release: BETA, field: view.x, from: 427, to: 796, equals: 368}
+  - {release: BETA, field: view.x, from: 797, to: 899, equals: 1168}
+  - {release: BETA, field: view.y, from: 427, to: 796, equals: 496}
+  - {release: BETA, field: view.y, from: 797, to: 899, equals: 528}
+  - {release: BETA, field: player.z, from: 797, to: 899, equals: 16}
+  - {release: BETA, field: darkness, from: 468, to: 775, equals: 0}
+  - {release: BETA, field: darkness, from: 776, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {release: BETA, field: darkness, from: 797, to: 816, equals: 7}
+  - {release: BETA, field: darkness, from: 817, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0]}
+  - {release: BETA, field: darkness, from: 838, to: 899, equals: 0}
+  - {release: BETA, field: blanked, from: 447, to: 795, equals: 0}
+  - {release: BETA, field: blanked, from: 796, to: 816, equals: 1}
+  - {release: BETA, field: blanked, from: 817, to: 899, equals: 0}
+  - {release: BETA, field: slots, from: 797, equals: 9}
+  - {release: BETA, field: sound.sent, from: 797, values: ["$13", ""]}
+  - {release: BETA, field: cutscene.started, from: 46, to: 837, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 838, equals: 201}
+  - {release: BETA, field: text.string, from: 841, equals: 1819}
+  - {release: BETA, field: controls, from: 838, equals: 64}
+  - {release: BETA, field: swing_frame, from: 837, values: [0, 1]}
+  - {release: BETA, field: sound.sent, from: 838, values: ["", "$51"]}

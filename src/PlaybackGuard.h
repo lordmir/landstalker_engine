@@ -20,7 +20,12 @@ class EntityBehaviours;
 // - G1, its owner stops: the entity that took it stops for good (a command the engine doesn't run,
 //   its script out of the program, its Lua failed), goes round a loop the game would never leave
 //   (Stop::LOOP), is despawned (its script on DespawnEntity) or halts (on Pause 0: a command word
-//   of 0, which the game never leaves);
+//   of 0, which the game never leaves). (xf stage 3) At the last two, the ends the game's own
+//   scripts have, the lock is left alone while another entity of the room can still release it or
+//   take it over (as G3's): Room 28's Behaviour130 locks it and despawns, and Behaviour132 releases
+//   it after the Orc Kings' walk and Cutscene011. An owner past the sprite list's end (a door the
+//   Key opened, a cutscene's X write: SpriteBody::list_end) runs no more either, and the same rule
+//   holds for it (that end is the game's too): nobody past the end can release it;
 // - G2, a dead loop: its owner's script, walked from where it stands as it takes the lock
 //   (EntityBehaviours::WalkLock, LOCK), goes round a cycle that never releases it: once the entity
 //   comes back into the cycle;
@@ -44,13 +49,14 @@ public:
     void SetLog(Log to) { log = std::move(to); }
 
     // A room's entities have loaded (after its room actions, before its first UpdateEntities): G3
-    // for a lock carried in. features: what the engine's conditions read (EngineWorld's), for the
-    // walk; room: the room's name, for the log.
-    void OnRoomLoad(ControllerPlayback& playback, EntityBehaviours& behaviours, uint32_t room_serial, uint32_t features,
-                    const std::string& room);
+    // for a lock carried in. list_length: how many entities are in the sprite list (those before its
+    // end, RoomSession::ListLength: the others' scripts don't run); features: what the engine's
+    // conditions read (EngineWorld's), for the walk; room: the room's name, for the log.
+    void OnRoomLoad(ControllerPlayback& playback, EntityBehaviours& behaviours, std::size_t list_length, uint32_t room_serial,
+                    uint32_t features, const std::string& room);
     // After a frame's UpdateEntities: G1, G2, and G3's check again
-    void AfterEntities(ControllerPlayback& playback, EntityBehaviours& behaviours, uint32_t room_serial, uint32_t features,
-                       const std::string& room);
+    void AfterEntities(ControllerPlayback& playback, EntityBehaviours& behaviours, std::size_t list_length, uint32_t room_serial,
+                       uint32_t features, const std::string& room);
 
 private:
     // The guard's stop, if the playback holds, with why (else it waits for the hold)
@@ -58,6 +64,10 @@ private:
     // Start watching the owner (G1, G2) in this room
     void Track(ControllerPlayback& playback, EntityBehaviours& behaviours, uint32_t features, const std::string& room);
     void Forget(EntityBehaviours& behaviours);
+    // The entities whose scripts, from where they stand, can come to a release of the lock or take
+    // it over (WalkLock, TAKEOVER)
+    static std::vector<std::size_t> Rescuers(const ControllerPlayback& playback, const EntityBehaviours& behaviours,
+                                             std::size_t list_length, uint32_t features);
 
     bool enabled = false;
     Log log;

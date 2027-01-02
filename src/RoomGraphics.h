@@ -4,6 +4,7 @@
 #include "Facing.h"
 #include "TileImages.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -56,6 +57,10 @@ struct RoomInfo
     // (LifestockSoldFlags, lifestockflags.asm), if the room has an entry: the room YAML's
     // lifestock_flag. The game looks it up by the room loaded (g_CurrentRoom), variant or not.
     std::optional<uint16_t> lifestock_flag;
+    // The flag (GameState::flags) the Lantern sets here, which lights the room from its next load
+    // (LightableRooms, itemuse1.asm: GameRules::CheckIfRoomIsLit), if it is one of the dark ones: the
+    // room YAML's lantern_flag. By the room loaded, as above.
+    std::optional<uint16_t> lantern_flag;
     // The room is one of the game's BigTreeLocations: the room YAML's has_warp_tree. While the
     // tree-warp music plays, DoCustomRoomActions' tree-warp branch (customroomactions1.asm:344-355)
     // leaves the hostiles of a room loaded (g_CurrentRoom) in the list as they are, and hides those
@@ -296,7 +301,8 @@ struct RoomTileAnimation
     int tile_count = 0;  // Tiles in a frame
     int delay = 1;       // Frames each of its frames shows for (the game's "speed")
     int frame_count = 1;
-    // frame_count * tile_count 8x8 4bpp tiles: frame f's tile t is f * tile_count + t
+    // frame_count * tile_count 8x8 tiles, in the colours a tileset's are: frame f's tile t is
+    // f * tile_count + t
     TileImages frames;
 };
 
@@ -307,9 +313,14 @@ struct RoomTileAnimation
 struct RoomPaletteAnimation
 {
     std::string name;                         // Its colours' palette, e.g. "LavaPaletteRotation"
-    std::vector<int> slots;                   // The colours written: palette line * 16 + colour (0-63)
+    std::vector<int> slots;                   // The code's colours written: palette line * 16 + colour (0-63)
     int delay = 1;                            // Frames between steps
     std::vector<std::vector<uint16_t>> steps; // steps[n][i]: the Genesis colour (0BGR) step n writes to slots[i]
+    // The room's line's own colours written (64-254: engine only), and likewise each step's for them, as
+    // authored (0xRRGGBBAA). An animation has either kind of colours or both, each in every step.
+    std::vector<int> own_slots;
+    std::vector<std::vector<uint32_t>> own_steps;
+    std::size_t StepCount() const { return std::max(steps.size(), own_steps.size()); }
 };
 
 // A copy of a rectangle of the room's map layers and one of its heightmap onto other cells of them:
@@ -391,13 +402,21 @@ struct RoomViewMask
 struct RoomGraphics
 {
     RoomInfo info;
-    TileImages tileset;                // 8x8 tiles, 4bpp (936 in every release)
+    TileImages tileset;                // 8x8 tiles, 4bpp (936 in every release), or with own colours
+    // The own colours of the tileset and its animations, as their PNGs give them (they agree where more
+    // than one gives a colour)
+    OwnColours own;
     // The tileset's animations, at most two (the game's two slots), in the game's order
     std::vector<RoomTileAnimation> animations;
     std::vector<RoomPaletteAnimation> palette_animations; // Applied in order: a later one wins a shared slot
     std::vector<RoomBlock> blocks;     // The primary blockset's blocks, then the secondary's
-    std::array<uint16_t, 16> palette{}; // Palette line 0 as Genesis colours (0BGR): 0 is transparent
-                                       // (0x000), 1 is 0x0CCC, 2-14 the room's 13 colours, 15 is 0x000
+    // Palette line 0: its words Genesis colours (0BGR): 0 is transparent (0x000), 1 is 0x0CCC, 2-14 the
+    // room's 13 colours, 15 is 0x000 (rooms/room_palettes.yaml's fixed_colours: 0, 1 and 15); and the own
+    // colours the room's palette file gives, which show instead of the images' of the same numbers
+    PaletteLine palette;
+    // The same once the room is lit (SetRoomPal's LabrynthLitPal), for a room with a lantern_flag: the
+    // words the lit palette's, its own colours over the room's
+    std::optional<PaletteLine> lit_palette;
     RoomMap map;
     std::vector<RoomWarp> warps; // In the game's order
     std::vector<RoomDoor> doors; // In the game's order

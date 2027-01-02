@@ -1337,6 +1337,33 @@ void EntityBehaviours::CheckRespawnGhost(std::size_t index, SpriteList& bodies, 
     }
 }
 
+EntityBehaviours::Placed EntityBehaviours::PlaceAtSpawn(SpriteList& bodies, std::size_t index, const Entity::Spawn& spawn,
+                                                        std::size_t self, const HeightmapCells& heightmap,
+                                                        const CollisionRules& rules)
+{
+    // The four word copies from the Init fields: X:Y (a $7F cell parked again, the list's end
+    // marker, had the slot one, overwritten), SubX:SubY, RotationAndSize:Height, Z
+    SpriteBody& body = bodies.at(index + 1);
+    constexpr int PARKED_CELL = 0x7F;
+    body.parked = spawn.cell_x != PARKED_CELL ? SpriteBody::Parked::NO
+                                              : (spawn.cell_y == PARKED_CELL ? SpriteBody::Parked::XY : SpriteBody::Parked::X);
+    body.list_end = false;
+    body.facing = spawn.facing;
+    body.size = spawn.size;
+    body.height = spawn.height;
+    body.box.z = spawn.z;
+    // j_CalcSpriteHitbox (a1, the body), then j_ValidateSpritePosition (a5, the caller)
+    CalcSpriteHitbox(body, spawn.cell_x, spawn.cell_y, spawn.sub_x, spawn.sub_y, heightmap, rules);
+    const int caller = static_cast<int>(self) + 1;
+    if (ValidateSpritePosition(bodies, caller, heightmap))
+    {
+        return Placed::YES;
+    }
+    // d7 as ValidateSpritePosition leaves it: 0 only for a collision with the player (slot 0)
+    const bool scan_ends = CheckForCollision(bodies, caller, bodies[static_cast<std::size_t>(caller)].box) == 0;
+    return scan_ends ? Placed::NO_SCAN_ENDS : Placed::NO;
+}
+
 bool EntityBehaviours::AiPositionValid(std::size_t index) const
 {
     if (!run_parts)
@@ -1531,6 +1558,10 @@ void EntityBehaviours::AiInitSpawned(std::size_t index, std::size_t k, uint8_t t
         }
     }
     body.layout_dirty = true;
+    if (k + 2 < bodies.size())
+    {
+        journal.Body(bodies, k + 2); // (the next slot: the spawn's undo puts it back too)
+    }
     CloseListAfterSpawn(bodies, k + 1);
     LoadBehaviourNow(k, behaviour, bodies);
     // (InitSpawnedSprite writes no Init* field: InitBehaviourLUTPtr and InitBehavParam stay the
@@ -1749,6 +1780,10 @@ std::optional<std::size_t> EntityBehaviours::SpawnChargeProjectile(const combat:
         }
     }
     body.layout_dirty = true;
+    if (k + 2 < bodies.size())
+    {
+        journal.Body(bodies, k + 2); // (the next slot: the spawn's undo puts it back too)
+    }
     CloseListAfterSpawn(bodies, k + 1);
     LoadBehaviourNow(k, spawn.behaviour, bodies);
     // (No Init* field written: init_script stays the room's, as AiInitSpawned's)
@@ -1798,7 +1833,7 @@ bool EntityBehaviours::AiTeleportBesidePlayer(std::size_t index, uint16_t height
     {
         y += static_cast<int8_t>(offset);
     }
-    body.parked = SpriteBody::Parked::NO;
+    SetPlaceByX(body, static_cast<uint8_t>(x));
     // j_j_CalcSpriteHitbox (with the Z it had), then Z the player's and HitBoxZEnd Z + height
     CalcSpriteHitbox(body, x, y, body.centre_x & 0x0F, body.centre_y & 0x0F, *run_parts->heightmap, *run_parts->rules);
     body.box.z = player.box.z;
@@ -1972,8 +2007,6 @@ void EntityBehaviours::Tick(std::size_t index, SpriteList& bodies, const Heightm
             state.stopped = Stop::UNSUPPORTED;
             if (FirstTime("unsupported " + std::to_string(state.ptr)))
             {
-                // (A cutscene's start waits for cutscenes: among them CSA_00F0 and CSA_00F1, the
-                // Wholesaler's welcome and farewell or steal, Behaviour602's)
                 const std::string what = program.Describe(state.ptr);
                 data.log(what + " is a command the engine doesn't run yet: each entity's script stops there (first: " +
                          Name(index) + ")" + (what.find("Cutscene") != std::string::npos ? "; cutscene actions wait for cutscenes" : ""));

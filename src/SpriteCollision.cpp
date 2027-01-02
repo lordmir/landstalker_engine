@@ -123,6 +123,12 @@ void CloseListAfterSpawn(SpriteList& bodies, std::size_t slot)
     }
 }
 
+void SetPlaceByX(SpriteBody& body, uint8_t x)
+{
+    body.list_end = (x & 0x80) != 0;
+    body.parked = x == OFFSCREEN_CELL ? SpriteBody::Parked::X : SpriteBody::Parked::NO;
+}
+
 CollisionRules MakeCollisionRules(const PhysicsRules& physics)
 {
     CollisionRules rules;
@@ -185,13 +191,15 @@ void InitPlayerBody(SpriteBody& player, const CollisionRules& rules)
 {
     // andi.b #$C1 / ori.b #size, move.b #height (mapload.asm:372-374); StateFlags cleared (:377);
     // SpriteUnderneath $FFFF (:394); CombatFlags cleared (:398), so walking backwards
-    // (CF_WALK_BACKWARDS) ends with the room
+    // (CF_WALK_BACKWARDS) ends with the room; and Speed (:377's word, the struct's own, not
+    // g_PlayerSpeed: a form's idle cycle and walk step by it)
     player.parked = SpriteBody::Parked::NO;
     player.size = rules.player_size;
     player.height = rules.player_height;
     player.state_flags = 0;
     player.underneath = -1;
     player.combat_flags = 0;
+    player.speed = 0;
 }
 
 int CollisionDetect(const SpriteList& list, int mover, const SpriteBox& box)

@@ -11,8 +11,8 @@
 // its sheet each shows, if any, in its colours where it stands.
 //
 // Not drawn here: what main.cpp draws besides the listed sprites (Friday, the quake's debris, the
-// hit overlays: a sprite whose overlay shows reads as not shown), the HUD and the textbox (and so
-// the textbox's sprite mask), and the fades (the colours stay full: SetColourState isn't called),
+// hit overlays: a sprite whose overlay shows reads as not shown), the HUD and the textbox,
+// and the fades (the colours stay full: SetColourState isn't called),
 // but for LookAtScreen, which draws the frame in its colours, the HUD over it.
 // The sprites are read from a render without the room's layers, so the room's high-priority tiles
 // don't hide them: what is checked is the sprite drawn, not the room over it (room_view_sprites_test
@@ -114,8 +114,7 @@ public:
 private:
     std::shared_ptr<Graphics> graphics;
     std::unique_ptr<RoomView> view;
-    std::shared_ptr<const SpriteSheet> player_sheet;
-    std::array<uint16_t, 16> player_colours{};
+    PaletteLine player_colours;
     const AssetSource& assets;
     const GameState* state;
     std::size_t draw_count = 0;
@@ -131,7 +130,7 @@ private:
     void MakeHud();
     void SetPlayerColours();
     // The colours a palette reference draws in now
-    std::array<uint16_t, 16> Colours(const RoomSession& session, const SpritePaletteRef& palette) const;
+    PaletteLine Colours(const RoomSession& session, const SpritePaletteRef& palette) const;
 };
 
 #endif // _TESTS_SESSION_DRAW_H_

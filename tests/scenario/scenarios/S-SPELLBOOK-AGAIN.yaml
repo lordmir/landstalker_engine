@@ -1,0 +1,268 @@
+# After S-SPELLBOOK-YES, out of the church (Room726) and in again: the Spell Book is back in its place (26,25).
+# Lifted from (26,26) on 2472 and put down on the counter cell (27,26) on 2646, it asks and runs again, the
+# same from its own P.
+# P, the frame of SND_FadeOut ($FD): then Sleep 119 (120 frames), $2E and SpellBook (script_visualfx.asm), its
+# frame k = 0 P+120, 994 frames: the pulse (colours 1-14 of lines 0 and 2 up twice by $111 on red and blue, 2
+# frames each: palette.1 $CCC, $DCD, $ECE), the 16 frames over, the ripple of 960 (wave, and how far lines 24,
+# 104 and 184 move; every frame's rows against the ROM's own: spellbook_oracle_test), the colours back
+# ($DCD, $CCC) and the frame that restores the screen; $FD again, Sleep 119, the room's music, string $037 and
+# ConsumeShopItem: g_ShopItemId $FF, the book out of the room.
+id: S-SPELLBOOK-AGAIN
+name: "The Spell Book again after leaving the church: back, and its effect runs again"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+through_doors: true
+room: 736
+entities:
+  - {slot: 6, x: 440, y: 424, z: 80}
+player: {x: 456, y: 424, z: 0, facing: NW}
+frames: 4400
+input:
+  - {frames: 10, buttons: []}
+  - {frames: 1780, buttons: [a], every: 2}
+  - {frames: 30, buttons: []}
+  - {frames: 90, buttons: [down, left]}
+  - {frames: 120, buttons: [a], every: 2}
+  - {frames: 30, buttons: []}
+  - {frames: 150, buttons: [up, right]}
+  - {frames: 120, buttons: [a], every: 2}
+  - {frames: 40, buttons: []}
+  - {frames: 26, buttons: [up, right]}
+  - {frames: 16, buttons: [up, left]}
+  - {frames: 60, buttons: [up, right]}
+  # (the lift from 2472; its string, each release its own length)
+  - {release: US, frames: 108, buttons: [a], every: 2}
+  - {release: US, frames: 60, buttons: []}
+  - {release: EUR, frames: 108, buttons: [a], every: 2}
+  - {release: EUR, frames: 60, buttons: []}
+  - {release: DE, frames: 112, buttons: [a], every: 2}
+  - {release: DE, frames: 56, buttons: []}
+  - {release: FR, frames: 112, buttons: [a], every: 2}
+  - {release: FR, frames: 56, buttons: []}
+  - {release: JP, frames: 62, buttons: [a], every: 2}
+  - {release: JP, frames: 106, buttons: []}
+  - {release: BETA, frames: 108, buttons: [a], every: 2}
+  - {release: BETA, frames: 60, buttons: []}
+  - {frames: 6, buttons: [down, right]}
+  - {frames: 1754, buttons: [a], every: 2}
+watch: {cutscene: true, action: true, sound: true, items: [0x24], wave: [24, 104, 184]}
+expect:
+  - {field: room, from: 2082, equals: 726}
+  - {field: room, from: 2083, to: 4399, equals: 736}
+  - {field: slot6.cx, from: 2100, to: 2471, equals: 424}
+  - {field: slot6.cy, from: 2100, to: 2471, equals: 408}
+  - {field: slot6.z, from: 2100, to: 2471, equals: 0}
+  - {field: carried, from: 2472, to: 2645, equals: 6}
+  - {field: sound.sent, from: 2646, equals: "$63"}
+  # US: P 2986
+  - {release: US, field: shop_item, from: 1664, to: 2487, equals: 0xFF}
+  - {release: US, field: slot6.x, from: 1664, to: 2082, equals: 0x7F}
+  - {release: US, field: text.string, from: 2488, equals: 128}
+  - {release: US, field: text.string, from: 2655, equals: 129}
+  - {release: US, field: text.string, from: 2892, equals: 130}
+  - {release: US, field: text.string, from: 2936, equals: 131}
+  - {release: US, field: text.string, from: 4220, equals: 132}
+  - {release: US, field: sound.sent, from: 2986, values: ["$FD", ""]}
+  - {release: US, field: sound.sent, from: 3106, values: ["$2E", ""]}
+  - {release: US, field: sound.sent, from: 4100, values: ["$FD", ""]}
+  - {release: US, field: sound.sent, from: 4220, values: ["$21", ""]}
+  - {release: US, field: sound.sent, from: 2988, to: 3105, equals: ""}
+  - {release: US, field: sound.sent, from: 3108, to: 4099, equals: ""}
+  - {release: US, field: sound.sent, from: 4102, to: 4219, equals: ""}
+  - {release: US, field: palette.1, from: 2946, to: 3106, equals: 0xCCC}
+  - {release: US, field: palette.1, from: 3107, to: 3108, equals: 0xDCD}
+  - {release: US, field: palette.1, from: 3109, to: 4082, equals: 0xECE}
+  - {release: US, field: palette.1, from: 4083, to: 4084, equals: 0xDCD}
+  - {release: US, field: palette.1, from: 4085, to: 4206, equals: 0xCCC}
+  - {release: US, field: wave, from: 2946, to: 3122, equals: 0}
+  - {release: US, field: wave, from: 3123, to: 4082, equals: 1}
+  - {release: US, field: wave, from: 4083, to: 4206, equals: 0}
+  - {release: US, field: wave.24, from: 2946, to: 3122, equals: 0}
+  - {release: US, field: wave.24, from: 4083, to: 4206, equals: 0}
+  - {release: US, field: wave.104, from: 2946, to: 3122, equals: 0}
+  - {release: US, field: wave.104, from: 4083, to: 4206, equals: 0}
+  - {release: US, field: wave.184, from: 2946, to: 3122, equals: 0}
+  - {release: US, field: wave.184, from: 4083, to: 4206, equals: 0}
+  - {release: US, field: rng, from: 2987, equals: 49400}
+  - {release: US, field: rng, from: 3107, equals: 49520}
+  - {release: US, field: rng, from: 3587, equals: 50000}
+  - {release: US, field: rng, from: 4099, equals: 50512}
+  - {release: US, field: shop_item, from: 2488, to: 4301, equals: 0x24}
+  - {release: US, field: shop_item, from: 4302, to: 4399, equals: 0xFF}
+  - {release: US, field: slot6.x, from: 4302, to: 4399, equals: 0x7F}
+  # EUR: P 2986
+  - {release: EUR, field: shop_item, from: 1664, to: 2487, equals: 0xFF}
+  - {release: EUR, field: slot6.x, from: 1664, to: 2082, equals: 0x7F}
+  - {release: EUR, field: text.string, from: 2488, equals: 128}
+  - {release: EUR, field: text.string, from: 2655, equals: 129}
+  - {release: EUR, field: text.string, from: 2892, equals: 130}
+  - {release: EUR, field: text.string, from: 2936, equals: 131}
+  - {release: EUR, field: text.string, from: 4220, equals: 132}
+  - {release: EUR, field: sound.sent, from: 2986, values: ["$FD", ""]}
+  - {release: EUR, field: sound.sent, from: 3106, values: ["$2E", ""]}
+  - {release: EUR, field: sound.sent, from: 4100, values: ["$FD", ""]}
+  - {release: EUR, field: sound.sent, from: 4220, values: ["$21", ""]}
+  - {release: EUR, field: sound.sent, from: 2988, to: 3105, equals: ""}
+  - {release: EUR, field: sound.sent, from: 3108, to: 4099, equals: ""}
+  - {release: EUR, field: sound.sent, from: 4102, to: 4219, equals: ""}
+  - {release: EUR, field: palette.1, from: 2946, to: 3106, equals: 0xCCC}
+  - {release: EUR, field: palette.1, from: 3107, to: 3108, equals: 0xDCD}
+  - {release: EUR, field: palette.1, from: 3109, to: 4082, equals: 0xECE}
+  - {release: EUR, field: palette.1, from: 4083, to: 4084, equals: 0xDCD}
+  - {release: EUR, field: palette.1, from: 4085, to: 4206, equals: 0xCCC}
+  - {release: EUR, field: wave, from: 2946, to: 3122, equals: 0}
+  - {release: EUR, field: wave, from: 3123, to: 4082, equals: 1}
+  - {release: EUR, field: wave, from: 4083, to: 4206, equals: 0}
+  - {release: EUR, field: wave.24, from: 2946, to: 3122, equals: 0}
+  - {release: EUR, field: wave.24, from: 4083, to: 4206, equals: 0}
+  - {release: EUR, field: wave.104, from: 2946, to: 3122, equals: 0}
+  - {release: EUR, field: wave.104, from: 4083, to: 4206, equals: 0}
+  - {release: EUR, field: wave.184, from: 2946, to: 3122, equals: 0}
+  - {release: EUR, field: wave.184, from: 4083, to: 4206, equals: 0}
+  - {release: EUR, field: rng, from: 2987, equals: 49400}
+  - {release: EUR, field: rng, from: 3107, equals: 49520}
+  - {release: EUR, field: rng, from: 3587, equals: 50000}
+  - {release: EUR, field: rng, from: 4099, equals: 50512}
+  - {release: EUR, field: shop_item, from: 2488, to: 4301, equals: 0x24}
+  - {release: EUR, field: shop_item, from: 4302, to: 4399, equals: 0xFF}
+  - {release: EUR, field: slot6.x, from: 4302, to: 4399, equals: 0x7F}
+  # DE: P 3014
+  - {release: DE, field: shop_item, from: 1746, to: 2487, equals: 0xFF}
+  - {release: DE, field: slot6.x, from: 1746, to: 2082, equals: 0x7F}
+  - {release: DE, field: text.string, from: 2488, equals: 111}
+  - {release: DE, field: text.string, from: 2655, equals: 112}
+  - {release: DE, field: text.string, from: 2952, equals: 113}
+  - {release: DE, field: text.string, from: 4248, equals: 114}
+  - {release: DE, field: sound.sent, from: 3014, values: ["$FD", ""]}
+  - {release: DE, field: sound.sent, from: 3134, values: ["$2E", ""]}
+  - {release: DE, field: sound.sent, from: 4128, values: ["$FD", ""]}
+  - {release: DE, field: sound.sent, from: 4248, values: ["$21", ""]}
+  - {release: DE, field: sound.sent, from: 3016, to: 3133, equals: ""}
+  - {release: DE, field: sound.sent, from: 3136, to: 4127, equals: ""}
+  - {release: DE, field: sound.sent, from: 4130, to: 4247, equals: ""}
+  - {release: DE, field: palette.1, from: 2974, to: 3134, equals: 0xCCC}
+  - {release: DE, field: palette.1, from: 3135, to: 3136, equals: 0xDCD}
+  - {release: DE, field: palette.1, from: 3137, to: 4110, equals: 0xECE}
+  - {release: DE, field: palette.1, from: 4111, to: 4112, equals: 0xDCD}
+  - {release: DE, field: palette.1, from: 4113, to: 4234, equals: 0xCCC}
+  - {release: DE, field: wave, from: 2974, to: 3150, equals: 0}
+  - {release: DE, field: wave, from: 3151, to: 4110, equals: 1}
+  - {release: DE, field: wave, from: 4111, to: 4234, equals: 0}
+  - {release: DE, field: wave.24, from: 2974, to: 3150, equals: 0}
+  - {release: DE, field: wave.24, from: 4111, to: 4234, equals: 0}
+  - {release: DE, field: wave.104, from: 2974, to: 3150, equals: 0}
+  - {release: DE, field: wave.104, from: 4111, to: 4234, equals: 0}
+  - {release: DE, field: wave.184, from: 2974, to: 3150, equals: 0}
+  - {release: DE, field: wave.184, from: 4111, to: 4234, equals: 0}
+  - {release: DE, field: rng, from: 3015, equals: 10296}
+  - {release: DE, field: rng, from: 3135, equals: 10416}
+  - {release: DE, field: rng, from: 3615, equals: 10896}
+  - {release: DE, field: rng, from: 4127, equals: 11408}
+  - {release: DE, field: shop_item, from: 2488, to: 4383, equals: 0x24}
+  - {release: DE, field: shop_item, from: 4384, to: 4399, equals: 0xFF}
+  - {release: DE, field: slot6.x, from: 4384, to: 4399, equals: 0x7F}
+  # FR: P 2796
+  - {release: FR, field: shop_item, from: 1488, to: 2487, equals: 0xFF}
+  - {release: FR, field: slot6.x, from: 1488, to: 2082, equals: 0x7F}
+  - {release: FR, field: text.string, from: 2488, equals: 111}
+  - {release: FR, field: text.string, from: 2655, equals: 112}
+  - {release: FR, field: text.string, from: 2748, equals: 113}
+  - {release: FR, field: text.string, from: 4030, equals: 114}
+  - {release: FR, field: sound.sent, from: 2796, values: ["$FD", ""]}
+  - {release: FR, field: sound.sent, from: 2916, values: ["$2E", ""]}
+  - {release: FR, field: sound.sent, from: 3910, values: ["$FD", ""]}
+  - {release: FR, field: sound.sent, from: 4030, values: ["$21", ""]}
+  - {release: FR, field: sound.sent, from: 2798, to: 2915, equals: ""}
+  - {release: FR, field: sound.sent, from: 2918, to: 3909, equals: ""}
+  - {release: FR, field: sound.sent, from: 3912, to: 4029, equals: ""}
+  - {release: FR, field: palette.1, from: 2756, to: 2916, equals: 0xCCC}
+  - {release: FR, field: palette.1, from: 2917, to: 2918, equals: 0xDCD}
+  - {release: FR, field: palette.1, from: 2919, to: 3892, equals: 0xECE}
+  - {release: FR, field: palette.1, from: 3893, to: 3894, equals: 0xDCD}
+  - {release: FR, field: palette.1, from: 3895, to: 4016, equals: 0xCCC}
+  - {release: FR, field: wave, from: 2756, to: 2932, equals: 0}
+  - {release: FR, field: wave, from: 2933, to: 3892, equals: 1}
+  - {release: FR, field: wave, from: 3893, to: 4016, equals: 0}
+  - {release: FR, field: wave.24, from: 2756, to: 2932, equals: 0}
+  - {release: FR, field: wave.24, from: 3893, to: 4016, equals: 0}
+  - {release: FR, field: wave.104, from: 2756, to: 2932, equals: 0}
+  - {release: FR, field: wave.104, from: 3893, to: 4016, equals: 0}
+  - {release: FR, field: wave.184, from: 2756, to: 2932, equals: 0}
+  - {release: FR, field: wave.184, from: 3893, to: 4016, equals: 0}
+  - {release: FR, field: rng, from: 2797, equals: 2926}
+  - {release: FR, field: rng, from: 2917, equals: 3046}
+  - {release: FR, field: rng, from: 3397, equals: 3526}
+  - {release: FR, field: rng, from: 3909, equals: 4038}
+  - {release: FR, field: shop_item, from: 2488, to: 4123, equals: 0x24}
+  - {release: FR, field: shop_item, from: 4124, to: 4399, equals: 0xFF}
+  - {release: FR, field: slot6.x, from: 4124, to: 4399, equals: 0x7F}
+  # JP: P 2750
+  - {release: JP, field: shop_item, from: 1418, to: 2487, equals: 0xFF}
+  - {release: JP, field: slot6.x, from: 1418, to: 2082, equals: 0x7F}
+  - {release: JP, field: text.string, from: 2488, equals: 129}
+  - {release: JP, field: text.string, from: 2655, equals: 130}
+  - {release: JP, field: text.string, from: 2704, equals: 131}
+  - {release: JP, field: text.string, from: 3984, equals: 132}
+  - {release: JP, field: sound.sent, from: 2750, values: ["$FD", ""]}
+  - {release: JP, field: sound.sent, from: 2870, values: ["$2E", ""]}
+  - {release: JP, field: sound.sent, from: 3864, values: ["$FD", ""]}
+  - {release: JP, field: sound.sent, from: 3984, values: ["$21", ""]}
+  - {release: JP, field: sound.sent, from: 2752, to: 2869, equals: ""}
+  - {release: JP, field: sound.sent, from: 2872, to: 3863, equals: ""}
+  - {release: JP, field: sound.sent, from: 3866, to: 3983, equals: ""}
+  - {release: JP, field: palette.1, from: 2710, to: 2870, equals: 0xCCC}
+  - {release: JP, field: palette.1, from: 2871, to: 2872, equals: 0xDCD}
+  - {release: JP, field: palette.1, from: 2873, to: 3846, equals: 0xECE}
+  - {release: JP, field: palette.1, from: 3847, to: 3848, equals: 0xDCD}
+  - {release: JP, field: palette.1, from: 3849, to: 3970, equals: 0xCCC}
+  - {release: JP, field: wave, from: 2710, to: 2886, equals: 0}
+  - {release: JP, field: wave, from: 2887, to: 3846, equals: 1}
+  - {release: JP, field: wave, from: 3847, to: 3970, equals: 0}
+  - {release: JP, field: wave.24, from: 2710, to: 2886, equals: 0}
+  - {release: JP, field: wave.24, from: 3847, to: 3970, equals: 0}
+  - {release: JP, field: wave.104, from: 2710, to: 2886, equals: 0}
+  - {release: JP, field: wave.104, from: 3847, to: 3970, equals: 0}
+  - {release: JP, field: wave.184, from: 2710, to: 2886, equals: 0}
+  - {release: JP, field: wave.184, from: 3847, to: 3970, equals: 0}
+  - {release: JP, field: rng, from: 2751, equals: 20896}
+  - {release: JP, field: rng, from: 2871, equals: 21016}
+  - {release: JP, field: rng, from: 3351, equals: 21496}
+  - {release: JP, field: rng, from: 3863, equals: 22008}
+  - {release: JP, field: shop_item, from: 2488, to: 4055, equals: 0x24}
+  - {release: JP, field: shop_item, from: 4056, to: 4399, equals: 0xFF}
+  - {release: JP, field: slot6.x, from: 4056, to: 4399, equals: 0x7F}
+  # BETA: P 2798
+  - {release: BETA, field: shop_item, from: 1480, to: 2487, equals: 0xFF}
+  - {release: BETA, field: slot6.x, from: 1480, to: 2082, equals: 0x7F}
+  - {release: BETA, field: text.string, from: 2488, equals: 133}
+  - {release: BETA, field: text.string, from: 2655, equals: 134}
+  - {release: BETA, field: text.string, from: 2746, equals: 135}
+  - {release: BETA, field: text.string, from: 4032, equals: 136}
+  - {release: BETA, field: sound.sent, from: 2798, values: ["$FD", ""]}
+  - {release: BETA, field: sound.sent, from: 2918, values: ["$2E", ""]}
+  - {release: BETA, field: sound.sent, from: 3912, values: ["$FD", ""]}
+  - {release: BETA, field: sound.sent, from: 4032, values: ["$21", ""]}
+  - {release: BETA, field: sound.sent, from: 2800, to: 2917, equals: ""}
+  - {release: BETA, field: sound.sent, from: 2920, to: 3911, equals: ""}
+  - {release: BETA, field: sound.sent, from: 3914, to: 4031, equals: ""}
+  - {release: BETA, field: palette.1, from: 2758, to: 2918, equals: 0xCCC}
+  - {release: BETA, field: palette.1, from: 2919, to: 2920, equals: 0xDCD}
+  - {release: BETA, field: palette.1, from: 2921, to: 3894, equals: 0xECE}
+  - {release: BETA, field: palette.1, from: 3895, to: 3896, equals: 0xDCD}
+  - {release: BETA, field: palette.1, from: 3897, to: 4018, equals: 0xCCC}
+  - {release: BETA, field: wave, from: 2758, to: 2934, equals: 0}
+  - {release: BETA, field: wave, from: 2935, to: 3894, equals: 1}
+  - {release: BETA, field: wave, from: 3895, to: 4018, equals: 0}
+  - {release: BETA, field: wave.24, from: 2758, to: 2934, equals: 0}
+  - {release: BETA, field: wave.24, from: 3895, to: 4018, equals: 0}
+  - {release: BETA, field: wave.104, from: 2758, to: 2934, equals: 0}
+  - {release: BETA, field: wave.104, from: 3895, to: 4018, equals: 0}
+  - {release: BETA, field: wave.184, from: 2758, to: 2934, equals: 0}
+  - {release: BETA, field: wave.184, from: 3895, to: 4018, equals: 0}
+  - {release: BETA, field: rng, from: 2799, equals: 60232}
+  - {release: BETA, field: rng, from: 2919, equals: 60352}
+  - {release: BETA, field: rng, from: 3399, equals: 60832}
+  - {release: BETA, field: rng, from: 3911, equals: 61344}
+  - {release: BETA, field: shop_item, from: 2488, to: 4115, equals: 0x24}
+  - {release: BETA, field: shop_item, from: 4116, to: 4399, equals: 0xFF}
+  - {release: BETA, field: slot6.x, from: 4116, to: 4399, equals: 0x7F}

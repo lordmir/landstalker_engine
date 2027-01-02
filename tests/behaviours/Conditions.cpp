@@ -766,7 +766,7 @@ namespace
     void CheckLatchAndCases(const Cond::ConditionSet& golden)
     {
         logs.clear();
-        // $36 JimBrightAreaLatch: met while the player avoids its cells; on one, the flag is set and it
+        // $36 CryptSwitchAwayFromTorches: met while the player avoids its cells; on one, the flag is set and it
         // isn't met (it acts on the not-met path); latched, never met again
         Room room(golden, {0x36});
         room.Run();
@@ -780,7 +780,7 @@ namespace
         on.bodies[0].cell_x = 0x30;
         on.Run();
         CHECK(!on.Met(0));
-        // $21 Sprite2OnWhichSprite: entity 1 on entity 3 sets flag $00A and is met; on none, not met
+        // $21 GreenpeaTargetRecorded: entity 1 on entity 3 sets flag $00A and is met; on none, not met
         Room cases(golden, {HALT, 0x21, HALT, HALT, HALT});
         cases.Run();
         CHECK(!cases.Met(1));
@@ -795,7 +795,7 @@ namespace
     void CheckMemory(const Cond::ConditionSet& golden)
     {
         logs.clear();
-        // $74 Sprite2Moved: met when entity 1's cell isn't the one it remembers, which it then keeps
+        // $74 RouletteBallChangedCell: met when entity 1's cell isn't the one it remembers, which it then keeps
         const auto state = MakeState();
         const std::string key = cond::MemoryKey(0x74, "last_pos");
         {
@@ -964,7 +964,7 @@ namespace
 
     // The chests opened and the previous action, which the engine keeps (a chest's index, its
     // AIState, against the state's chests; PrevAction): $37 (55 AnyChestOpened1to4) and $11 (17
-    // PlayerIdleAtZ8) answered both ways, never stopped
+    // PlayerIdleOnRyumaRaft) answered both ways, never stopped
     void CheckChestsAndPreviousAction(const Cond::ConditionSet& golden)
     {
         logs.clear();
@@ -1000,7 +1000,7 @@ namespace
             room.bodies[0].prev_action = previous;
             room.Run();
             CHECK_MSG(room.State(0).stopped == Stop::NONE && room.Met(0) == (previous == 0),
-                      "17 PlayerIdleAtZ8 with the previous action " + std::to_string(previous));
+                      "17 PlayerIdleOnRyumaRaft with the previous action " + std::to_string(previous));
         }
         CHECK_EQ(CountLogs("doesn't keep"), 0u);
         // A mask over the previous action's damage bit needs combat's damage bit, as one over the
@@ -1043,7 +1043,7 @@ namespace
     void CheckPastTheRoom(const Cond::ConditionSet& golden)
     {
         logs.clear();
-        // $81 Sprite1Removed reads entity 0's parked; $83 entity 2's, past a room of 2: a cleared
+        // $81 LabyrinthLizard1Gone reads entity 0's parked; $83 entity 2's, past a room of 2: a cleared
         // slot, not parked: not met, logged
         Room room(golden, {0x83, HALT});
         room.Run();
@@ -1118,12 +1118,12 @@ namespace
     void CheckExplain(const Cond::ConditionSet& golden)
     {
         logs.clear();
-        // $13 PlayerYAtMost20 (y <= 0x20)
+        // $13 PlayerAshoreAtHideoutRaft (y <= 0x20)
         Room room(golden, {0x13});
         room.bodies[0].cell_y = 0x22;
         room.Run();
         const std::string text = room.behaviours.Describe(0, room.bodies);
-        CHECK_MSG(text.find("WaitForCondition") != std::string::npos && text.find("19 PlayerYAtMost20: player.y 0x22 [max 0x20] no") != std::string::npos &&
+        CHECK_MSG(text.find("WaitForCondition") != std::string::npos && text.find("19 PlayerAshoreAtHideoutRaft: player.y 0x22 [max 0x20] no") != std::string::npos &&
                       text.find("not met") != std::string::npos,
                   text);
         std::printf("explain: %s\n", text.c_str());

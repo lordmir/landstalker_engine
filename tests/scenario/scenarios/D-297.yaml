@@ -1,0 +1,394 @@
+# Helga's room 802, entered as the dog (the load cleared SpriteType): her scene (Cutscenes 294 to 296, the
+# spiked ball's five blows) to Cutscene297 (CSA_0129): in its first frame the word $8000, AnimFlags 0, the
+# locks and NOHEAL cleared, the player's palette, the pose, LoadSprites (Nigel) and Friday flying up
+# (Cutscene346); then her dialogue, and Friday down again (the current animation written, not the next one's
+# as in Cutscene067). Behaviour738 frees the input and sets flag 0x13F, and Nigel walks out to Room 797 by his
+# own animator. Engine alone.
+id: D-297
+name: "Helga is crushed and the dog is Nigel again"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 802
+flags: [0x13C, 0x13E]
+status: 0x10
+locks: [pickup, attack, menu]
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x0E, anim_flags: 1}
+player: {x: 328, y: 424, z: 32, facing: SE}
+guard: true
+through_doors: true
+model: false
+frames: 1034
+input:
+  - {release: US, frames: 829, buttons: [a], every: 2}
+  - {release: US, frames: 20, buttons: []}
+  - {release: US, frames: 31, buttons: [up, left]}
+  - {release: US, frames: 90, buttons: [up, left]}
+  - {release: US, frames: 65, buttons: []}
+  - {release: EUR, frames: 829, buttons: [a], every: 2}
+  - {release: EUR, frames: 20, buttons: []}
+  - {release: EUR, frames: 31, buttons: [up, left]}
+  - {release: EUR, frames: 90, buttons: [up, left]}
+  - {release: EUR, frames: 65, buttons: []}
+  - {release: DE, frames: 893, buttons: [a], every: 2}
+  - {release: DE, frames: 20, buttons: []}
+  - {release: DE, frames: 31, buttons: [up, left]}
+  - {release: DE, frames: 90, buttons: [up, left]}
+  - {release: DE, frames: 1, buttons: []}
+  - {release: FR, frames: 845, buttons: [a], every: 2}
+  - {release: FR, frames: 20, buttons: []}
+  - {release: FR, frames: 31, buttons: [up, left]}
+  - {release: FR, frames: 90, buttons: [up, left]}
+  - {release: FR, frames: 49, buttons: []}
+  - {release: JP, frames: 773, buttons: [a], every: 2}
+  - {release: JP, frames: 20, buttons: []}
+  - {release: JP, frames: 31, buttons: [up, left]}
+  - {release: JP, frames: 90, buttons: [up, left]}
+  - {release: JP, frames: 121, buttons: []}
+  - {release: BETA, frames: 829, buttons: [a], every: 2}
+  - {release: BETA, frames: 20, buttons: []}
+  - {release: BETA, frames: 31, buttons: [up, left]}
+  - {release: BETA, frames: 90, buttons: [up, left]}
+  - {release: BETA, frames: 65, buttons: []}
+watch: {look: true, pose: true, cutscene: true, action: true, friday: true, drawn: [0], flags: [0x1C, 0x13F]}
+expect:
+  - {field: frames, equals: 1034}
+  - {release: US, field: player.graphic, from: 0, to: 770, equals: 77}
+  - {release: US, field: player.graphic, from: 771, to: 1033, equals: 0}
+  - {release: EUR, field: player.graphic, from: 0, to: 770, equals: 77}
+  - {release: EUR, field: player.graphic, from: 771, to: 1033, equals: 0}
+  - {release: DE, field: player.graphic, from: 0, to: 848, equals: 77}
+  - {release: DE, field: player.graphic, from: 849, to: 1033, equals: 0}
+  - {release: FR, field: player.graphic, from: 0, to: 782, equals: 77}
+  - {release: FR, field: player.graphic, from: 783, to: 1033, equals: 0}
+  - {release: JP, field: player.graphic, from: 0, to: 702, equals: 77}
+  - {release: JP, field: player.graphic, from: 703, to: 1033, equals: 0}
+  - {release: BETA, field: player.graphic, from: 0, to: 770, equals: 77}
+  - {release: BETA, field: player.graphic, from: 771, to: 1033, equals: 0}
+  - {release: US, field: player.anim_ctrl, from: 0, to: 770, equals: 1}
+  - {release: US, field: player.anim_ctrl, from: 771, to: 1033, equals: 0}
+  - {release: EUR, field: player.anim_ctrl, from: 0, to: 770, equals: 1}
+  - {release: EUR, field: player.anim_ctrl, from: 771, to: 1033, equals: 0}
+  - {release: DE, field: player.anim_ctrl, from: 0, to: 848, equals: 1}
+  - {release: DE, field: player.anim_ctrl, from: 849, to: 1033, equals: 0}
+  - {release: FR, field: player.anim_ctrl, from: 0, to: 782, equals: 1}
+  - {release: FR, field: player.anim_ctrl, from: 783, to: 1033, equals: 0}
+  - {release: JP, field: player.anim_ctrl, from: 0, to: 702, equals: 1}
+  - {release: JP, field: player.anim_ctrl, from: 703, to: 1033, equals: 0}
+  - {release: BETA, field: player.anim_ctrl, from: 0, to: 770, equals: 1}
+  - {release: BETA, field: player.anim_ctrl, from: 771, to: 1033, equals: 0}
+  - {field: player.sprite_type, from: 0, to: 1033, equals: 0}
+  - {release: US, field: player.anim_flags, from: 0, to: 770, equals: 1}
+  - {release: US, field: player.anim_flags, from: 771, to: 1033, equals: 0}
+  - {release: EUR, field: player.anim_flags, from: 0, to: 770, equals: 1}
+  - {release: EUR, field: player.anim_flags, from: 771, to: 1033, equals: 0}
+  - {release: DE, field: player.anim_flags, from: 0, to: 848, equals: 1}
+  - {release: DE, field: player.anim_flags, from: 849, to: 1033, equals: 0}
+  - {release: FR, field: player.anim_flags, from: 0, to: 782, equals: 1}
+  - {release: FR, field: player.anim_flags, from: 783, to: 1033, equals: 0}
+  - {release: JP, field: player.anim_flags, from: 0, to: 702, equals: 1}
+  - {release: JP, field: player.anim_flags, from: 703, to: 1033, equals: 0}
+  - {release: BETA, field: player.anim_flags, from: 0, to: 770, equals: 1}
+  - {release: BETA, field: player.anim_flags, from: 771, to: 1033, equals: 0}
+  - {release: US, field: locks, from: 0, to: 770, equals: 7}
+  - {release: US, field: locks, from: 771, to: 1033, equals: 0}
+  - {release: EUR, field: locks, from: 0, to: 770, equals: 7}
+  - {release: EUR, field: locks, from: 771, to: 1033, equals: 0}
+  - {release: DE, field: locks, from: 0, to: 848, equals: 7}
+  - {release: DE, field: locks, from: 849, to: 1033, equals: 0}
+  - {release: FR, field: locks, from: 0, to: 782, equals: 7}
+  - {release: FR, field: locks, from: 783, to: 1033, equals: 0}
+  - {release: JP, field: locks, from: 0, to: 702, equals: 7}
+  - {release: JP, field: locks, from: 703, to: 1033, equals: 0}
+  - {release: BETA, field: locks, from: 0, to: 770, equals: 7}
+  - {release: BETA, field: locks, from: 771, to: 1033, equals: 0}
+  - {release: US, field: player.tiles_graphic, from: 0, to: 770, equals: 77}
+  - {release: US, field: player.tiles_graphic, from: 771, to: 1033, equals: 0}
+  - {release: EUR, field: player.tiles_graphic, from: 0, to: 770, equals: 77}
+  - {release: EUR, field: player.tiles_graphic, from: 771, to: 1033, equals: 0}
+  - {release: DE, field: player.tiles_graphic, from: 0, to: 848, equals: 77}
+  - {release: DE, field: player.tiles_graphic, from: 849, to: 1033, equals: 0}
+  - {release: FR, field: player.tiles_graphic, from: 0, to: 782, equals: 77}
+  - {release: FR, field: player.tiles_graphic, from: 783, to: 1033, equals: 0}
+  - {release: JP, field: player.tiles_graphic, from: 0, to: 702, equals: 77}
+  - {release: JP, field: player.tiles_graphic, from: 703, to: 1033, equals: 0}
+  - {release: BETA, field: player.tiles_graphic, from: 0, to: 770, equals: 77}
+  - {release: BETA, field: player.tiles_graphic, from: 771, to: 1033, equals: 0}
+  - {field: drawn.0, from: 0, to: 1033, equals: 1}
+  - {field: drawn.0.posed, from: 0, to: 1033, equals: 1}
+  - {field: drawn.0.palette, from: 0, to: 1033, equals: 1}
+  - {release: US, field: status, from: 0, to: 770, equals: 16}
+  - {release: US, field: status, from: 771, to: 1033, equals: 0}
+  - {release: EUR, field: status, from: 0, to: 770, equals: 16}
+  - {release: EUR, field: status, from: 771, to: 1033, equals: 0}
+  - {release: DE, field: status, from: 0, to: 848, equals: 16}
+  - {release: DE, field: status, from: 849, to: 1033, equals: 0}
+  - {release: FR, field: status, from: 0, to: 782, equals: 16}
+  - {release: FR, field: status, from: 783, to: 1033, equals: 0}
+  - {release: JP, field: status, from: 0, to: 702, equals: 16}
+  - {release: JP, field: status, from: 703, to: 1033, equals: 0}
+  - {release: BETA, field: status, from: 0, to: 770, equals: 16}
+  - {release: BETA, field: status, from: 771, to: 1033, equals: 0}
+  - {field: flag.0x1C, from: 0, to: 1033, equals: 0}
+  - {release: US, field: flag.0x13F, from: 0, to: 827, equals: 0}
+  - {release: US, field: flag.0x13F, from: 828, to: 1033, equals: 1}
+  - {release: EUR, field: flag.0x13F, from: 0, to: 827, equals: 0}
+  - {release: EUR, field: flag.0x13F, from: 828, to: 1033, equals: 1}
+  - {release: DE, field: flag.0x13F, from: 0, to: 891, equals: 0}
+  - {release: DE, field: flag.0x13F, from: 892, to: 1033, equals: 1}
+  - {release: FR, field: flag.0x13F, from: 0, to: 843, equals: 0}
+  - {release: FR, field: flag.0x13F, from: 844, to: 1033, equals: 1}
+  - {release: JP, field: flag.0x13F, from: 0, to: 771, equals: 0}
+  - {release: JP, field: flag.0x13F, from: 772, to: 1033, equals: 1}
+  - {release: BETA, field: flag.0x13F, from: 0, to: 827, equals: 0}
+  - {release: BETA, field: flag.0x13F, from: 828, to: 1033, equals: 1}
+  - {release: US, field: room, from: 0, to: 878, equals: 802}
+  - {release: US, field: room, from: 879, to: 1033, equals: 797}
+  - {release: EUR, field: room, from: 0, to: 878, equals: 802}
+  - {release: EUR, field: room, from: 879, to: 1033, equals: 797}
+  - {release: DE, field: room, from: 0, to: 942, equals: 802}
+  - {release: DE, field: room, from: 943, to: 1033, equals: 797}
+  - {release: FR, field: room, from: 0, to: 894, equals: 802}
+  - {release: FR, field: room, from: 895, to: 1033, equals: 797}
+  - {release: JP, field: room, from: 0, to: 822, equals: 802}
+  - {release: JP, field: room, from: 823, to: 1033, equals: 797}
+  - {release: BETA, field: room, from: 0, to: 878, equals: 802}
+  - {release: BETA, field: room, from: 879, to: 1033, equals: 797}
+  - {release: US, field: friday.current, from: 0, to: 770, equals: 33}
+  - {release: US, field: friday.current, from: 771, to: 787, equals: 2}
+  - {release: US, field: friday.current, from: 788, to: 827, equals: 33}
+  - {release: US, field: friday.current, from: 828, to: 843, equals: 50}
+  - {release: US, field: friday.current, from: 844, to: 1033, equals: 0}
+  - {release: EUR, field: friday.current, from: 0, to: 770, equals: 33}
+  - {release: EUR, field: friday.current, from: 771, to: 787, equals: 2}
+  - {release: EUR, field: friday.current, from: 788, to: 827, equals: 33}
+  - {release: EUR, field: friday.current, from: 828, to: 843, equals: 50}
+  - {release: EUR, field: friday.current, from: 844, to: 1033, equals: 0}
+  - {release: DE, field: friday.current, from: 0, to: 848, equals: 33}
+  - {release: DE, field: friday.current, from: 849, to: 865, equals: 2}
+  - {release: DE, field: friday.current, from: 866, to: 891, equals: 33}
+  - {release: DE, field: friday.current, from: 892, to: 907, equals: 50}
+  - {release: DE, field: friday.current, from: 908, to: 1033, equals: 0}
+  - {release: FR, field: friday.current, from: 0, to: 782, equals: 33}
+  - {release: FR, field: friday.current, from: 783, to: 799, equals: 2}
+  - {release: FR, field: friday.current, from: 800, to: 843, equals: 33}
+  - {release: FR, field: friday.current, from: 844, to: 859, equals: 50}
+  - {release: FR, field: friday.current, from: 860, to: 1033, equals: 0}
+  - {release: JP, field: friday.current, from: 0, to: 702, equals: 33}
+  - {release: JP, field: friday.current, from: 703, to: 719, equals: 2}
+  - {release: JP, field: friday.current, from: 720, to: 771, equals: 33}
+  - {release: JP, field: friday.current, from: 772, to: 787, equals: 50}
+  - {release: JP, field: friday.current, from: 788, to: 1033, equals: 0}
+  - {release: BETA, field: friday.current, from: 0, to: 770, equals: 33}
+  - {release: BETA, field: friday.current, from: 771, to: 787, equals: 2}
+  - {release: BETA, field: friday.current, from: 788, to: 827, equals: 33}
+  - {release: BETA, field: friday.current, from: 828, to: 843, equals: 50}
+  - {release: BETA, field: friday.current, from: 844, to: 1033, equals: 0}
+  - {release: US, field: cutscene.started, from: 0, to: 2, equals: -1}
+  - {release: US, field: cutscene.started, from: 3, values: [294]}
+  - {release: US, field: cutscene.started, from: 4, to: 259, equals: -1}
+  - {release: US, field: cutscene.started, from: 260, values: [295]}
+  - {release: US, field: cutscene.started, from: 261, to: 652, equals: -1}
+  - {release: US, field: cutscene.started, from: 653, values: [296]}
+  - {release: US, field: cutscene.started, from: 654, to: 770, equals: -1}
+  - {release: US, field: cutscene.started, from: 771, values: [297]}
+  - {release: US, field: cutscene.started, from: 772, to: 1033, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 0, to: 2, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 3, values: [294]}
+  - {release: EUR, field: cutscene.started, from: 4, to: 259, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 260, values: [295]}
+  - {release: EUR, field: cutscene.started, from: 261, to: 652, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 653, values: [296]}
+  - {release: EUR, field: cutscene.started, from: 654, to: 770, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 771, values: [297]}
+  - {release: EUR, field: cutscene.started, from: 772, to: 1033, equals: -1}
+  - {release: DE, field: cutscene.started, from: 0, to: 2, equals: -1}
+  - {release: DE, field: cutscene.started, from: 3, values: [294]}
+  - {release: DE, field: cutscene.started, from: 4, to: 333, equals: -1}
+  - {release: DE, field: cutscene.started, from: 334, values: [295]}
+  - {release: DE, field: cutscene.started, from: 335, to: 728, equals: -1}
+  - {release: DE, field: cutscene.started, from: 729, values: [296]}
+  - {release: DE, field: cutscene.started, from: 730, to: 848, equals: -1}
+  - {release: DE, field: cutscene.started, from: 849, values: [297]}
+  - {release: DE, field: cutscene.started, from: 850, to: 1033, equals: -1}
+  - {release: FR, field: cutscene.started, from: 0, to: 2, equals: -1}
+  - {release: FR, field: cutscene.started, from: 3, values: [294]}
+  - {release: FR, field: cutscene.started, from: 4, to: 259, equals: -1}
+  - {release: FR, field: cutscene.started, from: 260, values: [295]}
+  - {release: FR, field: cutscene.started, from: 261, to: 662, equals: -1}
+  - {release: FR, field: cutscene.started, from: 663, values: [296]}
+  - {release: FR, field: cutscene.started, from: 664, to: 782, equals: -1}
+  - {release: FR, field: cutscene.started, from: 783, values: [297]}
+  - {release: FR, field: cutscene.started, from: 784, to: 1033, equals: -1}
+  - {release: JP, field: cutscene.started, from: 0, to: 2, equals: -1}
+  - {release: JP, field: cutscene.started, from: 3, values: [294]}
+  - {release: JP, field: cutscene.started, from: 4, to: 231, equals: -1}
+  - {release: JP, field: cutscene.started, from: 232, values: [295]}
+  - {release: JP, field: cutscene.started, from: 233, to: 570, equals: -1}
+  - {release: JP, field: cutscene.started, from: 571, values: [296]}
+  - {release: JP, field: cutscene.started, from: 572, to: 702, equals: -1}
+  - {release: JP, field: cutscene.started, from: 703, values: [297]}
+  - {release: JP, field: cutscene.started, from: 704, to: 1033, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 0, to: 2, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 3, values: [294]}
+  - {release: BETA, field: cutscene.started, from: 4, to: 259, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 260, values: [295]}
+  - {release: BETA, field: cutscene.started, from: 261, to: 652, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 653, values: [296]}
+  - {release: BETA, field: cutscene.started, from: 654, to: 770, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 771, values: [297]}
+  - {release: BETA, field: cutscene.started, from: 772, to: 1033, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 235, equals: -1}
+  - {release: US, field: cutscene.ended, from: 236, values: [294]}
+  - {release: US, field: cutscene.ended, from: 237, to: 439, equals: -1}
+  - {release: US, field: cutscene.ended, from: 440, values: [295]}
+  - {release: US, field: cutscene.ended, from: 441, to: 693, equals: -1}
+  - {release: US, field: cutscene.ended, from: 694, values: [296]}
+  - {release: US, field: cutscene.ended, from: 695, to: 827, equals: -1}
+  - {release: US, field: cutscene.ended, from: 828, values: [297]}
+  - {release: US, field: cutscene.ended, from: 829, to: 1033, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 235, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 236, values: [294]}
+  - {release: EUR, field: cutscene.ended, from: 237, to: 439, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 440, values: [295]}
+  - {release: EUR, field: cutscene.ended, from: 441, to: 693, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 694, values: [296]}
+  - {release: EUR, field: cutscene.ended, from: 695, to: 827, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 828, values: [297]}
+  - {release: EUR, field: cutscene.ended, from: 829, to: 1033, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 309, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 310, values: [294]}
+  - {release: DE, field: cutscene.ended, from: 311, to: 515, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 516, values: [295]}
+  - {release: DE, field: cutscene.ended, from: 517, to: 771, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 772, values: [296]}
+  - {release: DE, field: cutscene.ended, from: 773, to: 891, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 892, values: [297]}
+  - {release: DE, field: cutscene.ended, from: 893, to: 1033, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 235, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 236, values: [294]}
+  - {release: FR, field: cutscene.ended, from: 237, to: 449, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 450, values: [295]}
+  - {release: FR, field: cutscene.ended, from: 451, to: 705, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 706, values: [296]}
+  - {release: FR, field: cutscene.ended, from: 707, to: 843, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 844, values: [297]}
+  - {release: FR, field: cutscene.ended, from: 845, to: 1033, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 207, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 208, values: [294]}
+  - {release: JP, field: cutscene.ended, from: 209, to: 357, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 358, values: [295]}
+  - {release: JP, field: cutscene.ended, from: 359, to: 625, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 626, values: [296]}
+  - {release: JP, field: cutscene.ended, from: 627, to: 771, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 772, values: [297]}
+  - {release: JP, field: cutscene.ended, from: 773, to: 1033, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 235, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 236, values: [294]}
+  - {release: BETA, field: cutscene.ended, from: 237, to: 439, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 440, values: [295]}
+  - {release: BETA, field: cutscene.ended, from: 441, to: 693, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 694, values: [296]}
+  - {release: BETA, field: cutscene.ended, from: 695, to: 827, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 828, values: [297]}
+  - {release: BETA, field: cutscene.ended, from: 829, to: 1033, equals: -1}
+  - {release: US, field: player.animation, from: 770, to: 773, equals: 1}
+  - {release: EUR, field: player.animation, from: 770, to: 773, equals: 1}
+  - {release: DE, field: player.animation, from: 848, to: 851, equals: 1}
+  - {release: FR, field: player.animation, from: 782, to: 785, equals: 1}
+  - {release: JP, field: player.animation, from: 702, to: 705, equals: 1}
+  - {release: BETA, field: player.animation, from: 770, to: 773, equals: 1}
+  - {release: US, field: player.frame, from: 770, to: 773, equals: 0}
+  - {release: EUR, field: player.frame, from: 770, to: 773, equals: 0}
+  - {release: DE, field: player.frame, from: 848, to: 851, equals: 0}
+  - {release: FR, field: player.frame, from: 782, to: 785, equals: 0}
+  - {release: JP, field: player.frame, from: 702, to: 705, equals: 0}
+  - {release: BETA, field: player.frame, from: 770, to: 773, equals: 0}
+  - {release: US, field: player.hflip, from: 770, values: [0, 1, 1, 1]}
+  - {release: EUR, field: player.hflip, from: 770, values: [0, 1, 1, 1]}
+  - {release: DE, field: player.hflip, from: 848, values: [0, 1, 1, 1]}
+  - {release: FR, field: player.hflip, from: 782, values: [0, 1, 1, 1]}
+  - {release: JP, field: player.hflip, from: 702, values: [0, 1, 1, 1]}
+  - {release: BETA, field: player.hflip, from: 770, values: [0, 1, 1, 1]}
+  - {release: US, field: player.animation, from: 874, to: 966, equals: 2}
+  - {release: EUR, field: player.animation, from: 874, to: 966, equals: 2}
+  - {release: DE, field: player.animation, from: 938, to: 1030, equals: 2}
+  - {release: FR, field: player.animation, from: 890, to: 982, equals: 2}
+  - {release: JP, field: player.animation, from: 818, to: 910, equals: 2}
+  - {release: BETA, field: player.animation, from: 874, to: 966, equals: 2}
+  - {release: US, field: player.frame, from: 874, to: 921, equals: 3}
+  - {release: US, field: player.frame, from: 922, to: 925, equals: 4}
+  - {release: US, field: player.frame, from: 926, to: 929, equals: 5}
+  - {release: US, field: player.frame, from: 930, to: 933, equals: 6}
+  - {release: US, field: player.frame, from: 934, to: 937, equals: 7}
+  - {release: US, field: player.frame, from: 938, to: 941, equals: 0}
+  - {release: US, field: player.frame, from: 942, to: 945, equals: 1}
+  - {release: US, field: player.frame, from: 946, to: 949, equals: 2}
+  - {release: US, field: player.frame, from: 950, to: 953, equals: 3}
+  - {release: US, field: player.frame, from: 954, to: 957, equals: 4}
+  - {release: US, field: player.frame, from: 958, to: 961, equals: 5}
+  - {release: US, field: player.frame, from: 962, to: 965, equals: 6}
+  - {release: US, field: player.frame, from: 966, values: [7]}
+  - {release: EUR, field: player.frame, from: 874, to: 921, equals: 3}
+  - {release: EUR, field: player.frame, from: 922, to: 925, equals: 4}
+  - {release: EUR, field: player.frame, from: 926, to: 929, equals: 5}
+  - {release: EUR, field: player.frame, from: 930, to: 933, equals: 6}
+  - {release: EUR, field: player.frame, from: 934, to: 937, equals: 7}
+  - {release: EUR, field: player.frame, from: 938, to: 941, equals: 0}
+  - {release: EUR, field: player.frame, from: 942, to: 945, equals: 1}
+  - {release: EUR, field: player.frame, from: 946, to: 949, equals: 2}
+  - {release: EUR, field: player.frame, from: 950, to: 953, equals: 3}
+  - {release: EUR, field: player.frame, from: 954, to: 957, equals: 4}
+  - {release: EUR, field: player.frame, from: 958, to: 961, equals: 5}
+  - {release: EUR, field: player.frame, from: 962, to: 965, equals: 6}
+  - {release: EUR, field: player.frame, from: 966, values: [7]}
+  - {release: DE, field: player.frame, from: 938, to: 985, equals: 3}
+  - {release: DE, field: player.frame, from: 986, to: 989, equals: 4}
+  - {release: DE, field: player.frame, from: 990, to: 993, equals: 5}
+  - {release: DE, field: player.frame, from: 994, to: 997, equals: 6}
+  - {release: DE, field: player.frame, from: 998, to: 1001, equals: 7}
+  - {release: DE, field: player.frame, from: 1002, to: 1005, equals: 0}
+  - {release: DE, field: player.frame, from: 1006, to: 1009, equals: 1}
+  - {release: DE, field: player.frame, from: 1010, to: 1013, equals: 2}
+  - {release: DE, field: player.frame, from: 1014, to: 1017, equals: 3}
+  - {release: DE, field: player.frame, from: 1018, to: 1021, equals: 4}
+  - {release: DE, field: player.frame, from: 1022, to: 1025, equals: 5}
+  - {release: DE, field: player.frame, from: 1026, to: 1029, equals: 6}
+  - {release: DE, field: player.frame, from: 1030, values: [7]}
+  - {release: FR, field: player.frame, from: 890, to: 937, equals: 3}
+  - {release: FR, field: player.frame, from: 938, to: 941, equals: 4}
+  - {release: FR, field: player.frame, from: 942, to: 945, equals: 5}
+  - {release: FR, field: player.frame, from: 946, to: 949, equals: 6}
+  - {release: FR, field: player.frame, from: 950, to: 953, equals: 7}
+  - {release: FR, field: player.frame, from: 954, to: 957, equals: 0}
+  - {release: FR, field: player.frame, from: 958, to: 961, equals: 1}
+  - {release: FR, field: player.frame, from: 962, to: 965, equals: 2}
+  - {release: FR, field: player.frame, from: 966, to: 969, equals: 3}
+  - {release: FR, field: player.frame, from: 970, to: 973, equals: 4}
+  - {release: FR, field: player.frame, from: 974, to: 977, equals: 5}
+  - {release: FR, field: player.frame, from: 978, to: 981, equals: 6}
+  - {release: FR, field: player.frame, from: 982, values: [7]}
+  - {release: JP, field: player.frame, from: 818, to: 865, equals: 3}
+  - {release: JP, field: player.frame, from: 866, to: 869, equals: 4}
+  - {release: JP, field: player.frame, from: 870, to: 873, equals: 5}
+  - {release: JP, field: player.frame, from: 874, to: 877, equals: 6}
+  - {release: JP, field: player.frame, from: 878, to: 881, equals: 7}
+  - {release: JP, field: player.frame, from: 882, to: 885, equals: 0}
+  - {release: JP, field: player.frame, from: 886, to: 889, equals: 1}
+  - {release: JP, field: player.frame, from: 890, to: 893, equals: 2}
+  - {release: JP, field: player.frame, from: 894, to: 897, equals: 3}
+  - {release: JP, field: player.frame, from: 898, to: 901, equals: 4}
+  - {release: JP, field: player.frame, from: 902, to: 905, equals: 5}
+  - {release: JP, field: player.frame, from: 906, to: 909, equals: 6}
+  - {release: JP, field: player.frame, from: 910, values: [7]}
+  - {release: BETA, field: player.frame, from: 874, to: 921, equals: 3}
+  - {release: BETA, field: player.frame, from: 922, to: 925, equals: 4}
+  - {release: BETA, field: player.frame, from: 926, to: 929, equals: 5}
+  - {release: BETA, field: player.frame, from: 930, to: 933, equals: 6}
+  - {release: BETA, field: player.frame, from: 934, to: 937, equals: 7}
+  - {release: BETA, field: player.frame, from: 938, to: 941, equals: 0}
+  - {release: BETA, field: player.frame, from: 942, to: 945, equals: 1}
+  - {release: BETA, field: player.frame, from: 946, to: 949, equals: 2}
+  - {release: BETA, field: player.frame, from: 950, to: 953, equals: 3}
+  - {release: BETA, field: player.frame, from: 954, to: 957, equals: 4}
+  - {release: BETA, field: player.frame, from: 958, to: 961, equals: 5}
+  - {release: BETA, field: player.frame, from: 962, to: 965, equals: 6}
+  - {release: BETA, field: player.frame, from: 966, values: [7]}

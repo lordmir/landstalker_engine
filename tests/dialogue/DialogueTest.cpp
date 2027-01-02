@@ -134,8 +134,6 @@ void CheckPrinterFrames(const Release& r)
             return p;
         };
         CHECK_EQ(make()->GetRules().textbox_waits_for_block_copies, waits);
-        // (M0) The textbox's sprite mask: TextBoxSprites' sprite 4 (line 161), every release
-        CHECK_EQ(make()->GetRules().textbox_sprite_mask_y, 0x121);
         {
             auto p = make();
             p->LoadTextboxGraphics();

@@ -3,7 +3,7 @@
 # (entities/enemy_ai/Duke.lua) and the model's 68000 run of the release's AI bank. His script
 # (Behaviour618) is the game's without its intro (Pause 16, cutscene 242 and the music, which the
 # model doesn't run): MakeHostile, RunSpecialAI. The room's controller (Behaviour619, slot 4) keeps
-# its health waits: AnyLiveEnemy (condition 98) passes at once, Sprite5HealthBelow100 (107, the
+# its health waits: AnyLiveEnemy (condition 98) passes at once, DukeHealthBelow100 (107, the
 # fight's end: cutscene 243) holds the whole run. The player stands four cells SE of him. He chases
 # (AIState $10) and on frame 7 guards ($21: CF_INVINCIBLE, the guard pose 3/1) for 40 frames, again
 # at 59, 101, 144 and 188; on frame 229 he leaps ($23: the jump's Z arc, 28 at its top), his blow

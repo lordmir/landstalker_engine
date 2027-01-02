@@ -120,10 +120,10 @@ void CheckRefusals(const std::filesystem::path& zip)
     };
     const std::string path7 = std::string(FOLDER) + FileName(7);
     refused("an unknown key", {{path7, seven + "Colour: red\n"}}, {"Condition007.yaml", "Colour"});
-    refused("a value out of its field's range", {{path7, "Index: 7\nName: PlayerOnRow0F\nTest:\n  player: {sub_y: 16}\n"}},
+    refused("a value out of its field's range", {{path7, "Index: 7\nName: PlayerJustOutsideMassan\nTest:\n  player: {sub_y: 16}\n"}},
         {"Condition007.yaml", "sub_y"});
     refused("a missing file", {{path7, std::nullopt}}, {"Condition007.yaml"});
-    refused("a file whose Index isn't its own", {{path7, "Index: 8\nName: PlayerOnRow0F\nTest:\n  player: {y: 0x0F}\n"}},
+    refused("a file whose Index isn't its own", {{path7, "Index: 8\nName: PlayerJustOutsideMassan\nTest:\n  player: {y: 0x0F}\n"}},
         {"Condition007.yaml", "Index"});
     refused("a repeated Name", {{path7, "Index: 7\nName: SomethingStandsOnMe\nTest:\n  player: {y: 0x0F}\n"}},
         {"SomethingStandsOnMe"});
@@ -136,11 +136,11 @@ void CheckRefusals(const std::filesystem::path& zip)
         refused("a wait on a condition with no file", {{std::string(FOLDER) + "conditions.yaml", less}, {std::string(FOLDER) + FileName(1), std::nullopt}},
             {"WaitForCondition", "condition 1,", "Condition"});
     }
-    refused("a flag past the game state's", {{path7, "Index: 7\nName: PlayerOnRow0F\nTest:\n  flags: {set: [0x1FFF]}\n"}},
+    refused("a flag past the game state's", {{path7, "Index: 7\nName: PlayerJustOutsideMassan\nTest:\n  flags: {set: [0x1FFF]}\n"}},
         {"Condition007.yaml", "flag 8191", "state/state.yaml"});
-    refused("an item past the inventory's", {{path7, "Index: 7\nName: PlayerOnRow0F\nTest:\n  item: {id: 0xFF, carried: true}\n"}},
+    refused("an item past the inventory's", {{path7, "Index: 7\nName: PlayerJustOutsideMassan\nTest:\n  item: {id: 0xFF, carried: true}\n"}},
         {"Condition007.yaml", "item 255", "state/state.yaml"});
-    refused("a set flag past the game state's", {{path7, "Index: 7\nName: PlayerOnRow0F\nTest:\n  player: {y: 0x0F}\nThen:\n  - set_flag: 0x1000\n"}},
+    refused("a set flag past the game state's", {{path7, "Index: 7\nName: PlayerJustOutsideMassan\nTest:\n  player: {y: 0x0F}\nThen:\n  - set_flag: 0x1000\n"}},
         {"Condition007.yaml", "flag 4096"});
 
     // A new condition, and one in Lua, are data the engine takes

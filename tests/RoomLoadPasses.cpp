@@ -589,6 +589,10 @@ namespace
         entities.ReloadSpriteTiles({});
         CHECK(!entities.TilesToReload(3));
         CHECK(shows(2, 1, true));
+        // With the list's end at 1 only the switch loads (its dbmi); to the last, 3's again
+        entities.LoadAllSpriteTiles(1);
+        CHECK(shows(0, 1, false));
+        CHECK(shows(2, 1, true));
         entities.LoadAllSpriteTiles();
         CHECK(shows(0, 0, false));
         CHECK(shows(2, 0, true));
@@ -609,6 +613,9 @@ namespace
         // Listed hidden for RF_LAYOUT_DIRTY: its mark stays
         entities.SetAiPose(2, SpritePose{1, 0, true});
         entities.ReloadSpriteTiles({}, {false, false, true});
+        CHECK(entities.TilesToReload(2));
+        // Nor is one's behind the list's end taken (the end at 2: ProjectAllSprites stops there)
+        entities.ReloadSpriteTiles({}, {}, 2);
         CHECK(entities.TilesToReload(2));
         // A spawn over 3 (SpawnSmallProjectile's TileSource: a VRAM place of its own): its frame
         // doesn't go into the slot 0 and 2 draw from, which keeps 0's (pressed)

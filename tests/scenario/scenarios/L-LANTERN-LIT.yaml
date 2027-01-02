@@ -1,0 +1,25 @@
+# The Lantern in Room368 with its lantern flag ($1F0) set already: the room loads lit (LabrynthLitPal),
+# and the use fails (CheckIfRoomIsLit: no unlit room): Nothing happened ($16), nothing changed.
+id: L-LANTERN-LIT
+name: "The Lantern in Room368, lit already: the room loads lit, nothing happens"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 368
+model: false
+flags: [0x1F0]
+items: {26: 1}
+watch: {action: true, flags: [0x1F0], items: [26]}
+player: {x: 328, y: 488, z: 0, facing: SW}
+item_use: {frame: 2, item: 26}
+frames: 50
+input:
+  - {frames: 50, buttons: []}
+expect:
+  - {field: item.26, from: 0, to: 49, equals: 1}
+  - {field: item_being_used, from: 0, to: 22, equals: 0}
+  - {field: item_being_used, from: 23, to: 49, equals: 26}
+  - {field: palette.1, from: 0, to: 49, equals: 0xCCC}
+  - {field: item_text, from: 23, to: 49, equals: 0x16}
+  - {field: flag.0x1F0, from: 0, to: 49, equals: 1}
+  - {field: flags, from: 0, to: 49, equals: ""}
+  - {field: palette.2, from: 0, to: 49, equals: 0x8EE}
+  - {field: palette.3, from: 0, to: 49, equals: 0x240}

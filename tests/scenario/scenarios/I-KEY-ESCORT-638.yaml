@@ -1,4 +1,4 @@
-# Room 638's Key door opened without the Key (design C7): during the castle escort (CASTLE_PROGRESS_2D,
+# Room 638's Key door opened without the Key (design C7): during the castle escort (ARTHUR_BRIBE_SEEN,
 # flag 45, clear; the scratch flag 8 set, here by a flag event on frame 5), Lord Arthur's Behaviour262
 # locks the player's input, waits 30 ticks, plays SND_DoorLock and does TriggerTileSwap 1, the Key door's
 # own swap, on frame 35: the same heightmap as the Key's (I-KEY-SWAP-638), but flag $03E stays clear, so

@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #12 (customroomactions1.asm:159-170): with CASTLE_GUARDS_MOVED (0x0A0) set,
+# release's own code. #12 (customroomactions1.asm:159-170): with CASTLE_NIGHT_PASSED (0x0A0) set,
 # slot 1 to 0x22,0x18 and slot 2 to 0x25,0x18.
 id: R-0056
 name: "Room 56 with the castle guards moved"

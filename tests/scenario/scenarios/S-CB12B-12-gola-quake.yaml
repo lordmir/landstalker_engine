@@ -1,24 +1,20 @@
 # CB12B: Gola's tail quake as a set piece (the tile swaps, ScreenShake and the stun, then the dive and
-# the breath in the player's face), the engine's alone. As S-CB12B-11 (the player stands still), until
-# at the top again on the north edge (X 496, Y 352) she chooses the quake (state $21, frame 752). Her
-# count's 1 (frame 753): the thud ($6E) and j_DoTileSwap 8, the tail raised (the room's tile swap 0:
-# the map changes, not the heightmap). Her count's $10 (frame 768): the player on the floor and not
-# hurt, so PlaybackInput 8 (the stun, playback.word 129), the thud and j_DoTileSwap $10 (tile swap 1,
-# the tail down, shown with the shake's first frame), then ScreenShake inside her tick: 128 frames
-# (768-895) shown frozen, shake.offset 9, 0, 9, 0... to 2, 0; g_RNG's 128 VBlanks counted once (46367
-# throughout). Frame 896 is the rest of frame 768; her count's $11 (frame 897): the stun landed, so
-# she dives beside the player (state $26: X 496, Y 400, Z 209 down to 95) and breathes fire in his
-# face (state $22, frame 954, $71; the pulse from 955), burning him on frame 960 ($1400 from slot 3).
-# The same in every release.
-# Re-baselined with the real cutscene dialogue (it was the stub's box, answered No): cutscene 339's
-# dialogue ($143) waits for the button, so A is pressed every other frame from frame 145 to two
-# frames before the cutscene's end, each release's own (its text's length, as S-CB12B-11). Her B
-# routine then rolls the random numbers where the generator has gone on through the dialogue's
-# frames, so the seed is 49 (it was 1), which brings the quake in every release before the player's
-# health runs out: chosen on frame 595 (607 in the German release, 922 in the Japanese), where she
-# is then; the quake, the stun, the 128 frozen frames and the dive and breath as above, the same
-# number of frames after it (the frames above are the old run's, its quake on 752), the dive beside
-# the player wherever he is, g_RNG and the hits each run's.
+# the breath in the player's face), the engine's alone. As S-CB12B-11 (the player stands still):
+# cutscene 339's dialogue ($143) is answered by A every other frame from frame 145 to two frames before
+# the cutscene's end, each release's own (its text's length). Her B routine rolls the random numbers
+# where the generator has gone on through the dialogue's frames; seed 49 brings the quake in every
+# release before the player's health runs out. The frames here are the US release's (the quake is
+# chosen on 607 in the German one, 922 in the Japanese; what follows is as many frames after it):
+# at the top she chooses the quake (state $21, frame 595). Her count's 1 (frame 596): the thud ($6E)
+# and j_DoTileSwap 8, the tail raised (the room's tile swap 0: the map changes, not the heightmap). Her
+# count's $10 (frame 611): the player on the floor and not hurt, so PlaybackInput 8 (the stun,
+# playback.word 129), the thud and j_DoTileSwap $10 (tile swap 1, the tail down, shown with the shake's
+# first frame), then ScreenShake inside her tick: 128 frames (611-738) shown frozen, shake.offset 9, 0,
+# 9, 0... to 2, 0; g_RNG's 128 VBlanks counted once (47243 throughout). Frame 739 is the rest of frame
+# 611; her count's $11 (frame 740): the stun landed, so she dives beside the player (state $26: X 496,
+# Y 400, Z 209 down to 95) and breathes fire in his face (state $22, frame 797, $71; the pulse from
+# 798), burning him on frame 803 ($1400 from slot 3). Where she is at the quake and where she dives,
+# g_RNG and the hits are each release's own.
 id: S-CB12B-12-gola-quake
 name: Gola's tail quake swaps the tail tiles, shakes the screen for 128 frozen frames, stuns the player and she dives to breathe
 releases: [US, EUR, DE, FR, JP, BETA]

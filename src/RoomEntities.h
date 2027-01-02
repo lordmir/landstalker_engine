@@ -57,7 +57,7 @@ class RoomEntities
 {
 public:
     // A sprite's sheet by id, or nullptr if there's none (it can't be read)
-    using SheetLookup = std::function<std::shared_ptr<const SpriteSheet>(uint8_t id)>;
+    using SheetLookup = SpriteSheetLookup;
     // What spawning needs besides the room
     struct Data
     {
@@ -185,10 +185,11 @@ public:
     };
 
     // A palette of an entity's own, for SpritePaletteRef::Own(key): GetPalettes()[key]. undarkened
-    // is RoomView::SetSpritePalette's.
+    // is RoomView::SetSpritePalette's. The words are the game's line; the own colours the type's
+    // (EntityType::own).
     struct Palette
     {
-        std::array<uint16_t, 16> colours{};
+        PaletteLine colours;
         uint16_t undarkened = 0;
         bool operator==(const Palette&) const = default;
     };
@@ -227,8 +228,16 @@ public:
     // close): each entity to the end of the list, in slot order, hidden too, loads its frame into
     // its slot, the last one's held, and builds its pieces from its own (Entity::built). count: the
     // entities before a run-time end of the list (InitRoomSpriteGfx's dbmi, spriterender.asm:35-40),
-    // those after it loading nothing
-    void LoadAllSpriteTiles(std::size_t count = SIZE_MAX);
+    // those after it loading nothing. (xf stage 3) The slots are given out again by index and
+    // TileCopySource as Place gave them (_roomLoadSprite's andi.w #$F800 and or.w: a swap's
+    // exchanged slots undone, each sprite's current frame loaded into its own room slot), and with
+    // map each one's priority is worked out again (BuildVdpSpriteEntry's _rebuild: RebuildPriority)
+    void LoadAllSpriteTiles(std::size_t count = SIZE_MAX, const RoomMap* map = nullptr);
+    // What _roomLoadSprite does after each of those loads (spriterender.asm:285-288): a sprite whose
+    // loaded frame's tiles are compressed (SpriteSheet::IsCompressed) gets IF_NO_ROTATE in its body, for
+    // the entities before count. After InitSpritePositions, so Init* don't have it; a later reload
+    // (_frameLoadSprite) doesn't set it
+    void StopCompressedRotating(SpriteList& bodies, std::size_t count) const;
     // Whether LoadSprites reloads entity index's tiles if it lists it and it isn't hidden
     // (_frameLoadSprite: AC_FRAME_DIRTY, Entity::tiles_reload or frame_dirty; the caller adds
     // RF_LAYOUT_DIRTY), or its pose isn't the one LoadSprites last took (Entity::checked: a pose the
@@ -296,6 +305,31 @@ public:
     // (the next frame update sees its action as changed), its pose's mark cleared (AnimCtrl as it
     // spawned). Before the frame's Sync.
     void RestartAnimation(std::size_t index);
+    // A cutscene wrote the entity's AnimFlags ($6F: CSA_00F3's move.b #$01,AnimFlags(a5), the Duke's
+    // surrender): its poses follow the new flags from its next frame update, its idle cycle
+    // (_idleCycle, SpriteSheet::ANIM_ONE_IDLE_FRAME clear) as well. index: below GetEntities().size().
+    void SetAnimationFlags(std::size_t index, uint8_t flags);
+    // (xf stage 3) SwapSpriteAppearance (dialogueactionshelpers.asm:24-70: CSA_0009's, CSA_000A's and
+    // CSA_000C's swap_appearance): entities a and b exchange their slots' VDP piece buffers and the
+    // struct's RotationAndSize:Height, TileSource, AnimCtrl:SpriteGraphic, AnimationIndex..Frame1,
+    // SpriteType and Pad6E:AnimFlags words. Here: the sprite and its sheet (drawable), the palette
+    // (TileSource's line moves, the CRAM isn't reloaded), the pose, the animation flags and idle
+    // cycle, AnimCtrl's low bits (animates) and mark (frame_dirty, tiles_reload), the poses built and
+    // checked (the piece buffers), the priority the piece buffer holds (high_priority, until the
+    // sprite's next _rebuild: RebuildPriority), the size, height and facing, and the tile slots
+    // (TileSource: each draws from the other's slot from now on, the tiles in VRAM not moved, a
+    // spawn's place of its own too); the records' graphic, size, height, palette line and type's low
+    // byte; the bodies' (index + 1) size, height, facing, graphic, SpriteType and anim_ctrl. Not where
+    // they are, the hitbox words, IF_NO_ROTATE, CombatFlags, Speed, AnimPhase, the script, the stats,
+    // the Init* fields or TileCopySource. Either may be behind the list's end (KeptAfterEnd). The
+    // cutscene's own marks and the scripts' type (EntityBehaviours::SetEntityType) are the caller's.
+    // a, b: below GetEntities().size() and bodies.size() - 1.
+    void SwapAppearance(std::size_t a, std::size_t b, SpriteList& bodies);
+    // _rebuild's UpdateSpritePriority (spriterender.asm:383-386, :484-620) for entity index: its
+    // priority worked out again where it is, with its size (RotationAndSize's: a swap's), on map.
+    // LoadSprites runs it for a listed sprite it reloads, or that wasn't on screen the frame before
+    // (PrevScreenX 0), or that moved (Sync); InitRoomSpriteGfx for every sprite (LoadAllSpriteTiles)
+    void RebuildPriority(std::size_t index, const RoomMap& map);
     // A behaviour script's FlashSpinAppear or FlashSpinDisappear turned the entity: its pose for its
     // facing (SetSpriteRotationAnimFlags, loadroomsprites.asm:283-326: away from the camera or
     // towards it unless it keeps to one orientation, mirrored by its facing unless its sprite keeps
@@ -313,6 +347,9 @@ public:
     // (SetRotationPose's), and whether it is the sprite's ambush pose (_initAmbush, which also sets
     // AIState and CombatFlags: the caller's). Nothing changes here.
     std::pair<SpritePose, bool> RotationPoseFor(std::size_t index, Facing way, bool no_rotate, const SpritePose& from) const;
+    // The same of any sprite, by its SpriteGraphic and AnimFlags (the player's: a cutscene's rotate)
+    static std::pair<SpritePose, bool> RotationPose(const EntitySpawnRules& rules, uint8_t graphic, uint8_t flags, Facing way,
+                                                    bool no_rotate, const SpritePose& from);
     // (CB12A) Enemy AI wrote the entity's pose (AnimationIndex, AnimationFrame, TS_HFLIP: Mir's cast,
     // its hover's facing pose), after the frame's Sync: as the AI left it, its mark as it is (the
     // frame's update, after, may still reset it)
@@ -419,8 +456,6 @@ private:
     // A room action's retype (SpawnRecord::layout_dirty): the sheet, palette, size and height
     // from the record
     void Retype(std::size_t index, const RoomGraphics& room);
-    // A step of its walk cycle, after previous (LoadWalkAnimFrame)
-    static void Walk(Entity& entity, uint16_t previous);
     // Entity index's frame loaded into its slot (LoadSpriteTiles), its pieces built from it
     void LoadSpriteTiles(std::size_t index);
 
@@ -438,6 +473,9 @@ private:
         SpritePose pose;
     };
     std::vector<std::size_t> tile_owners;
+    // (xf stage 3) The slots as the room's load gave them out (Place), which InitRoomSpriteGfx gives
+    // out again (LoadAllSpriteTiles): tile_owners differs only after a SwapAppearance
+    std::vector<std::size_t> room_tile_owners;
     std::vector<std::optional<LoadedTiles>> loaded_tiles;
     // (CB10) LoadProjectilePalette's colours since the room's load, and each entity's palette
     // without them (by index; none: as it is)

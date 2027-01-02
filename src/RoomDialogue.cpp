@@ -2,8 +2,11 @@
 // GainItem scripts run by dialogue::ScriptRunner inside the action button's ACTION step (an
 // ActionSequence::Run each), in the script textbox (SetScriptText), on the session's game state,
 // sounds, random numbers and palette (DialogueScripts: the runner's ScriptWorld), and the set pieces
-// the engine has (the shop's no-money darkening and brightening, the fades to and from black).
+// the engine has (the shop's no-money darkening and brightening, the fades to and from black, the
+// church's cure and the Destel church's book).
 #include "RoomSession.h"
+
+#include "PaletteOps.h"
 
 #include "cutscenes/ScriptedCutsceneDialogue.h"
 #include "dialogue/ScriptRunner.h"
@@ -25,93 +28,42 @@ namespace
         return text;
     }
 
-    // _palIterate's colour ops on a colour word's three nibbles (R bits 0-3, G 4-7, B 8-11):
-    // _subClampF (by 1, not below 0) and _addClampE (by 1, not above $E) then _minChannels with the
-    // bound's
-    uint16_t SubOne(uint16_t colour)
-    {
-        uint16_t out = 0;
-        for (int shift = 0; shift <= 8; shift += 4)
-        {
-            const int c = (colour >> shift) & 0xF;
-            out = static_cast<uint16_t>(out | (std::max(c - 1, 0) << shift));
-        }
-        return out;
-    }
+    // The palette line of the player's colours (g_Pal2Base)
+    constexpr int PLAYER_LINE = 2;
 
-    uint16_t AddOneBounded(uint16_t colour, uint16_t bound)
+    // The game's SineTable. (The archive's graphics/effects/SineTable.yaml is to take its place here
+    // (SB2b), as in the room view's effects; the computed one is equal to every release's.)
+    SineTable GameSine()
     {
-        uint16_t out = 0;
-        for (int shift = 0; shift <= 8; shift += 4)
+        SineTable table;
+        for (std::size_t angle = 0; angle < SineTable::STEPS; ++angle)
         {
-            const int c = std::min((colour >> shift & 0xF) + 1, 0xE);
-            out = static_cast<uint16_t>(out | (std::min(c, bound >> shift & 0xF) << shift));
+            table.values[angle] = static_cast<int16_t>(VisualEffect::Sine(static_cast<int>(angle)));
         }
-        return out;
+        return table;
     }
-
-    // _palIterate's colour ops with a step for each channel (d1's $00BBGGRR: red, green, blue):
-    // _addClampE (each channel plus its step, then at most $E: a channel at $F comes down even with
-    // a step of 0) and _subClampF then _maxChannels with the saved colour's (not below it)
-    using Steps = std::array<int, 3>;
-    uint16_t AddClampE(uint16_t colour, const Steps& step)
-    {
-        uint16_t out = 0;
-        for (int k = 0; k < 3; ++k)
-        {
-            const int c = std::clamp(((colour >> (4 * k)) & 0xF) + step[k], 0, 0xE);
-            out = static_cast<uint16_t>(out | (c << (4 * k)));
-        }
-        return out;
-    }
-
-    uint16_t SubToSaved(uint16_t colour, const Steps& step, uint16_t saved)
-    {
-        uint16_t out = 0;
-        for (int k = 0; k < 3; ++k)
-        {
-            const int c = std::max(std::clamp(((colour >> (4 * k)) & 0xF) - step[k], 0, 0xF), (saved >> (4 * k)) & 0xF);
-            out = static_cast<uint16_t>(out | (c << (4 * k)));
-        }
-        return out;
-    }
-
-    // CurePaletteEffect (script_visualfx.asm): _saveVDPState, then three ramps of 8 steps (d4 7)
-    // each with Sleep(1) after (d3 1: 2 frames), then _restoreVDPState
-    constexpr int CURE_RAMP_STEPS = 8;
-    constexpr int CURE_STEPS = 3 * CURE_RAMP_STEPS;
-    constexpr int CURE_SLEEP = 2;
 } // namespace
 
-std::array<uint16_t, 16> RoomSession::CurePaletteColours(const std::array<uint16_t, 16>& base, int steps)
+bool RoomSession::PaletteFlash::OnPlayer() const
 {
-    std::array<uint16_t, 16> colours = base;
-    for (int step = 0; step < std::min(steps, CURE_STEPS); ++step)
-    {
-        for (std::size_t i = 1; i < 15; ++i)
-        {
-            colours[i] = step < CURE_RAMP_STEPS       ? AddClampE(colours[i], {0, 1, 2})  // move.l #$00020100,d1
-                         : step < 2 * CURE_RAMP_STEPS ? AddClampE(colours[i], {2, 1, 1})  // move.l #$00010102,d1
-                                                      : SubToSaved(colours[i], {2, 2, 2}, base[i]); // #$00020202
-        }
-    }
-    return colours;
+    return std::any_of(runs.begin(), runs.end(), [](const PaletteRun& run) { return (run.lines >> PLAYER_LINE & 1) != 0; });
 }
 
-std::optional<std::array<uint16_t, 16>> RoomSession::GetPlayerPaletteFx(const std::array<uint16_t, 16>& base) const
+std::optional<PaletteLine> RoomSession::GetPlayerPaletteFx(const PaletteLine& base) const
 {
-    if (!cure_palette_steps && !sword_colours)
+    const bool flashing = palette_flash && palette_flash->OnPlayer();
+    if (!flashing && !sword_colours)
     {
         return std::nullopt;
     }
-    std::array<uint16_t, 16> colours = base;
+    PaletteLine line = base;
     if (sword_colours)
     {
         constexpr std::size_t SWORD_SLOT = 13; // g_Pal2Base+$1A
-        colours[SWORD_SLOT] = (*sword_colours)[0];
-        colours[SWORD_SLOT + 1] = (*sword_colours)[1];
+        line.words[SWORD_SLOT] = (*sword_colours)[0];
+        line.words[SWORD_SLOT + 1] = (*sword_colours)[1];
     }
-    return cure_palette_steps ? CurePaletteColours(colours, *cure_palette_steps) : colours;
+    return flashing ? RunLine(line, palette_flash->runs, palette_flash->steps, PLAYER_LINE) : line;
 }
 
 class RoomSession::DialogueScripts final : public ActionScripts, public dialogue::ScriptWorld
@@ -138,14 +90,24 @@ public:
     bool speaker_set = false;
     std::vector<uint16_t> sounds;
     // NoMoneyDarken's g_FxPaletteStash: the room's colours before the darkening
-    std::array<uint16_t, 16> stash{};
-    // CurePaletteEffect's g_FxSavedPalette (line 0's): the room's colours before the flash
-    std::array<uint16_t, 16> cure_saved{};
+    PaletteLine stash;
+    // CurePaletteEffect's and SpellBook's g_FxSavedPalette (line 0's): the room's colours before the
+    // flash
+    PaletteLine flash_saved;
+    // Those set pieces by the archive's rules (SetRules); none: not one the engine can show, its
+    // capability left out
+    std::vector<PaletteRun> cure_runs;
+    std::shared_ptr<const dialogue::SpellBookEffect> spell_book;
 
     // ---- ActionScripts
 
     Run Character(const Speaker& who, std::string& why) override
     {
+        // PlayerTalk: a read of the pad before it isn't the talk's (TalkCutscene takes its last one)
+        if (text)
+        {
+            text->ForgetPad();
+        }
         if (!Ready(why))
         {
             return {};
@@ -309,14 +271,16 @@ public:
     std::optional<uint8_t> SpeakerSprite(uint8_t slot) override
     {
         // GetSpeakerSpriteId: the first talkable sprite with the slot, hidden or not; a dbf over its
-        // slots with no end test (speakerlookup.asm:6-31), so past the list's end too
+        // slots with no end test (speakerlookup.asm:6-31), so past the list's end too. (xf stage 3)
+        // Its type's low byte the live SpriteType (Dialogue & $3FF, :28): a swap_appearance's, a
+        // retype's
         const SpriteList& bodies = session->player.GetSprites();
         const auto& placed = session->room->entities;
         for (std::size_t i = 1; i < bodies.size() && i - 1 < placed.size(); ++i)
         {
             if ((bodies[i].interact & PlayerActions::IF_TALKABLE) && placed[i - 1].dialogue == slot)
             {
-                return static_cast<uint8_t>(placed[i - 1].type & 0xFF);
+                return bodies[i].sprite_type;
             }
         }
         return std::nullopt;
@@ -350,8 +314,9 @@ public:
         dialogue::Capabilities has;
         has.set(static_cast<std::size_t>(dialogue::Capability::NO_MONEY));
         has.set(static_cast<std::size_t>(dialogue::Capability::FADE));
-        // (CB5b) The church's cure (HandleStatusCure's flash)
-        has.set(static_cast<std::size_t>(dialogue::Capability::CURE_PALETTE));
+        // (CB5b) The church's cure (HandleStatusCure's flash), and the Destel church's book
+        has.set(static_cast<std::size_t>(dialogue::Capability::CURE_PALETTE), !cure_runs.empty());
+        has.set(static_cast<std::size_t>(dialogue::Capability::SPELLBOOK), spell_book != nullptr);
         if (data && !data->item_articles.empty())
         {
             has.set(static_cast<std::size_t>(dialogue::Capability::ITEM_ARTICLES));
@@ -389,6 +354,8 @@ public:
             return true;
         case Kind::CURE_PALETTE:
             return StepCurePalette(frame);
+        case Kind::SPELLBOOK:
+            return StepSpellBook(frame);
         default:
             // (The capability check keeps the others out)
             return false;
@@ -613,38 +580,107 @@ public:
         }
     }
 
-    // CurePaletteEffect: _saveVDPState's FlushDMACopyQueue (a frame), the 24 steps on lines 0 and 2
-    // (colours 1-14 of the base, shown at once: CopyBasePaletteToActivePalette), each with Sleep(1)
-    // after (2 frames), then _restoreVDPState's (a frame: the saved colours back). Line 0 is the
-    // room's (PaletteAnimator's base), line 2 the player's (GetPlayerPaletteFx).
+    // What the set pieces run by, from the scripts' data: each the engine can't show is logged, and
+    // leaves the entries that reach it their placeholder
+    void SetRules()
+    {
+        cure_runs.clear();
+        spell_book.reset();
+        if (!data)
+        {
+            return;
+        }
+        std::string why;
+        if (auto runs = dialogue::MakeCureRuns(data->rules.cure_palette, why))
+        {
+            cure_runs = std::move(*runs);
+        }
+        else
+        {
+            Log(std::string(D::RULES_FILE) + ": " + why + ": the church's cure isn't run");
+        }
+        if (auto effect = dialogue::SpellBookEffect::Make(data->rules.spell_book, GameSine(), why))
+        {
+            spell_book = std::make_shared<const dialogue::SpellBookEffect>(std::move(*effect));
+        }
+        else
+        {
+            Log(std::string(D::RULES_FILE) + ": " + why + ": the Spell Book isn't run");
+        }
+    }
+
+    // A flash's colours after steps of its runs (_palIterate: lines' colours 1-14 of the base, shown at
+    // once: CopyBasePaletteToActivePalette), on the lines the engine shows: the room's (0:
+    // PaletteAnimator's base) and the player's (2: GetPlayerPaletteFx)
+    void ShowFlash(const std::vector<PaletteRun>& runs, int steps)
+    {
+        session->palette_flash = PaletteFlash{runs, steps};
+        session->events.player_palette_changed |= session->palette_flash->OnPlayer();
+        session->events.palette_changed |= session->palettes.SetBase(RunLine(flash_saved, runs, steps, 0));
+    }
+    // _restoreVDPState: the saved colours back
+    void EndFlash()
+    {
+        session->events.player_palette_changed |= session->palette_flash && session->palette_flash->OnPlayer();
+        session->palette_flash.reset();
+        session->events.palette_changed |= session->palettes.SetBase(flash_saved);
+    }
+
+    // CurePaletteEffect: _saveVDPState's FlushDMACopyQueue (a frame), its runs' steps, each with its
+    // Sleep after, then _restoreVDPState's (a frame)
     bool StepCurePalette(int frame)
     {
-        const int restore_frame = 1 + CURE_STEPS * CURE_SLEEP;
+        int restore_frame = 1;
+        for (const PaletteRun& run : cure_runs)
+        {
+            restore_frame += run.Frames();
+        }
         if (frame == 0)
         {
-            cure_saved = session->palettes.GetBase();
-            return true;
+            flash_saved = session->palettes.GetBase();
         }
-        if (frame < restore_frame)
+        else if (frame < restore_frame)
         {
-            if ((frame - 1) % CURE_SLEEP == 0)
+            const int steps = StepsOnFrame(cure_runs, frame - 1);
+            if (steps != StepsOnFrame(cure_runs, frame - 2))
             {
-                const int steps = (frame - 1) / CURE_SLEEP + 1;
-                session->cure_palette_steps = steps;
-                session->events.player_palette_changed = true;
-                session->events.palette_changed =
-                    session->palettes.SetBase(CurePaletteColours(cure_saved, steps)) || session->events.palette_changed;
+                ShowFlash(cure_runs, steps);
             }
-            return true;
         }
-        if (frame == restore_frame)
+        else if (frame == restore_frame)
         {
-            session->cure_palette_steps.reset();
-            session->events.player_palette_changed = true;
-            session->events.palette_changed = session->palettes.SetBase(cure_saved) || session->events.palette_changed;
-            return true;
+            EndFlash();
         }
-        return false;
+        return frame <= restore_frame;
+    }
+
+    // SpellBook, its frames as SpellBookEffect has them: the pad isn't read and no random number drawn.
+    // (The game takes some frames more before the first, to build the wave: none on any release until
+    // they are measured; they would go here (SB6, ScreenLag's SPELLBOOK_BUILD).)
+    bool StepSpellBook(int frame)
+    {
+        const dialogue::SpellBookEffect& effect = *spell_book;
+        if (frame == 0)
+        {
+            flash_saved = session->palettes.GetBase();
+        }
+        else if (frame < effect.RestoreFrame())
+        {
+            if (effect.Steps(frame) != effect.Steps(frame - 1))
+            {
+                ShowFlash(effect.Runs(), effect.Steps(frame));
+            }
+        }
+        else if (frame == effect.RestoreFrame())
+        {
+            EndFlash();
+        }
+        session->screen_wave.reset();
+        if (effect.Rippling(frame))
+        {
+            session->screen_wave = dialogue::ScreenWave{spell_book, frame};
+        }
+        return frame < effect.Frames();
     }
 
     // NoMoneyDarken (with NoMoneyEffect's sound first) and NoMoneyBrighten (with
@@ -672,16 +708,13 @@ public:
         {
             if ((frame - 1) % NO_MONEY_SLEEP == 0)
             {
-                std::array<uint16_t, 16> colours = session->palettes.GetBase();
+                const PaletteLine colours = session->palettes.GetBase();
                 if (darken && frame == 1)
                 {
                     stash = colours;
                 }
-                for (std::size_t i = 1; i < 15; ++i)
-                {
-                    colours[i] = darken ? SubOne(colours[i]) : AddOneBounded(colours[i], stash[i]);
-                }
-                session->events.palette_changed = session->palettes.SetBase(colours) || session->events.palette_changed;
+                session->events.palette_changed =
+                    session->palettes.SetBase(NoMoneyStep(colours, darken, stash)) || session->events.palette_changed;
             }
             return true;
         }
@@ -835,7 +868,7 @@ private:
         DialogueScripts& d = session->EnsureDialogueScripts();
         for (const uint16_t sound : d.sounds)
         {
-            session->events.action_sounds.push_back(static_cast<uint8_t>(sound));
+            session->QueueActionSound(static_cast<uint8_t>(sound));
         }
         d.sounds.clear();
     }
@@ -952,6 +985,7 @@ void RoomSession::SetDialogue(std::shared_ptr<const Landstalker::Dialogue::Dialo
     d.data = std::move(data);
     d.gain_item = std::move(gain_item);
     d.special_sfx = std::move(special_sfx);
+    d.SetRules();
 }
 
 void RoomSession::SetScriptText(dialogue::ScriptText* text, std::function<void(bool running)> running)
@@ -1033,16 +1067,16 @@ ActionScripts* RoomSession::Scripts()
     return dialogue_scripts.get();
 }
 
-void RoomSession::DropScripts()
+bool RoomSession::DropScripts()
 {
     if (dialogue_scripts)
     {
         dialogue_scripts->DropAll();
     }
-    if (cure_palette_steps)
-    {
-        // A flash cut short (the room left from outside the game): the player's colours back
-        cure_palette_steps.reset();
-        events.player_palette_changed = true;
-    }
+    // A flash cut short (the room left from outside the game): the player's colours are to be put back
+    // (the room's come with its load)
+    const bool player_flashed = palette_flash && palette_flash->OnPlayer();
+    palette_flash.reset();
+    screen_wave.reset();
+    return player_flashed;
 }

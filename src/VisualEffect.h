@@ -74,7 +74,8 @@ public:
     // The effect ends on the tick after its Duration (a flash goes on until Stop).
     int Tick(GameRandom& random);
 
-    // The tree warp: how far line y of the screen is shifted to the left
+    // The tree warp: how far line y of the screen is shifted to the right (_twBuildHScroll adds it to the
+    // planes' H-scroll)
     int LineOffset(int y) const;
     bool Waves() const { return Active() && (id == Id::TREE_OUT || id == Id::TREE_IN); }
     // The warp pad's sweep: its frame (see BandEnd), or -1
@@ -83,6 +84,12 @@ public:
     static int BandEnd(int tick, int band);
     // A colour of a palette line as the effect shows it now
     uint16_t Colour(uint16_t colour, Line line) const;
+    // Whether Colour mixes a colour's channels in a line of that kind now (the black and white
+    // flashes' grey: every line but the status bar's), rather than changing each on its own
+    bool MixesChannels(Line line) const;
+    // An effect showing these colours (for the colour tests): the room line's dim (0-7), the
+    // brightness (-7 to 7) and the flash (0 none, 1 black, 2 white, 3 red), as effect's frame 0
+    static VisualEffect WithColours(Id effect, int dim, int brightness, int flash);
     // The Nole warp's step of KazaltWarpPalette that replaces the room line's colours 13 and 14
     // (NoleWarpKazaltFlash, whatever else the effect does to the palette), or none
     std::optional<int> KazaltIndex() const;

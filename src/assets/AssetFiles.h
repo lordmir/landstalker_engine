@@ -87,7 +87,9 @@ private:
 };
 
 // A bitmap: <base>.png, an indexed PNG holding the tiles in a grid, and <base>.yaml, describing them
-TileImages ReadTileImages(const AssetFiles& files, const std::string& base);
+// (docs/assets_format.md, Bitmaps). Throws, naming the file, if it can't be read, or if it is true
+// colour or uses colours that allowed doesn't let it.
+TileImages ReadTileImages(const AssetFiles& files, const std::string& base, AllowedColours allowed = AllowedColours::SLOTS);
 // A charset YAML file (liblandstalker's charset_*.yaml format)
 Landstalker::Charset::Charsets ReadCharsets(const AssetFiles& files, const std::string& path);
 

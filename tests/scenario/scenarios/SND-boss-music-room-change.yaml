@@ -1,0 +1,33 @@
+# M: boss music ends at a room load. Room183 (track $01), its slot 1's script replaced by PlaySound
+# $2F on frame 0 (after the room's track, queued by the load: $01 goes at frame 0's VBlank, $2F at
+# frame 1's, g_BGMStack's top then $2F); the player walks NW through the door to Room610 (frame 59's
+# door sound), whose track is $01 as well, the same g_BGM: LoadRoomMusic queues it, and the VBlank
+# sends it (frame 80, as the room shows), the stack's top being $2F, not $01 (the repeat is checked
+# against the stack, not g_BGM). The same in every release.
+id: SND-boss-music-room-change
+name: A room load after behaviour music sends the new room's track, the same as the old room's
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 183
+model: false
+through_doors: true
+scripts:
+  140: [{PlaySound: {Sound: 47}}, {Pause: {Ticks: 0}}]
+player: {x: 376, y: 536, z: 32, facing: NW}
+frames: 90
+input:
+  - {frames: 2, buttons: []}
+  - {frames: 88, buttons: [up, left]}
+watch: {sound: true, cutscene: true}
+expect:
+  - {field: frames, equals: 90}
+  - {field: sound.sent, from: 0, values: ["$01", "$2F", ""]}
+  - {field: sound.sent, from: 2, to: 58, equals: ""}
+  - {field: sound.sent, from: 59, values: ["$55", ""]}
+  - {field: sound.sent, from: 60, to: 79, equals: ""}
+  - {field: sound.sent, from: 80, values: ["$01", ""]}
+  - {field: sound.sent, from: 81, to: 89, equals: ""}
+  - {field: sound.top, from: 0, values: [1, 0x2F]}
+  - {field: sound.top, from: 1, to: 79, equals: 0x2F}
+  - {field: sound.top, from: 80, to: 89, equals: 1}
+  - {field: music, from: 0, to: 89, equals: 1}
+  - {field: room, from: 79, values: [183, 610]}

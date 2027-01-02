@@ -1,7 +1,8 @@
 #pragma once
 // The player's side of combat, ported by hand from the disassembly onto the reference model's RAM
 // (lsbm::BRam), for the scenarios' second side (tests/scenario/ModelDriver.h): the damage floors
-// (HandleLava, HandleFloorSpikes, HandleFloorSwamp and _floorDamage, floortypes.asm:372-392) and
+// (HandleLava, HandleFloorSpikes, HandleFloorSwamp and _floorDamage, floortypes.asm:372-392), the ice
+// floors, which test the boots too (HandleIceNE..NW, :458-500), and
 // :42's ProcessPlayerDamage with CalculateEnemyDamageOutput, _UpdateHurtTimer and PlayerDeath
 // (combat.asm:785-938). Written from the code alone, not from the engine (src/combat/PlayerDamage),
 // its immediates the code's (the same in the six releases: combat_read_test).
@@ -44,8 +45,9 @@ struct DamageRam {
 // combat.asm's and floortypes.asm's immediates
 constexpr uint16_t SPREAD = 0x60;                         // CalculateEnemyDamageOutput's move.w #$60,d6
 constexpr uint8_t SND_NIGEL_HIT = 0x61, SND_NIGEL_DIE = 0x65;
-constexpr uint8_t ITM_FIREPROOF = 5, ITM_IRONBOOTS = 6;
+constexpr uint8_t ITM_FIREPROOF = 5, ITM_IRONBOOTS = 6, ITM_SNOWSPIKES = 8;
 constexpr uint8_t FLOOR_SPIKES = 0x10, FLOOR_SWAMP = 0x19, FLOOR_LAVA = 0x29;
+constexpr uint8_t FLOOR_ICE_NE = 0x2A, FLOOR_ICE_SE = 0x2B, FLOOR_ICE_SW = 0x2C, FLOOR_ICE_NW = 0x2D;
 constexpr uint8_t STATUS_PARALYSIS = 2;
 constexpr uint8_t IF_HURT = 1, IF_NO_DRAW = 6;            // InteractFlags bits (entity.inc)
 constexpr uint8_t ACTBH_DAMAGE = 5;                       // Player_Action's high byte
@@ -92,6 +94,23 @@ inline bool HandleDamageFloor(Ram& r, const DamageRam& d) {
     default:
         return false;
     }
+}
+
+// The ice floors' handlers, from FloorTypeDispatch's entries (floortypes.asm:458-500): true if the
+// player's floor is one of them (handled)
+inline bool HandleIce(Ram& r, const DamageRam& d) {
+    uint8_t d0;
+    switch (r.b(kPlayer + off::GroundType) & 0x3F) {
+    case FLOOR_ICE_NE: d0 = 0x36; break;                            // HandleIceNE :463
+    case FLOOR_ICE_SE: d0 = 0x37; break;                            // HandleIceSE :474
+    case FLOOR_ICE_SW: d0 = 0x38; break;                            // HandleIceSW :485
+    case FLOOR_ICE_NW: d0 = 0x39; break;                            // HandleIceNW :496
+    default: return false;
+    }
+    if (d.equippedBoots == ITM_SNOWSPIKES) return true;             // cmpi.b; beq _ice..Done
+    if (r.controllerPlayback != 0) return true;                     // tst.w; bne _ice..Done
+    lsgm::PlaybackInput(r, d0);
+    return true;
 }
 
 // CalculateEnemyDamageOutput (combat.asm:921-938)
@@ -196,7 +215,7 @@ enum class Faint { NONE, COUNT, POSE, STALL, END };
 constexpr uint8_t FAINT_STAGES[4] = {0x02, 0x0F, 0x14, 0x19};      // :26, :34, :42, :50
 constexpr uint16_t FAINT_FRAMES[4] = {0x4, 0x8, 0xC, 0x10};
 constexpr uint8_t FAINT_END = 0x96;                                 // :64
-constexpr uint16_t FLAG_FAHL_DUEL_ACTIVE = 0x02F, FLAG_MASSAN_RESCUE_DONE = 0x004, FLAG_FALLING_NO_EKEEKE = 0x1C8;
+constexpr uint16_t FLAG_FAHL_DUEL_ACTIVE = 0x02F, FLAG_MASSAN_RESCUE_DONE = 0x004, FLAG_EKEEKE_REVIVE_BLOCKED = 0x1C8;
 constexpr uint16_t ROOM_MASSAN_WATERFALL = 0x1AA;
 template <class FlagTest>
 inline Faint LoadPlayerSpecialAnimation(BRam& m, FlagTest flag) {
@@ -219,7 +238,7 @@ inline Faint LoadPlayerSpecialAnimation(BRam& m, FlagTest flag) {
     if (flag(FLAG_FAHL_DUEL_ACTIVE)) return Faint::END;             // :67-70 CSA_0033
     m.spr[kPlayer + off::InteractFlags] &= uint8_t(~(1 << lsgm::IF_NO_ROTATE));  // :73 OnFaint
     if (m.currentRoom == ROOM_MASSAN_WATERFALL && !flag(FLAG_MASSAN_RESCUE_DONE)) return Faint::END;  // :74-77
-    if (flag(FLAG_FALLING_NO_EKEEKE)) {                             // :80-81 _stall
+    if (flag(FLAG_EKEEKE_REVIVE_BLOCKED)) {                             // :80-81 _stall
         --m.playerAnimation;                                        // :123
         return Faint::STALL;
     }

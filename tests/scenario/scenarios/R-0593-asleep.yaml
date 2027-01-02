@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #8 (customroomactions1.asm:91-123): with MASSAN_MAYOR_SLEEP (0x007, tst.b
+# release's own code. #8 (customroomactions1.asm:91-123): with MASSAN_NIGEL_RECOVERED (0x007, tst.b
 # g_Flags) set, slot 3 is hidden and slot 1 moved to 0x10,0x12; with MASSAN_RESCUE_DONE (0x004)
 # clear slot 1 faces NE and slot 2 moves to 0x12,0x0F facing NW (SetSpriteFacing: the pose follows).
 id: R-0593-asleep

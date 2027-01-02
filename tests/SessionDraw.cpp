@@ -48,10 +48,8 @@ struct SessionDraw::Shown
 
 SessionDraw::SessionDraw(const AssetSource& assets, const GameState* state, int width, int height)
     : graphics(MakeHeadlessGraphics(width, height)), view(std::make_unique<RoomView>(graphics)),
-      player_sheet(std::make_shared<const SpriteSheet>(assets.GetSprite(session_sprites::PLAYER_SPRITE))), assets(assets), state(state),
-      shown(std::make_unique<Shown>())
+      assets(assets), state(state), shown(std::make_unique<Shown>())
 {
-    view->SetSpriteSheet(session_sprites::PLAYER_SPRITE, player_sheet);
     SetPlayerColours();
 }
 
@@ -91,7 +89,7 @@ void SessionDraw::ApplyEvents(const RoomSession& session)
     if (events.player_palette_changed)
     {
         const auto [sword, armour] = state ? PlayerPaletteItems(*state) : std::pair<uint16_t, uint16_t>{0, 0};
-        const std::array<uint16_t, 16> worn = assets.GetPlayerPalette(sword, armour);
+        const PaletteLine worn = assets.GetPlayerPalette(sword, armour);
         const auto flashed = session.GetPlayerPaletteFx(worn);
         player_colours = flashed ? *flashed : worn;
         view->SetPlayerPalette(player_colours);
@@ -116,13 +114,13 @@ void SessionDraw::Show(const RoomSession& session)
         return;
     }
     std::vector<RoomView::SpriteDraw> draws;
-    session_sprites::AppendListedSprites(draws, session, *player_sheet);
+    session_sprites::AppendListedSprites(draws, session);
     draw_count = draws.size();
     missing_count = static_cast<std::size_t>(
         std::count_if(draws.begin(), draws.end(), [this](const RoomView::SpriteDraw& draw) { return !view->HasSpriteGraphics(draw); }));
     shown->draws = draws;
     view->ShowSprites(std::move(draws));
-    const PixelPosition anchor = session.GetPlayer().GetAnchor();
+    const PixelPosition anchor = session.GetCameraAnchor();
     view->CentreOn(anchor.x, anchor.y);
     // The sprites alone, read back
     SDL_Renderer* renderer = graphics->GetRenderer();
@@ -159,11 +157,9 @@ bool SessionDraw::SaveBmp(const std::string& path)
 void SessionDraw::MakeHud()
 {
     // main.cpp's Init: the status bar's tiles in its colours (colour 15 opaque black)
-    const auto images = assets.GetTileImages("StatusBarGfx");
-    auto tiles = std::make_shared<Texture>(graphics, images.Pack(), 8, 8, 4);
-    auto colours = std::make_shared<Palette>(assets.GetPalette("StatusBarPal"), 10, true);
-    colours->SetSdlColour(15, Palette::GenesisToSdlColour(0x0000));
-    tiles->SetColours(colours->GetSdlColours());
+    auto tiles = std::make_shared<Texture>(graphics, assets.GetTileImages("StatusBarGfx", AllowedColours::RGB));
+    auto colours =
+        std::make_shared<Palette>(assets.ReadPaletteLine("StatusBarPal", 10, 14, "the status bar's palette", true), 10, 14);
     hud = std::make_shared<Hud>(tiles, colours, 0, 0, 0, 8);
     // (Not owned: the state outlives this)
     hud_state = state ? std::shared_ptr<const GameState>(state, [](const GameState*) {}) : nullptr;
@@ -301,7 +297,7 @@ SessionDraw::Screen SessionDraw::LookAtScreen(const RoomSession& session, const 
     return screen;
 }
 
-std::array<uint16_t, 16> SessionDraw::Colours(const RoomSession& session, const SpritePaletteRef& palette) const
+PaletteLine SessionDraw::Colours(const RoomSession& session, const SpritePaletteRef& palette) const
 {
     switch (palette.source)
     {
@@ -314,7 +310,7 @@ std::array<uint16_t, 16> SessionDraw::Colours(const RoomSession& session, const 
     }
     const auto& own = session.GetEntities().GetPalettes();
     return palette.key >= 0 && static_cast<std::size_t>(palette.key) < own.size() ? own[static_cast<std::size_t>(palette.key)].colours
-                                                                                    : std::array<uint16_t, 16>{};
+                                                                                    : PaletteLine{};
 }
 
 SessionDraw::Seen SessionDraw::Look(const RoomSession& session, int sprite) const
@@ -325,15 +321,24 @@ SessionDraw::Seen SessionDraw::Look(const RoomSession& session, int sprite) cons
         return seen;
     }
     const SpriteSheet* sheet = nullptr;
+    std::shared_ptr<const SpriteSheet> kept_sheet;
     SpritePose pose;
     PixelPosition anchor;
     SpritePaletteRef palette = SpritePaletteRef::Player();
     if (sprite == 0)
     {
-        sheet = player_sheet.get();
-        pose = session.GetPlayer().GetPose();
+        // What they're listed with, or would be (hidden)
+        const RoomSession::ShownSprite* listed = session.GetPlayerSprite();
+        const uint8_t graphic = listed ? listed->player_graphic : session.GetPlayer().GetLook().graphic;
+        kept_sheet = session.GetSpriteSheet(graphic);
+        if (!kept_sheet)
+        {
+            return seen;
+        }
+        sheet = kept_sheet.get();
+        pose = listed ? listed->pose : session.GetPlayer().GetPose();
         anchor = session.GetPlayer().GetAnchor();
-        seen.key = session_sprites::PLAYER_SPRITE;
+        seen.key = graphic;
     }
     else
     {
@@ -359,18 +364,28 @@ SessionDraw::Seen SessionDraw::Look(const RoomSession& session, int sprite) cons
         palette = entity.palette;
         seen.key = entity.sprite;
     }
-    const auto to_sdl = [](const std::array<uint16_t, 16>& genesis) {
-        std::array<SDL_Color, 16> sdl{};
-        for (std::size_t i = 0; i < sdl.size(); ++i)
+    // By pixel value: the palette's 16, then the own colours, the line's over the sheet's, as its tone
+    // leaves them
+    using Shown = std::array<SDL_Color, 256>;
+    const auto to_sdl = [sheet](const PaletteLine& line) {
+        Shown sdl{};
+        for (std::size_t i = 0; i < line.words.size(); ++i)
         {
-            sdl[i] = Palette::GenesisToSdlColour(genesis[i]);
+            sdl[i] = Palette::GenesisToSdlColour(line.words[i]);
+        }
+        OwnColours own = sheet->own;
+        own.Overlay(line.own);
+        for (int i = OwnColours::FIRST; i <= OwnColours::LAST; ++i)
+        {
+            sdl[i] = own.Has(i) ? Palette::RgbaToSdl(ToneRgb(own.rgba[i], line.tone)) : SDL_Color{};
         }
         return sdl;
     };
-    const std::array<SDL_Color, 16> colours = to_sdl(Colours(session, palette));
+    const PaletteLine line = Colours(session, palette);
+    const Shown colours = to_sdl(line);
     // RoomView's camera (CentreOn the player: RoomView::GetCameraX), and the render's pixels per
     // game pixel (Graphics' units, the view's scale of them)
-    const PixelPosition centre = session.GetPlayer().GetAnchor();
+    const PixelPosition centre = session.GetCameraAnchor();
     const float units_x = static_cast<float>(graphics->GetWidth()) / VIEW_SCALE;
     const float units_y = static_cast<float>(graphics->GetHeight()) / VIEW_SCALE;
     const int camera_x = static_cast<int>(std::floor(static_cast<float>(centre.x) - units_x / 2.0f + 0.5f));
@@ -392,7 +407,7 @@ SessionDraw::Seen SessionDraw::Look(const RoomSession& session, int sprite) cons
     };
     // How many of frame f's opaque pixels (in the view) show in these colours, mirrored or not,
     // with the anchor at (x, y): {matched, opaque}
-    const auto match = [&](std::size_t f, bool hflip, int x, int y, const std::array<SDL_Color, 16>& in) {
+    const auto match = [&](std::size_t f, bool hflip, int x, int y, const Shown& in) {
         std::pair<int, int> counts{0, 0};
         const std::vector<uint8_t>& frame = sheet->frames[f];
         if (frame.size() < static_cast<std::size_t>(w * h))
@@ -409,7 +424,11 @@ SessionDraw::Seen SessionDraw::Look(const RoomSession& session, int sprite) cons
                 const uint8_t c = frame[static_cast<std::size_t>(fy * w + fx)];
                 const int sx = left + (hflip ? w - 1 - fx : fx) - camera_x;
                 const int sy = top + fy - camera_y;
-                if (c == 0 || c >= in.size() || sx < 0 || sy < 0 || sx >= static_cast<int>(units_x) || sy >= static_cast<int>(units_y))
+                // (A true colour pixel its own; one that isn't opaque shows what is behind it too: not counted)
+                const SDL_Color colour = sheet->colours == ImageColours::RGB
+                                             ? Palette::RgbaToSdl(ToneRgb(sheet->rgba[f][static_cast<std::size_t>(fy * w + fx)], line.tone))
+                                             : in[c];
+                if (c == 0 || colour.a != 0xFF || sx < 0 || sy < 0 || sx >= static_cast<int>(units_x) || sy >= static_cast<int>(units_y))
                 {
                     continue;
                 }
@@ -417,7 +436,7 @@ SessionDraw::Seen SessionDraw::Look(const RoomSession& session, int sprite) cons
                 const int px = static_cast<int>((static_cast<float>(sx) + 0.5f) * per_x);
                 const int py = static_cast<int>((static_cast<float>(sy) + 0.5f) * per_y);
                 const uint8_t* rgba = pixels + static_cast<std::ptrdiff_t>(py) * sprites_only->pitch + px * 4;
-                counts.first += rgba[0] == in[c].r && rgba[1] == in[c].g && rgba[2] == in[c].b ? 1 : 0;
+                counts.first += rgba[0] == colour.r && rgba[1] == colour.g && rgba[2] == colour.b ? 1 : 0;
             }
         }
         return counts;

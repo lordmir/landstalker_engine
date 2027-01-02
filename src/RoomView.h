@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -17,6 +18,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Graphics;
@@ -26,7 +28,9 @@ class Graphics;
 // split by its tiles' priority bit and a sprite goes between the low and high tiles, or over
 // everything if its own priority is high (see TilePriority). Each part is drawn flat once, when it
 // is set, into an 8-bit texture coloured by its palette, so a frame is a handful of draws; and each
-// sprite frame the first time it's shown, in each palette it's shown in.
+// sprite frame the first time it's shown, in each palette it's shown in. A sprite sheet with own
+// colours or in true colour (SpriteSheet::NeedsRgba) has 32-bit textures, made again as its colours
+// change; a room's own colours are in its 8-bit palette, beside the code's.
 class RoomView : public Drawable
 {
 public:
@@ -78,16 +82,41 @@ public:
     // only the first 58 of the 64 colours, d5 = $39 in DarkenPalette's dbf loop; that line's mask
     // is 0xFC00; a fade of all 64, SetColourState's whole, darkens them too). Cheap with 8-bit
     // textures; otherwise the frames in it are coloured again as they're next shown.
-    void SetSpritePalette(int key, const std::array<uint16_t, 16>& genesis, uint16_t undarkened = 0);
+    // The line's own colours show instead of the sheets' of the same numbers, and its tone moves both,
+    // and true colour pixels (ShowOwn). A fade darkens them whatever undarkened says.
+    void SetSpritePalette(int key, const PaletteLine& line, uint16_t undarkened = 0);
     // Forget every sprite palette of their own but these, and the textures in them
     void KeepSpritePalettes(const std::set<int>& keys);
     // The player's palette, SpritePaletteRef::Player(), likewise
-    void SetPlayerPalette(const std::array<uint16_t, 16>& genesis);
+    void SetPlayerPalette(const PaletteLine& line);
 
     // A sprite to show
     // (CB11) The planes' vertical scroll on top of the camera's (the quake's shake: g_VSRAMData's
     // offset, the planes moving up by it), the sprites unmoved
     void SetPlaneShake(int pixels) { plane_shake = pixels; }
+    // The room's layers with each row moved across on its own (the per-line H-scroll: SpellBook's
+    // ripple, the tree warp's waves), the sprites unmoved
+    struct RowWarp
+    {
+        // How far each of the view's rows, from its top, moves to the right, in game pixels: the last
+        // one's for any after it
+        std::vector<float> offsets;
+        // Each row of the output moves by its own place between the game rows' offsets, rather than
+        // all of a game row's by the row's
+        bool smooth = false;
+    };
+    // Until the next call; none: as they are. (A visual effect with waves has its own: SetColourState.)
+    void SetRowWarp(std::optional<RowWarp> warp) { row_warp = std::move(warp); }
+    // A warped layer's rows: each a strip of the layer's image (whole texels, one high) and where it
+    // is drawn, in the output's pixels. view: the part of the image in view (whole pixels, over its
+    // edges or not), width and height the image's, scale the output's pixels to a game pixel.
+    struct WarpedRow
+    {
+        SDL_FRect src{}, dst{};
+    };
+    static std::vector<WarpedRow> WarpRows(const RowWarp& warp, const SDL_FRect& view, int width, int height, float scale);
+    // The view's row (from its top, in game pixels) that CentreOn's point is on
+    int GetCentreRow() const;
     struct SpriteDraw
     {
         int sheet = 0;         // Its key (see SetSpriteSheet)
@@ -109,12 +138,6 @@ public:
     // Whether the view has the sheet, the frame and the palette to draw this sprite (ShowSprites
     // draws none it hasn't)
     bool HasSpriteGraphics(const SpriteDraw& sprite) const;
-    // The game's textbox sprite mask (SetTextboxHInt, SetVDPForTextbox: masking sprites 4 and 6 at X
-    // 0 while a textbox is up, textbox.asm:43-62, hide every later sprite on the box's scanlines,
-    // the player's, the room's and Friday's): while set, no sprite is drawn at or below this line
-    // (in the renderer's units, as the textbox's own position), across the whole view; none: drawn
-    // to the bottom
-    void SetSpriteMaskTop(std::optional<float> top) { sprite_mask_top = top; }
 
     // Move the camera so this point of the room is in the middle of the view. As in the game, the
     // camera isn't kept over the room: what's beyond its edges shows as the backdrop.
@@ -145,8 +168,9 @@ public:
     // The room's palette line as it is now (RoomSession::GetPalette: its palette animations'),
     // shown at the room's brightness, and by the sprites in the room's palette. Cheap when nothing
     // changed, and with 8-bit textures; otherwise the parts of the layers in the animations' colours
-    // are coloured again (and those sprites as they're next shown).
-    void SetRoomPalette(const std::array<uint16_t, 16>& genesis);
+    // are coloured again (and those sprites as they're next shown). Its own colours show instead of the
+    // tileset's and the sprites' of the same numbers, and its tone moves them (as SetSpritePalette's).
+    void SetRoomPalette(const PaletteLine& line);
     static constexpr int BLACK = 7;
     static constexpr int WHITE = 7; // darkness -7
 
@@ -158,6 +182,10 @@ public:
 
 private:
     int plane_shake = 0;
+    std::optional<RowWarp> row_warp; // See SetRowWarp
+    // SDL's software renderer: it takes a mesh apart again, into the rectangles it is made of, by way
+    // of texture coordinates that lose the last column of some
+    bool software_renderer = false;
     // The effect showing (see SetColourState), and the Nole warp's colours
     VisualEffect effect;
     std::vector<std::array<uint16_t, 2>> kazalt_pairs;
@@ -179,8 +207,13 @@ private:
     // A palette the view draws in: the room's, the player's, or a sprite's own
     struct PaletteColours
     {
-        std::array<uint16_t, 16> genesis{}; // Undarkened
+        // Undarkened: its words, its own colours (its palette files'), which show over an image's, and
+        // its tone, for both of those
+        PaletteLine colours;
         uint16_t undarkened = 0;            // See SetSpritePalette
+        // The room's: the tileset's and its animations' own colours (RoomGraphics::own), which its
+        // layers show. No sprite's: each has its sheet's.
+        OwnColours layer_own;
         SDL_Palette* palette = nullptr;     // As shown (darkened): the 8-bit textures' colours
         uint64_t version = 0;               // Changed whenever the colours shown do
         VisualEffect::Line line = VisualEffect::Line::OTHER;
@@ -218,10 +251,12 @@ private:
     };
 
     // A palette's colours as shown (see SetColourState); the room's palette line also has the Nole
-    // warp's colours
-    Colours ToColours(const std::array<uint16_t, 16>& palette, int darkness = 0, uint16_t undarkened = 0,
-        VisualEffect::Line line = VisualEffect::Line::OTHER) const;
-    Colours ToColours(const PaletteColours& palette, int darkness) const;
+    // warp's colours. Entries 64-254: an image's own colours, under the line's, as shown.
+    Colours ToColours(const PaletteColours& palette, const OwnColours& image_own) const;
+    // The room's layers'
+    Colours LayerColours() const { return ToColours(room_palette, room_palette.layer_own); }
+    // An own colour or an rgb pixel drawn in this palette, as shown
+    uint32_t ShowInLine(uint32_t rgba, const PaletteColours& palette) const;
     // Send the part of a layer part's image in rect to its texture again
     void UpdateLayerPart(LayerPart part, const SDL_Rect& rect);
     // Send pixels (pitch bytes a row) to area of a layer part's texture, coloured as the room's
@@ -237,17 +272,21 @@ private:
     // off; else 32-bit. Throws if it can't be made.
     SDL_Texture* CreateImageTexture(const RoomLayerImage& image, SDL_Palette* image_palette, const Colours& image_colours);
     SDL_Texture* CreateRgbaTexture(const RoomLayerImage& image, const Colours& image_colours) const;
+    // A 32-bit texture of these pixels (width x height). Throws if it can't be made.
+    SDL_Texture* CreateRgbaTexture(const std::vector<SDL_Color>& pixels, int width, int height) const;
     void DestroyTextures();
     static void DestroyFrameTextures(std::vector<FrameTexture>& textures);
     void DestroySpriteTextures();
     // Show these colours in palette, and change its version
-    void SetPaletteColours(PaletteColours& palette, const std::array<uint16_t, 16>& genesis, uint16_t undarkened);
+    void SetPaletteColours(PaletteColours& palette, const PaletteLine& colours, uint16_t undarkened);
     PaletteColours* FindPalette(const SpritePaletteRef& ref);
     // The texture to draw a sprite with, made or coloured again if need be; nullptr if it can't be
     SDL_Texture* GetSpriteTexture(const SpriteDraw& sprite);
-    // Make made a texture of image (a frame's pixels, colour 0 transparent) in colours: 8-bit if it
-    // can be. Throws if it can't be made.
-    void MakeSpriteTexture(FrameTexture& made, const RoomLayerImage& image, const PaletteColours& colours);
+    // Make made a texture of image (the values of frame of sheet, some of them cleared to 0 where
+    // another sprite covers them) in colours: 8-bit if it can be (the sheet needs no more than the
+    // line's 16 colours). Throws if it can't be made.
+    void MakeSpriteTexture(FrameTexture& made, const RoomLayerImage& image, const SpriteSheet& sheet, std::size_t frame,
+                           const PaletteColours& colours);
     // Where a sprite's frame is drawn, in the room's layer image pixels (unmirrored or not)
     static SDL_Rect GetSpriteRect(const SpriteDraw& sprite, const SpriteSheet& sheet);
     // The texture to draw sprites[index], a high-priority one, with: GetSpriteTexture's, less what
@@ -258,6 +297,10 @@ private:
     float GetCameraX() const;
     float GetCameraY() const;
     void DrawLayerPart(SDL_Renderer* renderer, LayerPart part) const;
+    // The waves of the effect showing, as a warp
+    RowWarp GetWaveWarp() const;
+    // Draw a warped layer's rows, as one mesh
+    void DrawWarpedRows(SDL_Renderer* renderer, SDL_Texture* texture, const std::vector<WarpedRow>& rows) const;
     // Draw the sprites of this priority, back to front. The high-priority ones are drawn after the
     // high-priority tiles, each less what the low-priority sprites in front of it cover: the VDP
     // shows a pixel's front sprite (the first in the list that isn't transparent there), and only
@@ -267,7 +310,6 @@ private:
 
     std::shared_ptr<Graphics> graphics;
     float scale;
-    std::optional<float> sprite_mask_top; // See SetSpriteMaskTop
     PaletteColours room_palette;   // Shared by the sprites in SpritePaletteRef::Room()
     PaletteColours player_palette;
     std::map<int, PaletteColours> sprite_palettes;
@@ -286,9 +328,10 @@ private:
     // fade; and in a room with animated tiles, to draw those again
     std::array<RoomLayerImage, LAYER_PART_COUNT> layer_images;
     std::vector<AnimatedTiles> animated;
-    // The room's palette animations' colours (bit n: colour n), and with 32-bit textures, the part
-    // of each layer part's image that may be in them, to colour again when they change
-    uint16_t animated_colours = 0;
+    // The room's palette animations' colours (by pixel value: the code's and own ones), and with
+    // 32-bit textures, the part of each layer part's image that may be in them, to colour again when
+    // they change
+    std::bitset<256> animated_colours;
     std::array<SDL_Rect, LAYER_PART_COUNT> animated_colour_areas{};
     // The map whose blocks are drawn (its layers and place: no heightmap; the view masks' blocks
     // blank when they are left out), for RefreshMap

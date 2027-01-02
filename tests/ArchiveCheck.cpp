@@ -56,12 +56,16 @@
 //   a uses index past the table; 128 frames read. new_game.yaml's controls_locked: true, and refused
 //   when missing.
 // - the combat values (entities/combat.yaml, CheckCombat): the releases' values, the enemy stats
-//   decoded by its enemy_stats, physics.yaml's floors.damage, a routine named in enemy_ai.yaml for
+//   decoded by its enemy_stats, physics.yaml's floors.damage and floors.ice, a routine named in enemy_ai.yaml for
 //   each type, and the effect graphics (graphics/effects/sword/ and status/) laid out as the overlay
 //   and the status icon load them; refused, naming the file: no combat.yaml or one missing values,
 //   no floors.damage, no routines or too few. The status effects' values (CB5: the icon's place and
 //   masks, the confusion's table), the rules the engine makes of them, each icon frame the masks
 //   pick loaded as the engine loads it; refused, a status.confusion of 3 entries or past 15.
+// - the colours (CheckColours, the limits design's T11): no palette file has own colours (own_slots,
+//   own_colours), no graphics file is colours: rgb, and every PNG under graphics/ is indexed with
+//   values 0-15 alone; a palette's code colour off the 3-bit grid (not a multiple of 36 a channel) is
+//   noted, not refused (own_colours give an exact colour), and the vanilla archives have none.
 // liblandstalker's reads of the state's values from each ROM, and the refusals of a state file that
 // is missing or names what the game hasn't, are ll_state_read_test's.
 // The values are those of the six releases (the same in each), read byte by byte from their ROMs by
@@ -74,6 +78,7 @@
 
 #include "ArchiveOverlay.h"
 #include "Check.h"
+#include "IndexedPng.h"
 #include "InventoryModel.h"
 #include "NewGame.h"
 #include "RoomTransitionLookup.h"
@@ -150,6 +155,12 @@ namespace
     }
 
     // what refused, naming file
+    // LightableRooms (itemuse1.asm), the dark Labyrinth rooms, and LabrynthLitPal's colours 2-14
+    const std::map<uint16_t, uint16_t> LANTERN_FLAGS = {{368, 496}, {381, 497}, {383, 498}, {376, 499}, {389, 500}, {397, 501},
+                                                        {398, 502}, {391, 503}, {416, 504}, {417, 505}, {374, 506}, {379, 507}};
+    constexpr std::array<uint16_t, 16> LIT_PALETTE = {0x000, 0xCCC, 0x8EE, 0x240, 0x244, 0x280, 0x8A6, 0x0EE,
+                                                      0xC84, 0x888, 0x220, 0x840, 0xE48, 0xE20, 0xE60, 0x000};
+
     void CheckRefused(const std::string& error, const std::string& file, const std::string& what)
     {
         CHECK_MSG(!error.empty() && Has(error, file), what + ": refused, naming " + file + " (\"" + error + "\")");
@@ -348,7 +359,7 @@ namespace
         {
             const auto first = std::find(SWORD_ITEMS.begin(), SWORD_ITEMS.end(), SWORD_ITEMS[n]) - SWORD_ITEMS.begin();
             const auto pair = assets->GetPalette("SwordPalSwaps_" + std::to_string(first));
-            const auto colours = assets->GetPlayerPalette(SWORD_ITEMS[n], 0);
+            const auto colours = assets->GetPlayerPalette(SWORD_ITEMS[n], 0).words;
             CHECK_MSG(colours[13] == pair[0] && colours[14] == pair[1], "sword " + std::to_string(SWORD_ITEMS[n]) + "'s colours");
             CHECK_MSG(colours[1] == player[1] && colours[10] == player[10] && colours[15] == player[15], "the player's own colours");
         }
@@ -356,12 +367,12 @@ namespace
         {
             const auto first = std::find(ARMOUR_ITEMS.begin(), ARMOUR_ITEMS.end(), ARMOUR_ITEMS[n]) - ARMOUR_ITEMS.begin();
             const auto pair = assets->GetPalette("ArmourPalSwaps_" + std::to_string(first));
-            const auto colours = assets->GetPlayerPalette(0, ARMOUR_ITEMS[n]);
+            const auto colours = assets->GetPlayerPalette(0, ARMOUR_ITEMS[n]).words;
             CHECK_MSG(colours[11] == pair[0] && colours[12] == pair[1], "armour " + std::to_string(ARMOUR_ITEMS[n]) + "'s colours");
         }
         // The Fireproof sword pair, which the end credits' coin drop selects (the engine's own table
         // gave it the default's)
-        CHECK(assets->GetPlayerPalette(5, 0)[13] == assets->GetPalette("SwordPalSwaps_5")[0]);
+        CHECK(assets->GetPlayerPalette(5, 0).words[13] == assets->GetPalette("SwordPalSwaps_5")[0]);
         CheckRefused(Thrown([&] { assets->GetPlayerPalette(0, 13); }), "entities/equipment.yaml", "an armour the rules give no colours");
 
         // The inventory: its items, $FF for an empty slot; the Equip grid's 20 entries
@@ -503,7 +514,8 @@ namespace
 
         // Every room's flags within the state's sizes (GetRoom refuses one past them), every room
         // with a visited flag, and the Life Stock rooms' sold flags
-        std::size_t visited = 0;
+        // (and the Lantern's: its flag, and the lit palette; every room's colours 0, 1 and 15 SetRoomPal's)
+        std::size_t visited = 0, lightable = 0;
         for (uint16_t index = 0; index < assets->GetRoomCount(); ++index)
         {
             const std::string error = Thrown([&] {
@@ -511,6 +523,13 @@ namespace
                 visited += room.info.visit_flag.has_value();
                 CHECK(!room.info.visit_flag || *room.info.visit_flag < rules.rooms_visited);
                 CHECK(!room.info.lifestock_flag || *room.info.lifestock_flag < rules.flags);
+                CHECK_MSG(room.palette.words[0] == 0 && room.palette.words[1] == 0xCCC && room.palette.words[15] == 0, room.info.name + "'s fixed colours");
+                const auto lantern = LANTERN_FLAGS.find(index);
+                CHECK_MSG(room.info.lantern_flag == (lantern != LANTERN_FLAGS.end() ? std::optional(lantern->second) : std::nullopt),
+                          room.info.name + "'s Lantern flag");
+                CHECK_MSG(room.lit_palette == (room.info.lantern_flag ? std::optional(PaletteLine{LIT_PALETTE, {}, {}}) : std::nullopt) && room.palette.own.Empty(),
+                          room.info.name + "'s lit palette");
+                lightable += room.info.lantern_flag.has_value();
                 const auto sold = LIFESTOCK_FLAGS.find(index);
                 if (sold != LIFESTOCK_FLAGS.end())
                 {
@@ -520,6 +539,7 @@ namespace
             CHECK_MSG(error.empty(), "room " + std::to_string(index) + " reads: " + error);
         }
         CHECK_EQ(visited, assets->GetRoomCount());
+        CHECK_EQ(lightable, LANTERN_FLAGS.size());
 
         // No gear is item 0, the state's (and the game's) empty slot: the Equip grid's entries but
         // those that wear nothing (bit 7)
@@ -573,6 +593,33 @@ namespace
             const auto assets = open({{music, "tracks: [0x25]\ntree_warp_track: 0x1D\n" + flags}});
             CHECK(assets->GetRoomsError().empty());
             CheckRefused(Thrown([&] { assets->GetRoom(NOLE_WARP_ROOM); }), "Room170.yaml", "a room whose music index has no track");
+        }
+        {
+            // The rooms' palettes: the file required, its colours the rooms', its lit palette and the
+            // Lantern's flags the lightable rooms'
+            const std::string palettes = "rooms/room_palettes.yaml", lit = "lit_palette: LabrynthLitPal\n";
+            rooms_refused({{palettes, std::nullopt}}, palettes, "no room palette rules");
+            rooms_refused({{palettes, lit}}, palettes, "no fixed colours");
+            rooms_refused({{palettes, lit + "fixed_colours: {0: 0, 1: 0xCCC}\n"}}, palettes, "no colour 15");
+            rooms_refused({{palettes, lit + "fixed_colours: {0: 0, 1: 0xCCD, 15: 0}\n"}}, palettes, "a colour there isn't");
+            rooms_refused({{palettes, "fixed_colours: {0: 0, 1: 0xCCC, 15: 0}\n"}}, palettes, "no lit palette's name");
+            const auto edited = open({{palettes, lit + "fixed_colours: {0: 0x002, 1: 0xAAA, 15: 0x020}\n"}});
+            const RoomGraphics room = edited->GetRoom(368);
+            for (const auto& colours : {room.palette.words, room.lit_palette.value_or(PaletteLine{}).words})
+            {
+                CHECK(colours[0] == 0x002 && colours[1] == 0xAAA && colours[15] == 0x020);
+            }
+            const auto unlit = open({{"graphics/palettes/LabrynthLitPal.yaml", std::nullopt}});
+            CheckRefused(Thrown([&] { unlit->GetRoom(368); }), "LabrynthLitPal.yaml", "a lightable room with no lit palette");
+            CHECK(Thrown([&] { unlit->GetRoom(367); }).empty());
+            const std::string room368 = Text(ZipFiles(zip), "rooms/Room368.yaml"), key = "lantern_flag: 496";
+            const std::size_t at = room368.find(key);
+            CHECK_MSG(at != std::string::npos, "Room368.yaml has " + key);
+            if (at != std::string::npos)
+            {
+                const auto past = open({{"rooms/Room368.yaml", std::string(room368).replace(at, key.size(), "lantern_flag: 60000")}});
+                CheckRefused(Thrown([&] { past->GetRoom(368); }), "Room368.yaml", "a Lantern flag past the state's");
+            }
         }
         {
             // A big tree room's has_warp_tree that isn't true or false, or none: the room is refused
@@ -1163,7 +1210,7 @@ namespace
     }
 
     // Each room's entities whose script waits on a condition naming a slot past the room's entities:
-    // "Room098: entity 2 (Behaviour291) waits on condition 4 (Sprite7DefeatedOrFlag), slot 6 of 3"
+    // "Room098: entity 2 (Behaviour291) waits on condition 4 (SwampOrcChallengePart2Done), slot 6 of 3"
     std::vector<std::string> ConditionSlotProblems(const AssetSource& assets, std::size_t& checked)
     {
         std::vector<std::string> problems;
@@ -1240,7 +1287,7 @@ namespace
         }
         // The game's conditions name slots in 58 waits (the same in every release)
         CHECK_MSG(checked >= 50, "the conditions' slots are checked (" + std::to_string(checked) + " room waits)");
-        // A condition changed to name a slot no room using it has is found: Sprite7DefeatedOrFlag's
+        // A condition changed to name a slot no room using it has is found: SwampOrcChallengePart2Done's
         // slot 6 as 40
         const ZipFiles files(zip);
         const std::string path = "entities/behaviours/conditions/Condition004.yaml";
@@ -1449,8 +1496,8 @@ namespace
                       "a lua: entry that can't compile, the archive's Lua not loading: refused (" + broken->GetRoomActionsError() + ")");
         }
     }
-    // The item use (items/item_use.yaml, items/use/): the releases' 23 handlers read, 20 the engine
-    // runs and 3 it shows the placeholder for (a capability it hasn't: items/ItemUseRunner.h), every
+    // The item use (items/item_use.yaml, items/use/): the releases' 23 handlers read, all
+    // of which the engine runs (none needs a capability it hasn't: items/ItemUseRunner.h), every
     // item past the 64 the inventory has refused; a game is played from it; refused, naming the
     // file, the rest reading: no module file, a room rooms.yaml lacks, a flag past the state's, a
     // step the format hasn't, a raw pass, an id past the inventory's, a file in a subfolder
@@ -1465,17 +1512,23 @@ namespace
         }
         const Landstalker::ItemUse::ItemUseData& data = assets->GetItemUse();
         CHECK_EQ(data.entries.size(), std::size_t{23});
+        // As a game plays them: the engine's capabilities, and the cutscene dialogue with the
+        // archive's dialogue scripts (main's program)
+        items::Capabilities play = items::EngineCapabilities();
+        CHECK_MSG(assets->GetDialogueError().empty(), "dialogue read: " + assets->GetDialogueError());
+        play.set(static_cast<std::size_t>(items::Capability::CUTSCENE_DIALOGUE));
         int runs = 0, placeholders = 0;
         for (const auto& [index, entry] : data.entries)
         {
             CHECK_MSG(index < 0x40, "item " + std::to_string(index) + " is in the inventory's 64");
             CHECK_MSG(entry.pre.has_value(), "item " + std::to_string(index) + " has a Pre");
-            (items::FindMissing(entry, data.module, items::EngineCapabilities()) ? placeholders : runs) += 1;
+            (items::FindMissing(entry, data.module, play) ? placeholders : runs) += 1;
         }
-        // (The placeholders: 26, 32 and 54; the Golden Statue, 20, (CB5b) the Death Statue, 44,
-        // (CB11) the Statue of Gaia, 19, and (door unlocking) the Key, 50, run)
-        CHECK_EQ(runs, 20);
-        CHECK_EQ(placeholders, 3);
+        // (The Golden Statue, 20, (CB5b) the Death Statue, 44, (CB11) the Statue of Gaia, 19, (door
+        // unlocking) the Key, 50, (cutscene dialogue) the Short Cake, 54, (room loads) the Einstein
+        // Whistle, 32, and (the lit palette) the Lantern, 26, among them)
+        CHECK_EQ(runs, 23);
+        CHECK_EQ(placeholders, 0);
         CHECK_MSG(Thrown([&] { CHECK_MSG(GameItemUse(assets).get() == &assets->GetItemUse(), "a game runs the archive's item use"); }).empty(),
                   "a game is played from the archive");
 
@@ -2287,9 +2340,14 @@ namespace
         const auto& physics = assets->GetPhysicsRules();
         CHECK_MSG(assets->GetPhysicsError().empty() && physics.spikes_damage.floor == 0x10 && physics.spikes_damage.strength == 0x100 &&
                       physics.spikes_damage.blocked_by == 6 && physics.swamp_damage.floor == 0x19 && physics.swamp_damage.strength == 0x100 &&
-                      physics.swamp_damage.blocked_by == 0 && physics.lava_damage.floor == 0x29 && physics.lava_damage.strength == 0x500 &&
+                      !physics.swamp_damage.blocked_by && physics.lava_damage.floor == 0x29 && physics.lava_damage.strength == 0x500 &&
                       physics.lava_damage.blocked_by == 5,
                   "physics.yaml's floors.damage holds the game's damage floors");
+        for (std::size_t way = 0; way < physics.ice.size(); ++way)
+        {
+            CHECK_MSG(physics.ice[way].floor == 0x2A + way && physics.ice[way].blocked_by == 8,
+                      "physics.yaml's floors.ice holds the game's ice floor " + std::to_string(way) + " (NE, SE, SW, NW)");
+        }
         const std::string physics_path = "entities/physics.yaml";
         std::string physics_text = Text(ZipFiles(zip), physics_path);
         const auto damage = physics_text.find("  damage:");
@@ -2457,6 +2515,109 @@ namespace
     }
 }
 
+namespace
+{
+    // Every file under folder (recursively), as paths from the archive's root
+    void ListAll(const AssetFiles& files, const std::string& folder, std::vector<std::string>& out)
+    {
+        for (const std::string& name : files.List(folder).value_or(std::vector<std::string>{}))
+        {
+            if (!name.empty() && name.back() == '/')
+            {
+                ListAll(files, folder + "/" + name.substr(0, name.size() - 1), out);
+            }
+            else
+            {
+                out.push_back(folder + "/" + name);
+            }
+        }
+    }
+
+    void CheckColours(const std::filesystem::path& zip)
+    {
+        const ZipFiles files(zip);
+        std::vector<std::string> paths;
+        ListAll(files, "graphics", paths);
+        int palettes = 0, yamls = 0, pngs = 0, off_grid = 0;
+        for (const std::string& path : paths)
+        {
+            const bool palette = path.rfind("graphics/palettes/", 0) == 0;
+            if (path.size() > 5 && path.substr(path.size() - 5) == ".yaml")
+            {
+                ++yamls;
+                const YAML::Node yaml = YAML::Load(files.ReadText(path));
+                if (!yaml.IsMap())
+                {
+                    continue;
+                }
+                CHECK_MSG(!yaml["own_slots"] && !yaml["own_colours"], path + ": a vanilla palette has no own colours");
+                const YAML::Node colours = yaml["colours"];
+                CHECK_MSG(!(colours && colours.IsScalar()), path + ": a vanilla image isn't colours: " +
+                                                                (colours && colours.IsScalar() ? colours.Scalar() : std::string()));
+                if (!palette)
+                {
+                    continue;
+                }
+                ++palettes;
+                // D4: a code colour off the 3-bit grid is shown rounded: noted
+                std::vector<YAML::Node> lists;
+                if (colours && colours.IsSequence())
+                {
+                    lists.push_back(colours);
+                }
+                if (yaml["steps"] && yaml["steps"].IsSequence())
+                {
+                    for (const auto& step : yaml["steps"])
+                    {
+                        lists.push_back(step);
+                    }
+                }
+                for (const auto& list : lists)
+                {
+                    for (const auto& colour : list)
+                    {
+                        const std::string text = colour.IsScalar() ? colour.Scalar() : std::string();
+                        if (text.size() != 7 || text[0] != '#')
+                        {
+                            continue; // AssetSource refuses it
+                        }
+                        const auto value = std::stoul(text.substr(1), nullptr, 16);
+                        bool on_grid = true;
+                        for (const int shift : {16, 8, 0})
+                        {
+                            const unsigned channel = (value >> shift) & 0xFF;
+                            on_grid = on_grid && channel % 36 == 0 && channel <= 252;
+                        }
+                        if (!on_grid)
+                        {
+                            ++off_grid;
+                            std::printf("note: %s: %s is off the game's 3-bit grid (36 a step) and shows rounded; own_colours give an "
+                                        "exact colour\n",
+                                        path.c_str(), text.c_str());
+                        }
+                    }
+                }
+            }
+            else if (path.size() > 4 && path.substr(path.size() - 4) == ".png")
+            {
+                ++pngs;
+                const std::string error = Thrown([&] {
+                    const IndexedPng image = DecodeIndexedPng(files.ReadRequired(path), path);
+                    const auto most = std::max_element(image.pixels.begin(), image.pixels.end());
+                    CHECK_MSG(most == image.pixels.end() || *most < 16,
+                              path + ": a vanilla image's values are 0-15, not " + std::to_string(most == image.pixels.end() ? 0 : *most));
+                });
+                CHECK_MSG(error.empty(), path + ": a vanilla image is indexed: " + error);
+            }
+        }
+        CHECK_MSG(off_grid == 0, zip.string() + ": " + std::to_string(off_grid) + " code colours off the 3-bit grid");
+        CHECK_MSG(palettes > 100 && yamls > palettes && pngs > 100, zip.string() + ": " + std::to_string(palettes) + " palettes, " +
+                                                                    std::to_string(yamls) + " YAML files and " + std::to_string(pngs) +
+                                                                    " PNGs under graphics/");
+        std::printf("colours: %d palettes, %d YAML files, %d PNGs\n", palettes, yamls, pngs);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2)
@@ -2497,6 +2658,7 @@ int main(int argc, char** argv)
             CheckViewMasks(archive);
             CheckCombat(archive);
             CheckFriday(archive);
+            CheckColours(archive);
         }
         catch (const std::exception& e)
         {

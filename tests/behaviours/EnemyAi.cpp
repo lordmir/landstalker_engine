@@ -33,6 +33,7 @@
 #include "RoomSession.h"
 #include "combat/CombatRules.h"
 #include "combat/PlayerDamage.h"
+#include "combat/Spawn.h"
 #include "script/ScriptHost.h"
 #include "script/ScriptLibrary.h"
 #include "state/GameRules.h"
@@ -548,6 +549,60 @@ namespace
         CHECK_EQ(CountLogs("B routine (behaviour command $2B) failed"), 0u);
     }
 
+    // e:set_position's X byte is what the walks read of the slot: with bit 7 set the sprite list ends
+    // there (the entities from it on don't run, from that very frame), $7F parks it (it alone doesn't
+    // run), and a cell over an end reopens the list. And a spawn into an end slot undone with its AI
+    // call leaves the slot after it, at cell (0, 0), as it was: InitSpawnedSprite's $FFFF there
+    // (CloseListAfterSpawn) goes too
+    void CheckPlacesAndListEnd()
+    {
+        Reset();
+        const auto library = MakeLibrary(Body("N = (N or 0) + 1\n"
+                                              "local x = ({[2] = 0xFE8, [4] = 0x148, [5] = 0x7F8, [6] = 0x148})[N]\n"
+                                              "if x then entity(1):set_position(x, 0xE8) end"));
+        Session s(MakeRoomWith({{ORC, 14, 14, 3}, {PLAIN, 20, 14, 4}, {PLAIN, 26, 14, 5}}), library);
+        const std::vector<uint8_t> both{0x54, 0x55}, none, last{0x55};
+        const struct
+        {
+            const std::vector<uint8_t>& sounds;
+            std::size_t length;
+            SpriteBody::Parked parked;
+        } frames[] = {{both, 3, SpriteBody::Parked::NO}, {none, 1, SpriteBody::Parked::NO}, {none, 1, SpriteBody::Parked::NO},
+                      {both, 3, SpriteBody::Parked::NO}, {last, 3, SpriteBody::Parked::X}, {both, 3, SpriteBody::Parked::NO}};
+        int frame = 0;
+        for (const auto& want : frames)
+        {
+            s.Tick();
+            const std::string what = "set_position frame " + std::to_string(++frame);
+            CHECK_MSG(s.Sounds() == want.sounds, what + ": the scripts that ran");
+            CHECK_MSG(s.session.ListLength() == want.length, what + ": ListLength " + std::to_string(s.session.ListLength()));
+            CHECK_MSG(s.Body(1).parked == want.parked && s.Body(1).list_end == (want.length == 1), what + ": the slot");
+        }
+        CHECK(logs.empty() || CountLogs("Enemy AI Orc1 failed") == 0);
+
+        for (const bool fails : {false, true})
+        {
+            Reset();
+            const auto spawner = MakeLibrary(Body("N = (N or 0) + 1\nif N == 1 then log('spawned ' .. tostring(e:spawn_projectile(1, 0x100)))\n" +
+                                                  std::string(fails ? "error('broken')\n" : "") + "end"));
+            Session u(MakeRoomWith({{ORC, 14, 14, 3}, {PLAIN, 20, 14, 4}, {PLAIN, 26, 14, 5}}), spawner);
+            auto rules = std::make_shared<combat::SpawnRules>();
+            rules->projectile_types = {static_cast<uint8_t>(PLAIN)};
+            rules->projectile_behaviour = 6;
+            u.session.SetSpawnRules(rules);
+            u.session.EndSpriteList(1);
+            SpriteBody& after = u.Bodies().at(3);
+            after.cell_x = after.cell_y = 0;
+            after.centre_x = after.centre_y = 8;
+            u.Tick();
+            CHECK_EQ(CountLogs("spawned true"), 1u);
+            CHECK_EQ(CountLogs("Enemy AI Orc1 failed"), fails ? 1u : 0u);
+            CHECK_EQ(u.Body(1).list_end, fails);
+            CHECK_EQ(u.Body(2).list_end, !fails);
+            CHECK_EQ(u.session.ListLength(), fails ? 1u : 2u);
+        }
+    }
+
     // A routine that loads a script and doesn't tick it: the body's behaviour word (BehavCmd and
     // BehavParam, which collision reads) is the new script's at once, as LoadSpriteBehaviour writes it
     void CheckLoadedWord()
@@ -682,6 +737,7 @@ int main()
     CheckEnemyTickHook();
     CheckSpecialOutOfTheTotal();
     CheckLoadedWord();
+    CheckPlacesAndListEnd();
     CheckKitFields();
     CheckKitFieldsCB8C();
     CheckNoBodies();

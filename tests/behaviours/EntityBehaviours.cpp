@@ -1019,7 +1019,7 @@ namespace
     }
 
     // The dialogue's hold: frames counted, random numbers moved on, nothing run; a Start held
-    // through it isn't pressed afresh after
+    // through it opens the menu on the next frame (CheckForMenuOpen tests it held)
     void CheckHold()
     {
         RoomGraphics room = MakeRoom();
@@ -1037,12 +1037,10 @@ namespace
         CHECK_EQ(s.State(0).param, 15);
         CHECK_EQ(s.session.GetRandom().GetSeed(), static_cast<uint16_t>(seed + 20));
         CHECK_EQ(s.session.GetFrameCounter(), static_cast<uint16_t>(counter + 20));
-        s.Tick(1, start);
         CHECK(!s.session.GetEvents().menu_requested);
-        CHECK_EQ(s.State(0).param, 14);
-        s.Tick();
         s.Tick(1, start);
         CHECK(s.session.GetEvents().menu_requested);
+        CHECK_EQ(s.State(0).param, 15);
     }
 
     // An entity spawned in a pose its sheet lacks animates, and is drawn

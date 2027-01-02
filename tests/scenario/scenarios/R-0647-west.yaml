@@ -1,7 +1,7 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
 # release's own code. #13 (customroomactions1.asm:172-199, _cryptWestHide): west of 0x21 with
-# CRYPT_BOSS_DEAD (0x0A6) clear, slots 3 and 4 are hidden (0x0B3 set first).
+# CRYPT_ARMLET_TAKEN (0x0A6) clear, slots 3 and 4 are hidden (0x0B3 set first).
 id: R-0647-west
 name: "Room 647 with every ghost done, entered west, the boss alive: slots 3 and 4 hidden"
 releases: [US, EUR, DE, FR, JP, BETA]

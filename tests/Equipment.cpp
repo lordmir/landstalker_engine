@@ -4,9 +4,9 @@
 // it is drawn from (or with one of its palettes the wrong size), or with gear on its Equip screen
 // that has no colours for the player, the error naming the file. The use message's layout in the
 // menu's textbox (DialogueBox's menu layout) against the game's, and that it draws no frame of its
-// own, (M0) the in-game box's sprite mask, and the in-game box faded whole under a fade of all 64
-// colours, its text too (CheckTextboxFade). Run from build/ (for the engine's fonts in assets/), with SDL_VIDEO_DRIVER=dummy for no
-// window on screen:
+// own, and the in-game box: every pixel of it drawn (it alone hides the room's sprites behind it),
+// and faded whole under a fade of all 64 colours, its text too (CheckTextboxFade). Run from
+// build/ (for the engine's fonts in assets/), with SDL_VIDEO_DRIVER=dummy for no window on screen:
 //
 //   equipment_test ROM_OR_ARCHIVE
 #include "ArchiveOverlay.h"
@@ -79,8 +79,8 @@ struct MenuParts
         assets.GetTextEncoding().MergeMainFont(fonts.main_font, assets.GetTileImages("MainFont"));
         assets.GetTextEncoding().MergeMenuFont(fonts.menu_font, assets.GetTileImages("MenuFont"));
         main_font = std::make_shared<const TextFont>(fonts.main_font);
-        tiles = std::make_shared<Texture>(graphics, assets.GetTileImages("StatusBarGfx").Pack(), 8, 8, 4);
-        palette = std::make_shared<Palette>(assets.GetPalette("StatusBarPal"), 10, true);
+        tiles = std::make_shared<Texture>(graphics, assets.GetTileImages("StatusBarGfx", AllowedColours::RGB));
+        palette = std::make_shared<Palette>(assets.ReadPaletteLine("StatusBarPal", 10, 14, "the status bar's palette", true), 10, 14);
     }
 
     std::unique_ptr<InventoryMenu> MakeMenu(std::shared_ptr<const AssetSource> assets) const
@@ -117,20 +117,6 @@ static void CheckMessageLayout(std::shared_ptr<const AssetSource> assets)
     CHECK(menu->GetWidthPixels() == 320 * SCALE && menu->GetHeightPixels() == 48 * SCALE && 224 - 48 == 176);
     CHECK(in_menu.x == 16 && in_menu.y == 8 && in_menu.columns == 36 && in_menu.lines == 2);
     CHECK(in_menu.arrow_x == 288 && in_menu.arrow_y == 200 - 176);
-    // (M0) The textbox's sprite mask (the rules' TextboxSpriteMaskY: TextBoxSprites' sprite 4 at VDP
-    // Y $121, line 161): none before the box is up; in-game one line into the box, whose top is on
-    // line 160; none in the menus' layout, box up or not
-    CHECK(!game->GetSpriteMaskTop(224) && !menu->GetSpriteMaskTop(224));
-    for (DialogueBox* box : {game.get(), menu.get()})
-    {
-        box->GetPrinter().LoadTextboxGraphics();
-        while (box->GetPrinter().Step({}))
-        {
-        }
-    }
-    CHECK(game->GetPrinter().BoxVisible() && menu->GetPrinter().BoxVisible());
-    CHECK(game->GetSpriteMaskTop(224) == std::optional<float>(static_cast<float>((161 - 160) * SCALE)));
-    CHECK(!menu->GetSpriteMaskTop(224));
 
     // Printed frame for frame alike but for the scrolls: the menus' box scrolls on its third line,
     // eight frames of 2px (ScrollTextboxUp), the in-game box on its fourth (_newLine: past $20, $30)
@@ -258,6 +244,9 @@ static void CheckTextboxFade(std::shared_ptr<const AssetSource> assets)
             }
         }
         CHECK_MSG(drawn > 0 && text_lit > 0, "the box and its text drawn");
+        // No hole in it, whatever the fade: nothing else hides the sprites behind it
+        const int whole = static_cast<int>(box->GetWidthPixels() * box->GetHeightPixels());
+        CHECK_MSG(drawn == whole, "the box opaque: " + std::to_string(drawn) + " of its " + std::to_string(whole) + " pixels drawn");
         CHECK_MSG(wrong == 0, "a fade of 64 colours, level " + std::to_string(level) + ": the box's every pixel faded (" +
                                   std::to_string(wrong) + " of " + std::to_string(drawn) + " not, " + std::to_string(wrong_text) +
                                   " of them in the text area)");
@@ -348,7 +337,7 @@ static void Check(std::shared_ptr<const AssetSource> assets)
     const auto sword = static_cast<uint8_t>(chosen->equipped[0].value_or(0));
     const auto armour = static_cast<uint8_t>(chosen->equipped[1].value_or(0));
     CHECK(sword == 3 && armour == 10);
-    const auto colours = assets->GetPlayerPalette(sword, armour);
+    const auto colours = assets->GetPlayerPalette(sword, armour).words;
     CHECK(colours[13] == assets->GetPalette("SwordPalSwaps_2")[0]);
     CHECK(colours[11] == assets->GetPalette("ArmourPalSwaps_2")[0]);
 

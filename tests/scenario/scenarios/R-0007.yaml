@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #15 (customroomactions1.asm:215-223): with SWAMP_EKEEKE_PRIZE_TAKEN (0x052)
+# release's own code. #15 (customroomactions1.asm:215-223): with SWAMP_EKEEKE_CHEST_DROPPED (0x052)
 # set, SetSpriteZ slot 1 0x10.
 id: R-0007
 name: "Room 7 with the EkeEke prize taken: slot 1 at Z 0x10"

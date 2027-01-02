@@ -1,9 +1,10 @@
 #ifndef _AUDIO_H_
 #define _AUDIO_H_
 
+#include "SoundQueue.h"
+
 #include <cube_audio_driver/Driver.h>
 #include <SDL3/SDL_audio.h>
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -17,8 +18,9 @@ struct SoundBank;
 // (src/web/cube_audio.js), on the browser's audio thread, and SDL is only used where the browser
 // can't (see cube_audio.js).
 //
-// As in the game, sounds wait in a queue of four and go to the driver one a frame (OnTick): the
-// game's sound queue (trap #0) is sent on at each VBlank by ProcessSoundQueue (interrupts.asm).
+// As in the game, every sound is a trap #0 word into the game's sound queue (SoundQueue: four
+// slots), and each game frame's VBlank sends one entry on to the driver (OnTick: ProcessSoundQueue):
+// effects, music and the driver's commands alike.
 class Audio
 {
 public:
@@ -29,28 +31,24 @@ public:
 
     // Start playing: sounds queued before then wait (the room and its music are set up first)
     bool Start();
-    // Play a room's music (RoomInfo::music: a track, or the driver's fade out, stop or mute). A track
-    // that is already the current one is dropped, as the game does; fade out, stop and mute are
-    // always sent. CUBE_STOP for none.
-    void PlayRoomMusic(uint8_t track);
-    void PlayEffect(uint8_t id);
-    // A sound command as the game's trap #0 sends it: a track as PlayRoomMusic, an effect as
-    // PlayEffect (an action's jingle, RestoreBGM)
-    void PlayCommand(uint8_t command);
-    // Once a game frame (60 a second): send the next queued sound on to the driver
+    // trap #0: a sound command (an effect, a track or a driver command) as the game queues it, the
+    // param byte high (SoundQueue::Trap)
+    void Trap(uint16_t word) { sounds.Trap(word); }
+    // The queue the traps go into (QueueSessionSounds')
+    SoundQueue& Queue() { return sounds; }
+    // Once a game frame (60 a second), as the VBlank: the queue's next entry on to the driver
     void OnTick();
 
 private:
-    void Queue(uint8_t command);
     void Send(uint8_t command);
     void OpenSdl(const SoundBank& bank);
     bool CommandSdl(uint8_t id);
     static void SDLCALL Fill(void* userdata, SDL_AudioStream* stream, int needed, int total);
 
-    uint8_t music = CUBE_STOP;           // The current track (the game's g_BGMStack top)
-    uint8_t last_room_music = CUBE_STOP; // The last room music command, to restart after a fallback
+    SoundQueue sounds;
+    // The last track or fade out, stop or mute sent, to start the track again after a fallback
+    uint8_t last_music = CUBE_STOP;
     bool started = false;
-    std::array<uint8_t, 4> queue{}; // 0: free
     std::unique_ptr<CubeDriver, decltype(&Cube_Destroy)> driver{nullptr, Cube_Destroy};
     // Destroying the stream waits for its callback, which needs the driver.
     std::unique_ptr<SDL_AudioStream, decltype(&SDL_DestroyAudioStream)> stream{nullptr, SDL_DestroyAudioStream};

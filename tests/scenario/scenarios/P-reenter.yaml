@@ -1,0 +1,33 @@
+# A saved game loaded as Pockets: nothing of the appearance is saved (InitLoadGameState clears Player_X), but
+# FLAG_PLAYER_IS_POCKETS is, so the room's load puts the form on again (CheckPocketsTransform), without the
+# AnimFlags 1 that CSA_003B's scene wrote: they are 0, so Pockets standing has the idle cycle, a frame each
+# 65 (UpdateSpriteFrame's _idleCycle, AnimPhase from 0), and no lock is set. LoadRoom_0's own UpdatePlayerSprite
+# (mapload.asm:175) is the cycle's first step, so the first change is on frame 63, and its pose is the load's:
+# not mirrored, though they face SE. Room 680 (Madame Yard's). Checked against the six ROMs' own GameLoop.
+id: P-reenter
+name: A loaded game's Pockets breathes
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 680
+model: false
+behaviours: frozen
+flags: [0x1C]
+player: {x: 424, y: 408, z: 0, facing: SE}
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+watch: {look: true, pose: true, drawn: [0], flags: [0x1C]}
+expect:
+  - {field: player.graphic, from: 0, to: 199, equals: 0x41}
+  - {field: player.anim_ctrl, from: 0, to: 199, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 199, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 199, equals: 0}
+  - {field: flag.0x1C, from: 0, to: 199, equals: 1}
+  - {field: locks, from: 0, to: 199, equals: 0}
+  - {field: player.tiles_graphic, from: 0, to: 199, equals: 0x41}
+  - {field: drawn.0, from: 0, to: 199, equals: 1}
+  - {field: drawn.0.palette, from: 0, to: 199, equals: 1}
+  - {field: player.frame, from: 0, to: 62, equals: 0}
+  - {field: player.frame, from: 63, to: 127, equals: 1}
+  - {field: player.frame, from: 128, to: 192, equals: 0}
+  - {field: player.frame, from: 193, to: 199, equals: 1}
+  - {field: player.hflip, from: 0, to: 199, equals: 0}

@@ -8,6 +8,7 @@ add_library(dds520_assets STATIC
     AssetSource.cpp
     AssetExporter.cpp
     BehaviourScripts.cpp
+    ImagePixels.cpp
     IndexedPng.cpp
     RomFiles.cpp
     RomValidation.cpp

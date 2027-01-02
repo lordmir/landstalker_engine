@@ -1,0 +1,82 @@
+# What the Einstein Whistle is for, from I-WHISTLE's use of it to the end of the scene flag $130 starts in
+# Room564 (A pressed every 8 frames for the texts): Cutscene201, Cutter (slot 8, Behaviour473) and his dog
+# (slot 9) come in, Cutscene202, his cuts set the scratch flag $009, on which the four Sacred Trees (slots
+# 6, 5, 4, 3: Behaviours 475 to 478, each Pause 45 longer) flash 77 frames and despawn (X $7F), 45 apart;
+# Cutscene203, then Cutter and the dog leave and the player has the pad back.
+id: I-WHISTLE-TREES
+name: "The Einstein Whistle's flag to the end of its scene: the Sacred Trees cut"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 564
+flags: [0x126]
+model: false
+through_doors: true
+items: {32: 1}
+player: {x: 776, y: 504, z: 16, facing: NE}
+item_use: {frame: 2, item: 32}
+frames: 1950
+input:
+  - {frames: 470, buttons: []}
+  - {frames: 1480, buttons: [a], every: 8}
+watch: {cutscene: true, flags: [0x009, 0x130]}
+expect:
+  - {field: frames, equals: 1950}
+  - {release: US, field: cutscene.started, from: 838, equals: 201}
+  - {release: US, field: cutscene.started, from: 992, equals: 202}
+  - {release: US, field: cutscene.started, from: 1522, equals: 203}
+  - {release: US, field: flag.0x009, from: 1291, values: [0, 1]}
+  - {release: US, field: slot6.x, from: 1369, to: 1949, equals: 127}
+  - {release: US, field: slot5.x, from: 1414, to: 1949, equals: 127}
+  - {release: US, field: slot4.x, from: 1459, to: 1949, equals: 127}
+  - {release: US, field: slot3.x, from: 1504, to: 1949, equals: 127}
+  - {release: US, field: slot8.x, from: 1840, to: 1949, equals: 127}
+  - {release: US, field: slot9.x, from: 1840, to: 1949, equals: 127}
+  - {release: EUR, field: cutscene.started, from: 838, equals: 201}
+  - {release: EUR, field: cutscene.started, from: 992, equals: 202}
+  - {release: EUR, field: cutscene.started, from: 1522, equals: 203}
+  - {release: EUR, field: flag.0x009, from: 1291, values: [0, 1]}
+  - {release: EUR, field: slot6.x, from: 1369, to: 1949, equals: 127}
+  - {release: EUR, field: slot5.x, from: 1414, to: 1949, equals: 127}
+  - {release: EUR, field: slot4.x, from: 1459, to: 1949, equals: 127}
+  - {release: EUR, field: slot3.x, from: 1504, to: 1949, equals: 127}
+  - {release: EUR, field: slot8.x, from: 1840, to: 1949, equals: 127}
+  - {release: EUR, field: slot9.x, from: 1840, to: 1949, equals: 127}
+  - {release: BETA, field: cutscene.started, from: 838, equals: 201}
+  - {release: BETA, field: cutscene.started, from: 992, equals: 202}
+  - {release: BETA, field: cutscene.started, from: 1522, equals: 203}
+  - {release: BETA, field: flag.0x009, from: 1291, values: [0, 1]}
+  - {release: BETA, field: slot6.x, from: 1369, to: 1949, equals: 127}
+  - {release: BETA, field: slot5.x, from: 1414, to: 1949, equals: 127}
+  - {release: BETA, field: slot4.x, from: 1459, to: 1949, equals: 127}
+  - {release: BETA, field: slot3.x, from: 1504, to: 1949, equals: 127}
+  - {release: BETA, field: slot8.x, from: 1840, to: 1949, equals: 127}
+  - {release: BETA, field: slot9.x, from: 1840, to: 1949, equals: 127}
+  - {release: DE, field: cutscene.started, from: 878, equals: 201}
+  - {release: DE, field: cutscene.started, from: 1040, equals: 202}
+  - {release: DE, field: cutscene.started, from: 1570, equals: 203}
+  - {release: DE, field: flag.0x009, from: 1339, values: [0, 1]}
+  - {release: DE, field: slot6.x, from: 1417, to: 1949, equals: 127}
+  - {release: DE, field: slot5.x, from: 1462, to: 1949, equals: 127}
+  - {release: DE, field: slot4.x, from: 1507, to: 1949, equals: 127}
+  - {release: DE, field: slot3.x, from: 1552, to: 1949, equals: 127}
+  - {release: DE, field: slot8.x, from: 1872, to: 1949, equals: 127}
+  - {release: DE, field: slot9.x, from: 1872, to: 1949, equals: 127}
+  - {release: FR, field: cutscene.started, from: 854, equals: 201}
+  - {release: FR, field: cutscene.started, from: 1016, equals: 202}
+  - {release: FR, field: cutscene.started, from: 1546, equals: 203}
+  - {release: FR, field: flag.0x009, from: 1315, values: [0, 1]}
+  - {release: FR, field: slot6.x, from: 1393, to: 1949, equals: 127}
+  - {release: FR, field: slot5.x, from: 1438, to: 1949, equals: 127}
+  - {release: FR, field: slot4.x, from: 1483, to: 1949, equals: 127}
+  - {release: FR, field: slot3.x, from: 1528, to: 1949, equals: 127}
+  - {release: FR, field: slot8.x, from: 1848, to: 1949, equals: 127}
+  - {release: FR, field: slot9.x, from: 1848, to: 1949, equals: 127}
+  - {release: JP, field: cutscene.started, from: 758, equals: 201}
+  - {release: JP, field: cutscene.started, from: 896, equals: 202}
+  - {release: JP, field: cutscene.started, from: 1402, equals: 203}
+  - {release: JP, field: flag.0x009, from: 1171, values: [0, 1]}
+  - {release: JP, field: slot6.x, from: 1249, to: 1949, equals: 127}
+  - {release: JP, field: slot5.x, from: 1294, to: 1949, equals: 127}
+  - {release: JP, field: slot4.x, from: 1339, to: 1949, equals: 127}
+  - {release: JP, field: slot3.x, from: 1384, to: 1949, equals: 127}
+  - {release: JP, field: slot8.x, from: 1680, to: 1949, equals: 127}
+  - {release: JP, field: slot9.x, from: 1680, to: 1949, equals: 127}

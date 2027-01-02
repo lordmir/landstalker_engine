@@ -1,0 +1,43 @@
+# The dog poisoned: UpdatePlayerStatusEffects returns at once while Player_AnimCtrl is 1 (combat.asm:954; the
+# walk's AC_FRAME_DIRTY is cleared by :46's LoadSprites first), so S-CB5-1's walk, whose second frame is a hit
+# there, counts no step, hurts nothing and flashes nothing. The icon still shows and steps (LoadStatusGfx,
+# from BuildVdpSpriteEntry). The walk has 4 frames, one every 5: UpdateSpriteFrame's step is the struct's
+# Speed (0: 2 a frame), not g_PlayerSpeed.
+id: D-status
+name: Poison does nothing to the dog
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 1
+behaviours: frozen
+model: false
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x4D, anim_flags: 1}
+locks: [pickup, attack, menu]
+player: {x: 392, y: 392, z: 32, facing: SW}
+health: 0x1000
+max_health: 0x1000
+status: 0x01
+status_counts: {poison_steps: 0x7F, poison_hits_left: 8}
+watch: {look: true, pose: true, screen: true, status: true}
+frames: 288
+input:
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+  - {frames: 72, buttons: [down, left]}
+  - {frames: 72, buttons: [up, right]}
+expect:
+  - {field: player.graphic, from: 0, to: 287, equals: 0x4D}
+  - {field: player.anim_ctrl, from: 0, to: 287, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 287, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 287, equals: 1}
+  - {field: locks, from: 0, to: 287, equals: 7}
+  - {field: status.poison_steps, from: 0, to: 287, equals: 0x7F}
+  - {field: status.poison_hits_left, from: 0, to: 287, equals: 8}
+  - {field: status, from: 0, to: 287, equals: 1}
+  - {field: health, from: 0, to: 287, equals: 0x1000}
+  - {field: status.palette0, from: 0, to: 287, equals: 0}
+  - {field: drawn.flat, from: 0, to: 287, equals: 0}
+  - {field: status.icon_counter, from: 0, values: [3, 4, 5]}
+  - {field: status.icon_shown, from: 0, values: [0, 0, 0, 0, 0, 0, 1]}
+  - {field: player.frame, from: 0, values: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]}
+  - {field: player.animation, from: 0, to: 71, equals: 1}
+  - {field: player.animation, from: 72, to: 143, equals: 0}
+  - {field: player.hflip, from: 0, to: 287, equals: 0}

@@ -260,6 +260,10 @@ namespace world
         virtual void TileSwap(uint16_t) { throw Unsupported{ENEMY_AI}; }
         virtual void WriteCram(uint8_t, uint16_t) { throw Unsupported{ENEMY_AI}; }
         virtual void LoadPal3Low() { throw Unsupported{ENEMY_AI}; }
+        // (API 16) SwapSpriteAppearance (dialogueactionshelpers.asm:24-70) on two entities of the room, as
+        // a cutscene's swap_appearance runs it: everything they look like goes across, where they are and
+        // their scripts stay. Entities only (the caller's check)
+        virtual void SwapAppearance(int, int) { throw Unsupported{LUA_STATE}; }
         // API 6's, GAME_STATE (and LUA_STATE in Lua): Friday's overlay animation as it stands
         // (GameState::Transient::Friday, friday/Friday.h), read only: her state (g_FridayAnimation1,
         // fridayanim.inc's values, and its name: "OFF", "FLY_UP", ... "PATH_15"), the state to go to,

@@ -13,7 +13,9 @@
 // entities 0..k-1), their scripts, ListLength, the sprites shown (entity, pose, anchor, priority),
 // the sounds and g_RNG must be the same: a walk that missed the end would act on the bodies after
 // it in (a), which (b) doesn't have. And (a)'s bodies from the end on, and their poses, stay as
-// the end left them (but QueuedAction, which HandleAttack's clear of fixed slots reaches). Without the controller read's entropy: its d6 is the last
+// the end left them (but QueuedAction, which HandleAttack's clear of fixed slots reaches); an entity
+// in the middle of an action as the list ends at it keeps its PrevAction and its pose
+// (CheckFrozenActing). Without the controller read's entropy: its d6 is the last
 // LoadSprites', which in (a) was the whole room's at the load (the game's, had the door opened
 // after a LoadSprites), so the frame of the end adds the longer list's H and every later frame the
 // shorter's. That is checked on its own: (a) with the entropy against (c), the room loaded whole
@@ -212,6 +214,11 @@ namespace
                 return "shown sprite " + std::to_string(i);
             }
         }
+        // (LoadSpriteFrames' sprite table entries: none for a sprite past the end)
+        if (a.GetVdpEntries() != b.GetVdpEntries())
+        {
+            return "sprite table entries " + std::to_string(a.GetVdpEntries()) + " vs " + std::to_string(b.GetVdpEntries());
+        }
         if (a.GetEvents().sounds != b.GetEvents().sounds)
         {
             return "sounds";
@@ -375,6 +382,76 @@ namespace
     }
 
     bool InRoom(const RoomSession& s, uint16_t index) { return s.GetRoom() && s.GetRoom()->info.index == index; }
+
+    // An entity in the middle of an action when the list ends at it (the first rooms, browsed to, with
+    // one whose PrevAction has a movement bit within 60 frames) keeps its PrevAction and its pose:
+    // UpdateFrames stops before it (spriteanimation.asm:3-10, bmi _ufDone), so UpdateSpriteFrame
+    // neither copies its QueuedAction, which HandleAttack's clear of the fixed slots does zero behind
+    // the end, nor steps its pose
+    void CheckFrozenActing(const std::shared_ptr<const AssetSource>& assets, const RoomEntities::Data& data, const std::string& name)
+    {
+        constexpr int ROOMS = 20;
+        constexpr uint16_t MOVING = 0x000F;
+        int rooms = 0;
+        for (std::size_t index = 0; index < assets->GetRoomCount() && rooms < ROOMS; ++index)
+        {
+            const auto room = static_cast<uint16_t>(index);
+            auto state = MakeNewGame(*assets);
+            const auto loader = [assets](uint16_t i) { return assets->GetRoom(i); };
+            RoomSession s(loader, assets->GetPhysicsRules(), assets->GetInputPlaybackRules(), assets->GetRoomMusic(), data, state,
+                          assets->GetRoomTransitions());
+            try
+            {
+                s.Enter(assets->GetRoom(room), RoomSession::EnterMode::DEBUG);
+            }
+            catch (const std::exception&)
+            {
+                continue;
+            }
+            std::optional<std::size_t> acting;
+            for (int frame = 0; frame < 60 && !acting && InRoom(s, room); ++frame)
+            {
+                s.OnTick({});
+                for (std::size_t k = 0; k < s.ListLength() && !acting; ++k)
+                {
+                    const SpriteBody& body = s.GetBodies().at(k + 1);
+                    if (body.parked == SpriteBody::Parked::NO && (body.prev_action & MOVING))
+                    {
+                        acting = k;
+                    }
+                }
+            }
+            if (!acting || !InRoom(s, room))
+            {
+                continue;
+            }
+            const std::string what = name + ": room " + std::to_string(room) + "'s entity " + std::to_string(*acting) + ", acting as the list ended at it, ";
+            const uint16_t action = s.GetBodies().at(*acting + 1).prev_action;
+            const SpritePose pose = s.GetEntities().GetEntities().at(*acting).pose;
+            s.EndSpriteList(*acting);
+            bool cleared = false;
+            int frames = 0;
+            for (; frames < 3 && InRoom(s, room); ++frames)
+            {
+                s.OnTick({});
+                if (!InRoom(s, room) || !s.GetBodies().at(*acting + 1).list_end)
+                {
+                    break;
+                }
+                const SpriteBody& body = s.GetBodies().at(*acting + 1);
+                const SpritePose& now = s.GetEntities().GetEntities().at(*acting).pose;
+                cleared = cleared || body.action != action;
+                CHECK_MSG(body.prev_action == action, what + "has PrevAction " + std::to_string(body.prev_action) + ", not " +
+                                                          std::to_string(action));
+                CHECK_MSG(now.animation == pose.animation && now.frame == pose.frame && now.hflip == pose.hflip, what + "changed pose");
+            }
+            // (QueuedAction cleared there: what an update of it would have copied)
+            rooms += frames == 3 && cleared;
+        }
+        CHECK_MSG(rooms == ROOMS, name + ": only " + std::to_string(rooms) + " rooms with an entity acting as the list ends at it");
+        std::printf("%s: %d rooms with the list ended at an entity in the middle of an action: its PrevAction and its pose stay\n",
+                    name.c_str(), rooms);
+    }
 
     // A room entered with flags set (the rest of them clear), the player at start, the charged Ice
     // Sword swung on frame 1: per frame, ListLength, the sounds and the bodies
@@ -740,6 +817,7 @@ int main(int argc, char** argv)
             }
             CheckLifeStock(assets, data, argv[i]);
             CheckFrozenPoses(assets, data, argv[i]);
+            CheckFrozenActing(assets, data, argv[i]);
             CheckKeptSlots(assets, data, argv[i]);
             CheckKeptSlots324(assets, data, argv[i]);
         }

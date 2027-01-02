@@ -38,6 +38,8 @@ namespace fake
         // API 9: the ailments inflicted (game.inflict), and whether a ring wards them off
         std::vector<int> inflicts;
         bool warded = false;
+        // API 16: the appearances swapped (cutscene.swap_appearance)
+        std::vector<std::pair<int, int>> swaps;
         bool operator==(const State&) const = default;
     };
 
@@ -172,6 +174,11 @@ namespace fake
             state.inflicts.push_back(bit);
             state.story[static_cast<std::size_t>(world::Story::STATUS)] |= int64_t{1} << bit;
             return true;
+        }
+        void SwapAppearance(int a, int b) override
+        {
+            Need(world::LUA_STATE);
+            state.swaps.emplace_back(a, b);
         }
         std::string TypeName(int type) const override { return type == 22 ? "Crate" : std::string(); }
         FridayView ReadFriday() const override

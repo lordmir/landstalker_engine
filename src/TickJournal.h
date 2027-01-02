@@ -46,6 +46,9 @@ public:
         journaled.clear();
         return Mark{entries.size(), sounds.size(), random};
     }
+    // What was kept so far is undone after what comes now, whatever it is: a write from here on is
+    // journaled anew, even to what has an entry (a swap, which moves written values elsewhere)
+    void Fence() { journaled.clear(); }
     // A body as it is, before a write to it (any of its fields: HideSprite writes several)
     void Body(const SpriteList& bodies, std::size_t index);
     // A flag of flags as it is, before a write

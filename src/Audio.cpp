@@ -69,14 +69,6 @@ namespace
 }
 #endif
 
-namespace
-{
-    bool IsEffect(uint8_t command)
-    {
-        return command >= CUBE_PLAY_FIRST_SFX && command <= 0x7A;
-    }
-}
-
 Audio::Audio(const AssetSource& assets)
 {
     SoundBank bank = assets.GetSoundBank();
@@ -191,8 +183,19 @@ bool Audio::CommandSdl(uint8_t id)
     return result == CUBE_OK;
 }
 
+// What ProcessSoundQueue wrote to $1FFF, NEW_OPERATION: the driver's command. 0 is none to the Z80
+// (Main_CheckOps: or a / call nz), which a $FB with nothing below the top, or a word whose id is 0,
+// writes: nothing is sent.
 void Audio::Send(uint8_t command)
 {
+    if (command == 0)
+    {
+        return;
+    }
+    if (command < CUBE_PLAY_FIRST_SFX || command >= CUBE_FADE_OUT)
+    {
+        last_music = command;
+    }
 #ifdef __EMSCRIPTEN__
     if (worklet)
     {
@@ -200,19 +203,11 @@ void Audio::Send(uint8_t command)
         return;
     }
 #endif
-    if (!CommandSdl(command) && !IsEffect(command))
+    if (!CommandSdl(command) && command < CUBE_PLAY_FIRST_SFX)
     {
-        // A partial archive may be missing the new room's track.
+        // A partial archive may be missing a track.
         CommandSdl(CUBE_STOP);
     }
-}
-
-// As trap #0 (Trap00Handler, startup.asm): into the first free slot, or over the last when all four
-// are taken
-void Audio::Queue(uint8_t command)
-{
-    const auto free = std::find(queue.begin(), queue.end(), 0);
-    *(free == queue.end() ? queue.end() - 1 : free) = command;
 }
 
 void Audio::OnTick()
@@ -238,9 +233,9 @@ void Audio::OnTick()
                 {
                     Start();
                 }
-                if (last_room_music < CUBE_PLAY_FIRST_SFX)
+                if (last_music < CUBE_PLAY_FIRST_SFX)
                 {
-                    Send(last_room_music);
+                    Send(last_music); // (not after a fade out, stop or mute)
                 }
             }
             catch (const std::exception& e)
@@ -253,51 +248,22 @@ void Audio::OnTick()
         }
     }
 #endif
-    // ProcessSoundQueue (interrupts.asm): the first sound, the rest moving up a slot
-    if (queue.front() != 0)
+    // ProcessSoundQueue (interrupts.asm), the driver always ready for a $F0's wait (no release's data
+    // queues one). Only the command goes on: every id the data queues writes $0F to
+    // FADE_IN_PARAMETERS (the driver's default, Sequencer.h) and none MUSIC_LEVEL ($FC), and the
+    // worklet takes no parameter.
+    if (sounds.Waiting())
     {
-        const uint8_t command = queue.front();
-        std::move(queue.begin() + 1, queue.end(), queue.begin());
-        queue.back() = 0;
-        Send(command);
-    }
-}
-
-void Audio::PlayRoomMusic(uint8_t track)
-{
-    // The driver's commands are the game's sound commands (RoomMusic::tracks). As
-    // ProcessSoundQueue (interrupts.asm): a music track is dropped if it is the current one
-    // (g_BGMStack's top); fade out, stop and mute are always sent and leave the current track
-    // as it was, so a room that faded the music doesn't make the same track start again after it.
-    // Only tracks below the last one become current (cmpi.b #$40 / bge.s _sndDone).
-    if (track < CUBE_PLAY_FIRST_SFX - 1)
-    {
-        if (track == music)
+        static bool logged = false;
+        if (!logged)
         {
-            return;
+            logged = true;
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Sound command $F0 (wait for the driver) taken as ready at once");
         }
-        music = track;
     }
-    last_room_music = track;
-    Queue(track);
-}
-
-void Audio::PlayCommand(uint8_t command)
-{
-    if (IsEffect(command))
+    const SoundQueue::Sent sent = sounds.Vblank(true);
+    if (sent.command)
     {
-        PlayEffect(command);
-    }
-    else
-    {
-        PlayRoomMusic(command);
-    }
-}
-
-void Audio::PlayEffect(uint8_t id)
-{
-    if (IsEffect(id))
-    {
-        Queue(id);
+        Send(*sent.command);
     }
 }

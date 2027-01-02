@@ -30,6 +30,12 @@
 // had them before the actions, the room before's track, g_OriginalRoom, and (the model's alone) the
 // second pad and the playback word. The flags and the playback word the two loads leave must agree
 // too, before the first frame. Exits 1 if any run fails.
+//
+// --own-colours (T7) instead runs the engine alone, each scenario twice: on the archive as it is, and with
+// own colours (engine only: docs/assets_format.md, Palettes) in every room palette, every low sprite
+// palette and the player's, and five sprite sheets redrawn in one. What the game does must not see them: the
+// two traces must be the same in every field but the colours drawn (watch: drawn.*), and so must the
+// sheets but for their pixels. Needs no --snapshots or --rom.
 
 #include "EngineHooks.h"
 #include "ModelCombat.h"
@@ -37,11 +43,13 @@
 #include "Scenario.h"
 
 #include "ArchiveOverlay.h"
+#include "limits/ImageChanges.h"
 #include "AssetSource.h"
 #include "SessionDraw.h"
 #include "DriverClock.h"
 #include "NewGame.h"
 #include "RoomSession.h"
+#include "SessionSounds.h"
 #include "TickJournal.h"
 #include "dialogue/TextPrinter.h"
 #include "conditions/ConditionEval.h"
@@ -75,8 +83,8 @@ namespace
         std::shared_ptr<const AssetSource> assets;
         RoomEntities::Data data;
         // The archive's sound bank, for each run's MusicClock (DriverClock: the game's wait on the
-        // driver, RestoreBGM's), read once
-        std::shared_ptr<const SoundBank> sound_bank;
+        // driver, RestoreBGM's), read and parsed once
+        std::shared_ptr<const ClockBank> clock_bank;
     };
 
     // A scenario's scripts as the archive's files of them (entities/behaviours/BehaviourNNN.yaml, in
@@ -512,7 +520,20 @@ namespace
         source.data.actions = std::shared_ptr<const ActionRules>(assets, &assets->GetActionRules());
         source.data.room_characters = [assets](uint16_t room) { return assets->GetRoomCharacters(room); };
         source.data.room_shop = [assets](uint16_t room) { return assets->GetShopRecord(room); };
-        source.sound_bank = std::make_shared<const SoundBank>(assets->GetSoundBank());
+        // The archive's sound bank parsed once, for its scenarios' own copies of it too (unless one
+        // changes a sound file)
+        static std::map<std::string, std::shared_ptr<const ClockBank>> clock_banks;
+        const bool own_sound = std::any_of(changes.begin(), changes.end(), [](const auto& c) { return c.first.rfind("sound/", 0) == 0; });
+        std::shared_ptr<const ClockBank> clock_bank = own_sound ? nullptr : clock_banks[path];
+        if (!clock_bank)
+        {
+            clock_bank = ReadClockBank(assets->GetSoundBank());
+            if (!own_sound)
+            {
+                clock_banks[path] = clock_bank;
+            }
+        }
+        source.clock_bank = clock_bank;
         auto sheets = std::make_shared<std::map<uint8_t, std::shared_ptr<const SpriteSheet>>>();
         source.data.sheets = [assets, sheets](uint8_t id) -> std::shared_ptr<const SpriteSheet>
         {
@@ -744,6 +765,22 @@ namespace
         }
     }
 
+    // The Spell Book's ripple on the frame (watch: wave, the engine's alone), as the game's shift
+    // leaves each line's word
+    void WatchWave(const scenario::Scenario& s, const RoomSession& session, trace::Frame& t)
+    {
+        if (s.watch_wave.empty())
+        {
+            return;
+        }
+        const auto& wave = session.GetScreenWave();
+        t.watched["wave"] = wave ? 1 : 0;
+        for (const int line : s.watch_wave)
+        {
+            t.watched["wave." + std::to_string(line)] = wave ? wave->effect->Word(wave->frame, line) >> wave->effect->GetShift() : 0;
+        }
+    }
+
     // The action button's state after the frame (watch: action, the engine's alone)
     void WatchAction(const RoomSession& session, const GameState& state, trace::Frame& t)
     {
@@ -774,9 +811,12 @@ namespace
         t.watched["shop_event"] = !shop_event ? 0 : *shop_event == "OnEnter" ? 1 : *shop_event == "OnLeave" ? 2 : *shop_event == "OnSteal" ? 3 : -1;
         t.watched["carry_phase"] = actions.CarryPhase();
         t.watched["carried"] = actions.Carried() ? *actions.Carried() : -1;
-        // The dialogue scripts' set pieces: the room palette's colour 1 (line 0) as shown (the
-        // shops' NoMoneyDarken/Brighten) and the fades' darkness (0 none to 7 black)
-        t.watched["palette.1"] = session.GetPalette()[1];
+        // The room palette (line 0) as shown (a lit room's, the shops' NoMoneyDarken/Brighten, the
+        // Spell Book's pulse) and the fades' darkness (0 none to 7 black)
+        for (std::size_t slot = 0; slot < session.GetPalette().words.size(); ++slot)
+        {
+            t.watched["palette." + std::to_string(slot)] = session.GetPalette().words[slot];
+        }
         t.watched["action.darkness"] = session.GetDarkness();
         t.watched["throw_behaviour"] = actions.ThrowBehaviour();
         const std::vector<uint8_t>& music = session.GetEvents().action_sounds;
@@ -821,8 +861,8 @@ namespace
             const int64_t n = sprite.entity ? static_cast<int64_t>(*sprite.entity) + 1 : 0;
             t.watched["overlay." + std::to_string(n)] = sprite.burn_frame ? static_cast<int64_t>(*sprite.burn_frame) : -1;
         }
-        const auto colours = session.GetPlayerPaletteFx(std::array<uint16_t, 16>{});
-        t.watched["palette2.13"] = colours && (*colours)[13] != 0 ? (*colours)[13] : -1;
+        const auto colours = session.GetPlayerPaletteFx(PaletteLine{});
+        t.watched["palette2.13"] = colours && colours->words[13] != 0 ? colours->words[13] : -1;
     }
 
     // (CB12B) The bosses' set pieces after the frame (watch: boss, the engine's alone)
@@ -830,10 +870,27 @@ namespace
     {
         t.watched["shake"] = session.ShakeRunning() ? 1 : 0;
         t.watched["shake.offset"] = session.GetPlaneShake();
-        t.watched["cram.0"] = session.GetPalette()[0];
-        t.watched["cram.15"] = session.GetPalette()[15];
+        t.watched["cram.0"] = session.GetPalette().words[0];
+        t.watched["cram.15"] = session.GetPalette().words[15];
         const auto& low = session.GetEntities().GetLine3Low();
         t.watched["pal3.2"] = low ? static_cast<int64_t>((*low)[0]) : -1;
+    }
+
+    // (xf stage 5) The player's appearance after the frame (watch: look, the engine's alone)
+    void WatchLook(const RoomSession& session, const GameState& state, trace::Frame& t)
+    {
+        const GameState::Transient& transient = state.transient;
+        t.watched["player.graphic"] = transient.look.graphic;
+        t.watched["player.anim_ctrl"] = transient.look.anim_ctrl;
+        t.watched["player.sprite_type"] = transient.look.sprite_type;
+        t.watched["player.anim_flags"] = transient.look.anim_flags;
+        t.watched["player.no_draw"] = transient.combat.no_draw ? 1 : 0;
+        t.watched["locks"] = (transient.pickup_locked ? 1 : 0) | (transient.attack_locked ? 2 : 0) | (transient.menu_locked ? 4 : 0);
+        const RoomSession::ShownSprite* shown = session.GetPlayerSprite();
+        t.watched["player.tiles_graphic"] = shown ? static_cast<int64_t>(shown->player_graphic) : -1;
+        t.watched["player.palette_changed"] = session.GetEvents().player_palette_changed ? 1 : 0;
+        t.watched["in_menu"] = session.InMenu() ? 1 : 0;
+        t.watched["room"] = session.GetRoom() ? static_cast<int64_t>(session.GetRoom()->info.index) : -1;
     }
 
     // (EB fix-up) Each entity's enemy AI side after the frame (watch: ai, the engine's alone): what it
@@ -851,7 +908,11 @@ namespace
             const std::string at = "ai." + std::to_string(i + 1) + ".";
             t.watched[at + "sprite"] = drawn[i].sprite;
             t.watched[at + "drawable"] = drawn[i].drawable ? 1 : 0;
+            t.watched[at + "anim_flags"] = drawn[i].animation_flags;
             t.watched[at + "line"] = session.GetEntities().GetLine(i);
+            // (xf stage 3) The tile slot it draws from and the priority its piece buffer holds
+            t.watched[at + "tile_owner"] = static_cast<int64_t>(session.GetEntities().TileOwner(i)) + 1;
+            t.watched[at + "priority"] = drawn[i].high_priority ? 1 : 0;
             if (i + 1 < bodies.size())
             {
                 t.watched[at + "type"] = bodies[i + 1].sprite_type;
@@ -860,6 +921,8 @@ namespace
             if (i < ai.size())
             {
                 t.watched[at + "frame_dirty"] = ai[i].ai_frame_dirty ? 1 : 0;
+                // (xf stage 3) The scripts' type (Dialogue & $3FF: the AI dispatch's, Lua's type)
+                t.watched[at + "script_type"] = ai[i].type;
                 t.watched[at + "repeat_word"] = ai[i].ai_repeat_word;
                 t.watched[at + "tile_source"] = ai[i].ai_tile_source ? static_cast<int64_t>(*ai[i].ai_tile_source) : -1;
             }
@@ -885,7 +948,7 @@ namespace
             }
         }
         t.watched["status.icon_shown"] = shown;
-        t.watched["status.palette0"] = session.GetPalette()[0];
+        t.watched["status.palette0"] = session.GetPalette().words[0];
     }
 
     // Friday's animation after the frame, and what its step did (watch: friday, the engine's alone)
@@ -905,8 +968,8 @@ namespace
         t.watched["friday.sound"] = step.sounds.empty() ? -1 : step.sounds[0];
         t.watched["friday.cram"] = static_cast<int64_t>(step.cram.size());
         t.watched["friday.colour"] = step.cram.empty() ? -1 : step.cram[0].colour;
-        t.watched["friday.line0.0"] = session.GetPalette()[0];
-        t.watched["friday.line0.15"] = session.GetPalette()[15];
+        t.watched["friday.line0.0"] = session.GetPalette().words[0];
+        t.watched["friday.line0.15"] = session.GetPalette().words[15];
         t.watched["blanked"] = session.IsScreenBlanked() ? 1 : 0;
     }
 
@@ -1045,6 +1108,21 @@ namespace
     // The room's map as the game's 74x74 buffers hold it, hashed (trace::HashHeightmap, HashLayers)
     void HashMap(const RoomMap& map, trace::Frame& t)
     {
+        // The same map as the last time hashes the same: compared whole, so a change nothing reported still shows. (The
+        // binding names every member: one added to RoomMap stops the compile here until it is compared too)
+        static RoomMap last;
+        static uint32_t last_height = 0, last_layers = 0;
+        static bool kept = false;
+        const auto members = [](const RoomMap& m) {
+            const auto& [left, top, width, height, foreground, background, heightmap_width, heightmap_height, heightmap] = m;
+            return std::tie(left, top, width, height, foreground, background, heightmap_width, heightmap_height, heightmap);
+        };
+        if (kept && members(last) == members(map))
+        {
+            t.heightmap_hash = last_height;
+            t.map_hash = last_layers;
+            return;
+        }
         t.heightmap_hash = trace::HashHeightmap([&map](int x, int y) { return map.GetHeightmapCell(x, y); });
         t.map_hash = trace::HashLayers([&map](bool background, int x, int y) -> uint16_t {
             const int lx = x - map.left, ly = y - map.top;
@@ -1054,6 +1132,10 @@ namespace
             }
             return (background ? map.background : map.foreground)[static_cast<std::size_t>(ly * map.width + lx)];
         });
+        last = map;
+        last_height = t.heightmap_hash;
+        last_layers = t.map_hash;
+        kept = true;
     }
 
     // What the engine's room load gives the model, and what it left
@@ -1173,6 +1255,7 @@ namespace
         }
         state->transient.pickup_locked = s.lock_pickup;
         state->transient.attack_locked = s.lock_attack;
+        state->transient.menu_locked = s.lock_menu;
         RoomSession session([assets](uint16_t index) { return assets->GetRoom(index); }, assets->GetPhysicsRules(), assets->GetInputPlaybackRules(),
                             assets->GetRoomMusic(), source.data, state, assets->GetRoomTransitions());
         // item_use: the archive's handlers (items/use/), as the game's menu runs them; and the
@@ -1185,9 +1268,12 @@ namespace
             session.SetItemUse(item_program);
         }
         bool item_pending = s.item_use.has_value();
+        int item_text = -1; // (item_use) The last string the use printed
+        bool menu_pending = s.menu_frame.has_value(); // (xf stage 3) menu:
+        session.SetPlaybackGuard(s.guard);
         // The sound driver as the game waits on it (RestoreBGM): the engine's own clock, as main has
         // it with sound or without (no text host: a text is a frame)
-        const std::unique_ptr<MusicClock> music_clock = MakeDriverClock(*given.sound_bank);
+        const std::unique_ptr<MusicClock> music_clock = MakeDriverClock(*given.clock_bank);
         session.SetMusicClock(music_clock.get());
         session.SetViewSize(s.view_width, s.view_height);
         // Friday's animation at each frame's end, by the archive's rules
@@ -1211,6 +1297,11 @@ namespace
                                 dialogue::MakeGainItemRules(assets->GetActionRules().gain_item),
                                 [assets](uint16_t id) { return assets->GetTalkSoundEffect(id); });
             session.SetScriptText(script_text.get());
+            // A post-use's cutscene dialogue (the Short Cake's) runs with them, as main sets it
+            if (item_program)
+            {
+                item_program->capabilities.set(static_cast<std::size_t>(items::Capability::CUTSCENE_DIALOGUE));
+            }
         }
         // The player's damage at :42, health lost (the engine's "no player damage" off, as in every
         // test), by the archive's rules
@@ -1238,7 +1329,21 @@ namespace
         load.defence = GameRules::PlayerDefence(*state, assets->GetEquipmentRules());
         load.boots = static_cast<uint8_t>(state->equipped[GameState::BOOTS].value_or(0));
         load.status = state->status;
-        // The room before, whose track g_BGM still holds as this one's actions run
+        // (watch: sound) The game's sound queue, fed as main.cpp feeds it: each session tick's sounds
+        // (QueueSessionSounds) and Friday's, then the tick's VBlank; sound_sent the commands the trace
+        // frame's VBlanks sent the driver (0, nothing to the Z80, left out)
+        SoundQueue sound_queue;
+        std::vector<uint8_t> sound_sent;
+        const auto sound_vblank = [&sound_queue, &sound_sent]
+        {
+            const SoundQueue::Sent sent = sound_queue.Vblank(true);
+            if (sent.command && *sent.command != 0)
+            {
+                sound_sent.push_back(*sent.command);
+            }
+        };
+        // The room before, whose track g_BGM still holds as this one's actions run (and the sound
+        // queue's top: its music sent before frame 0)
         if (s.previous_room)
         {
             session.Enter(assets->GetRoom(static_cast<uint16_t>(*s.previous_room)));
@@ -1248,11 +1353,18 @@ namespace
                                          std::to_string(session.GetMusic().value_or(0)) + ", not previous_music " +
                                          std::to_string(*s.previous_music));
             }
+            QueueSessionSounds(session.GetEvents(), sound_queue);
+            sound_vblank();
+            sound_sent.clear();
         }
         // g_OriginalRoom as the scenario gives it, else as if the room had been entered by its own
         // name (the model's too)
         state->original_room = static_cast<uint16_t>(s.original_room.value_or(s.room));
         const EntityPosition start{s.cx >> 4, s.cy >> 4, s.cx & 15, s.cy & 15, s.z, ToFacing(s.facing)};
+        if (s.player_look)
+        {
+            state->transient.look = *s.player_look;
+        }
         const RoomSession::EnterMode mode = s.debug_enter ? RoomSession::EnterMode::DEBUG : RoomSession::EnterMode::GAME;
         if (s.pit_arrival)
         {
@@ -1265,6 +1377,8 @@ namespace
         {
             session.Enter(MakeRoom(s, *assets), start, mode);
         }
+        // Its load's sounds (its music) for frame 0's VBlank, as main.cpp's ShowRoom queues them
+        QueueSessionSounds(session.GetEvents(), sound_queue);
         // The flags as the room actions read them, and as the load left them
         const RoomSession::RoomActionLoad& actions = session.GetRoomActionLoad();
         if (actions.ran != s.room_actions || (actions.ran && !actions.flags))
@@ -1384,12 +1498,15 @@ namespace
             draw = std::make_unique<SessionDraw>(*assets, state.get(), s.view_width, s.view_height);
             draw->Enter(session);
         }
-        const auto tick = [&session, &draw](const Joypad& pad) {
+        const auto tick = [&session, &draw, &sound_queue, &sound_vblank](const Joypad& pad) {
             session.OnTick(pad);
             if (draw)
             {
                 draw->ApplyEvents(session);
             }
+            QueueSessionSounds(session.GetEvents(), sound_queue);
+            QueueFridaySounds(session.GetFridayFrame(), sound_queue);
+            sound_vblank();
         };
         std::vector<trace::Frame> frames;
         for (int frame = 0; frame < s.frames; ++frame)
@@ -1398,6 +1515,7 @@ namespace
             {
                 hooks::SetFrozen(session, false);
             }
+            sound_sent.clear();
             for (const scenario::FlagEvent& event : s.flag_events)
             {
                 if (event.frame == frame)
@@ -1434,7 +1552,7 @@ namespace
             // and the heal's effect, in order, are the frame's. (A warp pad's effect, which starts
             // as the room change does, isn't: the trace ends there, and the model doesn't show it.)
             Joypad pad = ToJoypad(s.pads[static_cast<std::size_t>(frame)]);
-            if (s.item_use && frame == s.item_use->frame)
+            if ((s.item_use && frame == s.item_use->frame) || (s.menu_frame && frame == *s.menu_frame))
             {
                 pad.start = true;
             }
@@ -1465,6 +1583,8 @@ namespace
                 {
                     draw->ApplyHeld(session); // main.cpp's held frames: the room's colours still go to the view
                 }
+                QueueFridaySounds(session.GetFridayFrame(), sound_queue); // (main.cpp's: Friday's alone)
+                sound_vblank();
             }
             else
             {
@@ -1534,8 +1654,10 @@ namespace
             if (s.item_use)
             {
                 t.watched["item_being_used"] = state->transient.item_being_used;
+                t.watched["item_text"] = item_text;
             }
             WatchDraw(s, session, t);
+            WatchWave(s, session, t);
             if (draw)
             {
                 WatchDrawn(s, session, *draw, frame, t);
@@ -1576,6 +1698,10 @@ namespace
             {
                 WatchBoss(session, t);
             }
+            if (s.watch_look)
+            {
+                WatchLook(session, *state, t);
+            }
             if (s.watch_pose)
             {
                 const SpritePose& pose = session.GetPlayer().GetPose();
@@ -1586,6 +1712,19 @@ namespace
             // The menu shown: the item used as the menu does after its use string (each text
             // answered as it shows, its frames the menu's own, which the trace doesn't show), then
             // closed: the fade in, the sword's frame and any post-use pass are the next frames'
+            // (xf stage 3) menu: shown, then closed with nothing used (menu_boots: those put on)
+            if (menu_pending && session.InMenu())
+            {
+                menu_pending = false;
+                if (s.menu_boots)
+                {
+                    auto equipped = state->equipped;
+                    equipped[GameState::BOOTS] =
+                        *s.menu_boots != 0 ? std::optional<uint16_t>(static_cast<uint16_t>(*s.menu_boots)) : std::nullopt;
+                    GameRules::Equip(*state, equipped);
+                }
+                session.CloseMenu();
+            }
             if (item_pending && session.InMenu())
             {
                 item_pending = false;
@@ -1602,17 +1741,45 @@ namespace
                     {
                         throw std::runtime_error("item " + std::to_string(s.item_use->item) + "'s use didn't end");
                     }
+                    const std::size_t sounds_before = menu_sounds.size();
                     const auto status = use.Tick(*state, menu_world, session.GetRandom());
+                    // Its sounds, then the menu frame's VBlank (main.cpp's menu ticks: the sounds
+                    // the trace frame's)
+                    for (std::size_t i = sounds_before; i < menu_sounds.size(); ++i)
+                    {
+                        sound_queue.Trap(static_cast<uint16_t>(menu_sounds[i]));
+                    }
+                    sound_vblank();
                     if (status == items::ItemUseMenu::Status::DONE)
                     {
                         break;
                     }
                     if (status == items::ItemUseMenu::Status::TEXT)
                     {
+                        item_text = use.GetTextString() ? static_cast<int>(*use.GetTextString()) : -1;
                         use.TextDone();
                     }
                 }
                 session.CloseMenu(use.PostArmed());
+            }
+            if (s.watch_view)
+            {
+                const PixelPosition view = session.GetCameraAnchor();
+                t.watched["view.x"] = view.x;
+                t.watched["view.y"] = view.y;
+            }
+            if (s.watch_sound)
+            {
+                std::string sent;
+                for (const uint8_t command : sound_sent)
+                {
+                    char hex[8];
+                    std::snprintf(hex, sizeof(hex), "$%02X", command);
+                    sent += (sent.empty() ? "" : " ") + std::string(hex);
+                }
+                t.watched_text["sound.sent"] = sent;
+                t.watched["sound.top"] = sound_queue.Top();
+                t.watched["music"] = session.GetMusic() ? *session.GetMusic() : -1;
             }
             if (session.GetEvents().room_change && !s.through_doors)
             {
@@ -2041,11 +2208,130 @@ namespace
         }
     }
 
+    // (--own-colours) Own colours added to the archive, over a scenario's own changes of it
+    constexpr std::size_t OWN_SHEETS = 5;
+    ArchiveOverlay::Changes WithOwnColours(const std::string& archive, ArchiveOverlay::Changes changes)
+    {
+        using namespace image_changes;
+        const ArchiveOverlay files(archive, changes);
+        int rooms = 0, types = 0;
+        const std::string folder = "graphics/palettes/";
+        for (const std::string& name : files.List("graphics/palettes").value_or(std::vector<std::string>{}))
+        {
+            const bool room = name.starts_with("RoomPal"), type = name.starts_with("LowSpritePal");
+            if (!room && !type && name != "DefaultPlayerPal.yaml")
+            {
+                continue;
+            }
+            const auto text = files.ReadRequired(folder + name);
+            changes[folder + name] = With(std::string(text.begin(), text.end()), "own_slots: [64, " + std::to_string(OWN) + "]\nown_colours: [\"#123456\", \"#D7428C80\"]");
+            rooms += room;
+            types += type;
+        }
+        for (std::size_t i = 0; i < OWN_SHEETS; ++i)
+        {
+            char path[64];
+            std::snprintf(path, sizeof(path), "graphics/sprites/SpriteGfx%03zu/sheet.png", i);
+            const IndexedPng image = DecodeIndexedPng(files.ReadRequired(path), path);
+            std::array<std::size_t, 16> counts{};
+            for (const uint8_t value : image.pixels)
+            {
+                counts[value & 15] += value != 0;
+            }
+            const auto most = std::max_element(counts.begin(), counts.end()) - counts.begin();
+            changes[path] = Indexed(Redrawn(image, static_cast<uint8_t>(most), OWN));
+        }
+        if (rooms < 10 || types < 10)
+        {
+            throw std::runtime_error("--own-colours: only " + std::to_string(rooms) + " room palettes and " + std::to_string(types) + " sprite palettes");
+        }
+        return changes;
+    }
+
+    // The five sheets of both archives: the same but for the pixels, and the second's in own colours
+    std::vector<std::string> CompareSheets(const AssetSource& plain, const AssetSource& own)
+    {
+        std::vector<std::string> problems;
+        for (std::size_t i = 0; i < OWN_SHEETS; ++i)
+        {
+            const SpriteSheet a = plain.GetSprite(static_cast<uint8_t>(i)), b = own.GetSprite(static_cast<uint8_t>(i));
+            if (a.size != b.size || a.height != b.height || a.animation_flags != b.animation_flags || a.animations != b.animations ||
+                a.frame_width != b.frame_width || a.frame_height != b.frame_height || a.origin_x != b.origin_x || a.origin_y != b.origin_y ||
+                a.frames.size() != b.frames.size() || a.pieces != b.pieces)
+            {
+                problems.push_back("sheet " + std::to_string(i) + " differs besides its pixels");
+            }
+            if (a.frames == b.frames || !a.own.Empty() || b.own.Empty())
+            {
+                problems.push_back("sheet " + std::to_string(i) + " isn't redrawn in own colours");
+            }
+        }
+        if (own.GetPlayerPalette().own.Empty() || own.GetPlayerPalette().words != plain.GetPlayerPalette().words)
+        {
+            problems.push_back("the player's palette has no own colours, or other words");
+        }
+        return problems;
+    }
+
+    // One scenario both ways; prints how it went, and returns whether they were the same
+    bool RunOwnColours(const Scenario& s, const std::string& release, const std::string& archive)
+    {
+        std::vector<std::string> problems;
+        std::size_t frames = 0;
+        try
+        {
+            const ArchiveOverlay::Changes changes = ScriptFiles(s, archive);
+            const EngineSource plain = OpenSource(archive, changes), own = OpenSource(archive, WithOwnColours(archive, changes));
+            problems = CompareSheets(*plain.assets, *own.assets);
+            SetLuaConditions(s);
+            const auto run = [&s](const EngineSource& source)
+            {
+                EngineLoad load;
+                std::vector<std::string> traced;
+                for (trace::Frame& frame : RunEngine(s, source, load))
+                {
+                    std::erase_if(frame.watched, [](const auto& watched) { return watched.first.starts_with("drawn.") && watched.first != "drawn.missing"; });
+                    traced.push_back(trace::ToJson(frame));
+                }
+                return std::tuple(std::move(traced), load.loaded_flags, load.loaded_playback);
+            };
+            const auto [a, a_flags, a_playback] = run(plain);
+            const auto [b, b_flags, b_playback] = run(own);
+            frames = a.size();
+            if (a_flags != b_flags || a_playback != b_playback)
+            {
+                problems.push_back("the load differs with own colours");
+            }
+            if (a.empty() || a.size() != b.size())
+            {
+                problems.push_back(std::to_string(a.size()) + " frames, with own colours " + std::to_string(b.size()));
+            }
+            for (std::size_t n = 0; n < std::min(a.size(), b.size()); ++n)
+            {
+                if (a[n] != b[n])
+                {
+                    problems.insert(problems.end(), {"the run with own colours differs from frame " + std::to_string(n), "without: " + a[n], "with:    " + b[n]});
+                    break;
+                }
+            }
+        }
+        catch (const std::exception& e)
+        {
+            problems.push_back(e.what());
+        }
+        std::printf("%s %s %s: %zu frames, without own colours and with them\n", problems.empty() ? "ok  " : "FAIL", s.id.c_str(), release.c_str(), frames);
+        for (const std::string& problem : problems)
+        {
+            std::printf("     %s\n", problem.c_str());
+        }
+        return problems.empty();
+    }
+
     int Usage(const char* program)
     {
         std::fprintf(stderr,
                      "usage: %s --archive NAME=ARCHIVE.zip... [--rom RELEASE=ROM...] --snapshots DIR [--traces DIR] "
-                     "[--model-frozen] [--lua-gc-stress] [--draw-shots DIR] SCENARIO.yaml...\n",
+                     "[--model-frozen] [--lua-gc-stress] [--draw-shots DIR] [--own-colours] SCENARIO.yaml...\n",
                      program);
         return 2;
     }
@@ -2058,6 +2344,7 @@ int main(int argc, char** argv)
     std::string traces;
     std::vector<std::string> files;
     bool model_frozen = false;
+    bool own_colours = false;
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
@@ -2068,6 +2355,10 @@ int main(int argc, char** argv)
         else if (arg == "--lua-gc-stress")
         {
             lua_gc_stress = true;
+        }
+        else if (arg == "--own-colours")
+        {
+            own_colours = true;
         }
         else if (arg == "--draw-shots" && i + 1 < argc)
         {
@@ -2122,6 +2413,10 @@ int main(int argc, char** argv)
         const std::vector<scenario::FlagEvent> every_release_flag_events = s.flag_events;
         for (const std::string& release : s.releases)
         {
+            if (own_colours && !archive_paths.count(s.archive.value_or(release)))
+            {
+                continue; // (A process of the data checks has one release's archive)
+            }
             ++runs;
             const std::string label = s.id + " " + release;
             // (Input runs, flag events and item_use with a release) the release's own
@@ -2138,6 +2433,11 @@ int main(int argc, char** argv)
             {
                 const auto own = s.release_item_use.find(release);
                 s.item_use = own != s.release_item_use.end() ? std::optional(own->second) : std::nullopt;
+            }
+            if (own_colours)
+            {
+                failed += !RunOwnColours(s, release, archive_paths[s.archive.value_or(release)]);
+                continue;
             }
             std::vector<std::string> problems;
             std::size_t engine_frames = 0;

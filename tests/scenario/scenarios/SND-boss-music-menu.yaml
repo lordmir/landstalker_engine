@@ -1,0 +1,62 @@
+# M: the Duke's boss music ($2F, Behaviour618 as cutscene 242 ends, as SND-618-boss-music; his health
+# the archive's, so no surrender) survives the inventory menu: Detox Grass used from it 7 frames after
+# the $2F (nothing happens: no poison), the menu's close reloads the room through LoadRoom
+# (inventorymenu.asm:157), which queues no music (LoadRoomMusic is LoadRoom_0's alone): nothing is sent
+# from the menu's open ($68) through the fade in after its close (the Duke's own sounds come later),
+# and g_BGMStack's top stays $2F; g_BGM $03 throughout.
+id: SND-boss-music-menu
+name: The boss music goes on through the inventory menu (its reload has no music)
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+model: false
+items: {18: 1}
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 330
+item_use:
+  - {release: US, frame: 220, item: 18}
+  - {release: EUR, frame: 220, item: 18}
+  - {release: DE, frame: 270, item: 18}
+  - {release: FR, frame: 216, item: 18}
+  - {release: JP, frame: 192, item: 18}
+  - {release: BETA, frame: 222, item: 18}
+input:
+  - {frames: 17, buttons: []}
+  - {release: US, frames: 195, buttons: [a], every: 2}
+  - {release: EUR, frames: 195, buttons: [a], every: 2}
+  - {release: DE, frames: 245, buttons: [a], every: 2}
+  - {release: FR, frames: 191, buttons: [a], every: 2}
+  - {release: JP, frames: 167, buttons: [a], every: 2}
+  - {release: BETA, frames: 197, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {sound: true, items: [18]}
+expect:
+  - {field: frames, equals: 330}
+  - {field: music, from: 0, to: 329, equals: 3}
+  - {field: item.18, from: 0, to: 329, equals: 1}
+  - {release: US, field: sound.sent, from: 213, values: ["$2F", "", "", "", "", "", "", "$68"]}
+  - {release: US, field: sound.sent, from: 221, to: 265, equals: ""}
+  - {release: US, field: sound.top, from: 213, to: 329, equals: 0x2F}
+  - {release: US, field: item_being_used, from: 240, values: [0, 18]}
+  - {release: EUR, field: sound.sent, from: 213, values: ["$2F", "", "", "", "", "", "", "$68"]}
+  - {release: EUR, field: sound.sent, from: 221, to: 265, equals: ""}
+  - {release: EUR, field: sound.top, from: 213, to: 329, equals: 0x2F}
+  - {release: EUR, field: item_being_used, from: 240, values: [0, 18]}
+  - {release: DE, field: sound.sent, from: 263, values: ["$2F", "", "", "", "", "", "", "$68"]}
+  - {release: DE, field: sound.sent, from: 271, to: 315, equals: ""}
+  - {release: DE, field: sound.top, from: 263, to: 329, equals: 0x2F}
+  - {release: DE, field: item_being_used, from: 290, values: [0, 18]}
+  - {release: FR, field: sound.sent, from: 209, values: ["$2F", "", "", "", "", "", "", "$68"]}
+  - {release: FR, field: sound.sent, from: 217, to: 261, equals: ""}
+  - {release: FR, field: sound.top, from: 209, to: 329, equals: 0x2F}
+  - {release: FR, field: item_being_used, from: 236, values: [0, 18]}
+  - {release: JP, field: sound.sent, from: 185, values: ["$2F", "", "", "", "", "", "", "$68"]}
+  - {release: JP, field: sound.sent, from: 193, to: 237, equals: ""}
+  - {release: JP, field: sound.top, from: 185, to: 329, equals: 0x2F}
+  - {release: JP, field: item_being_used, from: 212, values: [0, 18]}
+  - {release: BETA, field: sound.sent, from: 215, values: ["$2F", "", "", "", "", "", "", "$68"]}
+  - {release: BETA, field: sound.sent, from: 223, to: 267, equals: ""}
+  - {release: BETA, field: sound.top, from: 215, to: 329, equals: 0x2F}
+  - {release: BETA, field: item_being_used, from: 242, values: [0, 18]}

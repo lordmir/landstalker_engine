@@ -39,7 +39,7 @@ The [Landstalker Editor](https://github.com/lordmir/landstalker_editor) and the 
 | Warp pads, tree warps, Nole/Kazalt warp   | :heavy_check_mark: |                                                                             |
 | Story versions of rooms                   | :heavy_check_mark: | e.g. Mercator Castle's banquet, the drained Thieves' Hideout                |
 | Room-specific code                        | :heavy_check_mark: | `rooms/room_actions.yaml`                                                   |
-| Locked doors and Keys                     | :heavy_check_mark: |                                                                             |
+| Locked doors and Keys                     | :heavy_check_mark: | All 24 Key doors; an opened door stays open                                 |
 | Elevator platforms                        | :heavy_check_mark: |                                                                             |
 | Any window size and aspect ratio          | :heavy_check_mark: | A bigger view shows more of the room; gameplay is unchanged                 |
 
@@ -48,12 +48,12 @@ The [Landstalker Editor](https://github.com/lordmir/landstalker_editor) and the 
 | Feature                                   | Status             | Notes                                                                       |
 |-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
 | Walking, jumping, falling, climbing       | :heavy_check_mark: |                                                                             |
-| Special floors                            | :heavy_check_mark: | Spikes, swamp, lava, ice, Nole's staircase, goddess statues                 |
+| Special floors                            | :heavy_check_mark: | Spikes, swamp, lava, ice (the Snow Spikes stop the slide), Nole's staircase, goddess statues |
 | Picking up, carrying and throwing         | :heavy_check_mark: |                                                                             |
 | Sword, charge and sword magic             | :heavy_check_mark: | Magic, Gaia, Thunder and Ice Swords                                         |
 | Taking damage, death and Friday's revive  | :heavy_check_mark: |                                                                             |
 | Ailments                                  | :heavy_check_mark: | Poison, confusion, paralysis and curse, with the ring's status protections  |
-| Transformations                           | :x:                | In progress                                                                 |
+| Transformations                           | :heavy_check_mark: | Pockets, the dog                                                            |
 
 ### Entities
 
@@ -72,24 +72,26 @@ The [Landstalker Editor](https://github.com/lordmir/landstalker_editor) and the 
 | Feature                                   | Status             | Notes                                                                       |
 |-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
 | Inventory: Use and Equip                  | :heavy_check_mark: |                                                                             |
-| Using items                               | :heavy_check_mark: | Except the Lantern, the Einstein Whistle and the Short Cake                 |
+| Using items                               | :heavy_check_mark: |                                                                             |
 | Chests                                    | :heavy_check_mark: |                                                                             |
 | Shops, inns and churches                  | :heavy_check_mark: |                                                                             |
 | Debug menu                                | :heavy_check_mark: | F1                                                                          |
 | Saving and loading                        | :x:                | A game over starts a new game                                               |
 | Island map                                | :x:                |                                                                             |
-| Spell Book                                | :x:                |                                                                             |
+| Spell Book                                | :heavy_check_mark: | The Destel church's effect                                                  |
 
 ### Story
 
 | Feature                                   | Status             | Notes                                                                       |
 |-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
 | Talking and signs                         | :heavy_check_mark: | Yes/No questions, gifts, cutscenes started from a talk                      |
-| Cutscenes                                 | :heavy_check_mark: | 320 of 347; see below                                                       |
+| Cutscenes                                 | :heavy_check_mark: | 331 of 347; see below                                                       |
 | Cutscene dialogue                         | :heavy_check_mark: |                                                                             |
-| Transformation cutscenes (8)              | :x:                | In progress: Orc King room, the Duke, Pockets, Helga's hut                  |
+| Transformation cutscenes (8)              | :heavy_check_mark: | Pockets, Helga's hut, the Orc King room, the Duke                           |
 | Intro and title                           | :x:                | A new game starts outside King Nole's Cave, as the intro leaves it          |
-| Lithograph, shop events, respawn          | :x:                |                                                                             |
+| Shop events (Mercator wholesaler)         | :heavy_check_mark: |                                                                             |
+| Respawn (Chicken Toss)                    | :heavy_check_mark: |                                                                             |
+| Lithograph                                | :x:                |                                                                             |
 | Ending                                    | :x:                |                                                                             |
 
 ### Presentation and modding
@@ -98,12 +100,13 @@ The [Landstalker Editor](https://github.com/lordmir/landstalker_editor) and the 
 |-------------------------------------------|--------------------|-----------------------------------------------------------------------------|
 | Visual effects and fades                  | :heavy_check_mark: | Warp sweeps, tree warp waves, flashes, Nole warp                            |
 | Music and sound effects                   | :heavy_check_mark: | [Cube Audio Driver](https://github.com/lordmir/cube_audio_driver)           |
-| HUD and text                              | :heavy_check_mark: |                                                                             |
+| HUD and text                              | :heavy_check_mark: | The textbox is drawn over the room (no masking sprites)                     |
+| Colours and palettes                      | :heavy_check_mark: | Sprites, tilesets, HUD and menu graphics may add up to 191 own colours (8-bit PNGs); sprites, effects, HUD and menu graphics may be true colour; palette files may add own colours; the game's palette effects stay exact. True-colour room tilesets: later |
 | Touch controls (web)                      | :heavy_check_mark: | `?touch=1` / `?touch=0` to force them on or off                             |
 | Assets archive export                     | :heavy_check_mark: | From any release's ROM or the disassembly                                   |
-| Lua scripting                             | :heavy_check_mark: | API level 15: [docs/lua_api.md](docs/lua_api.md)                            |
+| Lua scripting                             | :heavy_check_mark: | API level 16: [docs/lua_api.md](docs/lua_api.md)                            |
 
-Known differences from the original: the Japanese and beta releases' stray blocks after a tile swap aren't reproduced, and frames spent waiting on text don't feed the random number generator.
+Known differences from the original: the Japanese and beta releases' stray blocks after a tile swap aren't reproduced, and frames spent waiting on text don't feed the random number generator. In views wider than 320 pixels, sprites beside the textbox stay visible.
 
 ## Controls
 

@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #2 (customroomactions1.asm:30-36): with GUMI_RITES_DONE (0x012) clear, $FFFF
+# release's own code. #2 (customroomactions1.asm:30-36): with MASSAN_FARA_KIDNAPPED (0x012) clear, $FFFF
 # is written over slot 3's X:Y, which ends the list: slots 3-9 are out of the room.
 id: R-0601-rites
 name: "Room 601 before the rites are done: the list ends at slot 3"

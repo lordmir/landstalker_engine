@@ -1,0 +1,28 @@
+# Through the door of Room244 to Room235, whose slot 6 is a chest of a Life Stock, with the Bell carried
+# once and none left: CheckBell (floortypes.asm:549) ends WarpToRoom. The door walk starts on 19 ($55),
+# the fade out is 21 frames, the room loads on 40 (20 frames), the fade in is 60-80, and its last wait
+# returns into CheckBell in frame 81: $69, as the room's first frame runs.
+id: A-BELL-DOOR
+name: "The Bell, through Room244's door to a Life Stock's room: the chime as the fade in is over"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 244
+model: false
+through_doors: true
+items: {53: 0}
+watch: {cutscene: true, sound: true, items: [53]}
+player: {x: 216, y: 488, z: 0, facing: SW}
+frames: 100
+input:
+  - {frames: 100, buttons: [down, left]}
+expect:
+  - {field: item.53, from: 0, to: 99, equals: 0}
+  - {field: floor_event, from: 19, equals: DOOR}
+  - {field: room, from: 0, to: 39, equals: 244}
+  - {field: room, from: 40, to: 99, equals: 235}
+  - {field: darkness, from: 19, values: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]}
+  - {field: darkness, from: 60, values: [6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0]}
+  - {field: sound.sent, from: 19, equals: "$55"}
+  - {field: sound.sent, from: 20, to: 80, equals: ""}
+  - {field: sounds, from: 81, equals: "$69"}
+  - {field: sound.sent, from: 81, equals: "$69"}
+  - {field: sound.sent, from: 82, equals: ""}

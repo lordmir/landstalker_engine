@@ -7,6 +7,7 @@
 #include "items/MenuWorld.h"
 
 #include <algorithm>
+#include <array>
 
 namespace
 {
@@ -108,62 +109,72 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, std::shared_ptr<con
     const AssetSource& assets = *this->assets;
     japanese = assets.GetLanguage() == "jp";
     german = assets.GetLanguage() == "de";
-    const auto status_palette = assets.GetStatusBarPalette();
-    std::vector<SDL_Color> colours;
-    for (auto word : status_palette) colours.push_back(Palette::GenesisToSdlColour(word));
-    colours[0].a = 0;
-    prompt.SetColours(colours, {0, 11});
+    // A menu's palette (docs/assets_format.md, Inventory graphics), which it can't be shown without:
+    // throws, naming its file, if it can't be read
+    const auto read_line = [&](const char* name, int count)
+    {
+        const std::string kind = "the inventory menu's palette of " + std::to_string(count) + " colours";
+        return assets.ReadPaletteLine(name, 0, count - 1, kind.c_str(), true);
+    };
+    const auto shown_line = [](const std::array<uint16_t, 16>& words)
+    {
+        ShownLine line;
+        for (const uint16_t word : words) line.code.push_back(Palette::GenesisToSdlColour(word));
+        line.code[0].a = 0;
+        return line;
+    };
+    // The menu's line: the status bar's, with InvPalette1 in colours 1-7 (InitInv copies it to line 0)
+    PaletteLine menu_line = assets.ReadPaletteLine("StatusBarPal", 10, 14, "the status bar's palette", true);
+    const PaletteLine low = read_line("InvPalette1", 8);
+    std::copy(low.words.begin() + 1, low.words.begin() + 8, menu_line.words.begin() + 1);
+    menu_line.own.Overlay(low.own);
+    ShownLine menu_colours = shown_line(menu_line.words);
+    menu_colours.own = menu_line.own;
+    prompt.SetColours(menu_colours.code, {0, 11});
     use = MenuText(assets.GetMainString(2));
     equip = MenuText(assets.GetMainString(3));
 
     // LoadMenuCursorGfx expands the two sprite images with different palette indices.
-    const auto sprite = [&](const char* name, int size, const std::vector<SDL_Color>& pal, std::vector<int> slots)
+    const auto sprite = [&](const char* name, int size, const ShownLine& line, const std::vector<int>& slots)
     {
-        const auto image = assets.GetTileImages(name);
+        const auto image = assets.GetTileImages(name, AllowedColours::RGB);
         const int bpp = slots.empty() ? 4 : 2;
-        if (image.tiles.empty() || image.width != size || image.height != size || image.bpp != bpp)
+        // (rgb has no code colours to spread over the line: its bpp is only the ROM's depth)
+        if (image.tiles.empty() || image.width != size || image.height != size || (image.colours == ImageColours::SLOTS && image.bpp != bpp))
         {
             throw std::runtime_error(std::string("graphics/tilesets/") + name + " must be a " + std::to_string(size) + "x" +
                 std::to_string(size) + " tile of " + std::to_string(bpp) + " bits a pixel, for the inventory menu");
         }
-        auto texture = std::make_unique<Texture>(graphics, image.Pack(), size, size, image.bpp);
-        texture->SetColours(pal, slots);
+        auto texture = std::make_unique<Texture>(graphics, image);
+        texture->Show(line, slots);
         return texture;
     };
     const auto& rules = assets.GetEntitySpawnRules();
     const auto& types = assets.GetEntityTypes();
     const auto sheet = assets.GetSprite(rules.item_sprite);
-    std::vector<uint8_t> pixels;
-    for (const auto& frame : sheet.frames)
+    if (!sheet.picture_error.empty())
     {
-        pixels.insert(pixels.end(), frame.begin(), frame.end());
+        throw std::runtime_error(sheet.picture_error);
     }
-    icons = std::make_unique<Texture>(graphics, std::move(pixels), sheet.frame_width, sheet.frame_height, 8);
-    // The items' colours (InvItemPal), and the menu's window and the graphics drawn on it, which
-    // the menu can't be shown without: each read throws, naming its file, if it can't be
-    const auto read_colours = [&](const char* name, std::size_t count)
-    {
-        const auto words = assets.GetPalette(name);
-        if (words.size() != count)
-        {
-            throw std::runtime_error(std::string("graphics/palettes/") + name + ".yaml has " + std::to_string(words.size()) +
-                " colours: the inventory menu takes " + std::to_string(count));
-        }
-        std::vector<SDL_Color> out(count);
-        std::transform(words.begin(), words.end(), out.begin(), Palette::GenesisToSdlColour);
-        out[0].a = 0;
-        return out;
-    };
-    auto palette = read_colours("InvItemPal", 16);
-    icons->SetColours(palette);
-    font.SetColours(palette, {0, 1});
+    TileImages frames;
+    frames.width = sheet.frame_width;
+    frames.height = sheet.frame_height;
+    frames.bpp = 8;
+    frames.tiles = sheet.frames;
+    frames.colours = sheet.colours;
+    frames.rgba = sheet.rgba;
+    frames.own = sheet.own;
+    icons = std::make_unique<Texture>(graphics, frames);
+    // The items' colours (InvItemPal)
+    const PaletteLine items_line = read_line("InvItemPal", 16);
+    ShownLine item_colours = shown_line(items_line.words);
+    item_colours.own = items_line.own;
+    icons->Show(item_colours);
+    font.SetColours(item_colours.code, {0, 1});
     window = assets.GetTextboxTilemap("InvScreenTilemap");
-    // The menu's line: InvPalette1 in colours 1-7 (InitInv copies it to line 0), with the status bar's
-    const auto low = read_colours("InvPalette1", 8);
-    std::copy(low.begin() + 1, low.end(), colours.begin() + 1);
-    cursor = sprite("MenuCursor2BPP", 32, palette, {0, 5, 10, 15});
-    arrow = sprite("ArrowGraphic2BPP", 16, colours, {0, 11, 14, 15});
-    pointer = sprite("RightArrowGfx", 16, colours, {});
+    cursor = sprite("MenuCursor2BPP", 32, item_colours, {0, 5, 10, 15});
+    arrow = sprite("ArrowGraphic2BPP", 16, menu_colours, {0, 11, 14, 15});
+    pointer = sprite("RightArrowGfx", 16, menu_colours, {});
     // DrawFrame keeps the two columns at either side and the rows at the top and bottom, and
     // repeats the rest
     for (const auto& [map, name] : {std::pair{&window, "InvScreenTilemap"}, std::pair{&textbox, "InventoryTextBoxTilemap"}})
@@ -179,22 +190,26 @@ InventoryMenu::InventoryMenu(std::shared_ptr<Graphics> view, std::shared_ptr<con
     DialogueBox(graphics, this->assets, main_font, ui, text_palette, 0.0f, 0.0f, static_cast<float>(SCALE),
                 DialogueBox::Layout::MENU);
 
-    // PopulateItemSlot uses a separate palette for the icon, name and count at zero.
-    const auto grey = read_colours("InvPalette2_GreyedOut", 16);
+    // PopulateItemSlot uses a separate palette for the icon, name and count at zero. Its own colours are as
+    // the file gives them; those it doesn't give, and rgb pixels, are greyed as the grey flash would.
+    const PaletteLine grey_line = read_line("InvPalette2_GreyedOut", 16);
+    ShownLine grey = shown_line(grey_line.words);
+    grey.shade = GreyRgb;
+    grey.own = Shaded(items_line.own, GreyRgb);
+    grey.own.Overlay(grey_line.own);
     depleted_icons = std::make_unique<Texture>(*icons);
-    depleted_icons->SetColours(grey);
-    depleted_font.SetColours(grey, {0, 1});
+    depleted_icons->Show(grey);
+    depleted_font.SetColours(grey.code, {0, 1});
 
-    // InitEquipGreyedOutPal derives the unequipped colours from InvItemPal.
+    // InitEquipGreyedOutPal derives the unequipped colours from InvItemPal, every colour alike.
     // The separate grey palette is for depleted consumables on the Use screen.
+    std::array<uint16_t, 16> dim_words = items_line.words;
+    std::transform(dim_words.begin() + 1, dim_words.end(), dim_words.begin() + 1, EquipDimWord);
+    ShownLine dim = shown_line(dim_words);
+    dim.shade = [tone = EquipDimTone()](uint32_t rgba) { return ToneRgb(rgba, tone); };
+    dim.own = Shaded(items_line.own, dim.shade);
     dim_icons = std::make_unique<Texture>(*icons);
-    for (std::size_t i = 1; i < palette.size(); ++i)
-    {
-        const int colour = Palette::SdlColourToGenesis(palette[i]);
-        const int blue = std::max(0, (colour & 0xE00) - 0x200);
-        palette[i] = Palette::GenesisToSdlColour(blue | (((colour & 255) >> 3) & 0x22));
-    }
-    dim_icons->SetColours(palette);
+    dim_icons->Show(dim);
 
     const auto load_item = [&](uint8_t entry)
     {

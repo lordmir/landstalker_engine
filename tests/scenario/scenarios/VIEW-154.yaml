@@ -1,0 +1,28 @@
+# A cutscene that writes the player's place and then shows something before the room it loads: the view
+# stays where it was until that room's display (InitScrollRegs), as the scroll follows the player in the
+# game loop alone. Cutscene154 (CSA_009A, leaving Mir's Tower; here started by slot 4 in Room005):
+# the cell $16,$1C, then the whole warp pad effect, then Room475.
+id: VIEW-154
+name: "the view held through Cutscene154's warp pad effect"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+model: false
+through_doors: true
+scripts:
+  51: [{Pause: {Ticks: 2}}, {StartLoCutscene: {Cutscene: 154}}, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 4, behaviour: 51}
+player: {x: 672, y: 552, z: 32, facing: SW}
+frames: 200
+input:
+  - {frames: 200, buttons: []}
+watch: {view: true, cutscene: true}
+expect:
+  - {field: frames, equals: 200}
+  - {field: cutscene, from: 2, to: 123, equals: 154}
+  - {field: player.cx, from: 2, equals: 352}
+  - {field: view.x, from: 0, to: 82, equals: 760}
+  - {field: view.y, from: 0, to: 82, equals: 500}
+  - {field: room, from: 82, values: [5, 475]}
+  - {field: view.x, from: 83, to: 199, equals: 920}
+  - {field: view.y, from: 83, to: 199, equals: 388}

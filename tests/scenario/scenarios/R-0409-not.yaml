@@ -1,9 +1,9 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #30 (customroomactions2.asm:115-122): with RAFT2_BUILT (0x159) clear, slot 1
+# release's own code. #30 (customroomactions2.asm:115-122): with LABYRINTH_RAFT2_BUILT (0x159) clear, slot 1
 # stays invisible as it spawned.
 id: R-0409-not
-name: "Room 409 without RAFT2_BUILT: slot 1 stays invisible"
+name: "Room 409 without LABYRINTH_RAFT2_BUILT: slot 1 stays invisible"
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 409
 player: {x: 280, y: 296, z: 64, facing: NE}

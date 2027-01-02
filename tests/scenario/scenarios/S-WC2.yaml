@@ -1,7 +1,7 @@
 # WaitForCondition $36 (spritebehaviours.asm:1735-1742) on an item gate in Room651 (Mercator Crypt,
 # the armlet room), the armlet carried (items: g_Inventory's nibble for $1F). Slot 3 (361:
 # WaitForCondition 58 HasArmlet, SetFlag 166, Pause 0; TA_3A, triggeractions.asm: GetItemInventoryQty)
-# is met in frame 0's tick and sets flag 166 (CRYPT_BOSS_DEAD) at once; slot 4 (555:
+# is met in frame 0's tick and sets flag 166 (CRYPT_ARMLET_TAKEN) at once; slot 4 (555:
 # WaitForFlagClear 166, ShowWhenCollisionClear, SetFlag 8...), later in room order, sees it set in
 # the same tick and stays hidden, waiting. Slot 2 (557) waits at WaitForCondition 98 AnyLiveEnemy:
 # no entity is hostile, so its answer (not met) doesn't need their health, which the engine doesn't

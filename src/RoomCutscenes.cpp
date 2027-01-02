@@ -29,34 +29,49 @@ namespace
 
     // The struct fields (entity.inc) the cutscene world keeps, by offset: a field is read and written
     // as the struct's bytes from its offset, big-endian, so a word over two byte fields (X:Y, the
-    // BehavParam:BehavCmd word) is the two
+    // BehavParam:BehavCmd word) is the two. kept: whose it is kept of, so who a cutscene may write it of
+    // (a write of any other is refused before anything runs); all are read, but for the player's that
+    // PlayerField hasn't (a cutscene that reads one is refused too). Written of the player, not their
+    // centre and hitbox words (worked out from where they are), MovedDirFlags (Player.cpp's
+    // MOVED_ALL_DIRECTIONS) nor what only a script or a spawn has; of an entity, not TempHealth (the
+    // player's), nor SpriteGraphic and SpriteType, which swap_appearance changes
+    enum class Kept
+    {
+        BOTH,
+        PLAYER,
+        ENTITY,
+    };
     struct FieldAt
     {
         std::string_view name;
         int offset;
+        Kept kept = Kept::BOTH;
     };
     constexpr FieldAt FIELDS[] = {
         {"X", 0x00}, {"Y", 0x01}, {"SubX", 0x02}, {"SubY", 0x03}, {"RotationAndSize", 0x04}, {"Height", 0x05},
-        {"StateFlags", 0x08}, {"Speed", 0x09}, {"AnimCtrl", 0x0A}, {"InteractFlags", 0x0C}, {"AnimPhase", 0x0D},
-        {"Z", 0x12}, {"CentreX", 0x14}, {"CentreY", 0x16}, {"HitBoxXStart", 0x18}, {"HitBoxXEnd", 0x1A},
-        {"HitBoxYStart", 0x1C}, {"HitBoxYEnd", 0x1E}, {"FallRate", 0x20}, {"JumpRate", 0x21}, {"GroundHeight", 0x22},
+        {"StateFlags", 0x08}, {"Speed", 0x09}, {"AnimCtrl", 0x0A}, {"SpriteGraphic", 0x0B, Kept::PLAYER}, {"InteractFlags", 0x0C},
+        {"AnimPhase", 0x0D}, {"Z", 0x12}, {"CentreX", 0x14, Kept::ENTITY}, {"CentreY", 0x16, Kept::ENTITY},
+        {"HitBoxXStart", 0x18, Kept::ENTITY}, {"HitBoxXEnd", 0x1A, Kept::ENTITY}, {"HitBoxYStart", 0x1C, Kept::ENTITY},
+        {"HitBoxYEnd", 0x1E, Kept::ENTITY}, {"FallRate", 0x20}, {"JumpRate", 0x21}, {"GroundHeight", 0x22},
         {"GroundType", 0x23}, {"AnimationIndex", 0x24}, {"AnimationIndex1", 0x25}, {"AnimationFrame", 0x26},
-        {"AnimationFrame1", 0x27}, {"BehavParam", 0x2A}, {"BehavCmd", 0x2B}, {"QueuedAction", 0x2C}, {"Action1", 0x2D},
+        {"AnimationFrame1", 0x27}, {"BehavParam", 0x2A, Kept::ENTITY}, {"BehavCmd", 0x2B, Kept::ENTITY}, {"QueuedAction", 0x2C}, {"Action1", 0x2D},
         {"PrevAction", 0x2E}, {"AnimAction1", 0x2F}, {"CombatFlags", 0x38}, {"FloorHeight", 0x39},
-        {"AttackStrength", 0x3C}, {"CurrentHealth", 0x3E}, {"InitX", 0x40}, {"InitY", 0x41}, {"RenderFlags", 0x48},
-        {"InitInteractFlags", 0x4C}, {"InitZ", 0x52}, {"HitBoxZEnd", 0x54}, {"TempHealth", 0x58}, {"RepeatCount", 0x66},
-        {"MovedDirFlags", 0x6D}, {"MaxHealth", 0x7E},
+        {"SpriteType", 0x3B, Kept::PLAYER}, {"AttackStrength", 0x3C}, {"CurrentHealth", 0x3E}, {"CurrentSubHealth", 0x3F},
+        {"InitX", 0x40, Kept::ENTITY}, {"InitY", 0x41, Kept::ENTITY}, {"RenderFlags", 0x48},
+        {"InitInteractFlags", 0x4C, Kept::ENTITY}, {"InitZ", 0x52, Kept::ENTITY}, {"HitBoxZEnd", 0x54}, {"HitBoxSubZEnd", 0x55},
+        {"TempHealth", 0x58, Kept::PLAYER}, {"RepeatCount", 0x66, Kept::ENTITY}, {"MovedDirFlags", 0x6D, Kept::ENTITY}, {"AnimFlags", 0x6F}, {"MaxHealth", 0x7E},
     };
+    // (CurrentSubHealth and HitBoxSubZEnd are the low bytes of the health and HitBoxZEnd words the
+    // engine keeps, which a word's write covers: Runner::Need asks for every field a write covers)
+    const FieldAt* FindFieldAt(std::string_view name)
+    {
+        const auto at = std::find_if(std::begin(FIELDS), std::end(FIELDS), [name](const FieldAt& f) { return f.name == name; });
+        return at != std::end(FIELDS) ? at : nullptr;
+    }
     std::optional<int> FieldOffset(std::string_view name)
     {
-        for (const FieldAt& f : FIELDS)
-        {
-            if (f.name == name)
-            {
-                return f.offset;
-            }
-        }
-        return std::nullopt;
+        const FieldAt* f = FindFieldAt(name);
+        return f ? std::optional<int>(f->offset) : std::nullopt;
     }
     std::string Hex(unsigned value, int digits)
     {
@@ -85,18 +100,19 @@ struct RoomSession::Cutscene
     int frame = 0;                // Its frames so far (the first, where it started, 0)
     bool loaded_room = false;     // A load_room ran: its caller's room is gone
     uint16_t current_room = 0;    // g_CurrentRoom (set: {room}), loaded by load_room
-    uint8_t player_anim_ctrl = 0; // Player_AnimCtrl as it writes it (AC_FRAME_DIRTY: the pose's refresh)
     std::vector<bool> frame_dirty; // AnimCtrl's AC_FRAME_DIRTY written, by entity: posed afresh at the next redraw
     bool text_wait = false;       // A `textbox:` step's frames on the script textbox, until it's idle
+    bool shop_wait = false;       // A `shop_event:` step's frames: the action sequence's, until it's done
     // The colours: a fade's steps (from a level, a step each step_frames, steps of them, up or down:
     // RoomSession::GetDarkness' levels), from frame start; and _fadeSteps' count since InitFadeToBlackParams
     int shade_from = 0, shade_dir = 0, shade_steps = 0, shade_step_frames = 1, shade_start = 0;
     bool shade_whole = false;     // The fade is of all 64 colours (RoomSession::IsWholePaletteFade)
     int blank_at = -1;            // FadeOutToDarkness blanks the screen after this frame
     int unblank_at = -1;          // FadeInFromDarkness unblanks it as this frame starts
+    int bell_at = -1;             // WarpToRoom's CheckBell (load_room's bell) runs as this frame starts
     int darken_count = 0;
     bool restore_wait = false;    // RestoreBGM's WaitUntilZ80Ready, g_BGM sent once it's over
-    bool talk = false;            // A talk's action (or cutscene.start's): no caller, its room stays
+    bool talk = false;            // A talk's action (or a sign's, or cutscene.start's): no caller
     bool collapse = false;        // (CB13) The collapse's (LoadPlayerSpecialAnimation's): no caller, the frame on at :46
     // (CB12A) A motion_program's run (CSA_00B2: Zak's flight with Lara): the pair's first entity, the
     // program's [routine, count] pairs, the pair it is on and the steps of it left (count + 1 at first)
@@ -157,7 +173,21 @@ public:
             SetByte(entity, *offset + k, static_cast<uint8_t>(value >> (8 * (size - 1 - k))));
         }
     }
-    bool SupportsField(std::string_view field) const override { return FieldOffset(field).has_value(); }
+    bool SupportsField(std::string_view field) const override
+    {
+        const FieldAt* f = FindFieldAt(field);
+        return f && f->kept != Kept::PLAYER;
+    }
+    bool SupportsPlayerField(std::string_view field) const override
+    {
+        const FieldAt* f = FindFieldAt(field);
+        return f && f->kept != Kept::ENTITY;
+    }
+    bool SupportsPlayerRead(std::string_view field) const override
+    {
+        const std::optional<int> offset = FieldOffset(field);
+        return offset && PlayerField(*offset).has_value();
+    }
     bool SupportsVar(std::string_view name) const override
     {
         // ReadVar's and WriteVar's: the RAM the session keeps
@@ -186,6 +216,8 @@ public:
     std::string Unsupported(std::string_view event, const Value& operand) const override;
     cutscene::EventResult Event(std::string_view event, const Value& operand) override;
     bool Waiting() override;
+    // (xf stage 3) A step's run-time fault (SwapAppearance's), taken once
+    std::string TakeFault() override { return std::exchange(fault, {}); }
     // The script textbox's next frame (a `textbox:` step's): whether it took one
     bool StepText();
 
@@ -231,8 +263,13 @@ private:
     }
     uint8_t GetByte(const cutscene::Entity& entity, int offset);
     void SetByte(const cutscene::Entity& entity, int offset, uint8_t value);
-    uint8_t PlayerByte(int offset);
+    // A byte of the player's struct by its offset: none for one the engine doesn't keep (which the
+    // capability check asks: SupportsPlayerRead), read as 0
+    std::optional<uint8_t> PlayerField(int offset) const;
+    uint8_t PlayerByte(int offset) const { return PlayerField(offset).value_or(0); }
     void SetPlayerByte(int offset, uint8_t value);
+    // A byte of the player's appearance written: the state's, and the player's in the room
+    void SetPlayerLook(uint8_t PlayerLook::*byte, uint8_t value);
     uint8_t EntityByte(std::size_t index, int offset);
     void SetEntityByte(std::size_t index, int offset, uint8_t value);
     // A word field's half written: the word with that byte replaced
@@ -250,7 +287,7 @@ private:
     }
     void Sound(uint8_t sound)
     {
-        session->events.action_sounds.push_back(sound);
+        session->QueueActionSound(sound);
         if (session->music_clock)
         {
             session->music_clock->Command(sound);
@@ -290,6 +327,23 @@ private:
     // (CB13) An entity's InteractFlags or InitInteractFlags bit by its field key (hostile, talkable,
     // init_hostile: the disassembly's IF_ names), set or cleared
     void SetEntityBit(std::size_t index, const char* key, bool on);
+    // (xf stage 3) swap_appearance ([a, b]: SwapSpriteAppearance's d0 and d1): the form refused
+    // before anything runs (SwapRefusal's reason, or ""): an operand not a number, self or
+    // {self_plus: k}, one that names the player (d0 -1: the game's arithmetic reaches Player_X's
+    // struct and the player's piece buffer, which the engine doesn't swap), a number past the room's
+    // entities (with a room loaded); an operand resolved (SwapSlot: the byte the template computes,
+    // ext.w'd as the routine does; none for a form refused); the swap (the cutscene's fault for a
+    // `self` that resolves to the player or past the room's entities)
+    std::string SwapRefusal(const Value& operand) const;
+    std::optional<int> SwapSlot(const Value& item, std::optional<int> self) const;
+    cutscene::EventResult SwapAppearance(const Value& operand);
+    // shop_event (CSA_00F0's jmp RunShopWelcome, CSA_00F1's to RunShopSteal and RunShopFarewell): the
+    // shop's dialogue by the original room's record, the first of its frames this one, the rest Waiting's
+    cutscene::EventResult ShopEvent(const Value& operand);
+    // respawn (CSA_0157): the entity back where it spawned (EntityBehaviours::PlaceAtSpawn), the
+    // caller's place validated; its value as EventResult has it
+    cutscene::EventResult Respawn(const Value& operand);
+    std::string fault; // TakeFault's
 };
 
 uint8_t RoomSession::CutsceneWorld::GetByte(const cutscene::Entity& entity, int offset)
@@ -299,7 +353,14 @@ uint8_t RoomSession::CutsceneWorld::GetByte(const cutscene::Entity& entity, int 
     {
         return PlayerByte(offset);
     }
-    return who.index && Valid(*who.index) ? EntityByte(*who.index, offset) : 0;
+    if (who.index && Valid(*who.index))
+    {
+        return EntityByte(*who.index, offset);
+    }
+    // The slot after the room's last entity holds the list's end, $FFFF over its X:Y word
+    // (the room load's _endTable, loadroomsprites.asm:542-544), which for_each_entity stops at; its other bytes, and the slots past
+    // it, are ClearSpriteTable's zeros
+    return who.index && *who.index == session->entities.GetEntities().size() && (offset == 0x00 || offset == 0x01) ? 0xFF : 0;
 }
 
 void RoomSession::CutsceneWorld::SetByte(const cutscene::Entity& entity, int offset, uint8_t value)
@@ -315,7 +376,7 @@ void RoomSession::CutsceneWorld::SetByte(const cutscene::Entity& entity, int off
     }
 }
 
-uint8_t RoomSession::CutsceneWorld::PlayerByte(int offset)
+std::optional<uint8_t> RoomSession::CutsceneWorld::PlayerField(int offset) const
 {
     const Player& player = session->player;
     const SpriteBody& body = player.GetSprites()[0];
@@ -331,8 +392,11 @@ uint8_t RoomSession::CutsceneWorld::PlayerByte(int offset)
     case 0x04: return static_cast<uint8_t>(static_cast<int>(p.facing) << 6 | body.size);
     case 0x05: return body.height;
     case 0x08: return body.state_flags;
-    case 0x0A: return session->cutscene ? session->cutscene->player_anim_ctrl : 0;
+    case 0x09: return body.speed;
+    case 0x0A: return player.GetLook().anim_ctrl;
+    case 0x0B: return player.GetLook().graphic;
     case 0x0C: return body.interact;
+    case 0x0D: return player.GetAnimation().GetPhase();
     case 0x12: case 0x13: return Of(static_cast<uint16_t>(p.z), offset);
     case 0x14: case 0x15: return Of(body.centre_x, offset);
     case 0x16: case 0x17: return Of(body.centre_y, offset);
@@ -345,16 +409,32 @@ uint8_t RoomSession::CutsceneWorld::PlayerByte(int offset)
     case 0x22: case 0x23: return Of(body.ground, offset);
     case 0x24: case 0x25: return Of(static_cast<uint16_t>(pose.animation * 4), offset);
     case 0x26: case 0x27: return Of(static_cast<uint16_t>(pose.frame * 4), offset);
+    // Player_Action: the word the tick's walk and the action button wrote (the carry's $C0 in Action1)
+    case 0x2C: case 0x2D: return Of(player.GetState().action, offset);
+    case 0x2E: case 0x2F: return Of(player.GetAnimation().GetPreviousAction(), offset);
     case 0x38: return body.combat_flags;
     case 0x39: return body.floor_height;
+    case 0x3B: return player.GetLook().sprite_type;
     case 0x3C: case 0x3D: return Of(state ? state->transient.combat.pending_hit.strength : body.attack_strength, offset);
     case 0x3E: case 0x3F: return Of(state ? state->health : body.health, offset);
     case 0x48: return static_cast<uint8_t>((body.layout_dirty ? 0x80 : 0) | (state ? state->transient.combat.hit_effect : 0));
     case 0x54: case 0x55: return Of(body.box.z_end, offset);
     case 0x58: case 0x59: return Of(state ? state->transient.temp_health : 0, offset);
     case 0x6D: return body.moved_dir_flags;
+    case 0x6F: return player.GetLook().anim_flags;
     case 0x7E: case 0x7F: return Of(state ? state->max_health : body.max_health, offset);
-    default: return 0;
+    default: return std::nullopt;
+    }
+}
+
+void RoomSession::CutsceneWorld::SetPlayerLook(uint8_t PlayerLook::*byte, uint8_t value)
+{
+    PlayerLook look = session->player.GetLook();
+    look.*byte = value;
+    session->player.SetLook(look);
+    if (session->state)
+    {
+        session->state->transient.look = look;
     }
 }
 
@@ -364,6 +444,11 @@ void RoomSession::CutsceneWorld::SetPlayerByte(int offset, uint8_t value)
     SpriteBody& body = player.GetSprites()[0];
     EntityPosition p = player.GetPosition();
     GameState* state = session->state.get();
+    if (offset <= 0x03 || offset == 0x12 || offset == 0x13)
+    {
+        // The view stays where it is until the room it loads next (GetCameraAnchor)
+        session->HoldView();
+    }
     switch (offset)
     {
     case 0x00: p.x = value; player.SetPosition(p); return;
@@ -376,12 +461,11 @@ void RoomSession::CutsceneWorld::SetPlayerByte(int offset, uint8_t value)
         return;
     case 0x05: body.height = value; return;
     case 0x08: body.state_flags = value; return;
-    case 0x0A:
-        if (session->cutscene)
-        {
-            session->cutscene->player_anim_ctrl = value;
-        }
-        return;
+    // (A form's animator steps by it: Player::Animate. g_PlayerSpeed is no field of theirs)
+    case 0x09: body.speed = value; return;
+    // (A new graphic shows from the next LoadSprites, which loads its tiles: RoomSession::LoadPlayerTiles)
+    case 0x0A: SetPlayerLook(&PlayerLook::anim_ctrl, value); return;
+    case 0x0B: SetPlayerLook(&PlayerLook::graphic, value); return;
     case 0x0C:
         // IF_HURT, IF_NO_ROTATE and IF_NO_DRAW are combat's (the state's); the rest the body's
         body.interact = value;
@@ -393,16 +477,11 @@ void RoomSession::CutsceneWorld::SetPlayerByte(int offset, uint8_t value)
             session->SyncPlayerCombat();
         }
         return;
+    case 0x0D: player.SetAnimPhase(value); return;
     case 0x12: case 0x13: p.z = Half(static_cast<uint16_t>(p.z), offset, value); player.SetPosition(p); return;
-    case 0x14: case 0x15: body.centre_x = Half(body.centre_x, offset, value); return;
-    case 0x16: case 0x17: body.centre_y = Half(body.centre_y, offset, value); return;
-    case 0x18: case 0x19: body.box.x_start = Half(body.box.x_start, offset, value); return;
-    case 0x1A: case 0x1B: body.box.x_end = Half(body.box.x_end, offset, value); return;
-    case 0x1C: case 0x1D: body.box.y_start = Half(body.box.y_start, offset, value); return;
-    case 0x1E: case 0x1F: body.box.y_end = Half(body.box.y_end, offset, value); return;
-    case 0x20: body.fall_rate = value; return;
-    case 0x21: body.jump_rate = value; return;
-    case 0x22: case 0x23: body.ground = Half(body.ground, offset, value); return;
+    case 0x20: player.SetRates(value, player.GetState().jump_rate); return;
+    case 0x21: player.SetRates(player.GetState().fall_rate, value); return;
+    case 0x22: case 0x23: player.SetGround(Half(player.GetState().ground, offset, value)); return;
     case 0x24: case 0x25:
     {
         const SpritePose pose = player.GetPose();
@@ -415,8 +494,13 @@ void RoomSession::CutsceneWorld::SetPlayerByte(int offset, uint8_t value)
         player.SetSpecialPose(pose.animation, Half(static_cast<uint16_t>(pose.frame * 4), offset, value) / 4);
         return;
     }
+    // Player_Action, which UpdatePlayerSprite poses them by later in the frame and the next frame's
+    // controls clear (but for the climb); and Player_PrevAction, which it is compared with
+    case 0x2C: case 0x2D: player.SetAction(Half(player.GetState().action, offset, value)); return;
+    case 0x2E: case 0x2F: player.SetPreviousAction(Half(player.GetAnimation().GetPreviousAction(), offset, value)); return;
     case 0x38: body.combat_flags = value; return;
-    case 0x39: body.floor_height = value; return;
+    case 0x39: player.SetFloor(value); return;
+    case 0x3B: SetPlayerLook(&PlayerLook::sprite_type, value); return;
     case 0x3C: case 0x3D:
         if (state)
         {
@@ -438,14 +522,14 @@ void RoomSession::CutsceneWorld::SetPlayerByte(int offset, uint8_t value)
             state->transient.combat.hit_effect = static_cast<uint8_t>(value & 7);
         }
         return;
-    case 0x54: case 0x55: body.box.z_end = Half(body.box.z_end, offset, value); return;
+    case 0x54: case 0x55: player.SetHead(Half(player.GetState().head, offset, value)); return;
     case 0x58: case 0x59:
         if (state)
         {
             state->transient.temp_health = Half(state->transient.temp_health, offset, value);
         }
         return;
-    case 0x6D: body.moved_dir_flags = value; return;
+    case 0x6F: SetPlayerLook(&PlayerLook::anim_flags, value); return;
     case 0x7E: case 0x7F:
         if (state)
         {
@@ -473,7 +557,12 @@ uint8_t RoomSession::CutsceneWorld::EntityByte(std::size_t index, int offset)
     case 0x05: return body.height;
     case 0x08: return body.state_flags;
     case 0x09: return body.speed;
-    case 0x0A: return session->cutscene && index < session->cutscene->frame_dirty.size() && session->cutscene->frame_dirty[index] ? 0x80 : 0;
+    case 0x0A:
+        // AnimCtrl: its low bits the body's (1 as it spawns: it animates), AC_FRAME_DIRTY the
+        // cutscene's mark
+        return static_cast<uint8_t>((body.anim_ctrl & 0x7F) |
+                                    (session->cutscene && index < session->cutscene->frame_dirty.size() && session->cutscene->frame_dirty[index] ? 0x80 : 0));
+    case 0x0B: return body.graphic;
     case 0x0C: return body.interact;
     case 0x0D: return body.anim_phase;
     case 0x12: case 0x13: return Of(body.box.z, offset);
@@ -494,6 +583,7 @@ uint8_t RoomSession::CutsceneWorld::EntityByte(std::size_t index, int offset)
     case 0x2E: case 0x2F: return Of(body.prev_action, offset);
     case 0x38: return body.combat_flags;
     case 0x39: return body.floor_height;
+    case 0x3B: return body.sprite_type;
     case 0x3C: case 0x3D: return Of(body.attack_strength, offset);
     case 0x3E: case 0x3F: return Of(body.health, offset);
     case 0x40: return static_cast<uint8_t>(script.spawn.cell_x);
@@ -504,6 +594,7 @@ uint8_t RoomSession::CutsceneWorld::EntityByte(std::size_t index, int offset)
     case 0x54: case 0x55: return Of(body.box.z_end, offset);
     case 0x66: return script.state.repeat_count;
     case 0x6D: return body.moved_dir_flags;
+    case 0x6F: return drawn.animation_flags;
     case 0x7E: case 0x7F: return Of(body.max_health, offset);
     default: return 0;
     }
@@ -575,6 +666,9 @@ void RoomSession::CutsceneWorld::SetEntityByte(std::size_t index, int offset, ui
     case 0x08: body.state_flags = value; return;
     case 0x09: body.speed = value; return;
     case 0x0A:
+        // Its low bits the body's (0 holds its pose as written: UpdateSpriteFrame's _clrForce),
+        // AC_FRAME_DIRTY the cutscene's mark (posed afresh at the next redraw)
+        body.anim_ctrl = static_cast<uint8_t>(value & 0x7F);
         if (session->cutscene)
         {
             std::vector<bool>& dirty = session->cutscene->frame_dirty;
@@ -627,6 +721,7 @@ void RoomSession::CutsceneWorld::SetEntityByte(std::size_t index, int offset, ui
     case 0x54: case 0x55: body.box.z_end = Half(body.box.z_end, offset, value); return;
     case 0x66: script.state.repeat_count = value; return;
     case 0x6D: body.moved_dir_flags = value; return;
+    case 0x6F: session->entities.SetAnimationFlags(index, value); return;
     case 0x7E: case 0x7F: body.max_health = Half(body.max_health, offset, value); return;
     default: return;
     }
@@ -643,8 +738,9 @@ uint32_t RoomSession::CutsceneWorld::ReadVar(std::string_view name, int size)
     }
     else if (name == "g_LockPlayerActions")
     {
-        value = state ? (state->transient.pickup_locked ? 1u : 0u) | (state->transient.attack_locked ? 2u : 0u) |
-                            (state->transient.menu_locked ? 4u : 0u)
+        value = state ? (state->transient.pickup_locked ? GameState::LOCK_PICKUP : 0u) |
+                            (state->transient.attack_locked ? GameState::LOCK_ATTACK : 0u) |
+                            (state->transient.menu_locked ? GameState::LOCK_MENU : 0u)
                       : 0;
     }
     else if (name == "g_BGM")
@@ -708,9 +804,9 @@ void RoomSession::CutsceneWorld::WriteVar(std::string_view name, int size, uint3
     }
     else if (name == "g_LockPlayerActions" && state)
     {
-        state->transient.pickup_locked = (value & 1) != 0;
-        state->transient.attack_locked = (value & 2) != 0;
-        state->transient.menu_locked = (value & 4) != 0;
+        state->transient.pickup_locked = (value & GameState::LOCK_PICKUP) != 0;
+        state->transient.attack_locked = (value & GameState::LOCK_ATTACK) != 0;
+        state->transient.menu_locked = (value & GameState::LOCK_MENU) != 0;
     }
     else if (name == "g_BGM")
     {
@@ -770,13 +866,15 @@ void RoomSession::CutsceneWorld::WriteVar(std::string_view name, int size, uint3
 bool RoomSession::CutsceneWorld::Supports(std::string_view event) const
 {
     // What the engine's systems run; the rest (the set pieces of tier C and D: the intro's and the
-    // ending's screens, the island map, the lithograph, the appearance swaps, the shops' events, a
-    // respawn) refuse the cutscene. ((CB13) retype_enemy: the dojo's, CSA_0031 and CSA_0032.)
+    // ending's screens, the island map, the lithograph) refuse the cutscene. ((CB13) retype_enemy: the
+    // dojo's, CSA_0031 and CSA_0032. (xf stage 3) swap_appearance: Room 28's, CSA_0009, CSA_000A and
+    // CSA_000C.)
     static constexpr std::string_view RUN[] = {
         "sound", "restart_bgm", "restore_bgm", "redraw", "refresh", "rotate", "hud", "gold", "health", "take_item", "hide",
         "tile_swap", "open_door", "fade", "darken", "palette", "visual_effect", "textbox", "load_room", "playback",
         "playback_word", "room_transition", "ground_from_heightmap", "handover", "skip_records", "set_behaviour", "random",
-        "friday_wait", "sword_effect_tiles", "motion_program", "heightmap", "retype_enemy"};
+        "friday_wait", "sword_effect_tiles", "motion_program", "heightmap", "retype_enemy", "swap_appearance",
+        "shop_event", "respawn"};
     return std::find(std::begin(RUN), std::end(RUN), event) != std::end(RUN);
 }
 
@@ -807,6 +905,18 @@ std::string RoomSession::CutsceneWorld::Unsupported(std::string_view event, cons
     {
         return MotionRefusal(operand);
     }
+    else if (event == "swap_appearance")
+    {
+        return SwapRefusal(operand);
+    }
+    else if (event == "shop_event")
+    {
+        // (The game's CSAs' own: CSA_00F0 and CSA_00F1. A pick-up or a put-down needs EB_Item's item)
+        if (!Is(operand, "welcome") && !Is(operand, "farewell") && !Is(operand, "steal"))
+        {
+            return "a shop event other than welcome, farewell or steal";
+        }
+    }
     return {};
 }
 
@@ -834,6 +944,12 @@ bool RoomSession::CutsceneWorld::Waiting()
         }
         c->text_wait = false;
         return false;
+    }
+    // A `shop_event:` step's next frame: the shop's text, with the frame's pad, until its box is closed
+    if (c && c->shop_wait)
+    {
+        c->shop_wait = session->StepAction();
+        return c->shop_wait;
     }
     // (CB12A) A motion_program's next frame: its step, until the program's end
     if (c && c->motion)
@@ -897,6 +1013,18 @@ cutscene::EventResult RoomSession::CutsceneWorld::Event(std::string_view event, 
         Redraw();
         return {};
     }
+    if (event == "swap_appearance")
+    {
+        return SwapAppearance(operand);
+    }
+    if (event == "shop_event")
+    {
+        return ShopEvent(operand);
+    }
+    if (event == "respawn")
+    {
+        return Respawn(operand);
+    }
     if (event == "refresh")
     {
         if (Is(operand, "idle_pose"))
@@ -940,7 +1068,25 @@ cutscene::EventResult RoomSession::CutsceneWorld::Event(std::string_view event, 
         }
         if (player)
         {
-            session->player.SetIdlePose(pose_facing.value_or(session->player.GetPosition().facing));
+            Player& who = session->player;
+            const Facing way = pose_facing.value_or(who.GetPosition().facing);
+            const auto& rules = session->entities.GetData().rules;
+            if (!rules)
+            {
+                who.SetIdlePose(way);
+                return {};
+            }
+            // By their graphic and AnimFlags, as any sprite's
+            SpriteBody& body = who.GetSprites()[0];
+            const auto [pose, ambush] = RoomEntities::RotationPose(*rules, who.GetLook().graphic, who.GetLook().anim_flags, way,
+                                                                   (body.interact & SpriteBody::IF_NO_ROTATE) != 0, who.GetPose());
+            who.SetPose(pose);
+            if (ambush)
+            {
+                // _initAmbush: move.b #$10,AIState; move.b #$40,CombatFlags
+                body.ai_state = SpriteBody::AI_STATE_AMBUSH;
+                body.combat_flags = SpriteBody::CF_ALT_ANIM_BANK;
+            }
         }
         else if (Valid(c.entity))
         {
@@ -1308,8 +1454,174 @@ void RoomSession::CutsceneWorld::Redraw()
             c.frame_dirty[i] = false;
         }
     }
-    session->ListSprites();
-    session->StepStatusIcon(session->player_listed);
+    session->LoadSprites();
+}
+
+std::optional<int> RoomSession::CutsceneWorld::SwapSlot(const Value& item, std::optional<int> self) const
+{
+    // The templates' d0 and d1 (tools/cutscene_templates.yaml): move.b #n; or the caller's index,
+    // (a5 - Player_X) >> 7 - 1, then addi.b #k to it. A byte, which SwapSpriteAppearance ext.w's:
+    // -1 is the player's struct (Sprite1_X - $80), lower ones the RAM before it
+    int byte = 0;
+    const Value* plus = item.IsMap() && item.fields.size() == 1 ? Key(item, "self_plus") : nullptr;
+    if (item.IsInt())
+    {
+        byte = static_cast<int>(item.number & 0xFF);
+    }
+    else if (Is(item, "self") && self)
+    {
+        byte = *self & 0xFF;
+    }
+    else if (plus && plus->IsInt() && self)
+    {
+        byte = static_cast<int>((*self + plus->number) & 0xFF);
+    }
+    else
+    {
+        return std::nullopt;
+    }
+    return static_cast<int>(static_cast<int8_t>(static_cast<uint8_t>(byte)));
+}
+
+std::string RoomSession::CutsceneWorld::SwapRefusal(const Value& operand) const
+{
+    if (!operand.IsList() || operand.items.size() != 2)
+    {
+        return "an operand other than two entities";
+    }
+    for (const Value& item : operand.items)
+    {
+        const Value* plus = item.IsMap() && item.fields.size() == 1 ? Key(item, "self_plus") : nullptr;
+        if (Is(item, "self") || (plus && plus->IsInt()))
+        {
+            // (The caller's index is known as it runs: one that names the player, or no entity, is
+            // its fault then)
+            continue;
+        }
+        if (!item.IsInt())
+        {
+            return "an operand that isn't an entity's index, self or {self_plus: k}";
+        }
+        const int slot = *SwapSlot(item, std::nullopt);
+        if (slot == -1)
+        {
+            return "the player as an operand";
+        }
+        if (slot < 0)
+        {
+            return "an operand before the player's struct";
+        }
+        // (With no room, the census's, every index is let through)
+        if (session->room && !Valid(static_cast<std::size_t>(slot)))
+        {
+            return "entity " + std::to_string(slot) + ", which " + session->RoomName() + " hasn't";
+        }
+    }
+    return {};
+}
+
+cutscene::EventResult RoomSession::CutsceneWorld::ShopEvent(const Value& operand)
+{
+    using Kind = PlayerActions::ShopEvent;
+    const Kind event = Is(operand, "welcome") ? Kind::ENTER : Is(operand, "steal") ? Kind::STEAL : Kind::LEAVE;
+    if (!session->actions.Sequence().Empty())
+    {
+        // (A cutscene a talk's action runs steps inside that sequence, which the shop's would replace)
+        fault = "a shop's event over a running action sequence";
+        return {};
+    }
+    session->events.shop_event = PlayerActions::ShopEventName(event);
+    // (No shopkeeper, character or record: said, the game's rts with no text, no frame. An action that
+    // is nothing takes none either)
+    if (!session->actions.RunShopEvent(session->ActionRoom(), event) || !session->StepAction())
+    {
+        return {};
+    }
+    session->cutscene->shop_wait = true;
+    return {1, 0, true};
+}
+
+cutscene::EventResult RoomSession::CutsceneWorld::Respawn(const Value& operand)
+{
+    const Cutscene& c = *session->cutscene;
+    const std::size_t self = self_as.value_or(c.entity);
+    const Value* slot = Key(operand, "slot");
+    if (c.talk || c.collapse || !Valid(self) || !slot)
+    {
+        fault = "a respawn needs its caller, whose place it validates, and an entity";
+        return {};
+    }
+    const auto index = static_cast<std::size_t>(Number(slot));
+    if (!Valid(index))
+    {
+        // (for_each_entity stops at the list's end)
+        return {};
+    }
+    const auto cells = [&map = session->room->map](int x, int y) { return map.GetHeightmapCell(x, y); };
+    using Placed = EntityBehaviours::Placed;
+    switch (EntityBehaviours::PlaceAtSpawn(session->player.GetSprites(), index, session->behaviours.GetEntity(index).spawn, self, cells,
+                                           session->player.GetRules()))
+    {
+    case Placed::YES: return {0, 1};
+    case Placed::NO_SCAN_ENDS: return {0, 2};
+    case Placed::NO: break;
+    }
+    return {0, 0};
+}
+
+void RoomSession::SwapAppearance(std::size_t a, std::size_t b)
+{
+    SpriteList& bodies = player.GetSprites();
+    entities.SwapAppearance(a, b, bodies);
+    if (cutscene)
+    {
+        // AnimCtrl's AC_FRAME_DIRTY goes with the word: the cutscene's own marks
+        std::vector<bool>& dirty = cutscene->frame_dirty;
+        dirty.resize(std::max(dirty.size(), std::max(a, b) + 1));
+        const bool mark = dirty[a];
+        dirty[a] = dirty[b];
+        dirty[b] = mark;
+    }
+    // And what the frame's draw has still to take of the same words as the scripts and the AI wrote
+    // them: AnimCtrl's mark, the pose (AnimationIndex, AnimationFrame, TS_HFLIP), TileSource
+    EntityBehaviours::Entity& x = behaviours.GetEntity(a);
+    EntityBehaviours::Entity& y = behaviours.GetEntity(b);
+    std::swap(x.ai_frame_dirty, y.ai_frame_dirty);
+    std::swap(x.state.refresh_pose, y.state.refresh_pose);
+    std::swap(x.state.rotation_pose, y.state.rotation_pose);
+    std::swap(x.ai_pose, y.ai_pose);
+    std::swap(x.ai_tile_source, y.ai_tile_source);
+    // SpriteType: the Dialogue word's low byte, which the scripts' type (the AI dispatch, MakeHostile's
+    // stats, Lua's type) is read from in the game (Dialogue & $3FF)
+    for (const std::size_t k : {a, b})
+    {
+        const uint16_t type = behaviours.GetEntities()[k].type;
+        behaviours.SetEntityType(k, static_cast<uint16_t>((type & 0x300) | bodies[k + 1].sprite_type));
+    }
+    // The view's sheets and palettes again (their sprites moved)
+    events.sprites_changed = true;
+}
+
+cutscene::EventResult RoomSession::CutsceneWorld::SwapAppearance(const Value& operand)
+{
+    Cutscene& c = *session->cutscene;
+    // self: the caller's index (a5's)
+    const auto self = static_cast<int>(self_as.value_or(c.entity));
+    std::array<std::size_t, 2> slots{};
+    for (std::size_t k = 0; k < slots.size(); ++k)
+    {
+        const std::optional<int> slot = operand.IsList() && operand.items.size() == 2 ? SwapSlot(operand.items[k], self) : std::nullopt;
+        if (!slot || *slot < 0 || !Valid(static_cast<std::size_t>(*slot)))
+        {
+            fault = "swap_appearance names " + (!slot ? std::string("what it can't resolve")
+                                                      : *slot == -1 ? std::string("the player")
+                                                                    : "entity " + std::to_string(*slot) + ", which " + session->RoomName() + " hasn't");
+            return {};
+        }
+        slots[k] = static_cast<std::size_t>(*slot);
+    }
+    session->SwapAppearance(slots[0], slots[1]);
+    return {};
 }
 
 std::string RoomSession::CutsceneWorld::MotionRefusal(const Value& operand) const
@@ -1715,6 +2027,8 @@ cutscene::EventResult RoomSession::CutsceneWorld::LoadRoom(const Value& operand)
     c.frame_dirty.clear();
     const Value* display = Key(operand, "display");
     const int load_frames = session->load_frames + session->load_beeps;
+    const Value* bell = Key(operand, "bell");
+    const bool rings = bell && Number(bell) != 0;
     if (display && Is(*display, "fade_in"))
     {
         // The screen black for the load, then FadeInFromDarkness
@@ -1727,9 +2041,12 @@ cutscene::EventResult RoomSession::CutsceneWorld::LoadRoom(const Value& operand)
         c.blank_at = -1;
         // FadeInFromDarkness unblanks the screen as it starts ($8AB8), before its first wait
         c.unblank_at = c.shade_start;
+        // WarpToRoomNoFade's CheckBell, as the fade's last wait returns
+        c.bell_at = rings ? c.shade_start + RoomSession::FADE_FRAMES : -1;
         return {load_frames + RoomSession::FADE_FRAMES};
     }
     // InitRoomDisplay: the screen as the fades before it left it
+    c.bell_at = rings ? c.frame + load_frames : -1;
     return {load_frames};
 }
 
@@ -1843,7 +2160,7 @@ cutscene::LuaBodies::Segment RoomSession::CutsceneWorld::Resume(int body, std::o
         {
             segment = Segment{};
             segment.kind = Segment::Kind::FAULT;
-            segment.text = "cutscene.load_room inside a talk (a talk's action keeps its room)";
+            segment.text = "cutscene.load_room inside a talk (a cutscene of steps, which cutscene.run runs, can load a room there and abandon the talk)";
             break;
         }
         segment.kind = Segment::Kind::LOAD_ROOM;
@@ -2161,11 +2478,21 @@ bool RoomSession::StartCollapseCutscene(uint16_t id)
     return !OnCutsceneStatus(static_cast<int>(status));
 }
 
+void RoomSession::NextCutsceneFrame()
+{
+    cutscene_world->session = this;
+    ++cutscene->frame;
+    if (cutscene->bell_at >= 0 && cutscene->frame >= cutscene->bell_at)
+    {
+        cutscene->bell_at = -1;
+        CheckBell();
+    }
+}
+
 void RoomSession::StepCutscene()
 {
     // A frozen frame: the runner's next steps, up to its next wait or its end
-    cutscene_world->session = this;
-    ++cutscene->frame;
+    NextCutsceneFrame();
     // (The dialogue reads the hardware pad, UpdateControllerInputs': not through the menu's mask)
     OnCutsceneStatus(static_cast<int>(cutscene_runner->Step(raw_pad)));
 }
@@ -2330,94 +2657,226 @@ namespace
     }
 } // namespace
 
-std::string RoomSession::TalkCutsceneMissing(uint16_t id, bool sign) const
+std::string RoomSession::TalkCutsceneMissing(uint16_t id, bool sign, bool queued) const
 {
     const std::string missing = CutsceneMissing(id);
-    if (!missing.empty())
+    return missing.empty() ? TalkRuleMissing(id, sign, queued) : missing;
+}
+
+namespace
+{
+    // What a talk's action can't have, in the cutscene, its branches, and the helpers and cutscenes
+    // it calls or jumps to. The action runs with no caller (a5 is whatever the talk left: design
+    // "cutscene actions" 5.5): no `self`, no rotation of the caller, no handover; a sign's can't
+    // abandon (_signTalk pushes nothing for the four pops). A room load is a talk's alone, and only
+    // if its abandon follows (CSA_00D2's pops drop the talk's frames, so its rts lands at :32): a
+    // return into _talkStart would turn an entity of the new room, as g_TalkingSprite would name
+    // one. So the paths through it are walked, not its steps in order.
+    class TalkRule
     {
-        return missing;
-    }
-    // A talk's action runs with no caller (a5 is whatever the talk left: design "cutscene actions"
-    // 5.5): no `self`, no rotation of the caller, no handover; its room stays (no load_room); a
-    // sign's can't abandon the sign's talk
-    std::string found;
-    std::vector<std::string> seen;
-    std::function<void(const Value&)> scan = [&](const Value& body) {
-        Cs::ForEachStep(body, "", [&](const Value& s, const std::string&) {
-            if (!found.empty())
+    public:
+        TalkRule(const Cs::CutsceneSet& set, bool sign, bool queued) : set(set), sign(sign), queued(queued) {}
+
+        std::string Check(uint16_t id)
+        {
+            if (id >= set.cutscenes.size())
             {
-                return;
+                return {};
             }
-            const std::string op = s.Op();
+            running.push_back(Cs::CutsceneName(id));
+            Paths returns = NO_PATH;
+            const Paths end = Walk(set.cutscenes[id].body, START, returns);
+            if ((returns | end) & LOADED)
+            {
+                Refuse("a return to the talk after a room load");
+            }
+            return found.empty() ? std::string() : "it has " + found;
+        }
+
+    private:
+        // The ways a step can be reached, each a bit: whether a room load has run on the way, and
+        // whether an abandon has (the steps after one still run, their return the game loop's)
+        using Paths = uint8_t;
+        static constexpr Paths NO_PATH = 0, START = 1, LOADED = 2, ABANDONED = 4, LOADED_ABANDONED = 8;
+
+        const Cs::CutsceneSet& set;
+        const bool sign, queued;
+        std::string found;                // The first one, or none
+        std::vector<std::string> running; // The bodies being walked: one inside itself isn't walked again
+
+        void Refuse(const std::string& what)
+        {
+            if (found.empty())
+            {
+                found = what;
+            }
+        }
+
+        static std::string Target(const Value& operand)
+        {
+            if (operand.IsStr())
+            {
+                return operand.text;
+            }
+            const Value* name = operand.Find("helper");
+            name = name ? name : operand.Find("cutscene");
+            return name ? name->text : std::string();
+        }
+
+        const Value* Body(const std::string& target) const
+        {
+            if (const auto index = Cs::CutsceneIndex(target))
+            {
+                return *index >= 0 && *index < static_cast<int>(set.cutscenes.size()) ? &set.cutscenes[static_cast<std::size_t>(*index)].body : nullptr;
+            }
+            const Cs::Helper* helper = set.FindHelper(target);
+            return helper ? &helper->body : nullptr;
+        }
+
+        // A step no talk's action can have, wherever it is
+        void CheckStep(const Value& s, const std::string& op)
+        {
             if (Mentions(s, "self"))
             {
-                found = "`self` (a talk's action has no caller)";
+                Refuse("`self` (a talk's action has no caller)");
             }
             else if (op == "rotate" && s.IsMap())
             {
                 const Value* target = s.fields[0].second.Find("target");
                 if (!target || !target->IsStr() || target->text != "player")
                 {
-                    found = "the caller's rotation (a talk's action has no caller)";
+                    Refuse("the caller's rotation (a talk's action has no caller)");
                 }
             }
             else if (op == "handover")
             {
-                found = "a handover (a talk's action has no caller)";
+                Refuse("a handover (a talk's action has no caller)");
             }
-            else if (op == "load_room")
+            else if (op == "shop_event")
             {
-                found = "a room load inside a talk";
+                Refuse("a shop's event inside a talk");
+            }
+            else if (op == "respawn")
+            {
+                Refuse("a respawn (it validates its caller's place; a talk's action has no caller)");
+            }
+            else if (op == "load_room" && (sign || queued))
+            {
+                Refuse("a room load inside a talk");
             }
             else if (op == "abandon" && sign)
             {
-                found = "an abandon of a sign's talk";
+                Refuse("an abandon of a sign's talk");
             }
-            else if ((op == "call" || op == "goto") && s.IsMap())
+        }
+
+        // The paths past the list's end, of those that reach its start; those that return from its
+        // body on the way are added to returns
+        Paths Walk(const Value& list, Paths at, Paths& returns)
+        {
+            for (const Value& s : list.items)
             {
-                const Value& v = s.fields[0].second;
-                std::string target;
-                if (v.IsStr())
+                if (!found.empty())
                 {
-                    target = v.text;
+                    return NO_PATH;
                 }
-                else if (const Value* h = v.Find("helper"))
+                const std::string op = s.Op();
+                if (op == "label")
                 {
-                    target = h->text;
+                    at |= START; // From its gotos, none of them after a load (refused below)
                 }
-                else if (const Value* t = v.Find("cutscene"))
+                CheckStep(s, op);
+                if ((at & (LOADED | LOADED_ABANDONED)) && Mentions(s, "talker"))
                 {
-                    target = t->text;
+                    Refuse("the talker after a room load inside a talk");
                 }
-                if (target.empty() || std::find(seen.begin(), seen.end(), target) != seen.end())
+                if (op == "if")
                 {
-                    return;
+                    const Value* then = s.Find("then");
+                    const Value* otherwise = s.Find("else");
+                    const Paths taken = then ? Walk(*then, at, returns) : at;
+                    at = taken | (otherwise ? Walk(*otherwise, at, returns) : at);
                 }
-                seen.push_back(target);
-                if (const auto index = Cs::CutsceneIndex(target); index && *index < static_cast<int>(cutscene_set->cutscenes.size()))
+                else if ((op == "repeat" || op == "for_each_entity") && s.IsMap())
                 {
-                    scan(cutscene_set->cutscenes[static_cast<std::size_t>(*index)].body);
+                    if (const Value* body = s.fields[0].second.Find("do"))
+                    {
+                        // Its rounds, until they bring no new path; for_each_entity may have none
+                        Paths before = at, after = NO_PATH;
+                        for (Paths seen = NO_PATH; before != seen;)
+                        {
+                            seen = before;
+                            after |= Walk(*body, before, returns);
+                            before |= after;
+                        }
+                        at = op == "repeat" ? after : before;
+                    }
                 }
-                else if (const Cs::Helper* helper = cutscene_set->FindHelper(target))
+                else if ((op == "call" || op == "goto") && s.IsMap() && at != NO_PATH)
                 {
-                    scan(helper->body);
+                    const bool jump = op == "goto";
+                    if (jump && (at & (LOADED | LOADED_ABANDONED)))
+                    {
+                        Refuse("a goto after a room load inside a talk (the check doesn't follow it)");
+                    }
+                    const std::string target = Target(s.fields[0].second);
+                    const Value* body = Body(target);
+                    Paths back = jump ? NO_PATH : at;
+                    if (body && std::find(running.begin(), running.end(), target) == running.end())
+                    {
+                        running.push_back(target);
+                        Paths returned = NO_PATH;
+                        back = Walk(*body, at, returned);
+                        back |= returned;
+                        running.pop_back();
+                    }
+                    if (jump)
+                    {
+                        returns |= back; // The target's return is this body's
+                        back = NO_PATH;
+                    }
+                    at = back;
+                }
+                else if (op == "load_room")
+                {
+                    at = static_cast<Paths>((at & (START | LOADED) ? LOADED : NO_PATH) |
+                                            (at & (ABANDONED | LOADED_ABANDONED) ? LOADED_ABANDONED : NO_PATH));
+                }
+                else if (op == "abandon")
+                {
+                    at = static_cast<Paths>((at & (START | ABANDONED) ? ABANDONED : NO_PATH) |
+                                            (at & (LOADED | LOADED_ABANDONED) ? LOADED_ABANDONED : NO_PATH));
+                }
+                else if (op == "return")
+                {
+                    returns |= at;
+                    at = NO_PATH;
                 }
             }
-        });
+            return at;
+        }
     };
-    scan(cutscene_set->cutscenes[id].body);
-    return found.empty() ? std::string() : "it has " + found;
+} // namespace
+
+std::string RoomSession::TalkRuleMissing(uint16_t id, bool sign, bool queued) const
+{
+    return cutscene_set ? TalkRule(*cutscene_set, sign, queued).Check(id) : std::string();
+}
+
+bool RoomSession::TalkCutsceneRunning() const
+{
+    return cutscene && cutscene->talk;
 }
 
 ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::function<void()> abandoned, std::string& why, bool queued)
 {
-    why = TalkCutsceneMissing(id, sign);
+    why = TalkCutsceneMissing(id, sign, queued);
     if (!why.empty())
     {
         return {};
     }
     auto started = std::make_shared<bool>(false);
-    return [this, id, started, abandoned, queued](const Joypad&, ActionSequence::Frame& frame) {
+    return [this, id, sign, started, abandoned, queued](const Joypad&, ActionSequence::Frame& frame) {
         using Status = cutscene::Runner::Status;
         Status status = Status::FRAME;
         // Its dialogue's strings in the talk's frame, after the talk's own (StepAction's order)
@@ -2427,6 +2886,8 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
             ~Route() { session->RouteCutsceneTexts(nullptr); }
         } route{this};
         RouteCutsceneTexts(&frame);
+        // The talk's own sounds of this frame before the cutscene's, whichever list those go to
+        FlushActionSounds();
         if (!*started)
         {
             // As StartCutscene, in the talk's frames (the ACTION step): ProcessDialogueScriptAction
@@ -2456,13 +2917,14 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
         }
         else
         {
-            cutscene_world->session = this;
-            ++cutscene->frame;
+            NextCutsceneFrame();
             status = cutscene_runner->Step(raw_pad);
         }
         if (!room || !cutscene)
         {
+            // A load failed (Load said why): the cutscene, the talk and the frame are over
             ClearCutscene(true);
+            actions.Sequence().Clear();
             return false;
         }
         CutsceneColours();
@@ -2471,8 +2933,9 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
             return true;
         }
         // Its return: the talk goes on (_processPendingDialogue's rts), or after an abandon the frame
-        // at :32
-        const bool abandon = cutscene_runner->Abandoned();
+        // at :32, in the new room if it loaded one (its talk is gone, however it ends)
+        const bool loaded = cutscene->loaded_room;
+        const bool abandon = cutscene_runner->Abandoned() || loaded;
         const std::string error = cutscene_runner->Error();
         ClearCutscene(false);
         events.cutscene_ended = std::make_pair(id, abandon || !error.empty());
@@ -2481,12 +2944,26 @@ ActionScripts::Run RoomSession::TalkCutscene(uint16_t id, bool sign, std::functi
         {
             if (const auto& log = entities.GetData().log)
             {
-                log(RoomName() + ": " + Label(id) + " stopped (" + error + "): the talk goes on");
+                log(RoomName() + ": " + Label(id) + " stopped (" + error + "): " +
+                    (loaded ? "its room load has ended the talk, as an abandon does" : "the talk goes on"));
             }
         }
-        else if (abandon && abandoned)
+        if (sign && loaded)
+        {
+            // (Only a Lua body's cutscene.run gets here: the check refuses the steps')
+            behaviours.LogOnce(RoomName() + ": " + Label(id) + " loaded a room from a sign's talk, where the game's stack has nothing "
+                               "to pop (it crashes): the engine goes on at :32", "sign talk room load");
+        }
+        if (abandon && abandoned && (error.empty() || loaded))
         {
             abandoned();
+            // g_Controller1State, which :32 reads, is the talk's last read of the pad
+            // (UpdateControllerInputs: its texts' waits and polls), if one of them read it
+            const dialogue::ScriptText* text = ScriptTextbox();
+            if (const std::optional<dialogue::TextPad> read = text ? text->LastPad() : std::nullopt)
+            {
+                player.FramePad() = Joypad{read->up, read->down, read->left, read->right, read->a, read->b, read->c, read->start};
+            }
         }
         return false;
     };
@@ -2504,7 +2981,13 @@ void RoomSession::ClearCutscene(bool cut)
     // A dialogue under way only when the cutscene is cut off (a load that failed, a drop): its hold
     // let go too
     const bool dropped = DropCutsceneDialogue();
+    if (cutscene && cutscene->shop_wait)
+    {
+        // Cut off in a shop event's text: the action sequence was the cutscene's
+        actions.Sequence().Clear();
+    }
     cutscene.reset();
+    camera_hold.reset(); // (the game loop scrolls to the player again)
     HoldTextbox(false);
     if (cut && dropped)
     {

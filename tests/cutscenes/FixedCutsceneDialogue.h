@@ -29,7 +29,7 @@ public:
     std::function<std::string(std::optional<uint16_t>)> missing;
     mutable std::vector<std::optional<uint16_t>> asked;
 
-    // The latch as the stub's switch had it: Yes $FF (st), No 0 (clr.b)
+    // A fixed answer, as a prompt leaves the latch: Yes $FF (st), No 0 (clr.b)
     void AnswerYes(bool yes) { latch = static_cast<uint8_t>(yes ? 0xFF : 0x00); }
 
     void Begin(const cutscene::DialogueRequest& request) override

@@ -125,6 +125,9 @@ public:
 
     bool Empty() const { return ops.empty() && !current; }
     void Clear();
+    // The running op goes on, the rest is dropped: a talk's cutscene that loads a room, whose pops
+    // skip the rest of the talk
+    void DropQueued() { ops.clear(); }
 
     // Runs it for a frame: true if it took the frame (the game still stopped), false once it's
     // over (its last instant ops run; nothing more to wait for). host may be null (the text then

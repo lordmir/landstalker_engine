@@ -81,6 +81,52 @@ GameState& EngineWorld::State() const
     return *parts.owner.GetSession().state;
 }
 
+namespace
+{
+    // (API 16) The byte of the player's appearance a field is, or none
+    uint8_t PlayerLook::*LookByte(world::Field field)
+    {
+        switch (field)
+        {
+        case world::Field::ANIM_CTRL: return &PlayerLook::anim_ctrl;
+        case world::Field::GRAPHIC: return &PlayerLook::graphic;
+        case world::Field::SPRITE_TYPE: return &PlayerLook::sprite_type;
+        case world::Field::ANIM_FLAGS: return &PlayerLook::anim_flags;
+        default: return nullptr;
+        }
+    }
+}
+
+const PlayerLook& EngineWorld::Look() const
+{
+    const EntityBehaviours::Session& session = parts.owner.GetSession();
+    if (session.player)
+    {
+        return session.player->GetLook();
+    }
+    return State().transient.look;
+}
+
+void EngineWorld::SetLook(const PlayerLook& look)
+{
+    // The player's (their body's graphic, sprite_type and anim_ctrl with it, and back with it) and the
+    // state's, as a cutscene's writes (RoomCutscenes.cpp's SetPlayerLook)
+    const EntityBehaviours::Session& session = parts.owner.GetSession();
+    GameState& state = State();
+    Journal().Undo(&state.transient.look, [&state, player = session.player, was = Look(), state_was = state.transient.look] {
+        state.transient.look = state_was;
+        if (player)
+        {
+            player->SetLook(was);
+        }
+    });
+    state.transient.look = look;
+    if (session.player)
+    {
+        session.player->SetLook(look);
+    }
+}
+
 int64_t EngineWorld::ReadBody(const SpriteBody& body, world::Field field, uint16_t type)
 {
     using world::Field;
@@ -138,6 +184,7 @@ int64_t EngineWorld::ReadBody(const SpriteBody& body, world::Field field, uint16
     // (API 14, CB12A) FallRate's byte
     case Field::FALL_RATE: return body.fall_rate;
     case Field::LAYOUT_DIRTY: return body.layout_dirty ? 1 : 0; // RenderFlags' RF_LAYOUT_DIRTY
+    case Field::SPRITE_TYPE: return body.sprite_type; // (API 16)
     case Field::HURT_TIMER:
     case Field::SPECIAL_ANIMATION:
     case Field::CHEST_OPENED:
@@ -150,6 +197,7 @@ int64_t EngineWorld::ReadBody(const SpriteBody& body, world::Field field, uint16
     case Field::REPEAT_WORD:
     case Field::TILE_SOURCE: // (CB12B) the entity's (Read)
     case Field::HFLIP:
+    case Field::ANIM_FLAGS: // (API 16) the player's look's, the entity's (Read)
     case Field::COUNT_:
         break;
     }
@@ -195,6 +243,21 @@ int64_t EngineWorld::Read(int body, world::Field field) const
         // g_PlayerHurtTimer, g_PlayerAnimation: the state's (ProcessPlayerDamage's)
         const GameState::Transient::Combat& combat = session.state->transient.combat;
         return field == world::Field::HURT_TIMER ? combat.hurt_timer : combat.special_animation;
+    }
+    if (uint8_t PlayerLook::*byte = LookByte(field); byte && body == world::PLAYER && (session.player || session.state))
+    {
+        // (API 16) The player's appearance (AnimCtrl with its AC_FRAME_DIRTY)
+        return Look().*byte;
+    }
+    if (field == world::Field::ANIM_FLAGS && body != world::PLAYER)
+    {
+        // (API 16) AnimFlags: the entities' (RoomEntities::Entity::animation_flags)
+        const EntityBehaviours::PoseHooks& hooks = parts.owner.GetPoseHooks();
+        if (!hooks.anim_flags)
+        {
+            throw world::Unsupported{world::LUA_STATE};
+        }
+        return hooks.anim_flags(index - 1);
     }
     if (field == world::Field::CHEST_OPENED)
     {
@@ -392,6 +455,22 @@ void EngineWorld::Write(int body, world::Field field, int64_t value)
         entity.state.refresh_pose = (value & 0x80) != 0;
         return;
     }
+    // (API 16) AnimFlags, as a cutscene's set: {anim_flags} writes them (RoomEntities::SetAnimationFlags:
+    // the idle cycle with them)
+    case world::Field::ANIM_FLAGS:
+    {
+        const EntityBehaviours::PoseHooks& hooks = parts.owner.GetPoseHooks();
+        if (!hooks.anim_flags || !hooks.set_anim_flags)
+        {
+            throw world::Unsupported{world::LUA_STATE};
+        }
+        // (Keyed by the entity's type, which no other undo is)
+        Journal().Undo(&parts.owner.GetEntity(index - 1).type, [set = hooks.set_anim_flags, entity = index - 1, was = hooks.anim_flags(index - 1)] {
+            set(entity, was);
+        });
+        hooks.set_anim_flags(index - 1, static_cast<uint8_t>(value));
+        return;
+    }
     case world::Field::ANIMATION:
     case world::Field::ANIMATION_FRAME:
     {
@@ -435,6 +514,18 @@ bool EngineWorld::WritePlayer(world::Field field, int64_t value)
     // ProcessPlayerDamage's, which the frame's SyncPlayerCombat gives the player), AnimPhase (the
     // player's animation's count) and AIState (no player code reads it: the body's byte)
     const EntityBehaviours::Session& session = parts.owner.GetSession();
+    if (uint8_t PlayerLook::*byte = LookByte(field))
+    {
+        // (API 16) Their appearance, a byte at a time, as the cutscenes write it
+        if (!session.state)
+        {
+            throw world::Unsupported{world::LUA_STATE};
+        }
+        PlayerLook look = Look();
+        look.*byte = static_cast<uint8_t>(value);
+        SetLook(look);
+        return true;
+    }
     const bool combat = session.player_damage && session.state;
     switch (field)
     {
@@ -901,11 +992,12 @@ void EngineWorld::SetPosition(int body, uint16_t x, uint16_t y)
 {
     // move.b X/SubX, Y/SubY (a word cell * 16 + sub): the cell bytes as CalcSpriteHitbox reads
     // them (ext.w: signed), the sub-cell in the centre's low bits (the engine's SubX, SubY) until
-    // the hitbox is worked out again
+    // the hitbox is worked out again. The X byte says what the slot is from here on (a re-tuned
+    // teleport past the map's edge ends the sprite list there; a write over an end reopens it)
     const std::size_t index = Index(static_cast<int>(AiEntity(body, EntityCount(), "set_position")));
     Journal().Body(parts.bodies, index);
     SpriteBody& target = parts.bodies[index];
-    target.parked = SpriteBody::Parked::NO;
+    SetPlaceByX(target, static_cast<uint8_t>(x >> 4));
     target.cell_x = static_cast<int8_t>((x >> 4) & 0xFF);
     target.cell_y = static_cast<int8_t>((y >> 4) & 0xFF);
     target.centre_x = static_cast<uint16_t>((target.centre_x & ~0x0F) | (x & 0x0F));
@@ -971,6 +1063,27 @@ void EngineWorld::RotationPose(int body, uint8_t way)
         target.ai_state = 0x10;
         target.combat_flags = SpriteBody::CF_ALT_ANIM_BANK;
     }
+}
+
+void EngineWorld::SwapAppearance(int a, int b)
+{
+    // (API 16) jsr SwapSpriteAppearance with d0 and d1 the two slots
+    const std::size_t first = AiEntity(a, EntityCount(), "swap_appearance");
+    const std::size_t second = AiEntity(b, EntityCount(), "swap_appearance");
+    const EntityBehaviours::PoseHooks& hooks = parts.owner.GetPoseHooks();
+    if (!hooks.swap)
+    {
+        throw world::Unsupported{world::LUA_STATE};
+    }
+    if (first == second)
+    {
+        return;
+    }
+    // Its undo is the same exchange; what this call writes from here on is journaled afresh, since
+    // what it wrote before has moved
+    Journal().Fence();
+    hooks.swap(first, second);
+    Journal().Undo(&hooks.swap, [swap = hooks.swap, first, second] { swap(first, second); });
 }
 
 int EngineWorld::SpawnSprite(int body, const SpriteSpawn& spawn)

@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <vector>
 
 // The in-game dialogue textbox: draws a dialogue::TextPrinter (the port of the original text
@@ -78,13 +77,6 @@ public:
     const TextArea& GetTextArea() const { return printer->GetTextArea(); }
     Layout GetLayout() const { return layout; }
     void SetPosition(float x, float y) { this->x = x; this->y = y; }
-    // (M0) The game's textbox sprite mask while the in-game box is drawn (the rules'
-    // textbox_sprite_mask_y, TextBoxSprites' sprite 4: SetTextboxHInt arms masking sprites 4 and 6,
-    // which hide every later sprite on their lines, to the screen's bottom, textbox.asm:43-62): the
-    // first line no sprite shows on, in view units, the box at the view's bottom as the game's is at
-    // the screen's (screen_height, the game's: the line's distance from the bottom kept). None while
-    // no box is drawn, or in a menu's layout.
-    std::optional<float> GetSpriteMaskTop(int screen_height) const;
 
     // Show the box in the status bar's colours as an effect and a fade have them (StatusBarColours,
     // as the HUD's: Hud::ShowEffect): the in-game box is the window plane's, in palette line 3, its

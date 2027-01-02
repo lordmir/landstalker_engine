@@ -3,7 +3,7 @@
 # Spinner.lua) and the model's 68000 run of the release's AI bank. Its script (Behaviour798) is the
 # game's without its intro (the wait for the player's column, the walk in, cutscene 323, the music):
 # MakeHostile, RunSpecialAI; the hidden chest (Behaviour799, slot 2) keeps only its health wait,
-# Sprite3HealthBelow100 (condition 125: the fight's end, cutscene 325), which holds; the farewell cube
+# SpinnerHealthBelow100 (condition 125: the fight's end, cutscene 325), which holds; the farewell cube
 # (Behaviour769, slot 1) stands. The player, in armour 0x0B, stands four cells SE of it. It chases ($10)
 # and on frame 32 claws in place ($23: CF_INVINCIBLE while it claws, the counter up 1 a frame, the
 # claw pose 3, SND $51 at the counter's 5, the strike at its $A landing $1E00 from slot 3 with code

@@ -1,9 +1,9 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #26 (customroomactions2.asm:36-46): with WITCHES_HUT_AWAKE (0x13E) clear, slot
+# release's own code. #26 (customroomactions2.asm:36-46): with HELGA_CURSED_NIGEL (0x13E) clear, slot
 # 3 stays invisible as it spawned.
 id: R-0480-not
-name: "Room 480 without WITCHES_HUT_AWAKE: slot 3 stays invisible"
+name: "Room 480 without HELGA_CURSED_NIGEL: slot 3 stays invisible"
 releases: [US, EUR, DE, FR, JP, BETA]
 room: 480
 player: {x: 296, y: 344, z: 32, facing: NE}

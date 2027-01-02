@@ -1,23 +1,18 @@
 # CB13: Fahl's dojo (Room676), a duel lost, then the room left: the engine's alone (cutscenes, the
-# door). The talk's CSA_0030 (Yes) keeps health $1800 as TempHealth and leaves $FF; CSA_0031 on frame
-# 128 makes Fahl Orc1, whose club kills the player on frame 266 (player damage on). The collapse
-# (LoadPlayerSpecialAnimation, :45) at its last pose ($18 to $19, frame 289) runs CSA_0032 (cutscene 50,
+# door). The frames here are the US release's: the dialogues last as long as each release's text, and
+# the club's hits follow the random numbers, which have gone on through them. The talk's CSA_0030
+# (Dialogue037: the fight, the fee of 20 from the player's 100 golds, the rules, all Yes by A every
+# other frame) ends on frame 713: it keeps health $1800 as TempHealth and leaves $FF. CSA_0031 on frame
+# 838 makes Fahl Orc1, whose club kills the player on frame 915 (player damage on). The collapse
+# (LoadPlayerSpecialAnimation, :45) at its last pose ($18 to $19, frame 938) runs CSA_0032 (cutscene 50,
 # from the collapse: no caller): Fahl back to type 1 (IF_HOSTILE cleared, the sound $67), health 0
-# so it returns there; g_PlayerAnimation $8C. At its end ($96, frame 299) CSA_0033 (cutscene 51, the
+# so it returns there; g_PlayerAnimation $8C. At its end ($96, frame 948) CSA_0033 (cutscene 51, the
 # tail bra: `self` the stale a5, the sprite list's end, slot 2: no entity) restores health from
-# TempHealth ($1800), clears NOHEAL and shows Fahl's dialogue $03E (frames 299-300), and returns to
-# GameLoop (:46 on). It doesn't clear FAHL_DUEL_ACTIVE ($02F). An EkeEke from the menu (frame 350,
-# NOHEAL cleared) heals to $2000; the door to Room630 (frame 448's load) runs CheckTempHealthRestore
-# again: health $1800 (TempHealth) and the flag cleared: the game's double restore takes back the
-# heal. The same in every release.
-# Re-baselined with the real cutscene dialogue (it was the stub's, answered Yes): the talk's
-# Dialogue037 (the fight, the fee of 20 from the player's 100 golds, the rules) is answered by A every
-# other frame to two frames before its end, each release's own (frame 713 in the US release), the
-# loss's $03E likewise; then nothing pressed. The random numbers have gone on through the dialogue's
-# frames, so the club's hits are each release's own: the death each run's (frame 915 in the US
-# release), the collapse and CSA_0032 23 frames after it, CSA_0033 33 as above; its dialogue held to
-# the button (105 frames in the US release), then the EkeEke 3 frames after its end and the walk
-# 51, as above (the door's load 147 frames after it).
+# TempHealth ($1800), clears NOHEAL and runs Fahl's dialogue $03E, held to the button (frames 948-1052,
+# A again), and returns to GameLoop (:46 on). It doesn't clear FAHL_DUEL_ACTIVE ($02F). An EkeEke from
+# the menu (frame 1056, NOHEAL cleared) heals to $2000; the door to Room630 (frame 1200's load) runs
+# CheckTempHealthRestore again: health $1800 (TempHealth) and the flag cleared: the game's double
+# restore takes back the heal.
 id: S-CB13-2-dojo-loss-leave
 name: Losing Fahl's duel restores the health twice, the second at the door
 releases: [US, EUR, DE, FR, JP, BETA]

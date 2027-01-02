@@ -11,7 +11,7 @@
 # Re-baselined with the real cutscene dialogue: the cutscene's dialogue $07D (Mir: "Are you going in
 # at all costs?") prints in the script textbox (its string on frame 4: the flush, then the box up),
 # the A pressed every other frame from frame 12 pages it and takes the prompt's Yes (the arrow's
-# first place), so `if: yes_no` sets MIR_TOWER_Q1 ($0B5) as the cutscene ends (frame 50; 66 in the
+# first place), so `if: yes_no` sets MIR_TOWER_INNER_BARRIER1_GONE ($0B5) as the cutscene ends (frame 50; 66 in the
 # French release, 54 in the Japanese, whose texts are longer); the next A read the sign again and
 # the same question runs (the flag set: nothing more). The box is left up (no close at the end).
 id: S-BA3-1-sign-751-slot0

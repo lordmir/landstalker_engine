@@ -3,7 +3,7 @@
 #include "AssetFiles.h"
 #include "BehaviourScripts.h"
 #include "ConditionFiles.h"
-#include "IndexedPng.h"
+#include "ImagePixels.h"
 #include "CutsceneFiles.h"
 #include "DialogueFiles.h"
 #include "EnemyAiFiles.h"
@@ -222,6 +222,26 @@ namespace
         colour.FromRGB(static_cast<uint32_t>(std::stoul(text.substr(1), nullptr, 16)));
         return colour.GetGenesis();
     }
+
+    // An own colour as "#RRGGBB" or "#RRGGBBAA", as authored (not rounded): 0xRRGGBBAA
+    uint32_t ReadOwnColour(const AssetFiles& files, const std::string& path, const YAML::Node& node)
+    {
+        const std::string text = node.IsScalar() ? node.Scalar() : std::string{};
+        if ((text.size() != 7 && text.size() != 9) || text[0] != '#' ||
+            text.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+        {
+            throw std::runtime_error(path + " in " + files.GetName() + " has an own colour that isn't \"#RRGGBB\" or \"#RRGGBBAA\": \"" +
+                text + "\"");
+        }
+        const auto value = static_cast<uint32_t>(std::stoul(text.substr(1), nullptr, 16));
+        return text.size() == 7 ? value << 8 | 0xFF : value;
+    }
+
+    // A palette file's keys that give own colours (docs/assets_format.md, Palettes)
+    constexpr std::string_view OWN_SLOTS_KEY = "own_slots";
+    constexpr std::string_view OWN_COLOURS_KEY = "own_colours";
+    // The palette animation that is a table of the game's (RoomData's LavaPaletteRotation)
+    const std::string LAVA_PALETTE = "LavaPaletteRotation";
 
     // A whole number from minimum to maximum (decimal, or hexadecimal with 0x), or nullopt
     std::optional<int> GetInt(const YAML::Node& node, int minimum, int maximum)
@@ -481,7 +501,8 @@ namespace
                     std::to_string(animation.first_tile + animation.tile_count - 1) + ", but the tileset has " +
                     std::to_string(room.tileset.tiles.size()) + " tiles");
             }
-            if (animation.frames.width != 8 || animation.frames.height != 8 || animation.frames.bpp > 4)
+            if (animation.frames.width != 8 || animation.frames.height != 8 ||
+                (animation.frames.bpp > 4 && animation.frames.own.Empty()))
             {
                 throw std::runtime_error(what + " is not 8x8 4bpp tiles, as a room tileset's are");
             }
@@ -562,6 +583,7 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
         // Rooms are looked up by a 16-bit index
         room_names = ReadNames("rooms/rooms.yaml", "room", std::numeric_limits<uint16_t>::max() + std::size_t{1});
         ReadRoomEffects();
+        room_palette_rules = ReadRoomPaletteRules();
         room_music = ReadRoomMusic();
         kazalt_warp_palette = ReadKazaltWarpPalette();
         ReadTileSwapRules();
@@ -572,6 +594,7 @@ AssetSource::AssetSource(std::unique_ptr<AssetFiles> archive_files, std::optiona
     {
         room_names.clear();
         room_effects.clear();
+        room_palette_rules = {};
         room_music.reset();
         kazalt_warp_palette.clear();
         tile_swap_rules.reset();
@@ -1033,17 +1056,17 @@ std::vector<uint8_t> AssetSource::ReadTalkSfx() const
 
 TileImages AssetSource::GetEffectTiles(const std::string& name) const
 {
-    return ReadTileImages(*files, "graphics/effects/" + name);
+    return ReadTileImages(*files, "graphics/effects/" + name, AllowedColours::RGB);
 }
 
-TileImages AssetSource::GetTileImages(const std::string& name) const
+TileImages AssetSource::GetTileImages(const std::string& name, AllowedColours allowed) const
 {
     for (const char* folder : {"graphics/fonts/", "graphics/tilesets/"})
     {
         const std::string base = folder + name;
         if (files->Read(base + ".yaml"))
         {
-            return ReadTileImages(*files, base);
+            return ReadTileImages(*files, base, allowed);
         }
     }
     throw std::runtime_error("There is no " + name + " in " + files->GetName() + " (graphics/fonts/ or graphics/tilesets/" + name + ".png)");
@@ -1051,19 +1074,114 @@ TileImages AssetSource::GetTileImages(const std::string& name) const
 
 std::vector<uint16_t> AssetSource::GetPalette(const std::string& name) const
 {
-    // The colours of the palette's slots, as "#RRGGBB", in the Mega Drive's colour steps
-    const std::string path = "graphics/palettes/" + name + ".yaml";
-    const YAML::Node colours = ParseYaml(*files, path)["colours"];
-    if (!colours || !colours.IsSequence())
+    // The colours of the palette's slots, in the Mega Drive's colour steps, in the order of the
+    // slots the file lists (lowest first), or as listed if it lists none
+    const PaletteFile file = ReadPaletteFile(name, true);
+    std::vector<std::pair<int, uint16_t>> by_slot;
+    for (std::size_t i = 0; i < file.words.size(); ++i)
     {
-        throw std::runtime_error(path + " in " + files->GetName() + " has no colours");
+        by_slot.emplace_back(file.slots.empty() ? static_cast<int>(i) : file.slots[i], file.words[i]);
     }
+    std::sort(by_slot.begin(), by_slot.end());
     std::vector<uint16_t> out;
-    for (const auto& node : colours)
+    for (const auto& [slot, word] : by_slot)
     {
-        out.push_back(ReadColour(*files, path, node));
+        out.push_back(word);
     }
     return out;
+}
+
+AssetSource::PaletteFile AssetSource::ReadPaletteFile(const std::string& name, bool allow_own) const
+{
+    // { slots: [...], colours: ["#RRGGBB", ...], own_slots: [...], own_colours: ["#RRGGBB[AA]", ...] }:
+    // slots optional (then nothing is checked here: the caller places the colours), own_slots
+    // optional (64 up, in order), own_* allowed only where the caller draws them
+    const std::string path = "graphics/palettes/" + name + ".yaml";
+    const std::string where = path + " in " + files->GetName();
+    const YAML::Node yaml = ParseYaml(*files, path);
+    if (!yaml.IsMap())
+    {
+        throw std::runtime_error(where + " is not a map");
+    }
+    CheckKeys(yaml, {"slots", "colours", OWN_SLOTS_KEY, OWN_COLOURS_KEY}, where);
+    const YAML::Node colours = yaml["colours"];
+    if (!colours || !colours.IsSequence())
+    {
+        throw std::runtime_error(where + " has no colours");
+    }
+    PaletteFile file;
+    for (const auto& node : colours)
+    {
+        file.words.push_back(ReadColour(*files, path, node));
+    }
+    const auto read_slots = [&](const YAML::Node& node, const char* key, int lowest, int highest) {
+        std::vector<int> slots;
+        try
+        {
+            slots = node.as<std::vector<int>>();
+        }
+        catch (const YAML::Exception&)
+        {
+            throw std::runtime_error(where + " has " + key + " that aren't a list of numbers");
+        }
+        std::set<int> distinct;
+        for (const int slot : slots)
+        {
+            if (slot < lowest || slot > highest || !distinct.insert(slot).second)
+            {
+                throw std::runtime_error(where + " has " + key + " " + std::to_string(slot) + ": they must be different numbers from " +
+                    std::to_string(lowest) + " to " + std::to_string(highest));
+            }
+        }
+        return slots;
+    };
+    if (const YAML::Node slots = yaml["slots"])
+    {
+        file.slots = read_slots(slots, "slots", 0, 15);
+        if (file.slots.size() != file.words.size())
+        {
+            throw std::runtime_error(where + " has " + std::to_string(file.words.size()) + " colours for " +
+                std::to_string(file.slots.size()) + " slots");
+        }
+    }
+    const YAML::Node own_slots = yaml[std::string(OWN_SLOTS_KEY)];
+    const YAML::Node own_colours = yaml[std::string(OWN_COLOURS_KEY)];
+    if (!own_slots && !own_colours)
+    {
+        return file;
+    }
+    if (!allow_own)
+    {
+        throw std::runtime_error(where + " has own colours (own_slots, own_colours), which only the palettes of a line drawn with "
+            "them can have (docs/assets_format.md, Palettes)");
+    }
+    if (!own_colours || !own_colours.IsSequence() || own_colours.size() == 0)
+    {
+        throw std::runtime_error(where + " has own_slots but no own_colours (a list of \"#RRGGBB\" or \"#RRGGBBAA\")");
+    }
+    std::vector<int> slots;
+    if (own_slots)
+    {
+        slots = read_slots(own_slots, "own_slots", OwnColours::FIRST, OwnColours::LAST);
+    }
+    else
+    {
+        for (std::size_t i = 0; i < own_colours.size() && OwnColours::FIRST + static_cast<int>(i) <= OwnColours::LAST; ++i)
+        {
+            slots.push_back(OwnColours::FIRST + static_cast<int>(i));
+        }
+    }
+    if (slots.size() != own_colours.size())
+    {
+        throw std::runtime_error(where + " has " + std::to_string(own_colours.size()) + " own colours for " +
+            std::to_string(slots.size()) + " own slots (" + std::to_string(OwnColours::FIRST) + " to " +
+            std::to_string(OwnColours::LAST) + ")");
+    }
+    for (std::size_t i = 0; i < slots.size(); ++i)
+    {
+        file.own.Set(slots[i], ReadOwnColour(*files, path, own_colours[i]));
+    }
+    return file;
 }
 
 TilemapData AssetSource::GetTextboxTilemap(const std::string& name) const
@@ -1149,41 +1267,20 @@ std::vector<RoomBlock> AssetSource::ReadBlockset(const std::string& name) const
     return blocks;
 }
 
-void AssetSource::ReadPaletteSlots(const std::string& name, int first_slot, int last_slot, const char* kind,
-    std::array<uint16_t, 16>& palette) const
+PaletteLine AssetSource::ReadPaletteLine(const std::string& name, int first_slot, int last_slot, const char* kind,
+    bool allow_own) const
 {
     // A palette file's colours go to the slots it lists, which must be first_slot to last_slot (in
-    // any order), or to those slots in order if it lists none
+    // any order), or to those slots in order if it lists none; its own colours (if allow_own) to
+    // theirs
     const std::string path = "graphics/palettes/" + name + ".yaml";
-    const YAML::Node yaml = ParseYaml(*files, path);
-    if (!yaml.IsMap())
-    {
-        throw std::runtime_error(path + " in " + files->GetName() + " is not a map");
-    }
-    CheckKeys(yaml, {"slots", "colours"}, path + " in " + files->GetName());
-    const YAML::Node colours = yaml["colours"];
-    if (!colours || !colours.IsSequence())
-    {
-        throw std::runtime_error(path + " in " + files->GetName() + " has no colours");
-    }
-    std::vector<int> slots;
-    const YAML::Node slot_list = yaml["slots"];
-    if (!slot_list)
+    PaletteFile file = ReadPaletteFile(name, allow_own);
+    std::vector<int> slots = file.slots;
+    if (slots.empty() && !file.words.empty())
     {
         for (int slot = first_slot; slot <= last_slot; ++slot)
         {
             slots.push_back(slot);
-        }
-    }
-    else
-    {
-        try
-        {
-            slots = slot_list.as<std::vector<int>>();
-        }
-        catch (const YAML::Exception&)
-        {
-            throw std::runtime_error(path + " in " + files->GetName() + " has slots that aren't a list of numbers");
         }
     }
     std::set<int> distinct(slots.begin(), slots.end());
@@ -1193,24 +1290,75 @@ void AssetSource::ReadPaletteSlots(const std::string& name, int first_slot, int 
         throw std::runtime_error(path + " in " + files->GetName() + " is not " + kind + ": its slots must be " +
             std::to_string(first_slot) + " to " + std::to_string(last_slot));
     }
-    if (colours.size() != slots.size())
+    if (file.words.size() != slots.size())
     {
-        throw std::runtime_error(path + " in " + files->GetName() + " has " + std::to_string(colours.size()) +
+        throw std::runtime_error(path + " in " + files->GetName() + " has " + std::to_string(file.words.size()) +
             " colours for " + std::to_string(slots.size()) + " slots");
     }
+    PaletteLine line;
     for (std::size_t i = 0; i < slots.size(); ++i)
     {
-        palette[slots[i]] = ReadColour(*files, path, colours[i]);
+        line.words[static_cast<std::size_t>(slots[i])] = file.words[i];
     }
+    line.own = file.own;
+    return line;
 }
 
-std::array<uint16_t, 16> AssetSource::ReadRoomPalette(const std::string& name) const
+void AssetSource::ReadPaletteSlots(const std::string& name, int first_slot, int last_slot, const char* kind,
+    std::array<uint16_t, 16>& palette, bool allow_own) const
+{
+    // The words alone, into first_slot to last_slot (own colours, if allowed, are checked and no more)
+    const PaletteLine line = ReadPaletteLine(name, first_slot, last_slot, kind, allow_own);
+    std::copy(line.words.begin() + first_slot, line.words.begin() + last_slot + 1, palette.begin() + first_slot);
+}
+
+void AssetSource::OverlayPalette(const std::string& name, int first_slot, int last_slot, const char* kind, PaletteLine& line) const
+{
+    const PaletteLine read = ReadPaletteLine(name, first_slot, last_slot, kind, true);
+    std::copy(read.words.begin() + first_slot, read.words.begin() + last_slot + 1, line.words.begin() + first_slot);
+    line.own.Overlay(read.own);
+}
+
+AssetSource::RoomPaletteRules AssetSource::ReadRoomPaletteRules() const
+{
+    // lit_palette: LabrynthLitPal
+    // fixed_colours: {0: 0x000, 1: 0xCCC, 15: 0x000}
+    const std::string path = "rooms/room_palettes.yaml";
+    const std::string where = path + " in " + files->GetName();
+    const YAML::Node root = ParseYaml(*files, path);
+    if (!root || !root.IsMap())
+    {
+        throw std::runtime_error(where + " is not a map");
+    }
+    RequireKeys(root, {"lit_palette", "fixed_colours"}, where);
+    RoomPaletteRules rules;
+    const YAML::Node lit = root["lit_palette"];
+    if (!lit.IsScalar() || lit.Scalar().empty())
+    {
+        throw std::runtime_error(where + ": lit_palette must be a palette's name");
+    }
+    rules.lit_palette = lit.Scalar();
+    const YAML::Node colours = RequireMap(root, "fixed_colours", where);
+    RequireKeys(colours, {"0", "1", "15"}, where + ": fixed_colours");
+    for (const std::size_t slot : {std::size_t{0}, std::size_t{1}, std::size_t{15}})
+    {
+        const int colour = RequireInt(colours, std::to_string(slot), 0, 0xEEE, where + ": fixed_colours");
+        if ((colour & 0x111) != 0)
+        {
+            throw std::runtime_error(where + ": fixed_colours: " + std::to_string(slot) + " isn't a colour (0xBGR, each even)");
+        }
+        rules.colours[slot] = static_cast<uint16_t>(colour);
+    }
+    return rules;
+}
+
+PaletteLine AssetSource::ReadRoomPalette(const std::string& name) const
 {
     // The room's own colours, in slots 2-14. The rest are the same in every room, as SetRoomPal
-    // (mapload.asm) sets them: 0 transparent, 1 0x0CCC and 15 black.
-    std::array<uint16_t, 16> palette{};
-    palette[1] = 0x0CCC;
-    ReadPaletteSlots(name, 2, 14, "a room palette", palette);
+    // (mapload.asm) sets them.
+    PaletteLine palette;
+    palette.words = room_palette_rules.colours;
+    OverlayPalette(name, 2, 14, "a room palette", palette);
     return palette;
 }
 
@@ -1332,7 +1480,7 @@ std::vector<RoomTileAnimation> AssetSource::ReadTileAnimations(const std::string
         added.tile_count = RequireInt(animation, "frame_tiles", 1, 0x800, where + ": animation");
         added.frame_count = RequireInt(animation, "frame_count", 1, 0xFF, where + ": animation");
         added.delay = RequireInt(animation, "frame_delay", 1, 0xFF, where + ": animation");
-        added.frames = ReadTileImages(*files, base);
+        added.frames = ReadTileImages(*files, base, AllowedColours::OWN);
     }
     return out;
 }
@@ -1522,12 +1670,32 @@ RoomGraphics AssetSource::GetRoom(uint16_t index) const
     }
 
     const std::string tileset_base = "graphics/tilesets/" + out.info.tileset;
-    out.tileset = ReadTileImages(*files, tileset_base);
-    if (out.tileset.width != 8 || out.tileset.height != 8 || out.tileset.bpp != 4)
+    out.tileset = ReadTileImages(*files, tileset_base, AllowedColours::OWN);
+    if (out.tileset.width != 8 || out.tileset.height != 8 || (out.tileset.bpp != 4 && out.tileset.own.Empty()))
     {
         throw std::runtime_error(tileset_base + ".yaml in " + files->GetName() + " is not 8x8 4bpp tiles, as a room tileset must be");
     }
     out.animations = ReadTileAnimations(out.info.tileset);
+    // Their own colours, one set for the room: drawn on the same layers
+    out.own = out.tileset.own;
+    for (std::size_t i = 0; i < out.animations.size(); ++i)
+    {
+        const RoomTileAnimation& animation = out.animations[i];
+        const auto check = [&](const OwnColours& other, const std::string& base)
+        {
+            if (const auto value = animation.frames.own.Conflict(other))
+            {
+                throw std::runtime_error("graphics/tilesets/" + animation.name + ".png in " + files->GetName() + " gives own colour " +
+                    std::to_string(*value) + " another colour than " + base + ".png, which is drawn with it");
+            }
+        };
+        check(out.tileset.own, tileset_base);
+        for (std::size_t before = 0; before < i; ++before)
+        {
+            check(out.animations[before].frames.own, "graphics/tilesets/" + out.animations[before].name);
+        }
+        out.own.Overlay(animation.frames.own);
+    }
     const auto effects = room_effects.find(index);
     if (effects != room_effects.end())
     {
@@ -1542,8 +1710,9 @@ RoomGraphics AssetSource::GetRoom(uint16_t index) const
         out.info.nole_warp_pad = effects->second.nole_warp_pad;
         if (effects->second.palette_animation)
         {
-            RoomPaletteAnimation animation = *effects->second.palette_animation;
-            animation.steps = ReadPaletteAnimationSteps(animation.name, animation.slots.size());
+            const RoomPaletteAnimation& effect = *effects->second.palette_animation;
+            RoomPaletteAnimation animation = ReadPaletteAnimation(effect.name, effect.slots);
+            animation.delay = effect.delay;
             out.palette_animations.push_back(std::move(animation));
         }
     }
@@ -1566,14 +1735,25 @@ RoomGraphics AssetSource::GetRoom(uint16_t index) const
         ViewMaskFiles::Check(out, masks->second, name + " in " + files->GetName());
         out.view_masks = masks->second;
     }
-    // Its bit of the rooms visited, and its Life Stock's sold flag: -1 for none (RoomToYaml)
-    for (const auto& [key, flag] : { std::pair{"room_visit_flag", &out.info.visit_flag}, std::pair{"lifestock_flag", &out.info.lifestock_flag} })
+    // Its bit of the rooms visited, its Life Stock's sold flag and its Lantern's: -1 for none
+    // (RoomToYaml)
+    for (const auto& [key, flag] : { std::pair{"room_visit_flag", &out.info.visit_flag}, std::pair{"lifestock_flag", &out.info.lifestock_flag},
+        std::pair{"lantern_flag", &out.info.lantern_flag} })
     {
         const int value = RequireInt(room, key, -1, 0xFFFF, path + " in " + files->GetName());
         if (value >= 0)
         {
             *flag = static_cast<uint16_t>(value);
         }
+    }
+    if (out.info.lantern_flag)
+    {
+        // (SetRoomPal writes the same slots from either palette: a lit room keeps those of the room's own
+        // colours that the lit palette doesn't give)
+        out.lit_palette = out.palette;
+        const PaletteLine lit = ReadRoomPalette(room_palette_rules.lit_palette);
+        out.lit_palette->words = lit.words;
+        out.lit_palette->own.Overlay(lit.own);
     }
     // Whether a big tree here takes the tree warp (BigTreeLocations, RoomToYaml)
     out.info.has_warp_tree = RequireBool(room, "has_warp_tree", path + " in " + files->GetName());
@@ -1717,14 +1897,22 @@ void AssetSource::ReadRoomEffects()
                 const YAML::Node slots = node["slots"];
                 if (!slots || !slots.IsSequence() || slots.size() == 0)
                 {
-                    throw std::runtime_error(effect_where + ": slots must be a list of colours (palette line * 16 + colour, 0-63)");
+                    throw std::runtime_error(effect_where + ": slots must be a list of colours (palette line * 16 + colour, 0-63, "
+                        "or the room's own ones, 64-254)");
                 }
                 for (const auto& slot : slots)
                 {
-                    const auto value = GetInt(slot, 0, 63);
+                    const auto value = GetInt(slot, 0, OwnColours::LAST);
                     if (!value || std::find(animation.slots.begin(), animation.slots.end(), *value) != animation.slots.end())
                     {
-                        throw std::runtime_error(effect_where + ": slots must be different colours, each palette line * 16 + colour (0-63)");
+                        throw std::runtime_error(effect_where + ": slots must be different colours, each palette line * 16 + colour (0-63) "
+                            "or one of the room's own (64-254)");
+                    }
+                    // The game's table has the code's colours alone, and goes back into a ROM
+                    if (*value >= OwnColours::FIRST && animation.name == LAVA_PALETTE)
+                    {
+                        throw std::runtime_error(effect_where + ": " + LAVA_PALETTE + " is the game's own table, of the code's colours: "
+                            "an animation of own colours (slot " + std::to_string(*value) + ") must have a palette of its own");
                     }
                     animation.slots.push_back(*value);
                 }
@@ -1748,30 +1936,59 @@ void AssetSource::ReadRoomEffects()
     }
 }
 
-std::vector<std::vector<uint16_t>> AssetSource::ReadPaletteAnimationSteps(const std::string& name, std::size_t slots) const
+RoomPaletteAnimation AssetSource::ReadPaletteAnimation(const std::string& name, const std::vector<int>& slots) const
 {
-    // { steps: [ ["#B40000", "#FC9000"], ... ] }: a colour for each of the animation's slots
+    // { steps: [ ["#B40000", "#FC9000"], ... ] }: a colour for each of the animation's slots, a code
+    // slot's rounded to the game's colours, an own one's as authored. It isn't a line: no own_slots or
+    // own_colours.
     const std::string path = "graphics/palettes/" + name + ".yaml";
-    const YAML::Node list = ParseYaml(*files, path)["steps"];
+    const YAML::Node yaml = ParseYaml(*files, path);
+    if (yaml.IsMap() && (yaml[std::string(OWN_SLOTS_KEY)] || yaml[std::string(OWN_COLOURS_KEY)]))
+    {
+        throw std::runtime_error(path + " in " + files->GetName() + " has own colours (own_slots, own_colours): an animation's "
+            "are in its steps, for the slots from 64 up that it writes");
+    }
+    const YAML::Node list = yaml["steps"];
     if (!list || !list.IsSequence() || list.size() == 0 || list.size() > 0x100)
     {
         throw std::runtime_error(path + " in " + files->GetName() + " has no steps (a list of 1 to 256 lists of colours)");
     }
-    std::vector<std::vector<uint16_t>> steps;
+    RoomPaletteAnimation animation;
+    animation.name = name;
+    for (const int slot : slots)
+    {
+        (slot >= OwnColours::FIRST ? animation.own_slots : animation.slots).push_back(slot);
+    }
     for (const auto& step : list)
     {
-        if (!step.IsSequence() || step.size() != slots)
+        if (!step.IsSequence() || step.size() != slots.size())
         {
-            throw std::runtime_error(path + " in " + files->GetName() + ": each step must have " + std::to_string(slots) +
+            throw std::runtime_error(path + " in " + files->GetName() + ": each step must have " + std::to_string(slots.size()) +
                 " colours, one for each slot its animation writes");
         }
-        auto& colours = steps.emplace_back();
-        for (const auto& colour : step)
+        std::vector<uint16_t> words;
+        std::vector<uint32_t> own;
+        for (std::size_t i = 0; i < slots.size(); ++i)
         {
-            colours.push_back(ReadColour(*files, path, colour));
+            if (slots[i] >= OwnColours::FIRST)
+            {
+                own.push_back(ReadOwnColour(*files, path, step[i]));
+            }
+            else
+            {
+                words.push_back(ReadColour(*files, path, step[i]));
+            }
+        }
+        if (!words.empty())
+        {
+            animation.steps.push_back(std::move(words));
+        }
+        if (!own.empty())
+        {
+            animation.own_steps.push_back(std::move(own));
         }
     }
-    return steps;
+    return animation;
 }
 
 RoomTransitions AssetSource::ReadRoomTransitionTable(ChestTable& chests) const
@@ -2201,42 +2418,67 @@ SpriteSheet AssetSource::GetSprite(uint8_t id) const
         }
         out.pieces.push_back(static_cast<uint8_t>(*count));
     }
-
-    const IndexedPng image = DecodeIndexedPng(files->ReadRequired(png_path), png_path + " in " + files->GetName());
-    const std::size_t width = static_cast<std::size_t>(columns) * out.frame_width;
-    const std::size_t height = static_cast<std::size_t>(rows) * out.frame_height;
-    if (image.width != width || image.height != height)
+    // compressed_frames: the frames whose tiles the game keeps compressed
+    const YAML::Node compressed = (*sprite)["compressed_frames"];
+    if (!compressed || !compressed.IsSequence())
     {
-        throw std::runtime_error(png_path + " in " + files->GetName() + " is " + std::to_string(image.width) + "x" +
-            std::to_string(image.height) + ", not " + std::to_string(width) + "x" + std::to_string(height) + " (" +
-            std::to_string(columns) + "x" + std::to_string(rows) + " cells of " + std::to_string(out.frame_width) + "x" +
-            std::to_string(out.frame_height) + ", as sheet.yaml says)");
+        throw std::runtime_error(where + ": compressed_frames must be a list of frames");
     }
-    out.frames.reserve(frame_count);
-    for (int k = 0; k < frame_count; ++k)
+    for (const auto& frame : compressed)
     {
-        const std::size_t x0 = static_cast<std::size_t>(k % columns) * out.frame_width;
-        const std::size_t y0 = static_cast<std::size_t>(k / columns) * out.frame_height;
-        auto& frame = out.frames.emplace_back();
-        frame.reserve(static_cast<std::size_t>(out.frame_width) * out.frame_height);
-        for (int y = 0; y < out.frame_height; ++y)
+        const auto index = GetInt(frame, 0, frame_count - 1);
+        if (!index)
         {
-            const auto row = image.pixels.begin() + static_cast<std::ptrdiff_t>((y0 + y) * image.width + x0);
-            frame.insert(frame.end(), row, row + out.frame_width);
+            throw std::runtime_error(where + ": compressed_frames has a frame that isn't a number from 0 to " + std::to_string(frame_count - 1));
         }
-        for (const uint8_t value : frame)
+        out.compressed_frames.insert(static_cast<uint16_t>(*index));
+    }
+
+    try
+    {
+        std::optional<std::string> colours;
+        if (const YAML::Node key = grid["colours"])
         {
-            if (value > 15)
+            colours = key.IsScalar() ? key.Scalar() : std::string("(a list or map)");
+        }
+        const ImagePixels image(*files, png_path, colours, grid_where, AllowedColours::RGB);
+        const std::size_t width = static_cast<std::size_t>(columns) * out.frame_width;
+        const std::size_t height = static_cast<std::size_t>(rows) * out.frame_height;
+        if (image.GetWidth() != width || image.GetHeight() != height)
+        {
+            throw std::runtime_error(png_path + " in " + files->GetName() + " is " + std::to_string(image.GetWidth()) + "x" +
+                std::to_string(image.GetHeight()) + ", not " + std::to_string(width) + "x" + std::to_string(height) + " (" +
+                std::to_string(columns) + "x" + std::to_string(rows) + " cells of " + std::to_string(out.frame_width) + "x" +
+                std::to_string(out.frame_height) + ", as sheet.yaml says)");
+        }
+        out.colours = image.GetColours();
+        out.frames.reserve(frame_count);
+        for (int k = 0; k < frame_count; ++k)
+        {
+            ImagePixels::Cell cell = image.GetCell(static_cast<std::size_t>(k % columns) * out.frame_width,
+                static_cast<std::size_t>(k / columns) * out.frame_height, out.frame_width, out.frame_height, 16, "", out.own);
+            out.frames.push_back(std::move(cell.values));
+            if (out.colours == ImageColours::RGB)
             {
-                throw std::runtime_error(png_path + " in " + files->GetName() + " uses colour " + std::to_string(value) +
-                    ": sprites have 16 colours (0-15)");
+                out.rgba.push_back(std::move(cell.rgba));
             }
         }
+    }
+    catch (const std::exception& e)
+    {
+        // The game reads how many frames there are, and all the above: a picture that can't be drawn
+        // mustn't change what it does (an entity without its sheet isn't listed, and a ROM built from
+        // the same files keeps its own sprite), so the sprite is there and nothing of it is seen
+        out.picture_error = e.what();
+        out.colours = ImageColours::SLOTS;
+        out.own = {};
+        out.rgba.clear();
+        out.frames.assign(static_cast<std::size_t>(frame_count), {});
     }
     return out;
 }
 
-std::array<uint16_t, 16> AssetSource::GetPlayerPalette(uint16_t sword, uint16_t armour) const
+PaletteLine AssetSource::GetPlayerPalette(uint16_t sword, uint16_t armour) const
 {
     // UpdateEquipPal: the colour pair of the first entry of the list holding the item
     const EquipmentRules& rules = GetEquipmentRules();
@@ -2250,13 +2492,13 @@ std::array<uint16_t, 16> AssetSource::GetPlayerPalette(uint16_t sword, uint16_t 
         }
         return std::to_string(found - items.begin());
     };
-    std::array<uint16_t, 16> palette{};
-    ReadPaletteSlots("DefaultPlayerPal", 0, 15, "the player's palette", palette);
-    ReadPaletteSlots("ArmourPalSwaps_" + pair(rules.armour_palette_items, armour, "armour_palette_items"), 11, 12,
+    PaletteLine palette;
+    OverlayPalette("DefaultPlayerPal", 0, 15, "the player's palette", palette);
+    OverlayPalette("ArmourPalSwaps_" + pair(rules.armour_palette_items, armour, "armour_palette_items"), 11, 12,
         "an armour palette", palette);
-    ReadPaletteSlots("SwordPalSwaps_" + pair(rules.sword_palette_items, sword, "sword_palette_items"), 13, 14,
+    OverlayPalette("SwordPalSwaps_" + pair(rules.sword_palette_items, sword, "sword_palette_items"), 13, 14,
         "a sword palette", palette);
-    palette[0] = 0; // Transparent
+    palette.words[0] = 0; // Transparent
     return palette;
 }
 
@@ -2433,6 +2675,7 @@ void AssetSource::CheckRoomFlags(const RoomGraphics& room, const std::string& wh
     };
     check(room.info.visit_flag, state_rules->rooms_visited, "room_visit_flag", "rooms_visited");
     check(room.info.lifestock_flag, state_rules->flags, "lifestock_flag", "flags");
+    check(room.info.lantern_flag, state_rules->flags, "lantern_flag", "flags");
     const auto& flags = room.entity_flags;
     for (const auto& entry : flags.visibility)
     {
@@ -2869,7 +3112,7 @@ void AssetSource::ReadGameState()
         }
     }
 
-    // The "flags" labels: { 0x000: INTRO_DONE, ..., 0x13B: INTRO_IN_PROGRESS }, or {} for none
+    // The "flags" labels: { 0x000: PROSPERO_CONSULTED, ..., 0x13B: INTRO_IN_PROGRESS }, or {} for none
     const std::string names_path = "state/flag_names.yaml";
     const std::string names_where = names_path + " in " + files->GetName();
     const YAML::Node names = ParseYaml(*files, names_path);
@@ -3030,7 +3273,7 @@ std::array<uint16_t, 16> AssetSource::GetStatusBarPalette() const
 {
     // InitPalettes (screeninit.asm) copies StatusBarPal's 5 colours to line 3's colours 10-14
     std::array<uint16_t, 16> palette{};
-    ReadPaletteSlots("StatusBarPal", 10, 14, "the status bar's palette", palette);
+    ReadPaletteSlots("StatusBarPal", 10, 14, "the status bar's palette", palette, true);
     return palette;
 }
 
@@ -3087,7 +3330,7 @@ bool AssetSource::GetTileSwapsClearPendingBlockCopies() const
 std::vector<std::array<uint16_t, 2>> AssetSource::ReadKazaltWarpPalette() const
 {
     const std::string name = "KazaltWarpPalette";
-    const auto steps = ReadPaletteAnimationSteps(name, 2);
+    const auto steps = ReadPaletteAnimation(name, {13, 14}).steps;
     if (steps.size() < KAZALT_WARP_STEPS)
     {
         throw std::runtime_error("graphics/palettes/" + name + ".yaml in " + files->GetName() + " has " +
@@ -3401,7 +3644,7 @@ PhysicsRules AssetSource::ReadPhysicsRules() const
 
     const YAML::Node floors = RequireMap(root, "floors", where);
     const std::string floors_where = where + ": floors";
-    RequireKeys(floors, {"nole_staircase", "goddess_statue", "damage"}, floors_where);
+    RequireKeys(floors, {"nole_staircase", "goddess_statue", "damage", "ice"}, floors_where);
     const YAML::Node staircase = RequireMap(floors, "nole_staircase", floors_where);
     const std::string staircase_where = floors_where + ": nole_staircase";
     RequireKeys(staircase, {"up", "down"}, staircase_where);
@@ -3450,6 +3693,25 @@ PhysicsRules AssetSource::ReadPhysicsRules() const
     if (rules.spikes_damage.strength != rules.swamp_damage.strength)
     {
         throw std::runtime_error(damage_where + ": the spikes' strength must be the swamp's (the spikes' code runs on into it)");
+    }
+    // ice: { ne: {floor: 0x2a, blocked_by: 8}, se: {...}, sw: {...}, nw: {...} }: each way's floor
+    // type, its own, and the item that stops its slide
+    const YAML::Node ice = RequireMap(floors, "ice", floors_where);
+    const std::string ice_where = floors_where + ": ice";
+    const std::array<const char*, 4> ways{"ne", "se", "sw", "nw"};
+    RequireKeys(ice, {"ne", "se", "sw", "nw"}, ice_where);
+    std::set<uint8_t> taken{rules.spikes_damage.floor, rules.swamp_damage.floor, rules.lava_damage.floor};
+    for (std::size_t way = 0; way < ways.size(); ++way)
+    {
+        const YAML::Node node = RequireMap(ice, ways[way], ice_where);
+        const std::string way_where = ice_where + ": " + ways[way];
+        RequireKeys(node, {"floor", "blocked_by"}, way_where);
+        rules.ice[way].floor = static_cast<uint8_t>(RequireInt(node, "floor", 0, 0x3F, way_where));
+        rules.ice[way].blocked_by = static_cast<uint8_t>(RequireInt(node, "blocked_by", 0, 0xFF, way_where));
+        if (!taken.insert(rules.ice[way].floor).second)
+        {
+            throw std::runtime_error(way_where + ": floor is another way's or a damage floor's");
+        }
     }
 
     const YAML::Node arrival = RequireMap(root, "arrival", where);
@@ -3659,8 +3921,8 @@ EntityTypes AssetSource::ReadEntityTypes(const EntitySpawnRules& rules) const
         throw std::runtime_error(where + ": entities must be a list");
     }
     // Types share palettes: read each file once
-    std::map<std::string, std::array<uint16_t, 16>> palettes[2];
-    const auto read_palette = [&](const YAML::Node& node, bool high, const std::string& context) -> const std::array<uint16_t, 16>&
+    std::map<std::string, PaletteLine> palettes[2];
+    const auto read_palette = [&](const YAML::Node& node, bool high, const std::string& context) -> const PaletteLine&
     {
         const char* key = high ? "high_palette" : "low_palette";
         const std::string name = node.IsScalar() ? node.Scalar() : std::string{};
@@ -3672,19 +3934,13 @@ EntityTypes AssetSource::ReadEntityTypes(const EntitySpawnRules& rules) const
         auto found = cache.find(name);
         if (found == cache.end())
         {
-            std::array<uint16_t, 16> colours{};
+            PaletteLine colours;
             try
             {
-                if (high)
-                {
-                    ReadPaletteSlots(name, EntityType::HIGH_PALETTE_FIRST_SLOT, EntityType::HIGH_PALETTE_FIRST_SLOT + 6,
-                        "a high sprite palette", colours);
-                }
-                else
-                {
-                    ReadPaletteSlots(name, EntityType::LOW_PALETTE_FIRST_SLOT, EntityType::LOW_PALETTE_FIRST_SLOT + 5,
-                        "a low sprite palette", colours);
-                }
+                colours = high ? ReadPaletteLine(name, EntityType::HIGH_PALETTE_FIRST_SLOT, EntityType::HIGH_PALETTE_FIRST_SLOT + 6,
+                                                 "a high sprite palette", true)
+                               : ReadPaletteLine(name, EntityType::LOW_PALETTE_FIRST_SLOT, EntityType::LOW_PALETTE_FIRST_SLOT + 5,
+                                                 "a low sprite palette", true);
             }
             catch (const std::exception& e)
             {
@@ -3715,13 +3971,15 @@ EntityTypes AssetSource::ReadEntityTypes(const EntitySpawnRules& rules) const
         {
             const auto& colours = read_palette(body["low_palette"], false, type_where);
             type.low_palette.emplace();
-            std::copy_n(colours.begin() + EntityType::LOW_PALETTE_FIRST_SLOT, type.low_palette->size(), type.low_palette->begin());
+            std::copy_n(colours.words.begin() + EntityType::LOW_PALETTE_FIRST_SLOT, type.low_palette->size(), type.low_palette->begin());
+            type.own.Overlay(colours.own);
         }
         if (body["high_palette"])
         {
             const auto& colours = read_palette(body["high_palette"], true, type_where);
             type.high_palette.emplace();
-            std::copy_n(colours.begin() + EntityType::HIGH_PALETTE_FIRST_SLOT, type.high_palette->size(), type.high_palette->begin());
+            std::copy_n(colours.words.begin() + EntityType::HIGH_PALETTE_FIRST_SLOT, type.high_palette->size(), type.high_palette->begin());
+            type.own.Overlay(colours.own);
         }
         if (body["talk_sfx"])
         {

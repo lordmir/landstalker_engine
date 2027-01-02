@@ -2,7 +2,7 @@
 # holds the game: ReloadTextbox (the tiles cleared and copied: FlushDMACopyQueue, a frame) and
 # PrintStringInstantly of main string BehavParam << 8 | the record's third byte (a copy a line), then
 # LoadNextCmd(3) and ProcessNextCmd, the rest of the tick in the same frame. Room098's Invisible Cube
-# (Behaviour292, the one stock script with PrintText; its KaylaRoomEntry wait and Cutscene88 left
+# (Behaviour292, the one stock script with PrintText; its PlayerAtKaylaRoomInnerDoor wait and Cutscene88 left
 # out: scripts:) prints string 4 on frame 2 and, after a 20-tick pause, string 5: the held frames
 # step g_RNG by the pad's reads alone (+1, no entities run). DE's longer strings take a line more.
 # Engine alone.

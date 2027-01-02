@@ -1,0 +1,38 @@
+# Pockets walks up through Room 633's door (35, 13) into Room 638, one of RoomsPocketsXformReversed: Nigel
+# again from its load (frame 46), the flag and the locks cleared, the player's palette loaded on that frame
+# (LoadPlayerPalette: the event), and the walk goes on through the fade by Nigel's own animator.
+id: P-revert-638
+name: Pockets leaves Mercator East for Room 638 and is Nigel again
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 633
+model: false
+behaviours: frozen
+room_actions: false
+through_doors: true
+flags: [0x1C]
+player_look: {graphic: 0x41, anim_ctrl: 1, sprite_type: 0x7A, anim_flags: 1}
+locks: [pickup, attack, menu]
+player: {x: 568, y: 264, z: 16, facing: NE}
+frames: 120
+input:
+  - {frames: 120, buttons: [up]}
+watch: {look: true, pose: true, drawn: [0], flags: [0x1C]}
+expect:
+  - {field: player.graphic, from: 0, to: 45, equals: 0x41}
+  - {field: player.anim_flags, from: 0, to: 45, equals: 1}
+  - {field: locks, from: 0, to: 45, equals: 7}
+  - {field: flag.0x1C, from: 0, to: 45, equals: 1}
+  - {field: room, from: 0, to: 45, equals: 633}
+  - {field: room, from: 46, to: 119, equals: 638}
+  - {field: player.graphic, from: 46, to: 119, equals: 0}
+  - {field: player.anim_ctrl, from: 46, to: 119, equals: 0}
+  - {field: player.sprite_type, from: 46, to: 119, equals: 0}
+  - {field: player.anim_flags, from: 46, to: 119, equals: 0}
+  - {field: locks, from: 46, to: 119, equals: 0}
+  - {field: flag.0x1C, from: 46, to: 119, equals: 0}
+  - {field: player.palette_changed, from: 45, values: [0, 1, 0]}
+  - {field: player.tiles_graphic, from: 0, to: 45, equals: 0x41}
+  - {field: player.tiles_graphic, from: 46, to: 119, equals: 0}
+  - {field: drawn.0, from: 0, to: 119, equals: 1}
+  - {field: player.animation, from: 0, to: 45, equals: 0}
+  - {field: player.animation, from: 46, to: 119, equals: 2}

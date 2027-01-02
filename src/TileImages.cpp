@@ -5,6 +5,11 @@
 
 std::vector<uint8_t> TileImages::Pack() const
 {
+    if (colours != ImageColours::SLOTS)
+    {
+        throw std::logic_error("Can't pack rgb tiles");
+    }
+    const int bpp = PackedBpp();
     if ((bpp != 1 && bpp != 2 && bpp != 4 && bpp != 8) || width <= 0 || height <= 0 || (width * bpp) % 8 != 0)
     {
         throw std::logic_error("Can't pack " + std::to_string(width) + "x" + std::to_string(height) + " tiles of " +

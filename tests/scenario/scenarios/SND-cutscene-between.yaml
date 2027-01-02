@@ -1,0 +1,24 @@
+# A cutscene's sound among the entities' of its frame: slot 4's script runs Cutscene073 (its only step
+# the sound $52, no frame), slot 5's PlaySound $41 after it in the same UpdateEntities. trap #0 queues
+# them as the code runs: $52, then $41, one sent a VBlank.
+id: SND-cutscene-between
+name: a cutscene's sound goes out before that of an entity which runs after it
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 5
+model: false
+through_doors: true
+scripts:
+  51: [{Pause: {Ticks: 2}}, {StartLoCutscene: {Cutscene: 73}}, {Pause: {Ticks: 0}}]
+  52: [{Pause: {Ticks: 2}}, {PlaySound: {Sound: 65}}, {Pause: {Ticks: 0}}]
+entities:
+  - {slot: 4, behaviour: 51}
+  - {slot: 5, behaviour: 52}
+player: {x: 672, y: 552, z: 32, facing: SW}
+frames: 10
+input:
+  - {frames: 10, buttons: []}
+watch: {sound: true, cutscene: true}
+expect:
+  - {field: frames, equals: 10}
+  - {field: cutscene.started, from: 2, equals: 73}
+  - {field: sound.sent, from: 2, values: ["$52", "$41"]}

@@ -1,0 +1,226 @@
+# P-067 with $100 health: the first round's _drainToNearDeath takes $FF and leaves 1, the other three
+# nothing. The scene's first part only, to Nigel's return. Engine alone.
+id: P-067-low
+name: "Linda's room with $100 health: one drain, not four"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 708
+flags: [0x2D, 0x2E, 0x1C]
+health: 0x100
+max_health: 0x3FF
+locks: [pickup, attack, menu]
+player_look: {graphic: 0x41, anim_ctrl: 1, sprite_type: 0x7A, anim_flags: 1}
+player: {x: 264, y: 296, z: 0, facing: SE}
+model: false
+frames: 680
+input:
+  - {release: US, frames: 1329, buttons: [a], every: 2}
+  - {release: US, frames: 4, buttons: []}
+  - {release: US, frames: 20, buttons: [down, right]}
+  - {release: US, frames: 1, buttons: []}
+  - {release: EUR, frames: 1329, buttons: [a], every: 2}
+  - {release: EUR, frames: 4, buttons: []}
+  - {release: EUR, frames: 20, buttons: [down, right]}
+  - {release: EUR, frames: 1, buttons: []}
+  - {release: DE, frames: 1379, buttons: [a], every: 2}
+  - {release: DE, frames: 4, buttons: []}
+  - {release: DE, frames: 20, buttons: [down, right]}
+  - {release: DE, frames: 1, buttons: []}
+  - {release: FR, frames: 1335, buttons: [a], every: 2}
+  - {release: FR, frames: 4, buttons: []}
+  - {release: FR, frames: 20, buttons: [down, right]}
+  - {release: FR, frames: 1, buttons: []}
+  - {release: JP, frames: 1019, buttons: [a], every: 2}
+  - {release: JP, frames: 4, buttons: []}
+  - {release: JP, frames: 20, buttons: [down, right]}
+  - {release: JP, frames: 1, buttons: []}
+  - {release: BETA, frames: 1325, buttons: [a], every: 2}
+  - {release: BETA, frames: 4, buttons: []}
+  - {release: BETA, frames: 20, buttons: [down, right]}
+  - {release: BETA, frames: 1, buttons: []}
+watch: {look: true, pose: true, cutscene: true, action: true, friday: true, drawn: [0], flags: [0x1C, 0x1E]}
+expect:
+  - {field: frames, equals: 680}
+  - {release: US, field: player.graphic, from: 0, to: 641, equals: 65}
+  - {release: US, field: player.graphic, from: 642, to: 679, equals: 0}
+  - {release: EUR, field: player.graphic, from: 0, to: 641, equals: 65}
+  - {release: EUR, field: player.graphic, from: 642, to: 679, equals: 0}
+  - {release: DE, field: player.graphic, from: 0, to: 643, equals: 65}
+  - {release: DE, field: player.graphic, from: 644, to: 679, equals: 0}
+  - {release: FR, field: player.graphic, from: 0, to: 639, equals: 65}
+  - {release: FR, field: player.graphic, from: 640, to: 679, equals: 0}
+  - {release: JP, field: player.graphic, from: 0, to: 639, equals: 65}
+  - {release: JP, field: player.graphic, from: 640, to: 679, equals: 0}
+  - {release: BETA, field: player.graphic, from: 0, to: 639, equals: 65}
+  - {release: BETA, field: player.graphic, from: 640, to: 679, equals: 0}
+  - {release: US, field: player.anim_ctrl, from: 0, to: 641, equals: 1}
+  - {release: US, field: player.anim_ctrl, from: 642, to: 679, equals: 0}
+  - {release: EUR, field: player.anim_ctrl, from: 0, to: 641, equals: 1}
+  - {release: EUR, field: player.anim_ctrl, from: 642, to: 679, equals: 0}
+  - {release: DE, field: player.anim_ctrl, from: 0, to: 643, equals: 1}
+  - {release: DE, field: player.anim_ctrl, from: 644, to: 679, equals: 0}
+  - {release: FR, field: player.anim_ctrl, from: 0, to: 639, equals: 1}
+  - {release: FR, field: player.anim_ctrl, from: 640, to: 679, equals: 0}
+  - {release: JP, field: player.anim_ctrl, from: 0, to: 639, equals: 1}
+  - {release: JP, field: player.anim_ctrl, from: 640, to: 679, equals: 0}
+  - {release: BETA, field: player.anim_ctrl, from: 0, to: 639, equals: 1}
+  - {release: BETA, field: player.anim_ctrl, from: 640, to: 679, equals: 0}
+  - {field: player.sprite_type, from: 0, to: 679, equals: 0}
+  - {release: US, field: player.anim_flags, from: 0, to: 641, equals: 1}
+  - {release: US, field: player.anim_flags, from: 642, to: 679, equals: 0}
+  - {release: EUR, field: player.anim_flags, from: 0, to: 641, equals: 1}
+  - {release: EUR, field: player.anim_flags, from: 642, to: 679, equals: 0}
+  - {release: DE, field: player.anim_flags, from: 0, to: 643, equals: 1}
+  - {release: DE, field: player.anim_flags, from: 644, to: 679, equals: 0}
+  - {release: FR, field: player.anim_flags, from: 0, to: 639, equals: 1}
+  - {release: FR, field: player.anim_flags, from: 640, to: 679, equals: 0}
+  - {release: JP, field: player.anim_flags, from: 0, to: 639, equals: 1}
+  - {release: JP, field: player.anim_flags, from: 640, to: 679, equals: 0}
+  - {release: BETA, field: player.anim_flags, from: 0, to: 639, equals: 1}
+  - {release: BETA, field: player.anim_flags, from: 640, to: 679, equals: 0}
+  - {release: US, field: locks, from: 0, to: 641, equals: 7}
+  - {release: US, field: locks, from: 642, to: 679, equals: 0}
+  - {release: EUR, field: locks, from: 0, to: 641, equals: 7}
+  - {release: EUR, field: locks, from: 642, to: 679, equals: 0}
+  - {release: DE, field: locks, from: 0, to: 643, equals: 7}
+  - {release: DE, field: locks, from: 644, to: 679, equals: 0}
+  - {release: FR, field: locks, from: 0, to: 639, equals: 7}
+  - {release: FR, field: locks, from: 640, to: 679, equals: 0}
+  - {release: JP, field: locks, from: 0, to: 639, equals: 7}
+  - {release: JP, field: locks, from: 640, to: 679, equals: 0}
+  - {release: BETA, field: locks, from: 0, to: 639, equals: 7}
+  - {release: BETA, field: locks, from: 640, to: 679, equals: 0}
+  - {release: US, field: player.tiles_graphic, from: 0, to: 641, equals: 65}
+  - {release: US, field: player.tiles_graphic, from: 642, to: 679, equals: 0}
+  - {release: EUR, field: player.tiles_graphic, from: 0, to: 641, equals: 65}
+  - {release: EUR, field: player.tiles_graphic, from: 642, to: 679, equals: 0}
+  - {release: DE, field: player.tiles_graphic, from: 0, to: 643, equals: 65}
+  - {release: DE, field: player.tiles_graphic, from: 644, to: 679, equals: 0}
+  - {release: FR, field: player.tiles_graphic, from: 0, to: 639, equals: 65}
+  - {release: FR, field: player.tiles_graphic, from: 640, to: 679, equals: 0}
+  - {release: JP, field: player.tiles_graphic, from: 0, to: 639, equals: 65}
+  - {release: JP, field: player.tiles_graphic, from: 640, to: 679, equals: 0}
+  - {release: BETA, field: player.tiles_graphic, from: 0, to: 639, equals: 65}
+  - {release: BETA, field: player.tiles_graphic, from: 640, to: 679, equals: 0}
+  - {field: drawn.0, from: 0, to: 679, equals: 1}
+  - {field: drawn.0.posed, from: 0, to: 679, equals: 1}
+  - {field: drawn.0.palette, from: 0, to: 679, equals: 1}
+  - {release: US, field: flag.0x1C, from: 0, to: 641, equals: 1}
+  - {release: US, field: flag.0x1C, from: 642, to: 679, equals: 0}
+  - {release: EUR, field: flag.0x1C, from: 0, to: 641, equals: 1}
+  - {release: EUR, field: flag.0x1C, from: 642, to: 679, equals: 0}
+  - {release: DE, field: flag.0x1C, from: 0, to: 643, equals: 1}
+  - {release: DE, field: flag.0x1C, from: 644, to: 679, equals: 0}
+  - {release: FR, field: flag.0x1C, from: 0, to: 639, equals: 1}
+  - {release: FR, field: flag.0x1C, from: 640, to: 679, equals: 0}
+  - {release: JP, field: flag.0x1C, from: 0, to: 639, equals: 1}
+  - {release: JP, field: flag.0x1C, from: 640, to: 679, equals: 0}
+  - {release: BETA, field: flag.0x1C, from: 0, to: 639, equals: 1}
+  - {release: BETA, field: flag.0x1C, from: 640, to: 679, equals: 0}
+  - {release: US, field: health, from: 0, to: 341, equals: 256}
+  - {release: US, field: health, from: 342, to: 679, equals: 1}
+  - {release: EUR, field: health, from: 0, to: 341, equals: 256}
+  - {release: EUR, field: health, from: 342, to: 679, equals: 1}
+  - {release: DE, field: health, from: 0, to: 343, equals: 256}
+  - {release: DE, field: health, from: 344, to: 679, equals: 1}
+  - {release: FR, field: health, from: 0, to: 339, equals: 256}
+  - {release: FR, field: health, from: 340, to: 679, equals: 1}
+  - {release: JP, field: health, from: 0, to: 339, equals: 256}
+  - {release: JP, field: health, from: 340, to: 679, equals: 1}
+  - {release: BETA, field: health, from: 0, to: 339, equals: 256}
+  - {release: BETA, field: health, from: 340, to: 679, equals: 1}
+  - {release: US, field: player.facing, from: 303, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: EUR, field: player.facing, from: 303, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: DE, field: player.facing, from: 305, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: FR, field: player.facing, from: 301, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: JP, field: player.facing, from: 301, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: BETA, field: player.facing, from: 301, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: US, field: player.animation, from: 303, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: EUR, field: player.animation, from: 303, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: DE, field: player.animation, from: 305, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: FR, field: player.animation, from: 301, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: JP, field: player.animation, from: 301, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: BETA, field: player.animation, from: 301, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: US, field: player.frame, from: 303, to: 342, equals: 0}
+  - {release: EUR, field: player.frame, from: 303, to: 342, equals: 0}
+  - {release: DE, field: player.frame, from: 305, to: 344, equals: 0}
+  - {release: FR, field: player.frame, from: 301, to: 340, equals: 0}
+  - {release: JP, field: player.frame, from: 301, to: 340, equals: 0}
+  - {release: BETA, field: player.frame, from: 301, to: 340, equals: 0}
+  - {release: US, field: player.hflip, from: 303, values: [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: EUR, field: player.hflip, from: 303, values: [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: DE, field: player.hflip, from: 305, values: [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: FR, field: player.hflip, from: 301, values: [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: JP, field: player.hflip, from: 301, values: [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: BETA, field: player.hflip, from: 301, values: [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: US, field: player.facing, from: 403, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: EUR, field: player.facing, from: 403, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: DE, field: player.facing, from: 405, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: FR, field: player.facing, from: 401, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: JP, field: player.facing, from: 401, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: BETA, field: player.facing, from: 401, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: US, field: player.animation, from: 403, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: EUR, field: player.animation, from: 403, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: DE, field: player.animation, from: 405, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: FR, field: player.animation, from: 401, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: JP, field: player.animation, from: 401, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: BETA, field: player.animation, from: 401, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: US, field: player.frame, from: 403, to: 442, equals: 0}
+  - {release: EUR, field: player.frame, from: 403, to: 442, equals: 0}
+  - {release: DE, field: player.frame, from: 405, to: 444, equals: 0}
+  - {release: FR, field: player.frame, from: 401, to: 440, equals: 0}
+  - {release: JP, field: player.frame, from: 401, to: 440, equals: 0}
+  - {release: BETA, field: player.frame, from: 401, to: 440, equals: 0}
+  - {release: US, field: player.hflip, from: 403, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: EUR, field: player.hflip, from: 403, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: DE, field: player.hflip, from: 405, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: FR, field: player.hflip, from: 401, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: JP, field: player.hflip, from: 401, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: BETA, field: player.hflip, from: 401, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: US, field: player.facing, from: 503, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: EUR, field: player.facing, from: 503, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: DE, field: player.facing, from: 505, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: FR, field: player.facing, from: 501, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: JP, field: player.facing, from: 501, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: BETA, field: player.facing, from: 501, values: [64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 192]}
+  - {release: US, field: player.animation, from: 503, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: EUR, field: player.animation, from: 503, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: DE, field: player.animation, from: 505, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: FR, field: player.animation, from: 501, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: JP, field: player.animation, from: 501, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: BETA, field: player.animation, from: 501, values: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]}
+  - {release: US, field: player.frame, from: 503, to: 542, equals: 0}
+  - {release: EUR, field: player.frame, from: 503, to: 542, equals: 0}
+  - {release: DE, field: player.frame, from: 505, to: 544, equals: 0}
+  - {release: FR, field: player.frame, from: 501, to: 540, equals: 0}
+  - {release: JP, field: player.frame, from: 501, to: 540, equals: 0}
+  - {release: BETA, field: player.frame, from: 501, to: 540, equals: 0}
+  - {release: US, field: player.hflip, from: 503, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: EUR, field: player.hflip, from: 503, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: DE, field: player.hflip, from: 505, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: FR, field: player.hflip, from: 501, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: JP, field: player.hflip, from: 501, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: BETA, field: player.hflip, from: 501, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: US, field: player.facing, from: 603, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: EUR, field: player.facing, from: 603, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: DE, field: player.facing, from: 605, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: FR, field: player.facing, from: 601, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: JP, field: player.facing, from: 601, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: BETA, field: player.facing, from: 601, values: [192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 128, 192, 0, 64, 64]}
+  - {release: US, field: player.animation, from: 603, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: EUR, field: player.animation, from: 603, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: DE, field: player.animation, from: 605, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: FR, field: player.animation, from: 601, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: JP, field: player.animation, from: 601, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: BETA, field: player.animation, from: 601, values: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]}
+  - {release: US, field: player.frame, from: 603, to: 642, equals: 0}
+  - {release: EUR, field: player.frame, from: 603, to: 642, equals: 0}
+  - {release: DE, field: player.frame, from: 605, to: 644, equals: 0}
+  - {release: FR, field: player.frame, from: 601, to: 640, equals: 0}
+  - {release: JP, field: player.frame, from: 601, to: 640, equals: 0}
+  - {release: BETA, field: player.frame, from: 601, to: 640, equals: 0}
+  - {release: US, field: player.hflip, from: 603, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: EUR, field: player.hflip, from: 603, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: DE, field: player.hflip, from: 605, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: FR, field: player.hflip, from: 601, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: JP, field: player.hflip, from: 601, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}
+  - {release: BETA, field: player.hflip, from: 601, values: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]}

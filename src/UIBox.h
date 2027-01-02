@@ -2,6 +2,7 @@
 #define _UI_BOX_H_
 
 #include <memory>
+#include <optional>
 #include "Texture.h"
 #include "Palette.h"
 #include "Drawable.h"
@@ -121,6 +122,7 @@ public:
     void SetYScale(float ys);
     void SetScale(float xs, float ys);
     void SetScale(float s);
+    // Draw colour 10 (the box's background) in a colour of its own, this box's alone
     void SetBackgroundColour(const SDL_Color& colour);
     void SetTile(const Texture::Tile& tile, const unsigned int x, const unsigned int y);
     Texture::Tile GetTile(const unsigned int x, const unsigned int y) const;
@@ -132,12 +134,14 @@ public:
     unsigned int tile_height;
 protected:
     virtual void PrepareTilemap();
+    // The box's own copies: recolouring it leaves the others drawn with the same tiles as they are
     std::unique_ptr<Texture> ui_tiles;
     std::unique_ptr<Palette> palette;
     std::vector<Texture::Tile> tiles;
 private:
     const unsigned int box_background_idx = 10;
     const unsigned int border_thickness = 1;
+    std::optional<SDL_Color> background; // SetBackgroundColour's (any colour, so not a palette's word)
     unsigned int x;
     unsigned int y;
     unsigned int width;

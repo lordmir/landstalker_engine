@@ -1078,6 +1078,56 @@ namespace
         CHECK(s.Body(0).cell_x == 14);
     }
 
+    // (API 16) The player's appearance and the entities' anim_flags as a room spawns and after: the
+    // player's read at room_spawn (as the load leaves it: SpriteType 0) and not written there; an
+    // entity's anim_flags is placed with it; at room_load both are written, and last
+    void CheckAppearance()
+    {
+        Reset();
+        const auto library = MakeModuleLibrary(
+            "local function look() return player.anim_ctrl .. ' ' .. player.graphic .. ' ' .. player.sprite_type .. ' ' .. player.anim_flags end\n"
+            "events.on('room_spawn', function() log('spawn ' .. look())\n"
+            "  for _, f in ipairs{'anim_ctrl', 'graphic', 'sprite_type', 'anim_flags'} do\n"
+            "    local ok, e = pcall(function() player[f] = 1 end) log('write ' .. tostring(ok) .. ' ' .. e) end\n"
+            "  local ok, e = pcall(function() return entity(0).anim_flags end) log('flags ' .. tostring(ok) .. ' ' .. e)\n"
+            "  ok, e = pcall(function() entity(0).anim_flags = 1 end) log('set ' .. tostring(ok) .. ' ' .. e)\n"
+            "end)\n"
+            "events.on('room_load', function() log('load ' .. entity(0).anim_flags) entity(0).anim_flags = 0x24\n"
+            "  player.graphic = 0x41 player.anim_ctrl = 2 player.sprite_type = 0x7A player.anim_flags = 9 log('now ' .. look()) end)\n"
+            "return {}\n");
+        auto roomy = std::make_shared<script::ScriptLibrary>(*library);
+        roomy->limits.instructions = 100000;
+        auto state = MakeState();
+        state->transient.look = PlayerLook{1, 0x4D, 0x4D, 3};
+        Session s(MakeRoomWith({HALT, HALT}), state, true, roomy);
+        CHECK_EQ(CountLogs("Lua: spawn 1 77 0 3"), 1u);
+        for (const char* field : {"anim_ctrl", "graphic", "sprite_type", "anim_flags"})
+        {
+            CHECK_EQ(CountLogs("player." + std::string(field) + " isn't written as the room's entities spawn (write it at room_load)"), 1u);
+        }
+        CHECK_EQ(CountLogs("entity.anim_flags isn't set until the room's entities are placed (read it at room_load)"), 1u);
+        CHECK_EQ(CountLogs("Lua: set false"), 1u);
+        CHECK_EQ(CountLogs("engine error"), 0u);
+        s.Tick(2);
+        CHECK_MSG(CountLogs("the room_load hook") == 0u, logs.back());
+        CHECK_EQ(CountLogs("Lua: load " + std::to_string(SpriteSheet::ANIM_ONE_IDLE_FRAME)), 1u);
+        CHECK_EQ(CountLogs("Lua: now 2 65 122 9"), 1u);
+        CHECK_EQ(s.session.GetEntities().GetEntities().at(0).animation_flags, 0x24);
+        CHECK(s.session.GetEntities().GetEntities().at(0).idle_cycle);
+        CHECK(s.state->transient.look == (PlayerLook{2, 0x41, 0x7A, 9}));
+        CHECK(s.session.GetPlayer().GetLook() == s.state->transient.look);
+        // A hook's failed writes are gone for the next hook of the same frame, in the player and the state
+        Reset();
+        const auto two = MakeModuleLibrary(
+            "events.on('frame', function() player.graphic = 0x41 player.anim_ctrl = 5 log('wrote ' .. player.anim_ctrl .. ' ' .. player.graphic) error('no') end)\n"
+            "events.on('frame', function() log('after ' .. player.anim_ctrl .. ' ' .. player.graphic) end)\nreturn {}\n");
+        Session failed(MakeRoomWith({HALT}), MakeState(), true, two);
+        failed.Tick();
+        CHECK_EQ(CountLogs("Lua: wrote 5 65"), 1u);
+        CHECK_EQ(CountLogs("Lua: after 0 0"), 1u);
+        CHECK(failed.state->transient.look == PlayerLook{} && failed.session.GetPlayer().GetLook() == PlayerLook{});
+    }
+
     // When the session's Lua starts: with modules, as its first room spawns (CheckRoomSpawnOrder);
     // without, at the first lua: entry that runs. The original game (no modules, no lua: entry)
     // never makes one, whatever room actions run. Without the archive's Lua, or with a lua: entry
@@ -1486,6 +1536,7 @@ int main()
     CheckRoomSpawnWrites();
     CheckRoomSpawnRollback();
     CheckSpawnOnly();
+    CheckAppearance();
     CheckRoomSpawnStart();
     CheckRoomSpawnBudget();
     CheckRoomSpawnLoad();

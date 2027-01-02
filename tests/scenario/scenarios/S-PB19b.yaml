@@ -1,5 +1,5 @@
-# WaitForCondition 23 (PlaybackDownRightUnlessFlag: the played buttons down-right, $0A, and flag $21
-# THIEVES_HIDEOUT_DONE clear), in Room068, its first cook's script replaced: [PlaybackInput 0,
+# WaitForCondition 23 (LeavingBeforeLithographSeen: the played buttons down-right, $0A, and flag $21
+# LITHOGRAPH_SEEN clear), in Room068, its first cook's script replaced: [PlaybackInput 0,
 # WaitForCondition 23, SetFlag 8, Pause 0]. With the flag set: never met, though the
 # buttons are down-right for the sequence's 18 frames.
 id: S-PB19b

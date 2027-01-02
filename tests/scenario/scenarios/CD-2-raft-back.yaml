@@ -1,0 +1,193 @@
+# Real cutscene dialogue (story, the raft back). Room185, the player on the hideout's dock at
+# (0x34,0x20) walking SW (down and left) onto the raft: Behaviour144 (PlayerAshoreAtHideoutRaft,
+# PlayerBoardsHideoutRaft, LockPlayerInput on frame 7, PlayerIdleOnHideoutRaft) starts Cutscene024 (CSA_0018) on
+# frame 15: Friday's $01C "Are you going back to town?" (string 1382 in US on frame 18), answered Yes
+# by the A pressed every other frame: tile swap 0 and $008 as it ends (frame 88; 90 German and
+# French, 68 Japanese); the raft carries the player back to Room183 (frame 165), whose Cutscene025 and
+# Cutscene026 end the ride. Engine alone.
+id: CD-2-raft-back
+name: "The raft back to Ryuma: Friday's question answered Yes, the ride to Room183"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 185
+player: {x: 840, y: 520, z: 16, facing: SW}
+model: false
+through_doors: true
+frames: 600
+input:
+  - {frames: 40, buttons: [down, left]}
+  - {frames: 80, buttons: [a], every: 2}
+  - {frames: 480, buttons: []}
+watch: {cutscene: true, action: true, flags: [0x008]}
+expect:
+  - {field: frames, equals: 600}
+  - {field: cutscene.started, from: 0, to: 14, equals: -1}
+  - {field: cutscene.started, from: 15, values: [24]}
+  - {release: US, field: cutscene.started, from: 16, to: 205, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 16, to: 205, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 16, to: 205, equals: -1}
+  - {release: US, field: cutscene.started, from: 206, values: [25]}
+  - {release: EUR, field: cutscene.started, from: 206, values: [25]}
+  - {release: BETA, field: cutscene.started, from: 206, values: [25]}
+  - {release: US, field: cutscene.started, from: 207, to: 557, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 207, to: 557, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 207, to: 557, equals: -1}
+  - {release: US, field: cutscene.started, from: 558, values: [26]}
+  - {release: EUR, field: cutscene.started, from: 558, values: [26]}
+  - {release: BETA, field: cutscene.started, from: 558, values: [26]}
+  - {release: US, field: cutscene.started, from: 559, to: 599, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 559, to: 599, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 559, to: 599, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 87, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 87, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 87, equals: -1}
+  - {release: US, field: cutscene.ended, from: 88, values: [24]}
+  - {release: EUR, field: cutscene.ended, from: 88, values: [24]}
+  - {release: BETA, field: cutscene.ended, from: 88, values: [24]}
+  - {release: US, field: cutscene.ended, from: 89, to: 205, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 89, to: 205, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 89, to: 205, equals: -1}
+  - {release: US, field: cutscene.ended, from: 206, values: [25]}
+  - {release: EUR, field: cutscene.ended, from: 206, values: [25]}
+  - {release: BETA, field: cutscene.ended, from: 206, values: [25]}
+  - {release: US, field: cutscene.ended, from: 207, to: 557, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 207, to: 557, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 207, to: 557, equals: -1}
+  - {release: US, field: cutscene.ended, from: 558, values: [26]}
+  - {release: EUR, field: cutscene.ended, from: 558, values: [26]}
+  - {release: BETA, field: cutscene.ended, from: 558, values: [26]}
+  - {release: US, field: cutscene.ended, from: 559, to: 599, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 559, to: 599, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 559, to: 599, equals: -1}
+  - {field: text.string, from: 0, to: 17, equals: -1}
+  - {release: US, field: text.string, from: 18, values: [1382]}
+  - {release: EUR, field: text.string, from: 18, values: [1382]}
+  - {release: US, field: text.string, from: 19, to: 61, equals: -1}
+  - {release: EUR, field: text.string, from: 19, to: 61, equals: -1}
+  - {release: DE, field: text.string, from: 19, to: 61, equals: -1}
+  - {release: BETA, field: text.string, from: 19, to: 61, equals: -1}
+  - {release: US, field: text.string, from: 62, values: [1383]}
+  - {release: EUR, field: text.string, from: 62, values: [1383]}
+  - {release: US, field: text.string, from: 63, to: 599, equals: -1}
+  - {release: EUR, field: text.string, from: 63, to: 599, equals: -1}
+  - {release: DE, field: text.string, from: 63, to: 599, equals: -1}
+  - {release: BETA, field: text.string, from: 63, to: 599, equals: -1}
+  - {release: US, field: flag.0x008, from: 0, to: 87, equals: 0}
+  - {release: EUR, field: flag.0x008, from: 0, to: 87, equals: 0}
+  - {release: BETA, field: flag.0x008, from: 0, to: 87, equals: 0}
+  - {release: US, field: flag.0x008, from: 88, to: 164, equals: 1}
+  - {release: EUR, field: flag.0x008, from: 88, to: 164, equals: 1}
+  - {release: BETA, field: flag.0x008, from: 88, to: 164, equals: 1}
+  - {release: US, field: flag.0x008, from: 165, to: 599, equals: 0}
+  - {release: EUR, field: flag.0x008, from: 165, to: 599, equals: 0}
+  - {release: BETA, field: flag.0x008, from: 165, to: 599, equals: 0}
+  - {release: US, field: tile_swaps, from: 0, to: 87, equals: ""}
+  - {release: EUR, field: tile_swaps, from: 0, to: 87, equals: ""}
+  - {release: BETA, field: tile_swaps, from: 0, to: 87, equals: ""}
+  - {release: US, field: tile_swaps, from: 88, values: ["0"]}
+  - {release: EUR, field: tile_swaps, from: 88, values: ["0"]}
+  - {release: BETA, field: tile_swaps, from: 88, values: ["0"]}
+  - {release: US, field: tile_swaps, from: 89, to: 205, equals: ""}
+  - {release: EUR, field: tile_swaps, from: 89, to: 205, equals: ""}
+  - {release: BETA, field: tile_swaps, from: 89, to: 205, equals: ""}
+  - {release: US, field: tile_swaps, from: 206, values: ["0"]}
+  - {release: EUR, field: tile_swaps, from: 206, values: ["0"]}
+  - {release: BETA, field: tile_swaps, from: 206, values: ["0"]}
+  - {release: US, field: tile_swaps, from: 207, to: 557, equals: ""}
+  - {release: EUR, field: tile_swaps, from: 207, to: 557, equals: ""}
+  - {release: BETA, field: tile_swaps, from: 207, to: 557, equals: ""}
+  - {release: US, field: tile_swaps, from: 558, values: ["1"]}
+  - {release: EUR, field: tile_swaps, from: 558, values: ["1"]}
+  - {release: BETA, field: tile_swaps, from: 558, values: ["1"]}
+  - {release: US, field: tile_swaps, from: 559, to: 599, equals: ""}
+  - {release: EUR, field: tile_swaps, from: 559, to: 599, equals: ""}
+  - {release: BETA, field: tile_swaps, from: 559, to: 599, equals: ""}
+  - {release: US, field: room, from: 0, to: 164, equals: 185}
+  - {release: EUR, field: room, from: 0, to: 164, equals: 185}
+  - {release: BETA, field: room, from: 0, to: 164, equals: 185}
+  - {release: US, field: room, from: 165, to: 599, equals: 183}
+  - {release: EUR, field: room, from: 165, to: 599, equals: 183}
+  - {release: BETA, field: room, from: 165, to: 599, equals: 183}
+  - {release: DE, field: cutscene.started, from: 16, to: 207, equals: -1}
+  - {release: FR, field: cutscene.started, from: 16, to: 207, equals: -1}
+  - {release: DE, field: cutscene.started, from: 208, values: [25]}
+  - {release: FR, field: cutscene.started, from: 208, values: [25]}
+  - {release: DE, field: cutscene.started, from: 209, to: 559, equals: -1}
+  - {release: FR, field: cutscene.started, from: 209, to: 559, equals: -1}
+  - {release: DE, field: cutscene.started, from: 560, values: [26]}
+  - {release: FR, field: cutscene.started, from: 560, values: [26]}
+  - {release: DE, field: cutscene.started, from: 561, to: 599, equals: -1}
+  - {release: FR, field: cutscene.started, from: 561, to: 599, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 89, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 89, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 90, values: [24]}
+  - {release: FR, field: cutscene.ended, from: 90, values: [24]}
+  - {release: DE, field: cutscene.ended, from: 91, to: 207, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 91, to: 207, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 208, values: [25]}
+  - {release: FR, field: cutscene.ended, from: 208, values: [25]}
+  - {release: DE, field: cutscene.ended, from: 209, to: 559, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 209, to: 559, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 560, values: [26]}
+  - {release: FR, field: cutscene.ended, from: 560, values: [26]}
+  - {release: DE, field: cutscene.ended, from: 561, to: 599, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 561, to: 599, equals: -1}
+  - {release: DE, field: text.string, from: 18, values: [985]}
+  - {release: DE, field: text.string, from: 62, values: [986]}
+  - {release: DE, field: flag.0x008, from: 0, to: 89, equals: 0}
+  - {release: FR, field: flag.0x008, from: 0, to: 89, equals: 0}
+  - {release: DE, field: flag.0x008, from: 90, to: 166, equals: 1}
+  - {release: FR, field: flag.0x008, from: 90, to: 166, equals: 1}
+  - {release: DE, field: flag.0x008, from: 167, to: 599, equals: 0}
+  - {release: FR, field: flag.0x008, from: 167, to: 599, equals: 0}
+  - {release: DE, field: tile_swaps, from: 0, to: 89, equals: ""}
+  - {release: FR, field: tile_swaps, from: 0, to: 89, equals: ""}
+  - {release: DE, field: tile_swaps, from: 90, values: ["0"]}
+  - {release: FR, field: tile_swaps, from: 90, values: ["0"]}
+  - {release: DE, field: tile_swaps, from: 91, to: 207, equals: ""}
+  - {release: FR, field: tile_swaps, from: 91, to: 207, equals: ""}
+  - {release: DE, field: tile_swaps, from: 208, values: ["0"]}
+  - {release: FR, field: tile_swaps, from: 208, values: ["0"]}
+  - {release: DE, field: tile_swaps, from: 209, to: 559, equals: ""}
+  - {release: FR, field: tile_swaps, from: 209, to: 559, equals: ""}
+  - {release: DE, field: tile_swaps, from: 560, values: ["1"]}
+  - {release: FR, field: tile_swaps, from: 560, values: ["1"]}
+  - {release: DE, field: tile_swaps, from: 561, to: 599, equals: ""}
+  - {release: FR, field: tile_swaps, from: 561, to: 599, equals: ""}
+  - {release: DE, field: room, from: 0, to: 166, equals: 185}
+  - {release: FR, field: room, from: 0, to: 166, equals: 185}
+  - {release: DE, field: room, from: 167, to: 599, equals: 183}
+  - {release: FR, field: room, from: 167, to: 599, equals: 183}
+  - {release: FR, field: text.string, from: 18, values: [982]}
+  - {release: FR, field: text.string, from: 19, to: 57, equals: -1}
+  - {release: FR, field: text.string, from: 58, values: [983]}
+  - {release: FR, field: text.string, from: 59, to: 599, equals: -1}
+  - {release: JP, field: cutscene.started, from: 16, to: 185, equals: -1}
+  - {release: JP, field: cutscene.started, from: 186, values: [25]}
+  - {release: JP, field: cutscene.started, from: 187, to: 537, equals: -1}
+  - {release: JP, field: cutscene.started, from: 538, values: [26]}
+  - {release: JP, field: cutscene.started, from: 539, to: 599, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 68, values: [24]}
+  - {release: JP, field: cutscene.ended, from: 69, to: 185, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 186, values: [25]}
+  - {release: JP, field: cutscene.ended, from: 187, to: 537, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 538, values: [26]}
+  - {release: JP, field: cutscene.ended, from: 539, to: 599, equals: -1}
+  - {release: JP, field: text.string, from: 18, values: [1286]}
+  - {release: JP, field: text.string, from: 19, to: 43, equals: -1}
+  - {release: JP, field: text.string, from: 44, values: [1287]}
+  - {release: JP, field: text.string, from: 45, to: 599, equals: -1}
+  - {release: JP, field: flag.0x008, from: 0, to: 67, equals: 0}
+  - {release: JP, field: flag.0x008, from: 68, to: 144, equals: 1}
+  - {release: JP, field: flag.0x008, from: 145, to: 599, equals: 0}
+  - {release: JP, field: tile_swaps, from: 0, to: 67, equals: ""}
+  - {release: JP, field: tile_swaps, from: 68, values: ["0"]}
+  - {release: JP, field: tile_swaps, from: 69, to: 185, equals: ""}
+  - {release: JP, field: tile_swaps, from: 186, values: ["0"]}
+  - {release: JP, field: tile_swaps, from: 187, to: 537, equals: ""}
+  - {release: JP, field: tile_swaps, from: 538, values: ["1"]}
+  - {release: JP, field: tile_swaps, from: 539, to: 599, equals: ""}
+  - {release: JP, field: room, from: 0, to: 144, equals: 185}
+  - {release: JP, field: room, from: 145, to: 599, equals: 183}
+  - {release: BETA, field: text.string, from: 18, values: [1371]}
+  - {release: BETA, field: text.string, from: 62, values: [1372]}

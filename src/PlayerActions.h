@@ -141,8 +141,9 @@ public:
     const std::vector<WordWrite>& WordWrites() const { return word_writes; }
 
     // A room has loaded (InitPlayerForRoom, mapload.asm:355-367: nothing carried, the swing's frame
-    // kept): the latch stays
-    void OnRoomLoad();
+    // kept): the latch stays. keep_running: loaded by a talk's cutscene, in the sequence's running
+    // op, which goes on in the new room (the rest of the talk dropped)
+    void OnRoomLoad(bool keep_running = false);
     // A game starts, loads, or the player is put in a room from outside the game: all afresh but
     // the latch (as the jump button's, Player::Enter)
     void OnEnter();
@@ -350,8 +351,9 @@ private:
     uint8_t talk_sfx = 0;
     // g_PendingCutsceneAction and g_ShopItemId are ram's
     dialogue::ScriptRam ram;
-    // Before the talk's _talkFinish (an abandon skips it, and UpdateSwordCharge): the latch and
-    // the meter
+    // Before the talk's _talkFinish (an abandon skips it, and UpdateSwordCharge): the frame's pad,
+    // the latch and the meter
+    Joypad talk_pad_before;
     uint8_t talk_mask_before = 0;
     uint16_t talk_charge_before = 0;
     std::set<std::string> logged;

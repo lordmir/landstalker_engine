@@ -8,8 +8,8 @@
 # at $4C (frame 75), undrawn. Slot 3 (b50: MakeInvisible, DecayFlash 0) flashes the other way round,
 # and so ends drawn. Slots 4 and 6 (b51: Hide, MakeVisible): MakeVisible clears IF_NO_DRAW alone, so
 # they stay hidden (SF_HIDDEN). Slot 5 (b52: Pause 2, then PlaySound 22, 253, 65, 66, 67) queues all
-# five on frame 2, after the player's (none); the music ($16) and the music command ($FD) are logged,
-# not played.
+# five on frame 2, after the player's (none), the music ($16) and the fade out ($FD) with the effects:
+# SND-BC13-queue has what the sound queue sends of them.
 id: S-BC13
 name: Flashes, spins and sounds
 releases: [US, EUR, DE, FR, JP, BETA]

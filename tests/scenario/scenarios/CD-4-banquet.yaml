@@ -1,0 +1,75 @@
+# Real cutscene dialogue (story, the banquet). Room083 (the training room's banquet version) with
+# TALKED_BANQUET_MAID ($0DB) set and SCRATCH_EVENT_DONE ($008) set on frame 1 by a flag event (standing in
+# for what sets it in the game, after the room's load clears the scratch flags): Arthur's
+# Behaviour281 plays input script 22, walks, and starts Cutscene082 (CSA_0052) on frame 73, whose
+# $05D is `CheckFlag {Flag: 0x0DB, OnClear, OnSet}`: with $0DB set its OnSet run sets
+# CASTLE_BANQUET_READY ($093) on its first frame (74) and prints its strings (1572 in US on
+# 74), paged by the A pressed every other frame; the cutscene ends on 264 (324 German, 232 French, 254
+# Japanese) and the playback runs out. With the placeholder $093 was never set. Engine alone.
+id: CD-4-banquet
+name: "Arthur's talk after the banquet: $05D's OnSet run sets CASTLE_BANQUET_READY"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 83
+flags: [0x0DB]
+flag_events:
+  - {frame: 1, set: [8]}
+player: {x: 360, y: 392, z: 16, facing: NE}
+model: false
+frames: 400
+input:
+  - {frames: 400, buttons: [a], every: 2}
+watch: {cutscene: true, action: true, flags: [0x093, 0x0DB]}
+expect:
+  - {field: frames, equals: 400}
+  - {field: cutscene.started, from: 0, to: 72, equals: -1}
+  - {field: cutscene.started, from: 73, values: [82]}
+  - {field: cutscene.started, from: 74, to: 399, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 263, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 263, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 263, equals: -1}
+  - {release: US, field: cutscene.ended, from: 264, values: [82]}
+  - {release: EUR, field: cutscene.ended, from: 264, values: [82]}
+  - {release: BETA, field: cutscene.ended, from: 264, values: [82]}
+  - {release: US, field: cutscene.ended, from: 265, to: 399, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 265, to: 399, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 265, to: 399, equals: -1}
+  - {field: text.string, from: 0, to: 73, equals: -1}
+  - {release: US, field: text.string, from: 74, values: [1572]}
+  - {release: EUR, field: text.string, from: 74, values: [1572]}
+  - {release: US, field: text.string, from: 75, to: 123, equals: -1}
+  - {release: EUR, field: text.string, from: 75, to: 123, equals: -1}
+  - {release: BETA, field: text.string, from: 75, to: 123, equals: -1}
+  - {release: US, field: text.string, from: 124, values: [1573]}
+  - {release: EUR, field: text.string, from: 124, values: [1573]}
+  - {release: US, field: text.string, from: 125, to: 195, equals: -1}
+  - {release: EUR, field: text.string, from: 125, to: 195, equals: -1}
+  - {release: BETA, field: text.string, from: 125, to: 195, equals: -1}
+  - {release: US, field: text.string, from: 196, values: [1574]}
+  - {release: EUR, field: text.string, from: 196, values: [1574]}
+  - {release: US, field: text.string, from: 197, to: 399, equals: -1}
+  - {release: EUR, field: text.string, from: 197, to: 399, equals: -1}
+  - {release: BETA, field: text.string, from: 197, to: 399, equals: -1}
+  - {field: flag.0x093, from: 0, to: 73, equals: 0}
+  - {field: flag.0x093, from: 74, to: 399, equals: 1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 323, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 324, values: [82]}
+  - {release: DE, field: cutscene.ended, from: 325, to: 399, equals: -1}
+  - {release: DE, field: text.string, from: 74, values: [1117]}
+  - {release: DE, field: text.string, from: 75, to: 399, equals: -1}
+  - {release: FR, field: text.string, from: 75, to: 399, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 231, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 232, values: [82]}
+  - {release: FR, field: cutscene.ended, from: 233, to: 399, equals: -1}
+  - {release: FR, field: text.string, from: 74, values: [1115]}
+  - {release: JP, field: cutscene.ended, from: 0, to: 253, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 254, values: [82]}
+  - {release: JP, field: cutscene.ended, from: 255, to: 399, equals: -1}
+  - {release: JP, field: text.string, from: 74, values: [1461]}
+  - {release: JP, field: text.string, from: 75, to: 131, equals: -1}
+  - {release: JP, field: text.string, from: 132, values: [1462]}
+  - {release: JP, field: text.string, from: 133, to: 203, equals: -1}
+  - {release: JP, field: text.string, from: 204, values: [1463]}
+  - {release: JP, field: text.string, from: 205, to: 399, equals: -1}
+  - {release: BETA, field: text.string, from: 74, values: [1559]}
+  - {release: BETA, field: text.string, from: 124, values: [1560]}
+  - {release: BETA, field: text.string, from: 196, values: [1561]}

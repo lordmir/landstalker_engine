@@ -1,30 +1,25 @@
-# CB13: Fahl's dojo (Room676), a duel won, the engine's alone (cutscenes). A on frame 1 talks to Fahl
-# (slot 1): his talk's CSA_0030 (cutscene 48, Yes) clears the wins byte (g_Flags + $3A, flags
-# $1D0-$1D7), sets FAHL_DUEL_ACTIVE ($02F, frame 4) and STATUS_NOHEAL, TempHealth = health, health
-# $FF. His script (Behaviour216) walks him out and starts CSA_0031 (cutscene 49) on frame 128: the
-# retype (retype_enemy by_wins) to FahlEnemyList's first entry, Orc1: IF_HOSTILE (interact $80), its
-# enemy stats (health $0400), _fahlApplySprite's sound ($67, the action's first), then RunEnemyAI_B
-# (its B routine: the chase, AIState $10, behaviour 6), then the four pops (abandoned). A pressed
-# every other frame swings the sword ($51) until Orc1 dies on frame 244 (ProcessDeadEnemies' scripted
+# CB13: Fahl's dojo (Room676), a duel won, the engine's alone (cutscenes). The frames here are the US
+# release's: the talk lasts as long as each release's text, and Orc1's chase and the sword's hits follow
+# the random numbers, which have gone on through the dialogue's frames. A on frame 1 talks to Fahl
+# (slot 1): his talk's CSA_0030 (cutscene 48, from frame 2) runs Dialogue037, answered by the A pressed
+# every other frame: the fight (Yes), the fee (Yes: RemoveGold of the number, 20, so 100 golds become 80
+# on frame 168) and the rules (Yes, the arrow's default). At its end (frame 714) it clears the wins byte
+# (g_Flags + $3A, flags $1D0-$1D7), sets FAHL_DUEL_ACTIVE ($02F) and STATUS_NOHEAL, TempHealth = health,
+# health $FF. His script (Behaviour216) walks him out and starts CSA_0031 (cutscene 49) 124 frames
+# later, on 838: the retype (retype_enemy by_wins) to FahlEnemyList's first entry, Orc1: IF_HOSTILE
+# (interact $80), its enemy stats (health $0400), _fahlApplySprite's sound ($67, the action's first),
+# then RunEnemyAI_B (its B routine: the chase, AIState $10, behaviour 6), then the four pops
+# (abandoned). The A presses swing the sword until Orc1 dies on frame 895 (ProcessDeadEnemies' scripted
 # branch: flag 8, $66). The cube (Behaviour332) waits 30 frames, then CSA_0032 (cutscene 50: back to
 # type 1, IF_HOSTILE cleared, the sound again; health not 0, so the wins byte counts 1: flag $1D0)
-# and CSA_0077 (cutscene 119: Fahl's script Behaviour333), both on frame 274, which walks him back
-# and runs CSA_0031 again on frame 338: the wins byte, set to 3 on frame 300 (flag $1D1, standing in
-# for two more wins), picks FahlEnemyList's entry 3, Orc2 (health $0500). The same in every release.
-# Drawn (watch: drawn): Fahl, then from the retype (128) Orc1, in its own colours (the view given the
-# new sheet and palette that tick), in the pose it has, to the duel's end. The colours: Fahl's (Old
-# Man, LowSpritePal002: the entities' own palette 0), Orc1's (LowSpritePal003: a palette of its own,
-# 2) from 128 (_fahlApplySprite's GetSpritePalette), Fahl's again from 274, which the Orc King's
-# (LowSpritePal002) is too from 338.
-# Re-baselined with the real cutscene dialogue (it was the stub's, answered Yes): the talk's
-# Dialogue037 asks to fight (Yes), asks for the fee (Yes: RemoveGold of the number, 20, so the player
-# has 100 golds: 80 from the fee's frame), asks to hear the rules (Yes, the arrow's default) and prints
-# them, all answered by the A pressed every other frame; it ends each release's own frame (its text's
-# length, frame 714 in the US release), where the frames above (from 4) go on: Fahl's walk out takes
-# the same 124 frames to CSA_0031. The random numbers have gone on through the dialogue's frames, so
-# Orc1's chase and the sword's hits are each release's own: its death (the frames above' 244) and
-# what follows from it each release's, the stand-in wins set 26 frames after CSA_0077 as above;
-# Orc1's health left (below 0) and Orc2 drawn to where its chase takes it out of view each run's.
+# and CSA_0077 (cutscene 119: Fahl's script Behaviour333), both on frame 925, which walks him back
+# and runs CSA_0031 again on frame 989: the wins byte, set to 3 on frame 951 (flag $1D1, standing in
+# for two more wins), picks FahlEnemyList's entry 3, Orc2 (health $0500).
+# Drawn (watch: drawn): Fahl, then from the retype (838) Orc1, in its own colours (the view given the
+# new sheet and palette that tick), in the pose it has, then Orc2 until its chase takes it out of view
+# (each run's own). The colours: Fahl's (Old Man, LowSpritePal002: the entities' own palette 0), Orc1's
+# (LowSpritePal003: a palette of its own, 2) from 838 (_fahlApplySprite's GetSpritePalette), Fahl's
+# again from 925, which the Orc King's (LowSpritePal002) is too from 989.
 id: S-CB13-1-dojo-duel-win
 name: Fahl's duel retypes him to Orc1, the win counts, the next round starts
 releases: [US, EUR, DE, FR, JP, BETA]

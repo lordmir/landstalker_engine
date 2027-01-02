@@ -2,7 +2,7 @@
 # death on frame 244, but the wins byte (g_Flags + $3A) set to 49 on frame 130 (flags $1D0, $1D4,
 # $1D5, standing in for 49 duels won). The cube's CSA_0032 (cutscene 50, frame 274) counts 50 ($1D0
 # cleared, $1D1 set): Fahl's last dialogue ($03D, frames 274-275), then its end: FAHL_DUEL_ACTIVE
-# ($02F) and FAHL_DUEL_AFTERMATH ($066) cleared, health back from TempHealth ($2000), NOHEAL cleared,
+# ($02F) and VERLA_MINE_LIZARDS_DEAD ($066) cleared, health back from TempHealth ($2000), NOHEAL cleared,
 # Sprite1's and Sprite2's BehavParam cleared (their scripts stopped: CSA_0077 never runs), and the
 # four pops (abandoned, frame 276). The same in every release.
 # Re-baselined with the real cutscene dialogue (it was the stub's, answered Yes): the talk's

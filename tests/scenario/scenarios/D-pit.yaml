@@ -1,0 +1,50 @@
+# The form through a pit (King Nole's Palace 132 to 128; the dog is put there, no game route brings him). The
+# air action goes on through the load, whose TileSource ($439E) has no flip, and UpdatePlayerSprite leaves the
+# pose while the action stays as it was: facing SE he falls unmirrored in the room below, and is mirrored again
+# in the frame he lands (the action changed). Engine alone.
+id: D-pit
+name: "The dog falls through a pit: unmirrored until he lands"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 132
+through_doors: true
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x0E, anim_flags: 1}
+locks: [pickup, attack, menu]
+status: 0x10
+player: {x: 520, y: 520, z: 32, facing: SE}
+model: false
+frames: 130
+input:
+  - {frames: 130, buttons: []}
+watch: {look: true, pose: true, status: true, drawn: [0]}
+expect:
+  - {field: frames, equals: 130}
+  - {field: player.graphic, from: 0, to: 129, equals: 77}
+  - {field: player.anim_ctrl, from: 0, to: 129, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 129, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 129, equals: 1}
+  - {field: locks, from: 0, to: 129, equals: 7}
+  - {field: player.tiles_graphic, from: 0, to: 129, equals: 77}
+  - {field: drawn.0, from: 0, to: 129, equals: 1}
+  - {field: drawn.0.posed, from: 0, to: 129, equals: 1}
+  - {field: drawn.0.palette, from: 0, to: 129, equals: 1}
+  - {field: status, from: 0, to: 129, equals: 16}
+  - {field: room, from: 0, to: 33, equals: 132}
+  - {field: room, from: 34, to: 129, equals: 128}
+  - {field: floor_event, from: 0, to: 12, equals: none}
+  - {field: floor_event, from: 13, values: [PIT]}
+  - {field: floor_event, from: 14, to: 129, equals: none}
+  - {field: player.action, from: 0, to: 83, equals: 16}
+  - {field: player.action, from: 84, to: 129, equals: 0}
+  - {field: player.z, from: 0, values: [31, 30, 29, 27, 25, 23, 21, 18, 15, 12, 8, 4]}
+  - {field: player.z, from: 12, to: 33, equals: 0}
+  - {field: player.z, from: 34, to: 74, equals: 104}
+  - {field: player.z, from: 75, values: [96, 88, 80, 72, 64, 56, 48, 40]}
+  - {field: player.z, from: 83, to: 129, equals: 34}
+  - {field: player.animation, from: 0, to: 129, equals: 1}
+  - {field: player.frame, from: 0, to: 129, equals: 0}
+  - {field: player.hflip, from: 0, to: 33, equals: 1}
+  - {field: player.hflip, from: 34, to: 83, equals: 0}
+  - {field: player.hflip, from: 84, to: 129, equals: 1}
+  - {field: drawn.0.hflip, from: 0, to: 33, equals: 1}
+  - {field: drawn.0.hflip, from: 34, to: 83, equals: 0}
+  - {field: drawn.0.hflip, from: 84, to: 129, equals: 1}

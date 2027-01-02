@@ -1,0 +1,38 @@
+# The wholesaler's greeting (Cutscene240) calls a mod's `shop` hook once, as the door's welcome does: event 0, no
+# item, the original room. Engine alone.
+id: EV-240-hook
+name: "The wholesaler's greeting calls the shop hook"
+releases: [US, EUR, DE, FR, JP, BETA]
+model: false
+room: 661
+original_room: 660
+lua:
+  lua.yaml: |
+    api: 16
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [hooks]
+    variables:
+      shops: {type: u8, lifetime: session, initial: 0}
+      event: {type: u8, lifetime: session, initial: 99}
+      item: {type: i16, lifetime: session, initial: 99}
+      room: {type: u16, lifetime: session, initial: 0}
+  hooks.lua: |
+    events.on('shop', function(event, item, room)
+      vars.shops = vars.shops + 1
+      vars.event = event
+      vars.item = item
+      vars.room = room
+    end)
+    return {}
+player: {x: 552, y: 520, z: 64, facing: SW}
+frames: 140
+input:
+  - {frames: 100, buttons: [up, left]}
+  - {frames: 40, buttons: [a], every: 2}
+watch: {action: true, cutscene: true, vars: [shops, event, item, room]}
+expect:
+  - {field: frames, equals: 140}
+  - {field: var.shops, from: 0, to: 139, equals: 1}
+  - {field: var.event, from: 0, to: 139, equals: 0}
+  - {field: var.item, from: 0, to: 139, equals: -1}
+  - {field: var.room, from: 0, to: 139, equals: 660}

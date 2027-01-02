@@ -24,8 +24,9 @@ struct HudOptions
 // plane's, are drawn in) as the screen shows it: its colours under an effect (VisualEffect::Line::
 // STATUS_BAR: the Nole warp's whitening) and a fade of all 64 colours (level: see
 // RoomView::SetColourState; FadeToBlack's and the white fades', RoomSession::GetStatusBarDarkness:
-// the room fades' 58 leave line 3's 10-15 as they are). Colour 0 stays transparent.
-std::vector<SDL_Color> StatusBarColours(const Palette& palette, const VisualEffect& effect, int level);
+// the room fades' 58 leave line 3's 10-15 as they are). Colour 0 stays transparent. Its own colours and
+// an image's (StatusBarGfx's, the arrows') follow the same rule (docs/assets_format.md, Palettes).
+ShownLine StatusBarColours(const Palette& palette, const VisualEffect& effect, int level);
 
 // The status bar along the top of the screen: the sword's charge, the hearts (current and maximum,
 // as a gauge and in digits), the EkeEke carried (the count of the state's GameStateRules::hud_item,

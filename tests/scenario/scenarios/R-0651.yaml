@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #19 (customroomactions1.asm:271-279): with CRYPT_BOSS_DEAD (0x0A6) set,
+# release's own code. #19 (customroomactions1.asm:271-279): with CRYPT_ARMLET_TAKEN (0x0A6) set,
 # SetSpriteZ slot 2 0x20.
 id: R-0651
 name: "Room 651 with the crypt boss dead: slot 2 at Z 0x20"

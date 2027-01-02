@@ -1,5 +1,5 @@
 #include "AssetFiles.h"
-#include "IndexedPng.h"
+#include "ImagePixels.h"
 
 #include <landstalker/text/Charset.h>
 
@@ -385,7 +385,7 @@ bool ZipFiles::IsZipFile(const std::filesystem::path& path)
     return file.read(magic, sizeof(magic)) && magic[0] == 'P' && magic[1] == 'K' && magic[2] == 3 && magic[3] == 4;
 }
 
-TileImages ReadTileImages(const AssetFiles& files, const std::string& base)
+TileImages ReadTileImages(const AssetFiles& files, const std::string& base, AllowedColours allowed)
 {
     const std::string yaml_path = base + ".yaml";
     const std::string png_path = base + ".png";
@@ -411,38 +411,38 @@ TileImages ReadTileImages(const AssetFiles& files, const std::string& base)
         throw std::runtime_error(yaml_path + " in " + files.GetName() + " has an unsupported tile layout");
     }
 
-    const IndexedPng image = DecodeIndexedPng(files.ReadRequired(png_path), png_path + " in " + files.GetName());
+    std::optional<std::string> colours;
+    if (const YAML::Node key = info["colours"])
+    {
+        colours = key.IsScalar() ? key.Scalar() : std::string("(a list or map)");
+    }
+    const ImagePixels image(files, png_path, colours, yaml_path + " in " + files.GetName(), allowed);
+    out.colours = image.GetColours();
     const std::size_t columns = static_cast<std::size_t>(tiles_per_row);
     const std::size_t rows = (static_cast<std::size_t>(tiles) + columns - 1) / columns;
-    if (image.width % out.width != 0 || image.height % out.height != 0)
+    if (image.GetWidth() % out.width != 0 || image.GetHeight() % out.height != 0)
     {
         throw std::runtime_error(png_path + " in " + files.GetName() + " is not a whole number of " +
             std::to_string(out.width) + "x" + std::to_string(out.height) + " tiles");
     }
-    if (tiles > 0 && (image.width < columns * out.width || image.height < rows * out.height))
+    if (tiles > 0 && (image.GetWidth() < columns * out.width || image.GetHeight() < rows * out.height))
     {
         throw std::runtime_error(png_path + " in " + files.GetName() + " is too small for " + std::to_string(tiles) + " tiles");
     }
-    const int max_value = (1 << out.bpp) - 1;
-    out.tiles.resize(tiles);
-    for (int t = 0; t < tiles; ++t)
+    // The code's colours: all the depth holds, of the line's 16 (a reader of nothing else takes what the
+    // depth holds, as it always has)
+    const int depth_values = 1 << out.bpp;
+    const int code_values = allowed == AllowedColours::SLOTS ? depth_values : std::min(depth_values, 16);
+    const std::string rule = ", more than " + std::to_string(out.bpp) + "bpp tiles can hold";
+    out.tiles.reserve(static_cast<std::size_t>(tiles));
+    for (std::size_t t = 0; t < static_cast<std::size_t>(tiles); ++t)
     {
-        const std::size_t x0 = (t % columns) * out.width;
-        const std::size_t y0 = (t / columns) * out.height;
-        auto& tile = out.tiles[t];
-        tile.reserve(static_cast<std::size_t>(out.width) * out.height);
-        for (int y = 0; y < out.height; ++y)
+        ImagePixels::Cell cell = image.GetCell((t % columns) * out.width, (t / columns) * out.height, out.width, out.height, code_values,
+            rule, out.own);
+        out.tiles.push_back(std::move(cell.values));
+        if (out.colours == ImageColours::RGB)
         {
-            for (int x = 0; x < out.width; ++x)
-            {
-                const uint8_t value = image.pixels[(y0 + y) * image.width + x0 + x];
-                if (value > max_value)
-                {
-                    throw std::runtime_error(png_path + " in " + files.GetName() + " uses colour " + std::to_string(value) +
-                        ", more than " + std::to_string(out.bpp) + "bpp tiles can hold");
-                }
-                tile.push_back(value);
-            }
+            out.rgba.push_back(std::move(cell.rgba));
         }
     }
     return out;

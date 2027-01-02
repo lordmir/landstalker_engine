@@ -4,7 +4,7 @@
 # tick. Frame 70's ResetSpriteActions (gravity.asm, ProcessSpriteJump) takes the bit:
 # the bear rises 4, 4, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1 (JumpRate 1..11, ACT_JUMP, FallRate bit 7 held)
 # to 124 on frame 81, then falls back under gravity (FallRate 1..11, ACT_FALL) to the floor, 96, on
-# frame 93. Slot 6, on the same script, jumps on the same frames. With the rites done (GUMI_RITES_DONE,
+# frame 93. Slot 6, on the same script, jumps on the same frames. With the rites done (MASSAN_FARA_KIDNAPPED,
 # 0x012): while they aren't, Room601's room action ends the list at slot 3 (customroomactions1.asm).
 id: S-BZ5
 name: Gumi's jumping bears

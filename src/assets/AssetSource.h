@@ -10,6 +10,7 @@
 #include "friday/FridayRules.h"
 #include "EquipmentRules.h"
 #include "GameText.h"
+#include "PaletteOps.h"
 #include "PhysicsRules.h"
 #include "InputPlaybackRules.h"
 #include "RoomGraphics.h"
@@ -85,12 +86,20 @@ public:
     const std::string& GetLanguage() const { return language; }
     SoundBank GetSoundBank() const;
 
-    // A tileset or font, one image per tile
-    TileImages GetTileImages(const std::string& name) const;
-    // An effect's tiles (graphics/effects/<name>: "status/PoisonAnimFrame1", ...), one image per tile
+    // A tileset or font, one image per tile. allowed: whether it may be drawn in own colours or true
+    // colour (docs/assets_format.md, Bitmaps): only for a caller that draws them.
+    TileImages GetTileImages(const std::string& name, AllowedColours allowed = AllowedColours::SLOTS) const;
+    // An effect's tiles (graphics/effects/<name>: "status/PoisonAnimFrame1", ...), one image per tile,
+    // in the code's colours, own colours or true colour (AddFrames makes a sheet of them)
     TileImages GetEffectTiles(const std::string& name) const;
-    // Genesis-format (0BGR) colours
+    // Genesis-format (0BGR) colours, in the order of the slots the file lists (or as listed if it
+    // lists none)
     std::vector<uint16_t> GetPalette(const std::string& name) const;
+    // A palette file of a line, as the line's words in its slots (first_slot to last_slot, as the
+    // file lists them or in order if it lists none; the rest 0) and its own colours, which only a
+    // line drawn with them may have (allow_own; refused otherwise). kind names the palette in errors
+    // ("a room palette"). docs/assets_format.md, Palettes.
+    PaletteLine ReadPaletteLine(const std::string& name, int first_slot, int last_slot, const char* kind, bool allow_own) const;
     TilemapData GetTextboxTilemap(const std::string& name) const;
 
     // How the source's release encodes text, for merging its fonts into the engine's
@@ -122,7 +131,7 @@ public:
 
     // Rooms, by index (0 to GetRoomCount() - 1). A source whose rooms can't be read (e.g. a
     // damaged ROM, or an archive without rooms/rooms.yaml, rooms/room_effects.yaml,
-    // rooms/view_masks.yaml, sound/room_music.yaml or graphics/palettes/KazaltWarpPalette.yaml, or
+    // rooms/room_palettes.yaml, rooms/view_masks.yaml, sound/room_music.yaml or graphics/palettes/KazaltWarpPalette.yaml, or
     // with one of them that can't be read) has none: the rest of it
     // still works, and GetRoomsError() says what went wrong.
     std::size_t GetRoomCount() const { return room_names.size(); }
@@ -190,9 +199,11 @@ public:
     const Landstalker::Dialogue::DialogueData& GetDialogue() const;
     const std::string& GetDialogueError() const { return dialogue_error; }
 
-    // Sprite id's graphics (0 is Nigel), with its size and animation flags. Throws
-    // std::out_of_range for an id the source doesn't have, or std::runtime_error, naming the file,
-    // if they can't be read.
+    // Sprite id's graphics (0 is Nigel), with its size and animation flags, in the code's colours, own
+    // colours or true colour. Throws std::out_of_range for an id the source doesn't have, or
+    // std::runtime_error, naming the file, if its sheet.yaml can't be read. If only its pictures can't
+    // be (its PNG missing, of another size, or with a colour it can't use) it has the rest, its frames
+    // without pixels and its picture_error saying why, naming the file: for the caller to log.
     SpriteSheet GetSprite(uint8_t id) const;
 
     // The entity types (entities/entities.yaml), with their palettes, and how the game spawns a
@@ -254,10 +265,12 @@ public:
     // The player's palette line wearing a sword and an armour (item ids; 0 for none), as
     // LoadPlayerPalette and UpdateEquipPal build it: DefaultPlayerPal, with the colour pairs
     // GetEquipmentRules() selects. Throws std::runtime_error, naming the file, if the colours can't
-    // be read, or if the rules list no colours for the item.
-    std::array<uint16_t, 16> GetPlayerPalette(uint16_t sword = 0, uint16_t armour = 0) const;
+    // be read, or if the rules list no colours for the item. Its own colours are those files', likewise
+    // the armour's over the default's and the sword's over both.
+    PaletteLine GetPlayerPalette(uint16_t sword = 0, uint16_t armour = 0) const;
     // Palette line 3's colours that its sprites don't load, as InitPalettes sets them: StatusBarPal
-    // (the status bar's colours) in its slots, 10-14; the rest 0. Throws std::runtime_error, naming
+    // (the status bar's colours) in its slots, 10-14; the rest 0. Words alone: that file's own colours
+    // are the HUD's (ReadPaletteLine), not the sprites' in line 3. Throws std::runtime_error, naming
     // the file, if they can't be read.
     std::array<uint16_t, 16> GetStatusBarPalette() const;
     // The projectiles' glows (graphics/palettes/ProjectilePalette1_<n>.yaml, n from 0 while the
@@ -328,9 +341,30 @@ private:
     // nullopt if the archive has no such list
     std::vector<std::string> ReadNames(const std::string& path, const char* kind, std::size_t max_count) const;
     std::vector<RoomBlock> ReadBlockset(const std::string& name) const;
+    // ReadPaletteLine's words, into palette's first_slot to last_slot
     void ReadPaletteSlots(const std::string& name, int first_slot, int last_slot, const char* kind,
-        std::array<uint16_t, 16>& palette) const;
-    std::array<uint16_t, 16> ReadRoomPalette(const std::string& name) const;
+        std::array<uint16_t, 16>& palette, bool allow_own = false) const;
+    // Likewise with the file's own colours, over those line has
+    void OverlayPalette(const std::string& name, int first_slot, int last_slot, const char* kind, PaletteLine& line) const;
+    // A palette file as written: its colours as words, its slots (empty if it lists none) and its
+    // own colours (refused unless allow_own)
+    struct PaletteFile
+    {
+        std::vector<int> slots;
+        std::vector<uint16_t> words;
+        OwnColours own;
+    };
+    PaletteFile ReadPaletteFile(const std::string& name, bool allow_own) const;
+    // rooms/room_palettes.yaml (SetRoomPal, mapload.asm): what every room's palette is made with.
+    // Required alongside rooms.yaml.
+    struct RoomPaletteRules
+    {
+        std::string lit_palette;           // A lit room's, in place of its own
+        std::array<uint16_t, 16> colours{}; // Those no room has its own of: 0, 1 and 15
+    };
+    RoomPaletteRules ReadRoomPaletteRules() const;
+    // A room's palette: its file's slots 2-14, the rest every room's, and its file's own colours
+    PaletteLine ReadRoomPalette(const std::string& name) const;
     RoomMap ReadRoomMap(const std::string& name) const;
     // The animations tileset's YAML names, each from its own bitmap (graphics/tilesets/<Name>.*)
     std::vector<RoomTileAnimation> ReadTileAnimations(const std::string& tileset) const;
@@ -352,8 +386,9 @@ private:
     // Whether id is an item: an entity type first_item_type + id with item properties. Throws
     // std::runtime_error (what, then why) if the entity types can't be read.
     bool IsItem(uint16_t id, const std::string& what) const;
-    // graphics/palettes/<name>.yaml: a palette animation's steps, each a colour for each of slots
-    std::vector<std::vector<uint16_t>> ReadPaletteAnimationSteps(const std::string& name, std::size_t slots) const;
+    // A palette animation, its steps read from graphics/palettes/<name>.yaml: each a colour for each of
+    // slots, the code's (0-63) and the line's own ones (64-254) each in its own list
+    RoomPaletteAnimation ReadPaletteAnimation(const std::string& name, const std::vector<int>& slots) const;
     // Every room's flags.room_transitions, merged into RoomTransitionLookup (GetRoomTransitions).
     // Throws, naming the file and the entry, unless they give one table: each entry in both its
     // rooms' files alike (once if its room is its variant), each room's list in order, no two
@@ -398,7 +433,7 @@ private:
     // flag_names (after the rooms, whose names new_game.yaml uses)
     void ReadGameState();
     // Throws "<where>: ..." if the room's visit flag is past the game state's rooms visited, or its
-    // Life Stock's or its flag tables' flags past its flags (if the state could be read)
+    // Life Stock's, its Lantern's or its flag tables' flags past its flags (if the state could be read)
     void CheckRoomFlags(const RoomGraphics& room, const std::string& where) const;
     // entities/behaviours/, spawn_rules.yaml's behaviours and entities/enemy_ai.yaml
     BehaviourData ReadBehaviours() const;
@@ -414,7 +449,8 @@ private:
     // A room's effects, from rooms/room_effects.yaml
     struct RoomEffects
     {
-        std::optional<RoomPaletteAnimation> palette_animation; // Without its steps, read with the room
+        // Without its steps, read with the room: its slots are all of them, the own ones too, as listed
+        std::optional<RoomPaletteAnimation> palette_animation;
         std::optional<int> tile_animation_frame_count;          // In place of each animation's own
         bool nole_warp_pad = false;                             // warp_pad: nole_warp
     };
@@ -423,6 +459,7 @@ private:
     RoomTransitions room_transitions;    // Likewise
     ChestTable chest_table;              // Likewise
     std::vector<std::array<uint16_t, 2>> kazalt_warp_palette; // Likewise
+    RoomPaletteRules room_palette_rules;                      // Likewise
     // From rooms/tile_swaps.yaml, likewise: the tree warp entries' gate flag and swap
     // (CheckTreeWarpFlags), and DoTileSwap's queue clear (GetTileSwapsClearPendingBlockCopies)
     struct TileSwapRules

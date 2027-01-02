@@ -1,0 +1,65 @@
+# xf stage 3 (C17): the menu opened and closed after Cutscene010's swaps in Room 28, while slots 1-3
+# walk: InitRoomSpriteGfx loads every sprite's frame again with the tile slots given out by index and
+# TileCopySource (loadroomsprites.asm), the sprites as the swaps left them. Before the menu slots 1-3
+# share slot 7's tiles and 7-9 slot 1's, slot 0 draws from 6's and 6 from 0's; after it 1-3 share slot
+# 1's again (2 and 3 its copies), 7-9 slot 7's, 0 and 6 their own, each sprite still the swapped one,
+# the copies' frames still the same each frame. Behaviour130 without its LockPlayerInput (scripts:), so
+# Start opens the menu on frame 135 in every release; it shows on frame 155 and closes. Engine alone.
+id: R28-menu-after-swap
+name: "Room 28: the menu after Cutscene010's swaps gives the tile slots out by index again"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 28
+player: {x: 488, y: 568, z: 32, facing: NE}
+model: false
+frames: 200
+scripts:
+  130: [{WaitForCondition: {Condition: 13}}, {StartLoCutscene: {Cutscene: 9}}, {SetFlag: {Flag: 10}}, {MoveNoClip: {Steps: 56}}, {SetFlag: {Flag: 11}}, DespawnEntity]
+menu: {frame: 135}
+input:
+  - {frames: 1, buttons: []}
+  - {frames: 12, buttons: [up]}
+  - {release: US, frames: 102, buttons: [a], every: 2}
+  - {release: EUR, frames: 102, buttons: [a], every: 2}
+  - {release: DE, frames: 114, buttons: [a], every: 2}
+  - {release: FR, frames: 104, buttons: [a], every: 2}
+  - {release: JP, frames: 82, buttons: [a], every: 2}
+  - {release: BETA, frames: 98, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {cutscene: true, ai: true, drawn: [2, 3, 4], flags: [0x00A]}
+expect:
+  - {field: frames, equals: 200}
+  - {field: blanked, from: 155, values: [1, 1, 0]}
+  - {field: ai.1.tile_owner, from: 135, to: 155, equals: 7}
+  - {field: ai.1.tile_owner, from: 156, to: 199, equals: 1}
+  - {field: ai.2.tile_owner, from: 135, to: 155, equals: 8}
+  - {field: ai.2.tile_owner, from: 156, to: 199, equals: 2}
+  - {field: ai.3.tile_owner, from: 135, to: 155, equals: 8}
+  - {field: ai.3.tile_owner, from: 156, to: 199, equals: 2}
+  - {field: ai.4.tile_owner, from: 135, to: 155, equals: 8}
+  - {field: ai.4.tile_owner, from: 156, to: 199, equals: 2}
+  - {field: ai.7.tile_owner, from: 135, to: 155, equals: 1}
+  - {field: ai.7.tile_owner, from: 156, to: 199, equals: 7}
+  - {field: ai.8.tile_owner, from: 135, to: 155, equals: 2}
+  - {field: ai.8.tile_owner, from: 156, to: 199, equals: 8}
+  - {field: ai.9.tile_owner, from: 135, to: 155, equals: 2}
+  - {field: ai.9.tile_owner, from: 156, to: 199, equals: 8}
+  - {field: ai.10.tile_owner, from: 135, to: 155, equals: 2}
+  - {field: ai.10.tile_owner, from: 156, to: 199, equals: 8}
+  - {field: ai.1.sprite, from: 135, to: 199, equals: 82}
+  - {field: ai.2.sprite, from: 135, to: 199, equals: 82}
+  - {field: ai.3.sprite, from: 135, to: 199, equals: 82}
+  - {field: ai.4.sprite, from: 135, to: 199, equals: 82}
+  - {field: ai.7.sprite, from: 135, to: 199, equals: 83}
+  - {field: ai.8.sprite, from: 135, to: 199, equals: 83}
+  - {field: ai.9.sprite, from: 135, to: 199, equals: 83}
+  - {field: ai.10.sprite, from: 135, to: 199, equals: 83}
+  - {release: US, field: flag.0x00A, from: 114, values: [0, 1]}
+  - {release: EUR, field: flag.0x00A, from: 114, values: [0, 1]}
+  - {release: DE, field: flag.0x00A, from: 126, values: [0, 1]}
+  - {release: FR, field: flag.0x00A, from: 116, values: [0, 1]}
+  - {release: JP, field: flag.0x00A, from: 94, values: [0, 1]}
+  - {release: BETA, field: flag.0x00A, from: 110, values: [0, 1]}
+  - {field: drawn.3.frame, from: 157, to: 180, same_as: drawn.2.frame}
+  - {field: drawn.3.posed, from: 157, to: 180, same_as: drawn.2.posed}
+  - {field: drawn.4.frame, from: 157, to: 180, same_as: drawn.2.frame}
+  - {field: drawn.4.posed, from: 157, to: 180, same_as: drawn.2.posed}

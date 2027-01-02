@@ -27,7 +27,12 @@
 //   the wall check's clink from frame 5 to the last, each facing, and none from behind; the pad
 //   masked on the ground only, not under the playback; a ladder freezing the swing; a room's load
 //   leaving it to go on; cursed or attack-locked, no swing; the meter's rates, its full, the
-//   statue's timer and the cost.
+//   statue's timer and the cost;
+// - the wholesaler's cutscenes (Cutscene240's welcome, Cutscene241's farewell or steal) started by an
+//   entity's StartLoCutscene: the shop's event and its frames, the caller on after them, the farewell's
+//   FlushDMACopyQueue frame, the steal by Player_Action+1's carry bits, DoorSW played after the box; a
+//   failed gate, an event the CSAs haven't, a talk's (refused before it runs; a fault at run time), the
+//   room left mid-text.
 #include "Check.h"
 #include "PlaybackFixture.h"
 
@@ -35,7 +40,10 @@
 #include "Player.h"
 #include "PlayerActions.h"
 #include "RoomSession.h"
+#include "script/ScriptLibrary.h"
 #include "state/GameRules.h"
+
+#include <landstalker/cutscenes/Cutscenes.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -1056,6 +1064,18 @@ namespace
         CHECK(texts[0].speaker == std::optional<uint16_t>(5));
         CHECK(!texts[0].item);
         CHECK_MSG(texts[0].text == "{INSERT_SPEAKER_NAME}OnEnter{NEWLINE}Shop 48 (x24/16): script $0001{WAIT_FOR_INPUT}", texts[0].text);
+        // (xf stage 3) The voice (GetSpeakerSfx): the type Dialogue & $3FF gives, its low byte the
+        // body's SpriteType (a swap_appearance's), not the type the room placed (Talker's): here 0,
+        // which has none; then Talker's; then a crate's, which has none
+        CHECK_EQ(texts[0].talk_sfx, 0);
+        for (const auto& [type, sfx] : {std::pair<uint8_t, uint8_t>{TALKER_TYPE, TALKER_SFX}, {CRATE_TYPE, 0}})
+        {
+            bodies[1].sprite_type = type;
+            CHECK(actions.RunShopEvent(room, Event::ENTER));
+            texts = printed();
+            CHECK(texts.size() == 1 && texts[0].talk_sfx == sfx);
+        }
+        bodies[1].sprite_type = 0;
         // The first shopkeeper parked ($7F7F): the second; both parked, none
         bodies[1].parked = SpriteBody::Parked::XY;
         CHECK(actions.RunShopEvent(room, Event::LEAVE));
@@ -1954,6 +1974,23 @@ namespace
             CHECK_EQ(run.session->GetActions().SwingFrame(), 0);
         }
         {
+            // The sprite list ended before the talker (EndSpriteList): its voice all the same
+            // (GetSpeakerSpriteId counts its slots, a dbf with no end test)
+            RoomGraphics room = MakeRoom(ROOM);
+            SetCell(room, 16, 16, 0x0013);
+            room.entities.push_back(Placed(TALKER_TYPE, 20, 20));
+            RoomEntity talker = Placed(TALKER_TYPE, 22, 20);
+            talker.dialogue = 2;
+            room.entities.push_back(talker);
+            Run run(std::move(room), Facing::NORTH_EAST);
+            run.session->EndSpriteList(0);
+            CHECK_EQ(run.session->ListLength(), 0u);
+            run.session->OnTick({});
+            run.RunAction(A());
+            CHECK(run.text.printed.size() == 1 && run.text.printed[0].kind == TextRequest::Kind::SIGN && run.text.printed[0].slot == 2 &&
+                  run.text.printed[0].talk_sfx == TALKER_SFX);
+        }
+        {
             // Bank B, facing north-west: slot ((type - $22) & 3) + 4; no talkable with the slot, so
             // no voice
             RoomGraphics room = MakeRoom(ROOM);
@@ -2435,6 +2472,10 @@ namespace
         PlayerActions* actions = nullptr;
         uint16_t queue = 0xFFFF;
         bool abandon = false;
+        // The cutscene loads a room on its first frame (OnRoomLoad with this), then takes load_frames
+        std::optional<bool> load;
+        int load_frames = 0;
+        int steps = 0; // The cutscene's calls
         std::vector<uint16_t> started;
         Run Character(const Speaker&, std::string&) override
         {
@@ -2457,6 +2498,14 @@ namespace
         {
             started.push_back(id);
             return [this, abandoned](const Joypad&, ActionSequence::Frame&) {
+                if (++steps == 1 && load)
+                {
+                    actions->OnRoomLoad(*load);
+                }
+                if (load && steps <= load_frames)
+                {
+                    return true;
+                }
                 if (abandon && abandoned)
                 {
                     abandoned();
@@ -2502,6 +2551,52 @@ namespace
         }
     }
 
+    // A talk's cutscene that loads a room and holds its frames: it runs in the talk's sequence, which
+    // goes on with it alone (OnRoomLoad's keep_running), the talker not turned back, whether it says
+    // it abandons the talk (the pad of the press back too, unmasked, with the latch and the meter) or
+    // not; any other room load drops the sequence, what runs in it too
+    void TestTalkCutsceneRoomLoad()
+    {
+        enum class How { ABANDONS, RETURNS, OTHER_LOAD };
+        for (const How how : {How::ABANDONS, How::RETURNS, How::OTHER_LOAD})
+        {
+            const std::string what = how == How::ABANDONS ? "a load and an abandon" : how == How::RETURNS ? "a load alone" : "a door's load";
+            FullDirect d(Facing::NORTH_EAST);
+            TalkScripts scripts;
+            scripts.actions = &d.actions;
+            scripts.queue = 7;
+            scripts.abandon = how == How::ABANDONS;
+            scripts.load = how != How::OTHER_LOAD;
+            scripts.load_frames = 3;
+            d.action_room.scripts = &scripts;
+            SpriteBody talker = Body(264, 248, 0, 8, 16, SpriteBody::FACING_NW);
+            talker.interact = PlayerActions::IF_TALKABLE;
+            d.Bodies().push_back(talker);
+            RoomEntity placed = Placed(TALKER_TYPE, 16, 15, Facing::NORTH_WEST);
+            placed.dialogue = 1;
+            d.room.entities.push_back(placed);
+            d.state->transient.sword_charge = 0x100;
+            CHECK_MSG(d.Frame(0x41) == 0x40, what + ": the press's pad masked for the talk");
+            ActionSequence::Frame frame;
+            int frames = 0;
+            while (d.actions.Sequence().Step(nullptr, nullptr, Joypad{}, frame) && frames < 50)
+            {
+                ++frames;
+            }
+            CHECK_MSG(d.actions.Sequence().Empty(), what + ": the talk over");
+            // The turn's frame, then the load's (another load's: the frame it came in)
+            CHECK_MSG(scripts.steps == (how == How::OTHER_LOAD ? 1 : 4), what + ": the cutscene's calls (" + std::to_string(scripts.steps) + ")");
+            CHECK_MSG(frames == (how == How::OTHER_LOAD ? 2 : 4), what + ": the frames taken (" + std::to_string(frames) + ")");
+            CHECK_MSG((d.Bodies()[1].facing & SpriteBody::FACING_MASK) == SpriteBody::FACING_SW, what + ": the talker not turned back");
+            CHECK_MSG(!d.actions.TalkingEntity(), what + ": no talker in the new room");
+            const bool abandons = how == How::ABANDONS;
+            CHECK_MSG(PlayerActions::Bits(d.player.FramePad()) == (abandons ? 0x41 : 0x40), what + ": the pad (" +
+                                                                                               std::to_string(PlayerActions::Bits(d.player.FramePad())) + ")");
+            CHECK_MSG(d.actions.SwordButtonMask() == (abandons ? 0x00 : 0x60), what + ": the latch");
+            CHECK_MSG(d.state->transient.sword_charge == 0x100 || !abandons, what + ": the meter");
+        }
+    }
+
     void TestCarryRoomChange()
     {
         DoorRun run;
@@ -2543,6 +2638,337 @@ namespace
                   "the arrival's pose: animation " + std::to_string(animation));
         CHECK_EQ(run.session->GetActions().CarryPhase(), 0);
     }
+
+    // --- (Shop events 240/241) The wholesaler's cutscenes through the session ---
+    //
+    // The cutscenes (Cutscene240 and Cutscene241's shapes, as the archive has them), by index
+    enum ShopCutscene : uint8_t
+    {
+        CS_WELCOME,    // shop_event: welcome (Cutscene240)
+        CS_LEAVE,      // Cutscene241: playback 3, Player_Action+1 & $C0 == $C0 the steal, else a frame and the farewell
+        CS_PICK_UP,    // shop_event: pick_up (no such CSA: refused)
+        CS_LUA_START,  // Lua: cutscene.start(CS_WELCOME), cutscene.start(CS_LUA_RUN)
+        CS_LUA_RUN,    // Lua: cutscene.run(CS_WELCOME)
+    };
+    std::shared_ptr<const Landstalker::Cutscenes::CutsceneSet> MakeShopCutscenes()
+    {
+        namespace Cs = Landstalker::Cutscenes;
+        const std::vector<std::string> bodies = {
+            "  - shop_event: welcome\n",
+            "  - playback: {start: 3}\n  - let: {d0: {from: {player: action1}}}\n  - let: {d0: {local: d0, and: 0xC0}}\n"
+            "  - if: {local: d0, eq: 0xC0}\n    then:\n      - shop_event: steal\n    else:\n      - wait: 1\n"
+            "      - shop_event: farewell\n",
+            "  - shop_event: pick_up\n",
+            "  - wait: 1\n",
+            "  - wait: 1\n",
+        };
+        auto set = std::make_shared<Cs::CutsceneSet>();
+        for (std::size_t k = 0; k < bodies.size(); ++k)
+        {
+            set->cutscenes.push_back(Cs::FromYaml("Index: " + std::to_string(k) + "\nDo:\n" + bodies[k], Cs::FileName(static_cast<int>(k))));
+        }
+        set->cutscenes[CS_LUA_START].body = Cs::Value::List();
+        set->cutscenes[CS_LUA_START].lua = "cutscene.start(" + std::to_string(CS_WELCOME) + ")\ncutscene.start(" + std::to_string(CS_LUA_RUN) + ")\n";
+        set->cutscenes[CS_LUA_RUN].body = Cs::Value::List();
+        set->cutscenes[CS_LUA_RUN].lua = "cutscene.run(" + std::to_string(CS_WELCOME) + ")\n";
+        return set;
+    }
+
+    // The callers' scripts, after MakeEntityData's three: StartLoCutscene n, then SetFlag (flag 8 +
+    // the script's place, the caller's next command), Pause 0; the leaver pauses first (time to lift)
+    constexpr uint8_t BHV_START_LO = 0x40, BHV_SET_FLAG = 0x41;
+    enum ShopCaller : uint16_t
+    {
+        CALL_WELCOME = 3, // flag 8 after it
+        CALL_LEAVE,       // Pause 60 first; flag 9 after it
+        CALL_PICK_UP,     // flag 10 after it
+        CALL_LUA,         // flag 11 after it
+    };
+    RoomEntities::Data MakeShopCutsceneData(Fixture& fixture)
+    {
+        RoomEntities::Data data = MakeEntityData(fixture);
+        // MakeEntityData's commands and scripts, and the callers'
+        BehaviourProgram::Commands commands;
+        commands[0] = BehaviourProgram::Command{"Pause", 2, 0};
+        commands[0x10] = BehaviourProgram::Command{"ThrownObject", 2, 0};
+        commands[0x16] = BehaviourProgram::Command{"PutDownObject", 2, 0};
+        commands[0x2E] = BehaviourProgram::Command{"Item", 1, 0};
+        commands[0x2F] = BehaviourProgram::Command{"ThrownItem", 2, 0};
+        commands[0x32] = BehaviourProgram::Command{"PutDownItem", 2, 0};
+        commands[0x55] = BehaviourProgram::Command{"SpecialAnimation", 2, 0};
+        commands[BHV_START_LO] = BehaviourProgram::Command{"StartLoCutscene", 2, 0};
+        commands[BHV_SET_FLAG] = BehaviourProgram::Command{"SetFlag", 3, 0};
+        const std::vector<std::vector<uint8_t>> scripts = {
+            {0, 0},
+            {0x2E},
+            {0, 0xF0},
+            {BHV_START_LO, CS_WELCOME, BHV_SET_FLAG, 1, 0, 0, 0},
+            {0, 60, BHV_START_LO, CS_LEAVE, BHV_SET_FLAG, 1, 1, 0, 0},
+            {BHV_START_LO, CS_PICK_UP, BHV_SET_FLAG, 1, 2, 0, 0},
+            {BHV_START_LO, CS_LUA_START, BHV_SET_FLAG, 1, 3, 0, 0},
+        };
+        std::vector<std::size_t> lengths;
+        std::vector<uint8_t> bytes;
+        for (const auto& script : scripts)
+        {
+            lengths.push_back(script.size());
+            bytes.insert(bytes.end(), script.begin(), script.end());
+        }
+        data.behaviours = std::make_shared<BehaviourData>(BehaviourData{BehaviourProgram(lengths, bytes, commands), {}, {}});
+        // The Lua CS_LUA_START and CS_LUA_RUN need (the shop hook is EV-240-hook's, with the archive's scripts)
+        auto library = std::make_shared<script::ScriptLibrary>();
+        library->api = script::API_LEVEL;
+        library->limits.instructions = 5000;
+        library->limits.memory = 0x8000000;
+        script::Check(*library);
+        data.scripts = library;
+        return data;
+    }
+
+    // A shop room (in the Shops list, the original room's ShopScript record and characters): the
+    // shopkeeper (dialogue slot 0) and the caller (no dialogue, behaviour caller); a crate in front of
+    // the player (16, 16 facing NE) to lift
+    struct ShopCutsceneRun
+    {
+        Fixture fixture;
+        std::shared_ptr<GameState> state = MakeState();
+        HeadlessText text;
+        TestMusicClock clock{2};
+        std::unique_ptr<RoomSession> session;
+        std::vector<std::string> shop_events;
+        std::vector<int> text_frames; // The ticks (from 0) that printed a text
+        int ticks = 0;
+        explicit ShopCutsceneRun(uint16_t caller, int prompt_frames = 3, bool record = true) : text(prompt_frames)
+        {
+            fixture.characters[SHOP_ROOM] = {300};
+            if (record)
+            {
+                fixture.shops[SHOP_ROOM] = MassanShop();
+            }
+            session = std::make_unique<RoomSession>([](uint16_t index) { return MakeRoom(index); }, MakePhysics(), MakeInputPlayback(), MUSIC,
+                                                    MakeShopCutsceneData(fixture), state);
+            session->SetTextHost(&text);
+            session->SetMusicClock(&clock);
+            session->SetCutscenes(MakeShopCutscenes());
+            RoomGraphics room = ShopRoom(SHOP_ROOM);
+            RoomEntity call = Placed(TALKER_TYPE, 19, 19);
+            call.has_dialogue = false;
+            call.dialogue = 1;
+            call.behaviour = caller;
+            room.entities.push_back(call);
+            room.entities.push_back(Placed(CRATE_TYPE, 16, 15));
+            state->original_room = SHOP_ROOM;
+            session->Enter(std::move(room), EntityPosition{16, 16, 8, 8, 0, Facing::NORTH_EAST});
+        }
+        void Tick(const Joypad& pad = {})
+        {
+            const std::size_t printed = text.printed.size();
+            session->OnTick(pad);
+            if (const auto& event = session->GetEvents().shop_event)
+            {
+                shop_events.push_back(*event);
+            }
+            if (text.printed.size() != printed)
+            {
+                text_frames.push_back(ticks);
+            }
+            ++ticks;
+        }
+        bool Flag(uint16_t flag) const { return state->flags.IsSet(flag); }
+        std::size_t Logs(const std::string& part) const
+        {
+            return static_cast<std::size_t>(std::count_if(fixture.log.begin(), fixture.log.end(),
+                                                           [&part](const std::string& line) { return line.find(part) != std::string::npos; }));
+        }
+    };
+
+    void TestShopCutscenes()
+    {
+        // The welcome (Cutscene240, Behaviour602's first command): the shop's event (OnEnter) in
+        // the cutscene's first frame, RunShopEvent's frames from it (the box's opening, its text by
+        // the original room's character on the 4th, shown 3 frames, its closing), the game stopped
+        // through them (the pad not read: no step); the caller's next command (SetFlag) in the frame
+        // after the last, not before
+        int from_text = 0;
+        {
+            ShopCutsceneRun run(CALL_WELCOME);
+            Joypad walk;
+            walk.up = true;
+            run.Tick(walk);
+            const EntityPosition before = run.session->GetPlayer().GetPosition();
+            CHECK(run.shop_events == std::vector<std::string>({"OnEnter"}));
+            CHECK(run.session->InCutscene() && !run.Flag(8));
+            while (run.session->InCutscene() && run.ticks < 30)
+            {
+                CHECK_MSG(!run.Flag(8), "tick " + std::to_string(run.ticks) + ": the caller waits for the box");
+                run.Tick(walk);
+            }
+            CHECK_MSG(run.ticks == 9, "the welcome's frames: " + std::to_string(run.ticks) + " ticks to the caller's");
+            CHECK(run.text_frames == std::vector<int>({3}));
+            CHECK(run.text.printed.size() == 1 && run.text.printed[0].kind == TextRequest::Kind::SHOP &&
+                  run.text.printed[0].speaker == std::optional<uint16_t>(300) && run.text.printed[0].text.find("OnEnter") != std::string::npos);
+            CHECK(run.Flag(8));
+            CHECK(run.shop_events.size() == 1);
+            from_text = run.text_frames.empty() ? -1 : run.ticks - run.text_frames.front();
+            // (Frozen, the pad held: no step; the last is the rest of the first frame, past its walk)
+            CHECK_EQ(run.session->GetPlayer().GetPosition().y, before.y);
+        }
+        // The same welcome by the door (CheckShopEnter, after DoorWarp's fade in): the same frames
+        // from its text to the game's (the opening before it differs: the door's SHOP step)
+        {
+            DoorRun run;
+            RoomGraphics outside = ShopRoom(OUTSIDE);
+            SetCell(outside, 16, 13, 0x0001);
+            RoomWarp warp;
+            warp.x = 16;
+            warp.y = 13;
+            warp.target = SHOP_ROOM;
+            warp.target_x = 16;
+            warp.target_y = 18;
+            outside.warps.push_back(warp);
+            run.rooms[OUTSIDE] = outside;
+            run.rooms[SHOP_ROOM] = ShopRoom(SHOP_ROOM);
+            run.fixture.characters[SHOP_ROOM] = {300};
+            run.fixture.characters[OUTSIDE] = {400};
+            run.fixture.shops[SHOP_ROOM] = MassanShop();
+            run.text.prompt_frames = 3;
+            run.Start(OUTSIDE, {16, 16, 8, 8, 0, Facing::NORTH_EAST});
+            Joypad in;
+            in.up = in.right = true;
+            int frames = 0;
+            bool shown = false;
+            for (int k = 0; k < 200 && !(shown && !run.session->IsBusy() && !run.session->IsMidFrame()); ++k)
+            {
+                const std::size_t printed = run.text.printed.size();
+                run.Tick(run.session->IsChangingRoom() || shown ? Joypad{} : in);
+                shown = shown || run.text.printed.size() != printed;
+                frames += shown;
+            }
+            CHECK(run.shop_events == std::vector<std::string>({"OnEnter"}));
+            CHECK_MSG(frames == from_text, "the door's welcome: " + std::to_string(frames) + " frames from its text, the cutscene's " +
+                                               std::to_string(from_text));
+        }
+        // Cutscene241 not carrying: the playback started (DoorSW's word, held through the frames the
+        // game is stopped and the caller's frame, the rest of the frame it started in), a frame
+        // (FlushDMACopyQueue), then the farewell (OnLeave): the welcome's frames and one; then
+        // DoorSW's 17 frames played and the pad live on the 18th. No gold, no flag but the caller's.
+        {
+            ShopCutsceneRun run(CALL_LEAVE);
+            const uint16_t gold = run.state->gold;
+            while (!run.session->InCutscene() && run.ticks < 80)
+            {
+                run.Tick();
+            }
+            const int start = run.ticks - 1;
+            CHECK_EQ(start, 60);
+            CHECK(run.shop_events.empty() && run.text.printed.empty());
+            CHECK_EQ(run.session->GetPlayback().Word(), 0x0612);
+            run.Tick();
+            CHECK(run.shop_events == std::vector<std::string>({"OnLeave"}));
+            while (run.session->InCutscene() && run.ticks < 120)
+            {
+                CHECK_EQ(run.session->GetPlayback().Word(), 0x0612);
+                run.Tick();
+            }
+            CHECK(run.text_frames == std::vector<int>({start + 4}));
+            CHECK(run.text.printed.size() == 1 && run.text.printed[0].text.find("OnLeave") != std::string::npos);
+            CHECK_MSG(run.ticks - start == 10, "the farewell's frames: " + std::to_string(run.ticks - start));
+            CHECK(run.Flag(9));
+            CHECK_EQ(run.session->GetPlayback().Word(), 0x0612);
+            int played = 0;
+            for (int k = 0; k < 40; ++k)
+            {
+                run.Tick();
+                if (run.session->GetPlayback().Word() == 0)
+                {
+                    break;
+                }
+                ++played;
+                CHECK_MSG(run.session->GetPlayer().GetState().action & 2, "DoorSW's frame " + std::to_string(played) + " walks");
+            }
+            CHECK_MSG(played == 17, "DoorSW's frames after the box: " + std::to_string(played));
+            CHECK_EQ(run.state->gold, gold);
+            CHECK(run.shop_events.size() == 1);
+        }
+        // Carrying (Player_Action+1's $C0, the crate held): the steal (OnSteal) in the cutscene's
+        // first frame, no FlushDMACopyQueue frame (the welcome's frames); the crate still carried
+        {
+            ShopCutsceneRun run(CALL_LEAVE);
+            run.Tick();
+            run.Tick(Up(A()));
+            while (!run.session->InCutscene() && run.ticks < 80)
+            {
+                run.Tick();
+            }
+            const int start = run.ticks - 1;
+            CHECK_EQ(start, 60);
+            CHECK_EQ(run.session->GetActions().CarryPhase(), 0x17);
+            CHECK(run.shop_events == std::vector<std::string>({"OnSteal"}));
+            while (run.session->InCutscene() && run.ticks < 120)
+            {
+                run.Tick();
+            }
+            CHECK(run.text_frames == std::vector<int>({start + 3}));
+            CHECK(run.text.printed.size() == 1 && run.text.printed[0].text.find("OnSteal") != std::string::npos);
+            CHECK_MSG(run.ticks - start == 9, "the steal's frames: " + std::to_string(run.ticks - start));
+            CHECK(run.Flag(9));
+            CHECK_EQ(run.session->GetActions().CarryPhase(), 0x17);
+        }
+        // A gate that fails (no ShopScript record for the original room): logged, no frame, no text;
+        // the caller's next command in the same tick
+        {
+            ShopCutsceneRun run(CALL_WELCOME, 3, false);
+            run.Tick();
+            CHECK(!run.session->InCutscene() && run.Flag(8));
+            CHECK(run.text.printed.empty());
+            CHECK_EQ(run.Logs("has no ShopScript record"), 1u);
+        }
+        // An event the game's CSAs haven't (pick_up): the cutscene refused, its caller stopped on it
+        {
+            ShopCutsceneRun run(CALL_PICK_UP);
+            run.Tick();
+            run.Tick();
+            CHECK(!run.session->InCutscene() && !run.Flag(10) && run.text.printed.empty());
+            CHECK_EQ(run.Logs("a shop event other than welcome, farewell or steal"), 1u);
+        }
+        // Inside a talk (cutscene.start's, a talk's action: run inside the action sequence, which the
+        // shop's own would replace): refused before it runs; reached at run time (a Lua body's
+        // cutscene.run), a fault with its reason; no shop text either way
+        {
+            ShopCutsceneRun run(CALL_LUA);
+            for (int k = 0; k < 8; ++k)
+            {
+                run.Tick();
+            }
+            CHECK(run.Flag(11));
+            CHECK_EQ(run.Logs("cutscene.start(" + std::to_string(CS_WELCOME) + ") not run: it has a shop's event inside a talk"), 1u);
+            CHECK(run.Logs("a shop's event over a running action sequence") > 0);
+            CHECK(run.text.printed.empty() && run.shop_events.empty());
+        }
+        // The cutscene cut off mid-text (the room left from outside the game, RoomSession::Leave, or
+        // another entered): the shop's text steps go with it, never printed
+        for (const bool enter : {false, true})
+        {
+            ShopCutsceneRun run(CALL_WELCOME, 50);
+            run.Tick();
+            CHECK(run.session->InCutscene() && !run.session->GetActions().Sequence().Empty());
+            if (enter)
+            {
+                run.session->Enter(MakeRoom(OUTSIDE), EntityPosition{16, 16, 8, 8, 0, Facing::NORTH_EAST});
+            }
+            else
+            {
+                run.session->Leave();
+            }
+            CHECK_MSG(!run.session->InCutscene() && run.session->GetActions().Sequence().Empty(),
+                      enter ? "a room entered mid-text" : "the room left mid-text");
+            for (int k = 0; enter && k < 5; ++k)
+            {
+                run.Tick();
+            }
+            CHECK(!run.session->IsMidFrame() && run.text.printed.empty());
+        }
+    }
 }
 
 int main()
@@ -2577,6 +3003,8 @@ int main()
     TestEntityPrevAction();
     TestCarryRoomChange();
     TestTalkCutsceneAbandon();
+    TestTalkCutsceneRoomLoad();
+    TestShopCutscenes();
     std::printf("player_actions_test: %d checks, %d failed\n", check::passed + check::failed, check::failed);
     return check::failed ? 1 : 0;
 }

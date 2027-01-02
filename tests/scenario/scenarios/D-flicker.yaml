@@ -1,0 +1,50 @@
+# The dog hit (design 5.3, C4), standing in Room 799, a hit of strength 0 taken at frame 2 (Lua's queue_hit).
+# A player in another form is posed by UpdateSpriteFrame (UpdatePlayerSprite's bra, playeranim.asm:8-14), which
+# flips IF_NO_DRAW every frame IF_HURT is set (spriteanimation.asm:36-41), besides _hurtFlicker's own flip
+# from the timer's $11 to $40 (combat.asm:857-886). So 16 frames blink (timer 1 to $10), 47 flip twice and
+# stay shown ($11 to $3F), and the last ($40, IF_HURT cleared first) flips once: the dog is left hidden, in
+# every release, until something flips it again. The recoil's walk poses the dog as any sprite's.
+id: D-flicker
+name: The dog hit blinks for 16 frames, shows for 47 and is left hidden
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 799
+model: false
+behaviours: frozen
+player_look: {graphic: 0x4D, anim_ctrl: 1, sprite_type: 0x4D, anim_flags: 1}
+locks: [pickup, attack, menu]
+status: 0x10
+health: 0x1000
+max_health: 0x1000
+lua:
+  lua.yaml: |
+    api: 7
+    limits: {instructions: 100000, memory: 0x8000000}
+    modules: [hit]
+    variables:
+      calls: {type: u16, lifetime: session, initial: 0}
+  hit.lua: |
+    events.on('frame', function()
+      vars.calls = vars.calls + 1
+      if vars.calls == 3 then player.queue_hit(0) end
+    end)
+    return {}
+player: {x: 328, y: 344, z: 16, facing: NE}
+frames: 100
+input:
+  - {frames: 100, buttons: []}
+watch: {look: true, pose: true, drawn: [0]}
+expect:
+  - {field: player.graphic, from: 0, to: 99, equals: 0x4D}
+  - {field: player.anim_ctrl, from: 0, to: 99, equals: 1}
+  - {field: player.sprite_type, from: 0, to: 99, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 99, equals: 1}
+  - {field: locks, from: 0, to: 99, equals: 7}
+  - {field: hurt_timer, from: 1, values: [0, 1, 2]}
+  - {field: hurt_timer, from: 65, to: 99, equals: 0}
+  - {field: player.no_draw, from: 0, values: [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]}
+  - {field: player.no_draw, from: 18, to: 64, equals: 0}
+  - {field: player.no_draw, from: 65, to: 99, equals: 1}
+  - {field: player.tiles_graphic, from: 0, values: [77, 77, -1, 77, -1]}
+  - {field: drawn.0, from: 0, values: [1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]}
+  - {field: drawn.0, from: 18, to: 64, equals: 1}
+  - {field: drawn.0, from: 65, to: 99, equals: 0}

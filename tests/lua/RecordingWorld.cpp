@@ -90,6 +90,7 @@ namespace
         void TileSwap(uint16_t) override { Call("TileSwap"); }
         void WriteCram(uint8_t, uint16_t) override { Call("WriteCram"); }
         void LoadPal3Low() override { Call("LoadPal3Low"); }
+        void SwapAppearance(int, int) override { Call("SwapAppearance"); }
         FridayView ReadFriday() const override { return Call("ReadFriday"), FridayView{}; }
     };
 
@@ -140,6 +141,7 @@ namespace
             {"TileSwap", [](world::World& w) { w.TileSwap(8); }},
             {"WriteCram", [](world::World& w) { w.WriteCram(0, 0x0EEE); }},
             {"LoadPal3Low", [](world::World& w) { w.LoadPal3Low(); }},
+            {"SwapAppearance", [](world::World& w) { w.SwapAppearance(0, 1); }},
             {"ReadFriday", [](world::World& w) { (void)w.ReadFriday(); }},
         };
         return calls;

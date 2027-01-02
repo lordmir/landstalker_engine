@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #29 (customroomactions2.asm:96-114): with CASTLE_DUNGEON_ESCAPE (0x105) set,
+# release's own code. #29 (customroomactions2.asm:96-114): with ZAK_FLED_WITH_LARA (0x105) set,
 # slot 3 to 0x13,0x1A at Z 0, slot 2 to 0x10,0x1A at Z 0, slot 1 to 0x11,0x1B.
 id: R-0036
 name: "Room 36 after the dungeon escape: the three slots moved"

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 // How the game's collision and gravity code works, which it keeps as its code's operands, a table
 // in its code and build-time code variants (the disassembly's FIX_COLL_1 and FIX_COLL_2): from
@@ -65,23 +66,34 @@ struct PhysicsRules
     StaircaseMove staircase_down;
     // The Goddess Statue's floor (HandleGoddessStatue): stepping onto it with less than full health
     // shows this visual effect (VisualEffect::Id, VisualFXTable's index: 0-10), gives this much health
-    // (AddHealth) and plays this sound (Audio::PlayEffect's id)
+    // (AddHealth) and plays this sound (a trap #0 command)
     uint8_t statue_effect = 0;
     uint16_t statue_health = 0;
     uint8_t statue_sound = 0;
 
     // The damage floors (HandleFloorSpikes, HandleFloorSwamp, HandleLava, floortypes.asm): standing
     // on a floor of type floor with no hurt timer running queues a hit of strength (_floorDamage),
-    // unless the boots worn are item blocked_by (0: nothing blocks it, the swamp's)
+    // unless the boots worn are item blocked_by (cmpi.b: a byte compare, 0 included; none where the
+    // code has no compare: the swamp's)
     struct FloorDamage
     {
         uint8_t floor = 0xFF; // None until given (a floor type is GroundType & $3F)
         uint16_t strength = 0;
-        uint8_t blocked_by = 0;
+        std::optional<uint8_t> blocked_by;
     };
     FloorDamage spikes_damage;
     FloorDamage swamp_damage;
     FloorDamage lava_damage;
+
+    // The ice floors (HandleIceNE, SE, SW and NW, floortypes.asm), in that order: on a floor of type
+    // floor, at any height, with nothing played for them, the way's slide (InputPlaybackRules::ice)
+    // starts, unless the boots worn are item blocked_by (as the damage floors')
+    struct IceFloor
+    {
+        uint8_t floor = 0xFF; // None until given
+        std::optional<uint8_t> blocked_by;
+    };
+    std::array<IceFloor, 4> ice;
 
     // How high the player arrives in the room a room change loads (SetPlayerArrivalZ, mapload.asm):
     // down a pit, pit_drop under the room's top (in a byte), falling at pit_fall_rate (its FallRate);

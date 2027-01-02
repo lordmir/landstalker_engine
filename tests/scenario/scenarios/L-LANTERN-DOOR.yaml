@@ -1,0 +1,27 @@
+# Down the stairs from Room391, lit (its lantern flag $1F7 set: LabrynthLitPal as it loads), to Room397,
+# not lit ($1F5 clear), of the same palette: Room397's own colours from its load. The game skips copying
+# a palette it has already (SetRoomPal, mapload.asm:663: g_CurPalIdx, which a lit room leaves at its
+# own's index) and shows Room397 lit until another palette is loaded; the engine doesn't keep that.
+# The stairs start on 25, the room loads on 46 after the fade's 21 frames.
+id: L-LANTERN-DOOR
+name: "Down the stairs from Room391, lit, to Room397, unlit, of the same palette: Room397's own colours"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 391
+model: false
+through_doors: true
+flags: [0x1F7]
+watch: {action: true, cutscene: true, flags: [0x1F5, 0x1F7]}
+player: {x: 264, y: 472, z: 32, facing: SW}
+frames: 100
+input:
+  - {frames: 100, buttons: [down, left]}
+expect:
+  - {field: room, from: 0, to: 45, equals: 391}
+  - {field: room, from: 46, to: 99, equals: 397}
+  - {field: floor_event, from: 25, equals: STAIRS}
+  - {field: flag.0x1F7, from: 0, to: 99, equals: 1}
+  - {field: flag.0x1F5, from: 0, to: 99, equals: 0}
+  - {field: palette.2, from: 0, to: 45, equals: 0x8EE}
+  - {field: palette.2, from: 46, to: 99, equals: 0x000}
+  - {field: palette.3, from: 0, to: 45, equals: 0x240}
+  - {field: palette.3, from: 46, to: 99, equals: 0x000}

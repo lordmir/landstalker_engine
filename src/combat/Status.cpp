@@ -42,6 +42,7 @@ namespace combat
             throw std::runtime_error("combat.yaml's status.sound is past a byte, which the engine's sound queue holds");
         }
         rules.sound = static_cast<uint8_t>(sound);
+        rules.skip_anim_ctrl = Byte(combat, "skip_anim_ctrl");
         rules.poison_hits = Byte(combat, "poison_hits");
         rules.paralysis_time = Word(combat, "paralysis_time");
         rules.poison_paralysis_ward_item = Byte(combat, "poison_paralysis_ward_item");

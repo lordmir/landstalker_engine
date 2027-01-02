@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #28 (customroomactions2.asm:84-94): with TREE_GUARD_DONE (0x14C) set, slot 1
+# release's own code. #28 (customroomactions2.asm:84-94): with LABYRINTH_TREE_GUARD_MOVED (0x14C) set, slot 1
 # to 0x17,0x18, facing NW.
 id: R-0414
 name: "Room 414 with the tree guard done: slot 1 at 0x17,0x18 facing NW"

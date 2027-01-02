@@ -24,19 +24,17 @@
 // Without arguments (ctest): the engine's against the model's, the formula by hand. The archives
 // and ROMs are the user's, given as arguments. Exits 1 if a check fails.
 #include "Check.h"
+#include "RomRoutines.h"
 
 #include "AssetSource.h"
 #include "ControllerEntropy.h"
 #include "ControllerPlayback.h"
 #include "combat/Status.h"
 #include "game_model.h"
-#include "m68k/Cpu.h"
 
 #include <array>
 #include <cstdio>
-#include <fstream>
 #include <functional>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -46,47 +44,16 @@
 
 namespace
 {
-    constexpr uint32_t RETURN_SENTINEL = 0xF00000; // No code lives there: a run ends at the rts to it
-    constexpr long MAX_STEPS = 200000;
-    // RAM (include/ram.inc), the same in all six releases: the routines' patterns hold them
-    constexpr uint32_t RNG = 0xFF0FAA;
-    constexpr uint32_t CONTROLLER1 = 0xFF0F8E;
-    constexpr uint32_t CONTROLLER_PLAYBACK = 0xFF12DE;
-    constexpr uint32_t INPUT_PLAYBACK_ADDR = 0xFF1870;
-    constexpr uint32_t PLAYER_ANIMATION = 0xFF1145;
-    constexpr uint32_t PLAYER_STATUS = 0xFF1146;
     constexpr uint32_t SPRITE1_X = 0xFF5480;
     constexpr uint32_t SPRITE_SIZE = 0x80;
     constexpr int SLOTS = 15;
-    // The pads' data ports (SEGA_CTRL1_DATA_REG, its +2) and the Z80's bus request
-    constexpr uint32_t PAD1_PORT = 0xA10003;
-    constexpr uint32_t PAD2_PORT = 0xA10005;
-    constexpr uint32_t Z80_BUSREQ = 0xA11100;
-    constexpr uint8_t TH = 0x40;
-    constexpr uint8_t STATUS_PARALYSIS_BIT = 1 << 2;
     // Frames per run: with no playback, and past a sequence's end
     constexpr int LIVE_FRAMES = 400;
     constexpr int AFTER_END = 6;
     constexpr int MAX_SEQUENCE_FRAMES = 2000;
 
     using Rules = InputPlaybackRules;
-
-    // The table packed as the ROM holds it: each step's buttons and timer, each sequence's $80, the $FF pad
-    std::vector<uint8_t> Pack(const Rules& rules)
-    {
-        std::vector<uint8_t> bytes;
-        for (const Rules::Sequence& sequence : rules.sequences)
-        {
-            for (const Rules::Step& step : sequence.steps)
-            {
-                bytes.push_back(step.buttons);
-                bytes.push_back(step.timer);
-            }
-            bytes.push_back(0x80);
-        }
-        bytes.push_back(0xFF);
-        return bytes;
-    }
+    using namespace rom_routines;
 
     // One frame's input, each side's to run
     struct Input
@@ -212,38 +179,8 @@ namespace
         uint32_t playback_input = 0, process_control_script = 0, project_all_sprites = 0, table = 0;
     };
 
-    std::vector<std::size_t> FindAll(const std::vector<uint8_t>& rom, const std::vector<int>& pattern)
-    {
-        std::vector<std::size_t> found;
-        for (std::size_t at = 0; at + pattern.size() <= rom.size(); at += 2)
-        {
-            std::size_t k = 0;
-            while (k < pattern.size() && (pattern[k] < 0 || rom[at + k] == pattern[k]))
-            {
-                ++k;
-            }
-            if (k == pattern.size())
-            {
-                found.push_back(at);
-            }
-        }
-        return found;
-    }
-
     std::optional<Routines> Find(const std::vector<uint8_t>& rom, const std::string& name)
     {
-        // PlaybackInput (playbackinput.asm:7-22)
-        const std::vector<int> input = {0x48, 0x80, 0x41, 0xFA, -1,   -1,   0x53, 0x40, 0x6B, 0x0A, 0x0C, 0x18, 0x00, 0x80,
-                                        0x66, 0xFA, 0x51, 0xC8, 0xFF, 0xF8, 0x13, 0xD8, 0x00, 0xFF, 0x12, 0xDE, 0x13, 0xD8,
-                                        0x00, 0xFF, 0x12, 0xDF, 0x23, 0xC8, 0x00, 0xFF, 0x18, 0x70, 0x4E, 0x75};
-        // ProcessControlScript (gameloop.asm:69-106), whole: its bsr.w UpdateControllerInputs any
-        const std::vector<int> control = {
-            0x30, 0x39, 0x00, 0xFF, 0x12, 0xDE, 0x67, 0x36, 0x13, 0xF9, 0x00, 0xFF, 0x12, 0xDE, 0x00, 0xFF, 0x0F, 0x8E,
-            0x0C, 0x00, 0x00, 0xFE, 0x67, 0x1E, 0x53, 0x00, 0x66, 0x14, 0x20, 0x79, 0x00, 0xFF, 0x18, 0x70, 0x10, 0x18,
-            0x6B, 0x12, 0xE1, 0x48, 0x10, 0x18, 0x23, 0xC8, 0x00, 0xFF, 0x18, 0x70, 0x33, 0xC0, 0x00, 0xFF, 0x12, 0xDE,
-            0x4E, 0x75, 0x42, 0x79, 0x00, 0xFF, 0x12, 0xDE, 0x4A, 0x39, 0x00, 0xFF, 0x11, 0x45, 0x66, 0x18, 0x61, 0x00,
-            -1,   -1,   0x08, 0x39, 0x00, 0x02, 0x00, 0xFF, 0x11, 0x46, 0x67, 0x08, 0x02, 0x39, 0x00, 0x80, 0x00, 0xFF,
-            0x0F, 0x8E, 0x4E, 0x75, 0x42, 0x39, 0x00, 0xFF, 0x0F, 0x8E, 0x4E, 0x75};
         // ProjectAllSprites (spriterender.asm:93-118): its two bsr.w ProjectSpriteToScreen any
         const std::vector<int> project = {
             0x45, 0xF9, 0x00, 0xFF, 0x11, 0xDE, 0x4D, 0xF9, 0x00, 0xFF, 0x54, 0x00, 0x42, 0x46, 0x3A, 0x7C, 0x00, 0x00,
@@ -251,97 +188,15 @@ namespace
             0x0A, 0x43, 0x00, 0x01, 0x3A, 0x43, 0x4D, 0xF9, 0x00, 0xFF, 0x54, 0x80, 0x3C, 0x3C, 0x00, 0x80, 0x7E, 0x0E,
             0x4A, 0x16, 0x6B, 0x16, 0x2D, 0x6E, 0x00, 0x0E, 0x00, 0x4E, 0x61, 0x00, -1,   -1,   0x06, 0x46, 0x00, 0x80,
             0x4D, 0xEE, 0x00, 0x80, 0x51, 0xCF, 0xFF, 0xE8, 0x4E, 0x75};
-        const auto a = FindAll(rom, input);
-        const auto b = FindAll(rom, control);
-        const auto c = FindAll(rom, project);
-        if (a.size() != 1 || b.size() != 1 || c.size() != 1)
+        const auto input = FindOnce(rom, PLAYBACK_INPUT, name, "PlaybackInput");
+        const auto control = FindOnce(rom, PROCESS_CONTROL_SCRIPT, name, "ProcessControlScript");
+        const auto sprites = FindOnce(rom, project, name, "ProjectAllSprites");
+        if (!input || !control || !sprites)
         {
-            std::printf("FAIL %s: PlaybackInput found %zu times, ProcessControlScript %zu times, ProjectAllSprites %zu times (once each wanted)\n",
-                        name.c_str(), a.size(), b.size(), c.size());
             return std::nullopt;
         }
-        Routines r;
-        r.playback_input = static_cast<uint32_t>(a[0]);
-        r.table = static_cast<uint32_t>(a[0] + 4 + static_cast<int16_t>(rom[a[0] + 4] << 8 | rom[a[0] + 5]));
-        r.process_control_script = static_cast<uint32_t>(b[0]);
-        r.project_all_sprites = static_cast<uint32_t>(c[0]);
-        return r;
+        return Routines{*input, *control, *sprites, PlaybackTable(rom, *input)};
     }
-
-    // The ROM, the RAM and the pads: a 3-button pad reads ?1CBRLDU with TH set, ?0SA00DU with it
-    // clear (active low); an absent pad, or a released one, $FF through its pull-ups but for those 0 bits
-    struct Machine : m68k::Bus
-    {
-        const std::vector<uint8_t>& rom;
-        std::vector<uint8_t> ram = std::vector<uint8_t>(0x10000, 0);
-        uint8_t th[2] = {TH, TH};
-        uint8_t pad[2] = {0, 0}; // Pressed buttons, SACBRLDU
-        explicit Machine(const std::vector<uint8_t>& r) : rom(r) {}
-        uint8_t Port(int p) const
-        {
-            const uint8_t raw = static_cast<uint8_t>(~pad[p]);
-            if (th[p] & TH)
-            {
-                return static_cast<uint8_t>(TH | (raw & 0x3F));
-            }
-            return static_cast<uint8_t>(((raw >> 2) & 0x30) | (raw & 0x03));
-        }
-        uint8_t Byte(uint32_t at) const
-        {
-            at &= 0xFFFFFF;
-            if (at >= 0xFF0000)
-            {
-                return ram[at & 0xFFFF];
-            }
-            if (at == PAD1_PORT)
-            {
-                return Port(0);
-            }
-            if (at == PAD2_PORT)
-            {
-                return Port(1);
-            }
-            if (at == Z80_BUSREQ || at == Z80_BUSREQ + 1)
-            {
-                return 0; // The Z80's bus granted at once
-            }
-            return at < rom.size() ? rom[at] : 0;
-        }
-        uint32_t Read(uint32_t address, int size) override
-        {
-            uint32_t value = 0;
-            for (int i = 0; i < size; ++i)
-            {
-                value = value << 8 | Byte(address + static_cast<uint32_t>(i));
-            }
-            return value;
-        }
-        void Write(uint32_t address, int size, uint32_t value) override
-        {
-            for (int i = size - 1; i >= 0; --i)
-            {
-                const uint32_t at = (address + static_cast<uint32_t>(i)) & 0xFFFFFF;
-                const uint8_t byte = static_cast<uint8_t>(value);
-                value >>= 8;
-                if (at >= 0xFF0000)
-                {
-                    ram[at & 0xFFFF] = byte;
-                }
-                else if (at == PAD1_PORT)
-                {
-                    th[0] = byte;
-                }
-                else if (at == PAD2_PORT)
-                {
-                    th[1] = byte;
-                }
-                else if (at != Z80_BUSREQ && at != Z80_BUSREQ + 1)
-                {
-                    throw std::runtime_error("a write to " + m68k::Hex(at));
-                }
-            }
-        }
-    };
 
     class RomSide : public Side
     {
@@ -389,21 +244,7 @@ namespace
         }
 
     private:
-        void Call(uint32_t entry)
-        {
-            cpu.a[7] = 0xFFFE00;
-            cpu.Push(RETURN_SENTINEL, 4);
-            cpu.pc = entry;
-            long steps = 0;
-            while (cpu.pc != RETURN_SENTINEL)
-            {
-                cpu.Step();
-                if (++steps > MAX_STEPS)
-                {
-                    throw std::runtime_error("no return from " + m68k::Hex(entry));
-                }
-            }
-        }
+        void Call(uint32_t entry) { rom_routines::Call(cpu, entry); }
 
         Routines at;
         m68k::Program program;
@@ -562,12 +403,6 @@ namespace
         {
             CHECK_EQ(entropy.High(n), 8u);
         }
-    }
-
-    std::vector<uint8_t> ReadFile(const std::string& path)
-    {
-        std::ifstream file(path, std::ios::binary);
-        return std::vector<uint8_t>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     }
 
     int Usage()

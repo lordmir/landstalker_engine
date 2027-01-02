@@ -1,0 +1,106 @@
+# Real cutscene dialogue (story, Gola's Eye). Room492, Behaviour630 replaced by
+# `StartLoCutscene 252` (standing in for Zak's defeat, ZakHealthBelow100): Cutscene252
+# (CSA_00FC) on frame 0: restart_bgm, Zak made talkable, $0E2 (Zak: "You...you won!..."), whose
+# GiveItem gives Gola's Eye ($2B: the ReceiveItem string 19 on frame 94 in US; 114 German, 88 French,
+# 120 Japanese), its boxes paged by the A pressed every other frame; then the handover to Zak's
+# script, the cutscene ending on 434 (506 German, 446 French, 444 Japanese). With the placeholder
+# Gola's Eye was never given. Engine alone.
+id: CD-15-golas-eye
+name: "Zak's defeat: $0E2 gives Gola's Eye"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 492
+scripts:
+  630: [{StartLoCutscene: {Cutscene: 252}}, {Pause: {Ticks: 0}}]
+player: {x: 488, y: 360, z: 144, facing: NE}
+model: false
+frames: 540
+input:
+  - {frames: 540, buttons: [a], every: 2}
+watch: {cutscene: true, action: true, items: [0x2B]}
+expect:
+  - {field: frames, equals: 540}
+  - {field: cutscene.started, from: 0, values: [252]}
+  - {field: cutscene.started, from: 1, to: 539, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 433, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 433, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 433, equals: -1}
+  - {release: US, field: cutscene.ended, from: 434, values: [252]}
+  - {release: EUR, field: cutscene.ended, from: 434, values: [252]}
+  - {release: BETA, field: cutscene.ended, from: 434, values: [252]}
+  - {release: US, field: cutscene.ended, from: 435, to: 539, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 435, to: 539, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 435, to: 539, equals: -1}
+  - {field: text.string, from: 0, to: 2, equals: -1}
+  - {release: US, field: text.string, from: 3, values: [1942]}
+  - {release: EUR, field: text.string, from: 3, values: [1942]}
+  - {release: US, field: text.string, from: 4, to: 59, equals: -1}
+  - {release: EUR, field: text.string, from: 4, to: 59, equals: -1}
+  - {release: BETA, field: text.string, from: 4, to: 59, equals: -1}
+  - {release: US, field: text.string, from: 60, values: [1943]}
+  - {release: EUR, field: text.string, from: 60, values: [1943]}
+  - {release: US, field: text.string, from: 61, to: 93, equals: -1}
+  - {release: EUR, field: text.string, from: 61, to: 93, equals: -1}
+  - {release: BETA, field: text.string, from: 61, to: 93, equals: -1}
+  - {release: US, field: text.string, from: 94, values: [19]}
+  - {release: EUR, field: text.string, from: 94, values: [19]}
+  - {release: BETA, field: text.string, from: 94, values: [19]}
+  - {release: US, field: text.string, from: 95, to: 211, equals: -1}
+  - {release: EUR, field: text.string, from: 95, to: 211, equals: -1}
+  - {release: BETA, field: text.string, from: 95, to: 211, equals: -1}
+  - {release: US, field: text.string, from: 212, values: [1944]}
+  - {release: EUR, field: text.string, from: 212, values: [1944]}
+  - {release: US, field: text.string, from: 213, to: 297, equals: -1}
+  - {release: EUR, field: text.string, from: 213, to: 297, equals: -1}
+  - {release: BETA, field: text.string, from: 213, to: 297, equals: -1}
+  - {release: US, field: text.string, from: 298, values: [1945]}
+  - {release: EUR, field: text.string, from: 298, values: [1945]}
+  - {release: US, field: text.string, from: 299, to: 539, equals: -1}
+  - {release: EUR, field: text.string, from: 299, to: 539, equals: -1}
+  - {release: BETA, field: text.string, from: 299, to: 539, equals: -1}
+  - {release: US, field: item.43, from: 0, to: 93, equals: -1}
+  - {release: EUR, field: item.43, from: 0, to: 93, equals: -1}
+  - {release: BETA, field: item.43, from: 0, to: 93, equals: -1}
+  - {release: US, field: item.43, from: 94, to: 539, equals: 1}
+  - {release: EUR, field: item.43, from: 94, to: 539, equals: 1}
+  - {release: BETA, field: item.43, from: 94, to: 539, equals: 1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 505, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 506, values: [252]}
+  - {release: DE, field: cutscene.ended, from: 507, to: 539, equals: -1}
+  - {release: DE, field: text.string, from: 3, values: [1343]}
+  - {release: DE, field: text.string, from: 4, to: 113, equals: -1}
+  - {release: DE, field: text.string, from: 114, values: [19]}
+  - {release: DE, field: text.string, from: 115, to: 230, equals: -1}
+  - {release: DE, field: text.string, from: 231, values: [1344]}
+  - {release: DE, field: text.string, from: 232, to: 539, equals: -1}
+  - {release: DE, field: item.43, from: 0, to: 113, equals: -1}
+  - {release: DE, field: item.43, from: 114, to: 539, equals: 1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 445, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 446, values: [252]}
+  - {release: FR, field: cutscene.ended, from: 447, to: 539, equals: -1}
+  - {release: FR, field: text.string, from: 3, values: [1340]}
+  - {release: FR, field: text.string, from: 4, to: 87, equals: -1}
+  - {release: FR, field: text.string, from: 88, values: [19]}
+  - {release: FR, field: text.string, from: 89, to: 205, equals: -1}
+  - {release: FR, field: text.string, from: 206, values: [1341]}
+  - {release: FR, field: text.string, from: 207, to: 539, equals: -1}
+  - {release: FR, field: item.43, from: 0, to: 87, equals: -1}
+  - {release: FR, field: item.43, from: 88, to: 539, equals: 1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 443, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 444, values: [252]}
+  - {release: JP, field: cutscene.ended, from: 445, to: 539, equals: -1}
+  - {release: JP, field: text.string, from: 3, values: [1810]}
+  - {release: JP, field: text.string, from: 4, to: 63, equals: -1}
+  - {release: JP, field: text.string, from: 64, values: [1811]}
+  - {release: JP, field: text.string, from: 65, to: 119, equals: -1}
+  - {release: JP, field: text.string, from: 120, values: [19]}
+  - {release: JP, field: text.string, from: 121, to: 236, equals: -1}
+  - {release: JP, field: text.string, from: 237, values: [1812]}
+  - {release: JP, field: text.string, from: 238, to: 295, equals: -1}
+  - {release: JP, field: text.string, from: 296, values: [1813]}
+  - {release: JP, field: text.string, from: 297, to: 539, equals: -1}
+  - {release: JP, field: item.43, from: 0, to: 119, equals: -1}
+  - {release: JP, field: item.43, from: 120, to: 539, equals: 1}
+  - {release: BETA, field: text.string, from: 3, values: [1924]}
+  - {release: BETA, field: text.string, from: 60, values: [1925]}
+  - {release: BETA, field: text.string, from: 212, values: [1926]}
+  - {release: BETA, field: text.string, from: 298, values: [1927]}

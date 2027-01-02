@@ -1,6 +1,6 @@
 # A room action (DoCustomRoomActions, run by CheckFlags after InitialiseSprites and before the flag
 # tables: loadroomsprites.asm:655-663): the engine runs rooms/room_actions.yaml, the model the
-# release's own code. #18 (customroomactions1.asm:258-269): with VERLA_MINE_PATH_NPCS (0x140) set,
+# release's own code. #18 (customroomactions1.asm:258-269): with VERLA_RESCUED (0x140) set,
 # slot 1 to 0x0D,0x11 and slot 2 to 0x0D,0x15.
 id: R-0236
 name: "Room 236 with the mine path NPCs moved"

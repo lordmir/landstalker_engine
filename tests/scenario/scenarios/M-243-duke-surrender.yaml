@@ -1,0 +1,151 @@
+# xf stage 2 (entity transformations, design §5.3 M-243): the Duke's surrender, cutscene 243
+# (CSA_00F3). Room348 as in S-CB12A-1 (his intro skipped: Behaviour618 MakeHostile, RunSpecialAI),
+# the controller's Behaviour619 as the archive has it: cutscene 244, AnyLiveEnemy (98),
+# DukeHealthBelow100 (107), Pause 4, cutscene 243. His health is edited to 99 (entities.yaml's
+# Duke has 168; the stand-in for the player's blows), so 107 passes at once and 243 starts on frame
+# 5 (the Duke is slot 5 in the trace's 1-based names). It restarts the music (action_sound 3 on
+# frame 5) and shows dialogue $0DB (its text on frame 8, each release's string; A every other frame
+# from frame 6 to two frames before its end, each release's own: the cutscene ends on frame 168, 176
+# in the German release, 164 French, 48 Japanese, 44 beta), hands him the controller's record after
+# its StartLoCutscene (handover {to: 4, at: 4}), clears hostile, init_hostile, hurt, no_draw,
+# alt_anim_bank and no_rotate, writes AnimFlags $01 (his sheet's is $25) and sets talkable. In the
+# frame it ends he takes SetTargetPosition 18.75,18.75 and walks (_walk4 over animation 0, a frame
+# each 9 ticks at speed 1: 2, 3, 0, 1), on the ground all the way, to his centre (303, 303), turns
+# NW and sets flag 461 (LAKE_SHRINE_DUKE_DEFEATED) on frame 320 (328, 316, 200, 196). Before stage 2 the engine
+# refused 243 (the entity's anim_flags), Behaviour619 stopped on its record and 461 never came.
+# AnimFlags $25 and $01 walk and idle alike (bits 0, 3 and 6 the same: C11), so AnimFlags is pinned
+# itself (ai.5.anim_flags); M-243-duke-surrender-airborne shows the difference.
+id: M-243-duke-surrender
+name: The Duke surrenders (cutscene 243), AnimFlags $01, walks off with the controller's script, flag 461
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 348
+seed: 1
+model: false
+scripts:
+  618: [MakeHostile, RunSpecialAI, {Pause: {Ticks: 0}}]
+edits:
+  - file: entities/entities.yaml
+    replace: "talk_sfx: 72  # <48> Speaker Pitch 5\n      enemy_stats:\n        health: 168"
+    with: "talk_sfx: 72  # <48> Speaker Pitch 5\n      enemy_stats:\n        health: 99"
+player: {x: 360, y: 456, z: 0, facing: NW}
+max_health: 0x6300
+health: 0x6300
+frames: 340
+input:
+  - {frames: 6, buttons: []}
+  - {release: US, frames: 161, buttons: [a], every: 2}
+  - {release: EUR, frames: 161, buttons: [a], every: 2}
+  - {release: DE, frames: 169, buttons: [a], every: 2}
+  - {release: FR, frames: 157, buttons: [a], every: 2}
+  - {release: JP, frames: 41, buttons: [a], every: 2}
+  - {release: BETA, frames: 37, buttons: [a], every: 2}
+  - {frames: 1, buttons: []}
+watch: {action: true, cutscene: true, ai: true, flags: [461], drawn: [5]}
+expect:
+  - {field: frames, equals: 340}
+  - {field: cutscene.started, from: 4, values: [-1, 243, -1]}
+  - {field: slot5.health, from: 0, to: 339, equals: 25344}
+  - {field: slot5.z, from: 0, to: 339, equals: 0}
+  - {field: ai.5.anim_flags, from: 0, to: 4, equals: 0x25}
+  - {field: ai.5.sprite, from: 0, to: 339, equals: 12}
+  - {field: drawn.5, from: 0, to: 339, equals: 1}
+  - {field: drawn.5.posed, from: 0, to: 339, equals: 1}
+  - {field: action_sound, from: 4, values: [-1, 3, -1, -1, -1]}
+  - {field: texts, from: 4, values: [0, 0, 0, 0, 1]}
+  - {field: text.speaker, from: 8, values: [1009]}
+  - {release: US, field: cutscene, from: 5, to: 167, equals: 243}
+  - {release: US, field: cutscene.ended, from: 167, values: [-1, 243, -1]}
+  - {release: US, field: ai.5.anim_flags, from: 5, to: 167, equals: 0x25}
+  - {release: US, field: ai.5.anim_flags, from: 168, to: 339, equals: 0x01}
+  - {release: US, field: slot5.interact, from: 167, values: [0x90, 0x10]}
+  - {release: US, field: slot5.interact, from: 168, to: 339, equals: 0x10}
+  - {release: US, field: slot5.combat, from: 167, values: [64, 0]}
+  - {release: US, field: slot5.script, from: 167, values: [6, 619]}
+  - {release: US, field: flag.461, from: 319, values: [0, 1]}
+  - {release: US, field: flags, from: 320, equals: "+461"}
+  - {release: US, field: slot5.cx, from: 320, to: 339, equals: 303}
+  - {release: US, field: slot5.cy, from: 320, to: 339, equals: 303}
+  - {release: EUR, field: cutscene, from: 5, to: 167, equals: 243}
+  - {release: EUR, field: cutscene.ended, from: 167, values: [-1, 243, -1]}
+  - {release: EUR, field: ai.5.anim_flags, from: 5, to: 167, equals: 0x25}
+  - {release: EUR, field: ai.5.anim_flags, from: 168, to: 339, equals: 0x01}
+  - {release: EUR, field: slot5.interact, from: 167, values: [0x90, 0x10]}
+  - {release: EUR, field: slot5.interact, from: 168, to: 339, equals: 0x10}
+  - {release: EUR, field: slot5.combat, from: 167, values: [64, 0]}
+  - {release: EUR, field: slot5.script, from: 167, values: [6, 619]}
+  - {release: EUR, field: flag.461, from: 319, values: [0, 1]}
+  - {release: EUR, field: flags, from: 320, equals: "+461"}
+  - {release: EUR, field: slot5.cx, from: 320, to: 339, equals: 303}
+  - {release: EUR, field: slot5.cy, from: 320, to: 339, equals: 303}
+  - {release: DE, field: cutscene, from: 5, to: 175, equals: 243}
+  - {release: DE, field: cutscene.ended, from: 175, values: [-1, 243, -1]}
+  - {release: DE, field: ai.5.anim_flags, from: 5, to: 175, equals: 0x25}
+  - {release: DE, field: ai.5.anim_flags, from: 176, to: 339, equals: 0x01}
+  - {release: DE, field: slot5.interact, from: 175, values: [0x90, 0x10]}
+  - {release: DE, field: slot5.interact, from: 176, to: 339, equals: 0x10}
+  - {release: DE, field: slot5.combat, from: 175, values: [64, 0]}
+  - {release: DE, field: slot5.script, from: 175, values: [6, 619]}
+  - {release: DE, field: flag.461, from: 327, values: [0, 1]}
+  - {release: DE, field: flags, from: 328, equals: "+461"}
+  - {release: DE, field: slot5.cx, from: 328, to: 339, equals: 303}
+  - {release: DE, field: slot5.cy, from: 328, to: 339, equals: 303}
+  - {release: FR, field: cutscene, from: 5, to: 163, equals: 243}
+  - {release: FR, field: cutscene.ended, from: 163, values: [-1, 243, -1]}
+  - {release: FR, field: ai.5.anim_flags, from: 5, to: 163, equals: 0x25}
+  - {release: FR, field: ai.5.anim_flags, from: 164, to: 339, equals: 0x01}
+  - {release: FR, field: slot5.interact, from: 163, values: [0x90, 0x10]}
+  - {release: FR, field: slot5.interact, from: 164, to: 339, equals: 0x10}
+  - {release: FR, field: slot5.combat, from: 163, values: [64, 0]}
+  - {release: FR, field: slot5.script, from: 163, values: [6, 619]}
+  - {release: FR, field: flag.461, from: 315, values: [0, 1]}
+  - {release: FR, field: flags, from: 316, equals: "+461"}
+  - {release: FR, field: slot5.cx, from: 316, to: 339, equals: 303}
+  - {release: FR, field: slot5.cy, from: 316, to: 339, equals: 303}
+  - {release: JP, field: cutscene, from: 5, to: 47, equals: 243}
+  - {release: JP, field: cutscene.ended, from: 47, values: [-1, 243, -1]}
+  - {release: JP, field: ai.5.anim_flags, from: 5, to: 47, equals: 0x25}
+  - {release: JP, field: ai.5.anim_flags, from: 48, to: 339, equals: 0x01}
+  - {release: JP, field: slot5.interact, from: 47, values: [0x90, 0x10]}
+  - {release: JP, field: slot5.interact, from: 48, to: 339, equals: 0x10}
+  - {release: JP, field: slot5.combat, from: 47, values: [64, 0]}
+  - {release: JP, field: slot5.script, from: 47, values: [6, 619]}
+  - {release: JP, field: flag.461, from: 199, values: [0, 1]}
+  - {release: JP, field: flags, from: 200, equals: "+461"}
+  - {release: JP, field: slot5.cx, from: 200, to: 339, equals: 303}
+  - {release: JP, field: slot5.cy, from: 200, to: 339, equals: 303}
+  - {release: BETA, field: cutscene, from: 5, to: 43, equals: 243}
+  - {release: BETA, field: cutscene.ended, from: 43, values: [-1, 243, -1]}
+  - {release: BETA, field: ai.5.anim_flags, from: 5, to: 43, equals: 0x25}
+  - {release: BETA, field: ai.5.anim_flags, from: 44, to: 339, equals: 0x01}
+  - {release: BETA, field: slot5.interact, from: 43, values: [0x90, 0x10]}
+  - {release: BETA, field: slot5.interact, from: 44, to: 339, equals: 0x10}
+  - {release: BETA, field: slot5.combat, from: 43, values: [64, 0]}
+  - {release: BETA, field: slot5.script, from: 43, values: [6, 619]}
+  - {release: BETA, field: flag.461, from: 195, values: [0, 1]}
+  - {release: BETA, field: flags, from: 196, equals: "+461"}
+  - {release: BETA, field: slot5.cx, from: 196, to: 339, equals: 303}
+  - {release: BETA, field: slot5.cy, from: 196, to: 339, equals: 303}
+  - {release: US, field: text.string, from: 8, values: [1915]}
+  - {release: US, field: slot5.animation, from: 168, to: 319, equals: 0}
+  - {release: US, field: slot5.frame, from: 168, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: US, field: drawn.5.frame, from: 168, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: EUR, field: text.string, from: 8, values: [1915]}
+  - {release: EUR, field: slot5.animation, from: 168, to: 319, equals: 0}
+  - {release: EUR, field: slot5.frame, from: 168, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: EUR, field: drawn.5.frame, from: 168, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: DE, field: text.string, from: 8, values: [1332]}
+  - {release: DE, field: slot5.animation, from: 176, to: 327, equals: 0}
+  - {release: DE, field: slot5.frame, from: 176, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: DE, field: drawn.5.frame, from: 176, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: FR, field: text.string, from: 8, values: [1329]}
+  - {release: FR, field: slot5.animation, from: 164, to: 315, equals: 0}
+  - {release: FR, field: slot5.frame, from: 164, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: FR, field: drawn.5.frame, from: 164, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: JP, field: text.string, from: 8, values: [1786]}
+  - {release: JP, field: slot5.animation, from: 48, to: 199, equals: 0}
+  - {release: JP, field: slot5.frame, from: 48, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: JP, field: drawn.5.frame, from: 48, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: BETA, field: text.string, from: 8, values: [1897]}
+  - {release: BETA, field: slot5.animation, from: 44, to: 195, equals: 0}
+  - {release: BETA, field: slot5.frame, from: 44, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+  - {release: BETA, field: drawn.5.frame, from: 44, values: [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}

@@ -1,0 +1,97 @@
+# Cutscene241 again and again: up+right held against the stairs, B tapped every 4th frame, so the farewell's
+# text a frame early or late closes its box at another tap (the A of EV-241-leave, every other frame, can
+# hide that); EV-241-taps-3 has DE, FR and JP. The expected values are the game's: each
+# release's own GameLoop, from its ROM on the tests' 68000 interpreter (no sound driver), from this start with
+# this pad. Engine alone.
+id: EV-241-taps-4
+name: "Held against the wholesaler's stairs, B tapped every 4th frame"
+releases: [US, EUR, BETA]
+model: false
+room: 661
+original_room: 660
+player: {x: 552, y: 520, z: 64, facing: SW}
+frames: 332
+input: [{frames: 120, buttons: [a], every: 2},
+        &tap {frames: 1, buttons: [up, right, b]}, &walk {frames: 3, buttons: [up, right]},
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk,
+        *tap, *walk, *tap, *walk, *tap, *walk, *tap, *walk]
+watch: {action: true, cutscene: true}
+expect:
+  - {field: frames, equals: 332}
+  - {release: US, field: cutscene.started, from: 0, values: [240]}
+  - {release: US, field: cutscene.started, from: 1, to: 121, equals: -1}
+  - {release: US, field: cutscene.started, from: 122, values: [241]}
+  - {release: US, field: cutscene.started, from: 123, to: 213, equals: -1}
+  - {release: US, field: cutscene.started, from: 214, values: [241]}
+  - {release: US, field: cutscene.started, from: 215, to: 325, equals: -1}
+  - {release: US, field: cutscene.started, from: 326, values: [241]}
+  - {release: US, field: cutscene.started, from: 327, to: 331, equals: -1}
+  - {release: US, field: shop_event, from: 0, values: [1]}
+  - {release: US, field: shop_event, from: 1, to: 122, equals: 0}
+  - {release: US, field: shop_event, from: 123, values: [2]}
+  - {release: US, field: shop_event, from: 124, to: 214, equals: 0}
+  - {release: US, field: shop_event, from: 215, values: [2]}
+  - {release: US, field: shop_event, from: 216, to: 326, equals: 0}
+  - {release: US, field: shop_event, from: 327, values: [2]}
+  - {release: US, field: shop_event, from: 328, to: 331, equals: 0}
+  - {release: US, field: playback.word, from: 0, to: 121, equals: 0}
+  - {release: US, field: playback.word, from: 122, to: 178, equals: 1554}
+  - {release: US, field: playback.word, from: 179, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: US, field: playback.word, from: 196, to: 213, equals: 0}
+  - {release: US, field: playback.word, from: 214, to: 270, equals: 1554}
+  - {release: US, field: playback.word, from: 271, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: US, field: playback.word, from: 288, to: 325, equals: 0}
+  - {release: US, field: playback.word, from: 326, to: 331, equals: 1554}
+  - {release: EUR, field: cutscene.started, from: 0, values: [240]}
+  - {release: EUR, field: cutscene.started, from: 1, to: 121, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 122, values: [241]}
+  - {release: EUR, field: cutscene.started, from: 123, to: 213, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 214, values: [241]}
+  - {release: EUR, field: cutscene.started, from: 215, to: 325, equals: -1}
+  - {release: EUR, field: cutscene.started, from: 326, values: [241]}
+  - {release: EUR, field: cutscene.started, from: 327, to: 331, equals: -1}
+  - {release: EUR, field: shop_event, from: 0, values: [1]}
+  - {release: EUR, field: shop_event, from: 1, to: 122, equals: 0}
+  - {release: EUR, field: shop_event, from: 123, values: [2]}
+  - {release: EUR, field: shop_event, from: 124, to: 214, equals: 0}
+  - {release: EUR, field: shop_event, from: 215, values: [2]}
+  - {release: EUR, field: shop_event, from: 216, to: 326, equals: 0}
+  - {release: EUR, field: shop_event, from: 327, values: [2]}
+  - {release: EUR, field: shop_event, from: 328, to: 331, equals: 0}
+  - {release: EUR, field: playback.word, from: 0, to: 121, equals: 0}
+  - {release: EUR, field: playback.word, from: 122, to: 178, equals: 1554}
+  - {release: EUR, field: playback.word, from: 179, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: EUR, field: playback.word, from: 196, to: 213, equals: 0}
+  - {release: EUR, field: playback.word, from: 214, to: 270, equals: 1554}
+  - {release: EUR, field: playback.word, from: 271, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: EUR, field: playback.word, from: 288, to: 325, equals: 0}
+  - {release: EUR, field: playback.word, from: 326, to: 331, equals: 1554}
+  - {release: BETA, field: cutscene.started, from: 0, values: [240]}
+  - {release: BETA, field: cutscene.started, from: 1, to: 121, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 122, values: [241]}
+  - {release: BETA, field: cutscene.started, from: 123, to: 213, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 214, values: [241]}
+  - {release: BETA, field: cutscene.started, from: 215, to: 325, equals: -1}
+  - {release: BETA, field: cutscene.started, from: 326, values: [241]}
+  - {release: BETA, field: cutscene.started, from: 327, to: 331, equals: -1}
+  - {release: BETA, field: shop_event, from: 0, values: [1]}
+  - {release: BETA, field: shop_event, from: 1, to: 122, equals: 0}
+  - {release: BETA, field: shop_event, from: 123, values: [2]}
+  - {release: BETA, field: shop_event, from: 124, to: 214, equals: 0}
+  - {release: BETA, field: shop_event, from: 215, values: [2]}
+  - {release: BETA, field: shop_event, from: 216, to: 326, equals: 0}
+  - {release: BETA, field: shop_event, from: 327, values: [2]}
+  - {release: BETA, field: shop_event, from: 328, to: 331, equals: 0}
+  - {release: BETA, field: playback.word, from: 0, to: 121, equals: 0}
+  - {release: BETA, field: playback.word, from: 122, to: 178, equals: 1554}
+  - {release: BETA, field: playback.word, from: 179, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: BETA, field: playback.word, from: 196, to: 213, equals: 0}
+  - {release: BETA, field: playback.word, from: 214, to: 270, equals: 1554}
+  - {release: BETA, field: playback.word, from: 271, values: [1553, 1552, 1551, 1550, 1549, 1548, 1547, 1546, 1545, 1544, 1543, 1542, 1541, 1540, 1539, 1538, 1537]}
+  - {release: BETA, field: playback.word, from: 288, to: 325, equals: 0}
+  - {release: BETA, field: playback.word, from: 326, to: 331, equals: 1554}

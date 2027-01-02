@@ -1,0 +1,91 @@
+# As P-061-yes, poisoned (status $01): dialogue $048 prints its one text, "Go to the church", and answers No,
+# so Cutscene061 ends without the change: no flag, no lock, Nigel as he was. Engine alone.
+id: P-061-ailment
+name: "The Teller refuses a poisoned Nigel"
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 685
+flags: [0x2D, 0x2E]
+status: 0x01
+player: {x: 410, y: 376, z: 0, facing: NW}
+model: false
+frames: 130
+input:
+  - {release: US, frames: 3, buttons: []}
+  - {release: US, frames: 1, buttons: [a]}
+  - {release: US, frames: 6, buttons: []}
+  - {release: US, frames: 83, buttons: [a], every: 2}
+  - {release: US, frames: 40, buttons: []}
+  - {release: EUR, frames: 3, buttons: []}
+  - {release: EUR, frames: 1, buttons: [a]}
+  - {release: EUR, frames: 6, buttons: []}
+  - {release: EUR, frames: 83, buttons: [a], every: 2}
+  - {release: EUR, frames: 40, buttons: []}
+  - {release: DE, frames: 3, buttons: []}
+  - {release: DE, frames: 1, buttons: [a]}
+  - {release: DE, frames: 6, buttons: []}
+  - {release: DE, frames: 87, buttons: [a], every: 2}
+  - {release: DE, frames: 40, buttons: []}
+  - {release: FR, frames: 3, buttons: []}
+  - {release: FR, frames: 1, buttons: [a]}
+  - {release: FR, frames: 6, buttons: []}
+  - {release: FR, frames: 125, buttons: [a], every: 2}
+  - {release: FR, frames: 40, buttons: []}
+  - {release: JP, frames: 3, buttons: []}
+  - {release: JP, frames: 1, buttons: [a]}
+  - {release: JP, frames: 6, buttons: []}
+  - {release: JP, frames: 59, buttons: [a], every: 2}
+  - {release: JP, frames: 40, buttons: []}
+  - {release: BETA, frames: 3, buttons: []}
+  - {release: BETA, frames: 1, buttons: [a]}
+  - {release: BETA, frames: 6, buttons: []}
+  - {release: BETA, frames: 83, buttons: [a], every: 2}
+  - {release: BETA, frames: 40, buttons: []}
+watch: {look: true, cutscene: true, action: true, drawn: [0], flags: [0x1C]}
+expect:
+  - {field: frames, equals: 130}
+  - {field: player.graphic, from: 0, to: 129, equals: 0}
+  - {field: player.anim_ctrl, from: 0, to: 129, equals: 0}
+  - {field: player.sprite_type, from: 0, to: 129, equals: 0}
+  - {field: player.anim_flags, from: 0, to: 129, equals: 0}
+  - {field: locks, from: 0, to: 129, equals: 0}
+  - {field: player.tiles_graphic, from: 0, to: 129, equals: 0}
+  - {field: drawn.0, from: 0, to: 129, equals: 1}
+  - {field: flag.0x1C, from: 0, to: 129, equals: 0}
+  - {field: status, from: 0, to: 129, equals: 1}
+  - {field: cutscene.started, from: 0, to: 3, equals: -1}
+  - {field: cutscene.started, from: 4, values: [61]}
+  - {field: cutscene.started, from: 5, to: 129, equals: -1}
+  - {release: US, field: cutscene.ended, from: 0, to: 91, equals: -1}
+  - {release: US, field: cutscene.ended, from: 92, values: [61]}
+  - {release: US, field: cutscene.ended, from: 93, to: 129, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 0, to: 91, equals: -1}
+  - {release: EUR, field: cutscene.ended, from: 92, values: [61]}
+  - {release: EUR, field: cutscene.ended, from: 93, to: 129, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 0, to: 95, equals: -1}
+  - {release: DE, field: cutscene.ended, from: 96, values: [61]}
+  - {release: DE, field: cutscene.ended, from: 97, to: 129, equals: -1}
+  - {release: FR, field: cutscene.ended, from: 0, to: 129, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 0, to: 67, equals: -1}
+  - {release: JP, field: cutscene.ended, from: 68, values: [61]}
+  - {release: JP, field: cutscene.ended, from: 69, to: 129, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 0, to: 91, equals: -1}
+  - {release: BETA, field: cutscene.ended, from: 92, values: [61]}
+  - {release: BETA, field: cutscene.ended, from: 93, to: 129, equals: -1}
+  - {release: US, field: text.string, from: 0, to: 6, equals: -1}
+  - {release: US, field: text.string, from: 7, values: [1518]}
+  - {release: US, field: text.string, from: 8, to: 129, equals: -1}
+  - {release: EUR, field: text.string, from: 0, to: 6, equals: -1}
+  - {release: EUR, field: text.string, from: 7, values: [1518]}
+  - {release: EUR, field: text.string, from: 8, to: 129, equals: -1}
+  - {release: DE, field: text.string, from: 0, to: 6, equals: -1}
+  - {release: DE, field: text.string, from: 7, values: [1089]}
+  - {release: DE, field: text.string, from: 8, to: 129, equals: -1}
+  - {release: FR, field: text.string, from: 0, to: 6, equals: -1}
+  - {release: FR, field: text.string, from: 7, values: [1086]}
+  - {release: FR, field: text.string, from: 8, to: 129, equals: -1}
+  - {release: JP, field: text.string, from: 0, to: 6, equals: -1}
+  - {release: JP, field: text.string, from: 7, values: [1412]}
+  - {release: JP, field: text.string, from: 8, to: 129, equals: -1}
+  - {release: BETA, field: text.string, from: 0, to: 6, equals: -1}
+  - {release: BETA, field: text.string, from: 7, values: [1505]}
+  - {release: BETA, field: text.string, from: 8, to: 129, equals: -1}

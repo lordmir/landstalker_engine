@@ -94,6 +94,15 @@ void ControllerPlayback::Say(const std::string& line) const
     }
 }
 
+void ControllerPlayback::SayEnded()
+{
+    if (ended)
+    {
+        Say("sequence " + SequenceName(*ended) + " from " + Name(owner) + " ended");
+        ended.reset();
+    }
+}
+
 bool ControllerPlayback::Start(std::size_t k, const Owner& by)
 {
     if (k >= Count())
@@ -103,9 +112,15 @@ bool ControllerPlayback::Start(std::size_t k, const Owner& by)
         return false;
     }
     const InputPlaybackRules::Step& first = rules->sequences[k].steps.at(0);
-    // A door that starts its sequence again each frame its gate holds says so once
-    if (!(Active() && started == k && owner == by))
+    // A door that starts its sequence again each frame its gate holds says so once, and so does an
+    // ice floor that starts its slide again as it ends
+    if (owner == by && ((Active() && started == k) || ended == k))
     {
+        ended.reset();
+    }
+    else
+    {
+        SayEnded();
         Say("sequence " + SequenceName(k) + " started by " + Name(by));
     }
     word = static_cast<uint16_t>(first.buttons << 8 | first.timer);
@@ -117,6 +132,7 @@ bool ControllerPlayback::Start(std::size_t k, const Owner& by)
 
 void ControllerPlayback::Lock(const Owner& by)
 {
+    SayEnded();
     if (!(word == LOCK_WORD && owner == by))
     {
         Say("locked by " + Name(by));
@@ -138,6 +154,7 @@ void ControllerPlayback::SetWord(uint16_t value, const Owner& by)
         Lock(by);
         return;
     }
+    SayEnded();
     if (!(word == value && owner == by))
     {
         Say("W set to " + Hex(value, 4) + " by " + Name(by));
@@ -149,6 +166,7 @@ void ControllerPlayback::SetWord(uint16_t value, const Owner& by)
 
 void ControllerPlayback::Stop(const Owner& by)
 {
+    SayEnded();
     if (Active())
     {
         Say("stopped by " + Name(by) + " (was " + Describe() + ")");
@@ -160,6 +178,7 @@ void ControllerPlayback::Stop(const Owner& by)
 
 void ControllerPlayback::Reset()
 {
+    SayEnded();
     word = 0;
     owner = {};
     started.reset();
@@ -169,6 +188,7 @@ std::optional<uint8_t> ControllerPlayback::Read()
 {
     if (word == 0)
     {
+        SayEnded();
         return std::nullopt;                                   // :71 beq _liveInput
     }
     const uint8_t buttons = Buttons();                         // :72, the pad this frame
@@ -189,7 +209,14 @@ std::optional<uint8_t> ControllerPlayback::Read()
     if (!next || (next->buttons & END_BIT))
     {
         // :79 bmi _scriptEnd, :91: this frame reads the pad
-        Say("sequence " + (k ? SequenceName(*k) : std::string("?")) + " from " + Name(owner) + " ended");
+        if (started)
+        {
+            ended = started; // Said unless it starts again at once (SayEnded)
+        }
+        else
+        {
+            Say("sequence " + (k ? SequenceName(*k) : std::string("?")) + " from " + Name(owner) + " ended");
+        }
         word = 0;
         started.reset();
         return std::nullopt;
@@ -201,7 +228,7 @@ std::optional<uint8_t> ControllerPlayback::Read()
 
 ControllerPlayback::Saved ControllerPlayback::Snapshot() const
 {
-    return Saved{word, offset, owner, started};
+    return Saved{word, offset, owner, started, ended};
 }
 
 void ControllerPlayback::Restore(const Saved& saved)
@@ -210,6 +237,7 @@ void ControllerPlayback::Restore(const Saved& saved)
     offset = saved.offset;
     owner = saved.owner;
     started = saved.started;
+    ended = saved.ended;
 }
 
 std::string ControllerPlayback::Name(const Owner& owner)

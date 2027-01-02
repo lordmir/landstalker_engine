@@ -51,6 +51,7 @@ namespace
         combat.values["player_damage.pose_towards"] = {0x48};
         combat.values["death.sound"] = {0x65};
         combat.values["status.sound"] = {0x7A};
+        combat.values["status.skip_anim_ctrl"] = {1};
         combat.values["status.poison_hits"] = {8};
         combat.values["status.paralysis_time"] = {1200};
         combat.values["status.poison_paralysis_ward_item"] = {0x0D};
@@ -82,6 +83,7 @@ namespace
     {
         const combat::StatusRules& rules = Rules();
         CHECK_EQ(rules.sound, 0x7A);
+        CHECK_EQ(rules.skip_anim_ctrl, 1);
         CHECK_EQ(rules.poison_hits, 8);
         CHECK_EQ(rules.paralysis_time, 1200);
         CHECK_EQ(rules.icon_left, 0x10);
@@ -417,7 +419,7 @@ namespace
         physics.statue_health = 0xFFFF;
         physics.statue_sound = 0x5A;
         physics.spikes_damage = {0x10, 0x100, 6};
-        physics.swamp_damage = {0x19, 0x100, 0};
+        physics.swamp_damage = {0x19, 0x100, {}};
         physics.lava_damage = {0x29, 0x500, 5};
         return physics;
     }
@@ -613,15 +615,18 @@ namespace
         Session s(POISON);
         s.state->transient.combat.poison_steps = 0x80;
         s.state->transient.combat.poison_hits_left = 8;
-        const std::array<uint16_t, 16> base = s.session.GetPalette();
+        const PaletteLine base = s.session.GetPalette();
         s.session.OnTick(Pad(true));
         CHECK(s.session.GetEvents().status && s.session.GetEvents().status->flash);
         CHECK_EQ(s.state->health, 0x700);
         CHECK_EQ(s.state->transient.combat.poison_hits_left, 7);
-        for (const uint16_t colour : s.session.GetPalette())
+        for (const uint16_t colour : s.session.GetPalette().words)
         {
             CHECK_EQ(colour, 0xEEE);
         }
+        // (The colours beside them too: every own one the fill's)
+        CHECK(s.session.GetPalette().tone.replaced);
+        CHECK_EQ(ToneRgb(Rgba(100, 31, 7, 0x80), s.session.GetPalette().tone), Rgba(210, 210, 210, 0x80));
         CHECK(s.session.GetEvents().palette_changed);
         // GameLoop's :58 RestorePalette0: the line back and a VBlank of its own (FlushDMACopyQueue),
         // the next tick, no game code run: the random numbers and the frame count move on, nothing
@@ -656,7 +661,7 @@ namespace
         CHECK(s.session.GetEvents().status->flash);
         CHECK_EQ(s.state->health, 0x700);
         CHECK_EQ(s.state->transient.combat.poison_hits_left, 6);
-        // Start pressed on the restore's VBlank is still a press for the next frame (the game's
+        // Start held since the restore's VBlank opens the menu on the next frame (the game's
         // CheckForMenuOpen reads it held)
         CHECK(s.session.IsRestoringPalette0());
         s.session.OnTick(Pad(false, false, true));
@@ -671,7 +676,7 @@ namespace
         s.state->health = 0x80;
         s.state->transient.combat.poison_steps = 0x80;
         s.state->transient.combat.poison_hits_left = 8;
-        const std::array<uint16_t, 16> base = s.session.GetPalette();
+        const PaletteLine base = s.session.GetPalette();
         s.session.OnTick(Pad(true));
         CHECK(s.session.GetEvents().status && s.session.GetEvents().status->died);
         CHECK_EQ(s.state->health, 0);
@@ -777,6 +782,19 @@ namespace
         library->modules = {{"rollback", "lua/rollback.lua", text}};
         library->release = "US";
         return library;
+    }
+
+    void TestDeathSoundOrder()
+    {
+        // The poison's death sound comes from :48, after the entities' and the frame hook's of the tick
+        // (trap #0 as the code runs), which come before :45
+        Session s(POISON, true, Lua("events.on('frame', function() sound(0x41) end)\nreturn {}\n"));
+        s.state->health = 0x80;
+        s.state->transient.combat.poison_steps = 0x80;
+        s.state->transient.combat.poison_hits_left = 8;
+        s.session.OnTick(Pad(true));
+        CHECK(s.session.GetEvents().status && s.session.GetEvents().status->died);
+        CHECK(s.session.GetEvents().sounds == (std::vector<uint8_t>{0x41, 0x65}));
     }
 
     void TestLuaRollback()
@@ -941,6 +959,7 @@ int main()
     TestSessionDeath();
     TestSessionPad();
     TestSessionInflict();
+    TestDeathSoundOrder();
     TestLuaRollback();
     TestPoisonedRoomChange();
     std::printf("status_test: %d passed, %d failed\n", check::passed, check::failed);

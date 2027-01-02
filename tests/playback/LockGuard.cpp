@@ -2,7 +2,9 @@
 // frame (RoomSession, the guard on), on hand-made rooms and scripts:
 // - G1: the lock's owner stops at a command the engine doesn't run, is despawned, or halts (Pause
 //   0): the guard stops the playback in that frame, logged; with the guard off the lock stays; a
-//   sequence that ends in a hold is let play to its hold first;
+//   sequence that ends in a hold is let play to its hold first; despawned or halted, it is left
+//   alone while another entity can still release it (Room 28's Behaviour130 and 132); past the
+//   sprite list's end (EndSpriteList), the same, and no entity past the end counts as one that can;
 // - G2: the owner's script goes round a loop that never releases it: stopped once the entity comes
 //   back into the loop (on the frame it does: a pause re-run isn't a return, and a loop entered
 //   after the lock is only back on its second arrival); a script that releases it later is left
@@ -311,6 +313,71 @@ namespace
             off.Tick(10);
             CHECK_EQ(off.Playback().Word(), ControllerPlayback::LOCK_WORD);
             CHECK_EQ(CountLogs("playback guard"), 0u);
+        }
+        // (xf stage 3) Another entity releases it 40 frames on (FREE): its owner despawned or halted,
+        // the ends the game's scripts have, the lock holds till then, as in the game; its owner
+        // stopped at a command the engine doesn't run, the guard's at once. One that takes it over
+        // the same, its own from then on (stopped where that one's script stops); and one that halts
+        // before its release frees nobody
+        for (uint16_t script : {LOCK_DESPAWN, LOCK_HALT, LOCK_STOP})
+        {
+            logs.clear();
+            Session s({script, FREE}, true);
+            s.Tick();
+            const bool ended = script != LOCK_STOP;
+            CHECK_EQ(s.Playback().Word(), ended ? ControllerPlayback::LOCK_WORD : 0);
+            CHECK_EQ(CountLogs("playback guard"), ended ? 0u : 1u);
+            s.Tick(35);
+            CHECK_EQ(s.Playback().Word(), ended ? ControllerPlayback::LOCK_WORD : 0);
+            s.Tick(10);
+            CHECK_EQ(s.Playback().Word(), 0);
+            CHECK_EQ(CountLogs("playback guard"), ended ? 0u : 1u);
+        }
+        {
+            logs.clear();
+            Session s({LOCK_DESPAWN, TAKE_OVER}, true);
+            s.Tick(35);
+            CHECK_EQ(s.Playback().Word(), ControllerPlayback::LOCK_WORD);
+            CHECK_EQ(CountLogs("playback guard"), 0u);
+            s.Tick(10);
+            CHECK_EQ(s.Playback().Word(), 0);
+            CHECK_EQ(CountLogs("playback guard: released the lock"), 1u);
+        }
+        {
+            logs.clear();
+            Session s({LOCK_DESPAWN, HALT_RESET}, true);
+            s.Tick();
+            CHECK_EQ(s.Playback().Word(), 0);
+            CHECK_EQ(CountLogs("playback guard: released the lock"), 1u);
+        }
+        // The sprite list ended at the owner, which waits with the lock: its script never runs again
+        // (UpdateEntities stops before it), so the guard stops the playback the next frame; not with
+        // the guard off, nor while FREE, before the end, can release it; FREE past the end can't
+        for (const bool guard : {true, false})
+        {
+            logs.clear();
+            Session s({HALT, LOCK_STAY}, guard);
+            s.Tick();
+            CHECK_EQ(s.Playback().Word(), ControllerPlayback::LOCK_WORD);
+            s.session.EndSpriteList(1);
+            s.Tick();
+            CHECK_EQ(s.Playback().Word(), guard ? 0 : ControllerPlayback::LOCK_WORD);
+            CHECK_EQ(CountLogs("playback guard: released the lock"), guard ? 1u : 0u);
+            CHECK_EQ(CountLogs("past the end of the sprite list"), guard ? 1u : 0u);
+        }
+        for (const bool before : {true, false})
+        {
+            logs.clear();
+            Session s({before ? FREE : LOCK_STAY, before ? LOCK_STAY : FREE}, true);
+            s.Tick();
+            CHECK_EQ(s.Playback().Word(), ControllerPlayback::LOCK_WORD);
+            s.session.EndSpriteList(before ? 1 : 0);
+            s.Tick();
+            CHECK_EQ(s.Playback().Word(), before ? ControllerPlayback::LOCK_WORD : 0);
+            CHECK_EQ(CountLogs("playback guard"), before ? 0u : 1u);
+            s.Tick(45); // (FREE's release, where it runs)
+            CHECK_EQ(s.Playback().Word(), 0);
+            CHECK_EQ(CountLogs("playback guard"), before ? 0u : 1u);
         }
     }
 

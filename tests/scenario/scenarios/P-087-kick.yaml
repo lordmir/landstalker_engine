@@ -1,0 +1,29 @@
+# Cutscene087 (CSA_0057; Behaviour288 and the like start it from Kayla's script): the player is hit, for no
+# damage. bset #5,Player_Action (damage) and bclr #5,Player_PrevAction (previous_damage) are the player's own
+# action, which the same frame's UpdatePlayerSprite poses them by: the damage pose for a frame (animation 18,
+# turned SW by the random way), then standing with the hurt timer counting and the flicker. Room492's first
+# script replaced by one that starts it on frame 3. Every frame checked against the six ROMs' own GameLoop.
+id: P-087-kick
+name: Cutscene087 knocks the player back in the damage pose
+releases: [US, EUR, DE, FR, JP, BETA]
+room: 492
+scripts:
+  630: [{Pause: {Ticks: 3}}, {StartLoCutscene: {Cutscene: 87}}, {Pause: {Ticks: 0}}]
+model: false
+player: {x: 488, y: 360, z: 144, facing: SE}
+frames: 20
+input:
+  - {frames: 20, buttons: []}
+watch: {look: true, pose: true, action: true, cutscene: true}
+expect:
+  - {field: player.animation, from: 0, to: 2, equals: 1}
+  - {field: player.animation, from: 3, values: [18]}
+  - {field: player.animation, from: 4, to: 19, equals: 1}
+  - {field: player.hflip, from: 0, to: 2, equals: 1}
+  - {field: player.hflip, from: 3, to: 19, equals: 0}
+  - {field: player.facing, from: 0, to: 2, equals: 64}
+  - {field: player.facing, from: 3, to: 19, equals: 128}
+  - {field: hurt_timer, from: 0, to: 2, equals: 0}
+  - {field: hurt_timer, from: 3, values: [18, 19, 20, 21]}
+  - {field: player.no_draw, from: 3, values: [1, 0, 1, 0]}
+  - {field: action_sound, from: 3, values: [0x64]}

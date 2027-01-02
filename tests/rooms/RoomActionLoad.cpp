@@ -264,10 +264,10 @@ namespace
             return;
         }
         const auto& palette = session.GetEntities().GetPalettes().at(static_cast<std::size_t>(e.palette.key));
-        CHECK_EQ(palette.colours[EntityType::LOW_PALETTE_FIRST_SLOT], CHICKEN_COLOUR);
+        CHECK_EQ(palette.colours.words[EntityType::LOW_PALETTE_FIRST_SLOT], CHICKEN_COLOUR);
         for (int slot = EntityType::HIGH_PALETTE_FIRST_SLOT; slot < 15; ++slot)
         {
-            CHECK_EQ(palette.colours[static_cast<std::size_t>(slot)], STATUS_BAR[static_cast<std::size_t>(slot)]);
+            CHECK_EQ(palette.colours.words[static_cast<std::size_t>(slot)], STATUS_BAR[static_cast<std::size_t>(slot)]);
         }
     }
 
